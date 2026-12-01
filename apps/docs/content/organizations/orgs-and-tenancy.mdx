@@ -47,7 +47,7 @@ Members join an organization by email invitation. An inviter needs the `invitati
 Creating and accepting invitations require a browser session. API keys are rejected for both.
 
 1. Invite an email address and pick the role the member will hold.
-2. The invitee signs in with the invited email address and accepts. The sign-in address must match the invited address.
+2. The invitation email links to the accept page for that invitation. A signed-out invitee creates an account or signs in from there — the invited email is pre-filled and read-only on sign-up — and a signed-in invitee accepts or declines. Accepting requires the invited email address.
 3. On acceptance the membership is created with the invited role, and the organization is notified through the event bus.
 
 Invitations expire 48 hours after they are sent, and an organization can hold at most 100 pending invitations. A pending invitation ends in exactly one of four states: **accepted** or **rejected** by the invitee, **canceled** by the organization, or **expired**.
