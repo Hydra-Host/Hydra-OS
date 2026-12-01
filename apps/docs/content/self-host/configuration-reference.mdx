@@ -66,6 +66,7 @@ The self-hosted hub Compose unit assembles `DATABASE_URL` from `PG_USER`, `PG_DB
 | `BETTER_AUTH_SECRET`                                   | Session signing secret; rotating it invalidates all sessions                                                                |
 | `BASE_URL`                                             | Public URL browsers hit, used for auth callbacks and CORS. Must match your TLS certificate                                  |
 | `PHONE_HOME_BASE_URL`                                  | URL provisioned machines call home to. Set an address reachable from your provisioning networks rather than the public FQDN |
+| `STAFF_BASE_URL`                                       | Base URL of the staff hostname, for example `https://staff.example.com`. Unset on an install without one. Requests on the staff hostname serve their own CORS origin, and sessions created there are accepted only there |
 | `HYDRAOS_OPERATOR_EMAIL` / `HYDRAOS_OPERATOR_PASSWORD` | Operator bootstrap. On boot, the hub idempotently ensures an operator org and admin Owner exist                             |
 
 ### Sign-up and email
