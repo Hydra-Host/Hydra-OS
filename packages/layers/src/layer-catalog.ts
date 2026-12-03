@@ -31,6 +31,10 @@ export const LAYER_SLUGS = {
   tee: {
     TEE_SETUP: 'tee-setup',
   },
+  // Intel Gaudi accelerators: driver, firmware and container runtime, installed from Intel's repository at first boot
+  gaudi: {
+    GAUDI_1_24: 'gaudi-driver-1.24',
+  },
   // Cluster orchestrators (rke2 today; Slurm, Nomad, Docker Swarm, kubeadm, etc. later)
   orchestrators: {
     RKE2_1_36: 'rke2-1.36',

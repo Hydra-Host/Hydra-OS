@@ -55,14 +55,14 @@ The wire payload for a GPU server looks like this:
 
 Family placement in the current catalog:
 
-| Family        | Layers                                                                 |
-| ------------- | ---------------------------------------------------------------------- |
-| `driver`      | `nvidia-driver-535` / `580` / `595`, `mellanox-ofed` (InfiniBand/RDMA) |
-| `runtime`     | `cuda-11.8` … `cuda-13.2`                                              |
-| `platform`    | `docker`, `nvidia-container-toolkit`                                   |
-| `framework`   | `pytorch-cu118` … `pytorch-cu130`                                      |
-| `application` | `tee-setup` (Intel TDX)                                                |
-| `image`       | `brokkr-live` / `brokkr-live-light` (live OS bundles)                  |
+| Family        | Layers                                                                                      |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| `driver`      | `nvidia-driver-535` / `580` / `595`, `gaudi-driver-1.24`, `mellanox-ofed` (InfiniBand/RDMA) |
+| `runtime`     | `cuda-11.8` … `cuda-13.2`                                                                   |
+| `platform`    | `docker`, `nvidia-container-toolkit`                                                        |
+| `framework`   | `pytorch-cu118` … `pytorch-cu130`                                                           |
+| `application` | `tee-setup` (Intel TDX)                                                                     |
+| `image`       | `brokkr-live` / `brokkr-live-light` (live OS bundles)                                       |
 
 Driver layers are hardened for headless data center use. Desktop packages are excluded, nouveau is blacklisted, and sleep targets are masked. Ubuntu builds ship prebuilt server kernel modules instead of DKMS; Debian builds compile the open kernel modules via DKMS.
 

@@ -1,0 +1,32 @@
+{
+  "pci": {
+    "Devices": [
+      {
+        "driver": "habanalabs",
+        "address": "0000:1a:00.0",
+        "vendor": { "id": "1da3", "name": "Habana Labs Ltd." },
+        "product": { "id": "1020", "name": "Gaudi2 AI Training Accelerator" },
+        "revision": "0x01",
+        "class": { "id": "12", "name": "Processing accelerators" },
+        "subclass": { "id": "00", "name": "Processing accelerators" }
+      },
+      {
+        "driver": "",
+        "address": "0000:19:00.0",
+        "vendor": { "id": "1da3", "name": "Habana Labs Ltd." },
+        "product": { "id": "1020", "name": "Gaudi2 AI Training Accelerator" },
+        "revision": "0x01",
+        "class": { "id": "12", "name": "Processing accelerators" },
+        "subclass": { "id": "00", "name": "Processing accelerators" }
+      },
+      {
+        "driver": "nvme",
+        "address": "0000:01:00.0",
+        "vendor": { "id": "144d", "name": "Samsung Electronics Co Ltd" },
+        "product": { "id": "a808", "name": "NVMe SSD Controller SM981/PM981/PM983" },
+        "class": { "id": "01", "name": "Mass storage controller" },
+        "subclass": { "id": "08", "name": "Non-Volatile memory controller" }
+      }
+    ]
+  }
+}

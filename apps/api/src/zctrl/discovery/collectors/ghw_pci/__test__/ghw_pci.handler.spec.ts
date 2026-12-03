@@ -51,6 +51,26 @@ describe('GhwPciHandler', () => {
     expect(mutation.pciDevicesPartial).toBe(false);
   });
 
+  it('emits no GPU rows for a bus without Gaudi cards', async () => {
+    const mutation = await handler.handle(handler.schema.parse(fixture('happy')));
+    expect(mutation.upserts!.gpus).toBeUndefined();
+  });
+
+  it('emits one GPU row per Gaudi2 card, numbered in PCI address order', async () => {
+    const mutation = await handler.handle(handler.schema.parse(fixture('gaudi2')));
+    expect(mutation.upserts!.pciDevices).toHaveLength(3);
+    expect(mutation.upserts!.gpus).toEqual([
+      { index: 0, vendor: 'INTEL', model: 'Intel Gaudi2', memoryTotalMb: 98304, pciBusId: '0000:19:00.0' },
+      { index: 1, vendor: 'INTEL', model: 'Intel Gaudi2', memoryTotalMb: 98304, pciBusId: '0000:1a:00.0' },
+    ]);
+  });
+
+  it('leaves the GPU rows to the nvidia collector when it reported GPUs', async () => {
+    const ctx = { rawBundle: { nvidia: { gpus: [{ index: 0 }] } } } as unknown as Parameters<typeof handler.handle>[1];
+    const mutation = await handler.handle(handler.schema.parse(fixture('gaudi2')), ctx);
+    expect(mutation.upserts!.gpus).toBeUndefined();
+  });
+
   it('returns undefined upserts when Devices is empty', async () => {
     const parsed = handler.schema.parse({ pci: { Devices: [] } });
     const mutation = await handler.handle(parsed);
