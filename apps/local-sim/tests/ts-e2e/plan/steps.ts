@@ -309,6 +309,8 @@ const verifyOsStep: Step<VerifyOsParams> = {
 function layerChecksFor(slug: string): { cmd: string; soft: boolean }[] {
   if (slug === 'docker') return [{ cmd: 'docker --version', soft: false }];
   if (slug.startsWith('nvidia-driver')) return [{ cmd: 'nvidia-smi', soft: true }];
+  // the layer only carries the first-boot installer; the install itself runs for minutes after the deploy
+  if (slug.startsWith('gaudi-driver')) return [{ cmd: 'systemctl is-enabled gaudi-install.service', soft: false }];
   if (slug.startsWith('cuda'))
     return [{ cmd: "bash -lc 'nvcc --version || ls /usr/local/cuda*/version*'", soft: true }];
   if (slug.startsWith('pytorch')) return [{ cmd: "python3 -c 'import torch; print(torch.__version__)'", soft: true }];

@@ -4,6 +4,7 @@ const MISC_LAYERS = Object.values(LAYER_SLUGS.misc);
 const ALL_DRIVERS = Object.values(LAYER_SLUGS.drivers);
 const ALL_CUDA = Object.values(LAYER_SLUGS.cuda);
 const ALL_PYTORCH = Object.values(LAYER_SLUGS.pytorch);
+const GAUDI_LAYERS = Object.values(LAYER_SLUGS.gaudi);
 // not GPU-keyed: orchestrator control-plane/head and storage nodes are often CPU-only or an unrecognized model
 const ORCHESTRATOR_LAYERS = Object.values(LAYER_SLUGS.orchestrators);
 
@@ -36,6 +37,11 @@ function baseSlugs(gpuModel: string | null): string[] {
   }
 
   const cat = gpuModel.toLowerCase();
+
+  // Intel Gaudi has its own driver layer and none of the NVIDIA stack
+  if (cat.includes('gaudi')) {
+    return [...GAUDI_LAYERS, LAYER_SLUGS.misc.MELLANOX_OFED, LAYER_SLUGS.misc.DOCKER];
+  }
 
   if (cat.includes('b300')) {
     return [

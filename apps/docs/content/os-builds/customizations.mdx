@@ -24,6 +24,7 @@ The hardware side is a per-GPU allowlist:
 | H100, H200, GH200, A100, A30, L40S, RTX 6000 Ada, RTX A6000, RTX 3080/3090/4090/5090, Quadro RTX 8000 | all (535, 580, 595) | all (11.8 to 13.2) | all                                  |
 | B200                                                                                                  | 580, 595            | 12.6, 13.0, 13.1   | cu126, cu130                         |
 | B300, RTX PRO 6000 Blackwell                                                                          | 580, 595            | 13.0, 13.1         | cu130                                |
+| Intel Gaudi2                                                                                          | Gaudi 1.24          | none               | none (Mellanox OFED and Docker only) |
 | No GPU                                                                                                | none                | none               | none (Mellanox OFED and Docker only) |
 | Unrecognized GPU model                                                                                | none                | none               | none (no customizations offered)     |
 
