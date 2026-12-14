@@ -104,6 +104,27 @@ describe('RedfishBootHandler.findHostNicMacs', () => {
     expect(h.calls.map((call) => call.endpoint)).toEqual([SYSTEM_ENDPOINT]);
   });
 
+  it('skips an all-zero MAC, such as the Redfish host interface of a Supermicro X12', async () => {
+    const h = buildHarness('supermicro', 'ast2600', 'sys-820gh-tnr2');
+    queueInterfaces(h, [
+      {
+        Id: 'ToManager',
+        Name: 'Host Ethernet Interface',
+        MACAddress: '00:00:00:00:00:00',
+        PermanentMACAddress: '00:00:00:00:00:00',
+      },
+    ]);
+
+    expect(await h.handler.findHostNicMacs()).toEqual([]);
+  });
+
+  it('keeps the real MACs beside an all-zero one', async () => {
+    const h = buildHarness('supermicro', 'ast2600', 'sys-820gh-tnr2');
+    queueInterfaces(h, [{ Id: 'ToManager', MACAddress: '00:00:00:00:00:00' }, ...HOST_NICS]);
+
+    expect(await h.handler.findHostNicMacs()).toEqual(['aa:bb:cc:dd:ee:01', 'aa:bb:cc:dd:ee:02', 'aa:bb:cc:dd:ee:03']);
+  });
+
   it('follows each member link, in order, when the BMC answers $expand with stubs', async () => {
     const h = buildHarness('ami', 'megarac', 'generic');
     const collection = `${SYSTEM_ENDPOINT}/EthernetInterfaces`;
