@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { inventoryRoutes } from '../../contract/inventory';
 import { InventoryReservationInvitesSchema } from '../inventory';
 

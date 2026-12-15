@@ -48,7 +48,7 @@ describe('CircuitTypeRecord', () => {
       const result = await CircuitTypeRecord.listPaginated({});
 
       expect(mockDelegate.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: {}, orderBy: [{ name: 'asc' }], skip: 0, take: 50 }),
+        expect.objectContaining({ where: {}, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: 0, take: 50 }),
       );
       expect(mockDelegate.count).toHaveBeenCalledWith({ where: {} });
       expect(result.data).toHaveLength(1);

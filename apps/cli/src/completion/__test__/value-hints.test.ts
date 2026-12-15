@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { getValueHints } from '../value-hints.js';
 
 const DOCUMENTED_DEVICE_SORT_FIELDS = [

@@ -6,12 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsr generate && tsc && vite build",
+    "build": "tsr generate && tsc --checkers 1 && vite build",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
-    "typecheck": "tsr generate && tsc --noEmit",
+    "typecheck": "tsr generate && tsc --noEmit --checkers 1",
     "lint": "eslint ."
   },
   "dependencies": {
@@ -75,13 +75,14 @@
     "@types/node": "^22.19.3",
     "@types/react": "^19.2.8",
     "@types/react-dom": "^19.2.3",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^5.1.2",
     "@vitest/coverage-v8": "^4.0.17",
     "eslint": "^9.31.0",
     "identity-obj-proxy": "^3.0.0",
     "jsdom": "^27.4.0",
     "prettier-plugin-organize-imports": "^4.2.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^7.3.1",
     "vitest": "^4.0.17"
   }

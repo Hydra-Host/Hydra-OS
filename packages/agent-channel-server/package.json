@@ -18,8 +18,8 @@
     "src/"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json --watch",
+    "build": "tsc6 -p tsconfig.build.json",
+    "dev": "tsc6 -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
@@ -41,8 +41,9 @@
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.10.5",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "eslint": "^9.31.0",
-    "typescript": "^5.6.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

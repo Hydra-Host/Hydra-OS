@@ -1,7 +1,7 @@
-import { createFileRoute, notFound, Outlet } from '@tanstack/react-router';
+import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { Ambulance, CalendarCheck, MapPin, Power, RefreshCw, Settings } from 'lucide-react';
 
-import type { Deployment } from '@repo/api-client';
+import { type Deployment, deploymentProvisionFact } from '@repo/api-client';
 import { DetailTabs } from '@repo/domain-ui/components/detail-tabs';
 import { DeviceStatusBadge } from '@repo/domain-ui/components/device-status-badge';
 import { DEPLOYMENT_TABS } from '@repo/domain-ui/hooks/catalog-tabs';
@@ -16,10 +16,10 @@ import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
 import { useDeploymentEvents } from '~/hooks/use-device-events';
 import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
+import { formatProvisionInstant } from '~/lib/deployment-provision';
 import { isLocalSimulationEnabled } from '~/lib/env';
+import { deploymentQueryKey } from '~/lib/query-keys';
 import { PluginSlot } from '~/plugin-host/plugin-slot';
-
-const deploymentQueryKey = (deploymentId: string) => ['deployment', deploymentId] as const;
 
 export const Route = createFileRoute('/_app/deployments/$deploymentId')({
   staticData: {
@@ -34,8 +34,13 @@ export const Route = createFileRoute('/_app/deployments/$deploymentId')({
         }),
     });
 
-    // A loader throw skips the component, so a 404 must take the notFound path to show the not-found copy.
-    if (response.status === 404) throw notFound();
+    if (response.status === 404) {
+      queryClient.removeQueries({ queryKey: deploymentQueryKey(params.deploymentId), exact: true });
+      throw redirect({
+        to: '/deployments',
+        search: { unavailable: 'ended' },
+      });
+    }
     if (response.status !== 200) {
       throw new Error('Failed to load deployment');
     }
@@ -72,6 +77,7 @@ function DeploymentHeader({ deployment }: { deployment: Deployment }) {
   const showsUpdateActions = permissionsLoading || canUpdate;
   const showsPowerControl = permissionsLoading || canPowerControl;
   const isQueued = deployment.status?.label?.toLowerCase() === 'queued';
+  const provisioned = deploymentProvisionFact(deployment);
   const inRescueMode = !!deployment.specs?.current_rescue_operating_system_name;
   // Entering rescue needs a settled status; Exit must not wait for one, or a device in rescue strands. Neither may run mid-lifecycle; the permission gate covers both.
   const canEnterRescueMode = ['provisioned', 'failed', 'offline'].includes(deployment.status?.value ?? '');
@@ -93,13 +99,8 @@ function DeploymentHeader({ deployment }: { deployment: Deployment }) {
             <HeaderFact label="Location" icon={MapPin}>
               {deployment.location}
             </HeaderFact>
-            <HeaderFact label="Provisioned" icon={CalendarCheck}>
-              {deployment.customer?.provisionedDate &&
-                new Date(deployment.customer.provisionedDate).toLocaleDateString(undefined, {
-                  year: 'numeric',
-                  month: 'long',
-                  day: 'numeric',
-                })}
+            <HeaderFact label={provisioned.label} icon={CalendarCheck}>
+              {provisioned.at && formatProvisionInstant(provisioned.at)}
             </HeaderFact>
           </>
         }

@@ -1,5 +1,5 @@
 import type { SlotContributionEntry, SlotContributionsReader, SlotId } from '@hydrahost/plugin-sdk';
-import { SlotContributionsContext } from '@hydrahost/plugin-sdk/react';
+import { PluginPermissionsContext, SlotContributionsContext } from '@hydrahost/plugin-sdk/react';
 import { useSession } from '@repo/auth/client';
 import { isRecord } from '@repo/utils';
 import { useQueryClient } from '@tanstack/react-query';
@@ -16,6 +16,7 @@ import {
 
 import { PLUGIN_HOST_CONTEXT_QUERY } from '~/hooks/plugin-host-context-query';
 import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
+import { usePermissions } from '~/hooks/use-permissions';
 
 import type { CorePathMatcher } from './public-routes';
 import { EMPTY_PLUGIN_REGISTRY, loadPluginRegistry, type PluginRegistry } from './registry';
@@ -90,7 +91,9 @@ export function PluginRegistryProvider({ children, fallback, isCorePath, onRegis
   }
   return (
     <PluginRegistryContext.Provider value={registry}>
-      <SlotContributionsContext.Provider value={slotReader}>{children}</SlotContributionsContext.Provider>
+      <SlotContributionsContext.Provider value={slotReader}>
+        <PluginPermissionsContext.Provider value={usePermissions}>{children}</PluginPermissionsContext.Provider>
+      </SlotContributionsContext.Provider>
     </PluginRegistryContext.Provider>
   );
 }

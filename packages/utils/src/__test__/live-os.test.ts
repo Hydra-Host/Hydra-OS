@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LIVE_OS, isLiveOsSlug, LIVE_OS, LIVE_OS_SLUGS, resolveLiveOs } from '../live-os';
+import { DEFAULT_LIVE_OS, isLifecycleLiveBoot, isLiveOsSlug, LIVE_OS, LIVE_OS_SLUGS, resolveLiveOs } from '../live-os';
 
 const none = { server: null, commission: null, zone: null, platform: null };
 
@@ -13,6 +13,12 @@ describe('LIVE_OS', () => {
     expect(isLiveOsSlug('brokkr-discovery')).toBe(false);
     expect(isLiveOsSlug('ubuntu-rescue-os')).toBe(false);
     expect(isLiveOsSlug(undefined)).toBe(false);
+  });
+
+  it('recognizes only the lifecycle boot slug as the lifecycle live boot', () => {
+    expect(isLifecycleLiveBoot('brokkr-discovery')).toBe(true);
+    expect(isLifecycleLiveBoot('brokkr-live')).toBe(false);
+    expect(isLifecycleLiveBoot(undefined)).toBe(false);
   });
 });
 

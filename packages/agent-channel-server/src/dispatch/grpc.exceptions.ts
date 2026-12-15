@@ -1,11 +1,24 @@
 import type { ProgressSnapshot } from './progress-snapshot';
 
+export const AGENT_NOT_CONNECTED_ERROR_NAME = 'AgentNotConnected';
+export const AGENT_NOT_RESPONSIVE_ERROR_NAME = 'AgentNotResponsive';
+export const AGENT_VERSION_MISMATCH_ERROR_NAME = 'AgentVersionMismatch';
+export const DISPATCH_META_PUBLISH_FAILED_CODE = 'META_PUBLISH_FAILED';
+
+/** Error names the dispatcher raises before it enqueues a job, so nothing reached the agent. A session
+ * torn down after the enqueue also raises AgentNotConnected; callers that need the difference must tell them apart. */
+export const DISPATCH_PRE_ENQUEUE_ERROR_NAMES: readonly string[] = [
+  AGENT_NOT_CONNECTED_ERROR_NAME,
+  AGENT_NOT_RESPONSIVE_ERROR_NAME,
+  AGENT_VERSION_MISMATCH_ERROR_NAME,
+];
+
 export class AgentNotConnected extends Error {
   readonly device_id: string;
 
   constructor(device_id: string) {
     super(`no local gRPC session for device ${device_id}`);
-    this.name = 'AgentNotConnected';
+    this.name = AGENT_NOT_CONNECTED_ERROR_NAME;
     this.device_id = device_id;
   }
 }
@@ -16,7 +29,7 @@ export class AgentNotResponsive extends Error {
 
   constructor(device_id: string, queue_depth: number) {
     super(`agent session for device ${device_id} is not draining (queue_depth=${queue_depth})`);
-    this.name = 'AgentNotResponsive';
+    this.name = AGENT_NOT_RESPONSIVE_ERROR_NAME;
     this.device_id = device_id;
     this.queue_depth = queue_depth;
   }
@@ -78,7 +91,7 @@ export class AgentVersionMismatch extends Error {
     super(
       `agent on device ${device_id} reports version ${JSON.stringify(actual)}; the zone controller expects ${JSON.stringify(expected)}`,
     );
-    this.name = 'AgentVersionMismatch';
+    this.name = AGENT_VERSION_MISMATCH_ERROR_NAME;
     this.device_id = device_id;
     this.actual = actual;
     this.expected = expected;

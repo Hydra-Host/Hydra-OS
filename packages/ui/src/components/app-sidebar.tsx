@@ -49,6 +49,8 @@ export interface AppSidebarProps {
   recentStorageKey: string;
   /** Override for apps whose leaves need more than a router link (popups, plugin routes). */
   LeafLink?: ComponentType<LeafLinkProps>;
+  /** Pinned below the nav. */
+  footer?: ReactNode;
 }
 
 export function AppSidebar({
@@ -57,6 +59,7 @@ export function AppSidebar({
   pinnedStorageKey,
   recentStorageKey,
   LeafLink = DefaultLeafLink,
+  footer,
 }: AppSidebarProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const routeKeys = useMemo(() => {
@@ -137,6 +140,7 @@ export function AppSidebar({
         ))}
       </div>
 
+      {footer}
       <SidebarRail />
     </Sidebar>
   );
@@ -293,6 +297,9 @@ function LeafRow({
       <LeafLink leaf={leaf} active={active} className={cn(navRowClassName, className)}>
         {leading}
         <span className="truncate">{leaf.title}</span>
+        {leaf.badge != null && (
+          <span className="ml-auto flex shrink-0 items-center text-[10px] tabular-nums opacity-70">{leaf.badge}</span>
+        )}
       </LeafLink>
       <NavPinButton
         pinned={isPinned(leaf.url)}

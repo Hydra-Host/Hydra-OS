@@ -66,6 +66,13 @@ export class PlaintextAfterActivationError extends Error {
   }
 }
 
+export class ZoneCryptoNotLoadedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ZoneCryptoNotLoadedError';
+  }
+}
+
 export class DeviceLockWaitExceeded extends UnrecoverableError {
   constructor(
     readonly lockKey: string,

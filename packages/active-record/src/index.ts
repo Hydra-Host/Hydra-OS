@@ -17,7 +17,8 @@ export type {
   RecordState,
   SaveOptions,
 } from './active-record.types';
-export { createActiveRecord, isLeafChange } from './create-active-record';
+export { createActiveRecord, isLeafChange, parsePersistedRow } from './create-active-record';
+export { DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE, conflictOnNicknameViolation } from './deployment-nickname';
 export {
   containsPattern,
   rawColumn,

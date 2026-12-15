@@ -20,9 +20,10 @@ setup() {
     let p = import ./devenv/modules/ports.nix; s1 = p.forSlot 1;
     in builtins.toJSON { hubBase = s1.hubApi.base; adminBase = s1.hubAdmin.base;
                          pg = s1.postgres; redis = s1.redis; spoke = s1.spoke.base;
-                         lab = s1.lab; nginx = s1.nginx; docs = s1.docs; private0 = s1.private0; }'
+                         lab = s1.lab; nginx = s1.nginx; docs = s1.docs; private0 = s1.private0;
+                         dex = s1.dex; ufmSim = s1.ufmSim; }'
   [ "$status" -eq 0 ]
-  [ "$output" = '{"adminBase":20620,"docs":20517,"hubBase":20600,"lab":20502,"nginx":20506,"pg":20514,"private0":20519,"redis":20515,"spoke":20520}' ]
+  [ "$output" = '{"adminBase":20620,"dex":20518,"docs":20517,"hubBase":20600,"lab":20502,"nginx":20506,"pg":20514,"private0":20519,"redis":20515,"spoke":20520,"ufmSim":20501}' ]
 }
 
 @test "ports are unique across slots with replica expansion and below the ephemeral floor" {

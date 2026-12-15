@@ -15,6 +15,12 @@ describe('shouldRetryZoneLoad', () => {
     expect(shouldRetryZoneLoad(3, new ZoneLoadError(503))).toBe(false);
   });
 
+  it('fails fast on a ts-rest thrown response too, so the layout query and the loader agree', () => {
+    expect(shouldRetryZoneLoad(0, { status: 401, body: { message: 'Unauthorized' } })).toBe(false);
+    expect(shouldRetryZoneLoad(0, { status: 404, body: { message: 'Zone not found' } })).toBe(false);
+    expect(shouldRetryZoneLoad(0, { status: 503, body: { message: 'Unavailable' } })).toBe(true);
+  });
+
   it('treats status 500 as retryable (just outside the fail-fast range)', () => {
     expect(shouldRetryZoneLoad(0, new ZoneLoadError(500))).toBe(true);
   });

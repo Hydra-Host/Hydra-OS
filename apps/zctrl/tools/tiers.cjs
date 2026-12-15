@@ -8,23 +8,24 @@ const S =
 const T = {
   core: [
     '^constants\\.ts$',
+    '^core/lifecycle\\.port\\.ts$',
     '\\.schema\\.ts$',
-    '^common/(error-utils|ipv6-utils|bmc\\.types|async/(run-exclusive|abortable)|redis/redis-(keys|handle-label)|middleware/client-ip)\\.ts$',
+    '^common/(error-utils|bmc\\.types|async/(run-exclusive|abortable)|redis/redis-(keys|handle-label)|middleware/client-ip)\\.ts$',
     '^saga-framework/(truthiness|dispatch-payload|hydraos-live-skip|state\\.service|(saga|plan|state)\\.types)\\.ts$',
     '^bullmq/(results\\.payloads|redact|saga-payload-validate|job-id|seal-outbound-payload|zctrl-local-sig|saga-payload-schema-registry\\.provider)\\.ts$',
     '^device-record/(identifier-kinds|atom/atom-envelope)\\.ts$',
     '^agent/(dispatch/(dispatch-envelope|protobuf-codec|grpc\\.exceptions)|result-publisher/result-publisher\\.keys|upgrade/upgrade-payload)\\.ts$',
     '^auth/agent-token-codec\\.ts$',
+    '^dns/dns-config-source\\.port\\.ts$',
     '^zone-crypto/(device-secret-open|auth-dh\\.types|sealed-envelope\\.types)\\.ts$',
-    '^vrrp/cidr\\.ts$',
     '^dhcp/(protocol|dhcp-options|dhcp-option-encoders|subnet|dhcp-pool-validation|pxe-decision|hostname|dhcp\\.config|l2/frame|lease-store/lease-(record|store))\\.ts$',
-    '^dns/(protocol|tcp-framing|interfaces)\\.ts$',
+    '^dns/(protocol|tcp-framing|interfaces|dns-label)\\.ts$',
   ],
   app: [
     '^(main|dev|app\\.module|plugins\\.config)\\.ts$',
     '^(composition|startup|diagnostics|zctrl-status|docs|admin)/',
     '\\.(controller|middleware|filter)\\.ts$',
-    '^(initrd/initrd|ipxe/ipxe|download/(grub|discovery)|monitoring/(snmp|redfish|icmp|device-sensors|prometheus|ipmi)/[a-z-]+|agent/gateway/gateway)\\.module\\.ts$',
+    '^(initrd/initrd|ipxe/ipxe|download/(grub|discovery)|monitoring/(?!icmp/icmp-service\\.module\\.ts$)(snmp|redfish|icmp|device-sensors|prometheus|ipmi|credentials)/[a-z-]+|agent/gateway/gateway)\\.module\\.ts$',
     '^agent/gateway/grpc-(server\\.service|transport\\.factory)\\.ts$',
   ],
   workflows: [

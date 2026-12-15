@@ -104,6 +104,16 @@ describe('HostPluginSealedSecrets zone methods', () => {
       () => binding.requestZoneSecretReveal({ zoneId: ZONE_ID, purpose: 'SNMP_DEFAULT', version: 0, actor: ACTOR }),
     ],
     [
+      'a reveal request for a version past the int4 column',
+      () =>
+        binding.requestZoneSecretReveal({
+          zoneId: ZONE_ID,
+          purpose: 'SNMP_DEFAULT',
+          version: 2147483648,
+          actor: ACTOR,
+        }),
+    ],
+    [
       'a poll with no actor email',
       () =>
         binding.getZoneSecretRevealStatus({

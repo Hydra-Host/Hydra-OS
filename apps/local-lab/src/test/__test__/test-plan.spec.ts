@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { PlanJsonSchema } from '../../contract';
 import { fullSuitePlan, planForScenario } from '../test-plan';
 
 describe('planForScenario (picker → plan translation)', () => {
@@ -71,6 +72,32 @@ describe('planForScenario (picker → plan translation)', () => {
   it('spoke HA scenarios map to a single composite step + cleanup', () => {
     expect(planForScenario('spoke-failover')!.steps.map((s) => s.step)).toEqual(['spoke-failover', 'end-rental']);
     expect(planForScenario('spoke-resume')!.steps.map((s) => s.step)).toEqual(['spoke-resume', 'end-rental']);
+  });
+
+  it('ufm-partition verifies membership after provision and release after the always-run end-rental', () => {
+    const p = planForScenario('ufm-partition')!;
+    expect(p.steps.map((s) => s.step)).toEqual([
+      'provision',
+      'verify-ufm-partition',
+      'end-rental',
+      'verify-ufm-released',
+    ]);
+    expect(p.steps.filter((s) => s.always).map((s) => s.step)).toEqual(['end-rental', 'verify-ufm-released']);
+    expect(p.select).toBeUndefined();
+  });
+
+  it('ufm-partition fails the run when its end-rental or the release check fails, end-rental first', () => {
+    const p = PlanJsonSchema.parse(planForScenario('ufm-partition'));
+    expect(p.steps.filter((s) => s.assert).map((s) => s.step)).toEqual(['end-rental', 'verify-ufm-released']);
+    expect(p.steps.find((s) => s.step === 'end-rental')).toMatchObject({ always: true, assert: true });
+    expect(p.steps.find((s) => s.step === 'verify-ufm-released')).toMatchObject({ always: true, assert: true });
+  });
+
+  it('keeps end-rental an unasserted cleanup in the other scenarios', () => {
+    expect(planForScenario('lifecycle-full')!.steps.find((s) => s.step === 'end-rental')).toEqual({
+      step: 'end-rental',
+      always: true,
+    });
   });
 
   describe('fullSuitePlan', () => {

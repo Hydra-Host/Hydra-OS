@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { CreateWebhookRequestSchema, UpdateWebhookRequestSchema, WebhookStatsSchema } from '../webhooks';
 
 function withEndpoint(endpoint: string) {

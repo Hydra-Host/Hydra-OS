@@ -121,11 +121,15 @@ export const NomadStopResultSchema = z.object({
 });
 export type NomadStopResult = z.infer<typeof NomadStopResultSchema>;
 
-/** Nomad Variable path grammar shared by the var routes: slash-separated, no leading/trailing/empty segments. */
+/** Nomad Variable path grammar shared by the var routes: slash-separated, no leading/trailing/empty or dot segments. */
 const NomadVariablePathSchema = z
   .string()
   .min(1)
-  .regex(/^[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*$/, 'path must be slash-separated segments of [A-Za-z0-9._~-]');
+  .regex(/^[A-Za-z0-9._~-]+(\/[A-Za-z0-9._~-]+)*$/, 'path must be slash-separated segments of [A-Za-z0-9._~-]')
+  // `.` and `..` would let a URL client normalize the request onto another Variable (e.g. acl/token/self)
+  .refine((path) => path.split('/').every((segment) => segment !== '.' && segment !== '..'), {
+    message: 'path segments must not be "." or ".."',
+  });
 
 /** Body for POST /plugins/nomad/var-upsert. */
 export const NomadVarUpsertRequestSchema = z
@@ -145,7 +149,11 @@ export const NomadVarUpsertRequestSchema = z
         'When true an existing variable is left as stored and reported unchanged, so a generated value is never rotated',
       ),
   })
-  .describe('Idempotent create-or-replace of one Nomad Variable; responses never echo values');
+  .describe(
+    'Idempotent create-or-replace of one Nomad Variable; responses never echo values. Replaces the stored Items ' +
+      'wholesale and without check-and-set, so it drops a key another writer added: use var-merge for any ' +
+      'variable with more than one writer',
+  );
 export type NomadVarUpsertRequest = z.infer<typeof NomadVarUpsertRequestSchema>;
 
 export const NomadVarUpsertResultSchema = z.object({
@@ -182,6 +190,75 @@ export const NomadVarExistsResultSchema = z.object({
   error: z.string().nullable().describe('Failure reason when status is error; never contains variable values'),
 });
 export type NomadVarExistsResult = z.infer<typeof NomadVarExistsResultSchema>;
+
+/** Body for POST /plugins/nomad/var-merge. */
+export const NomadVarMergeRequestSchema = z
+  .object({
+    path: NomadVariablePathSchema.describe('Nomad Variable path to merge into (e.g. "brokkr-bridge/env")'),
+    items: z
+      .record(z.string())
+      .refine((items) => Object.keys(items).length > 0, 'items must contain at least one key')
+      .describe('Keys to set; every other key already stored under the path is kept unchanged'),
+    namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
+    keepExisting: z
+      .boolean()
+      .optional()
+      .describe(
+        'When true a requested key that is already stored keeps its stored value and only absent keys are set, ' +
+          'so a generated value is never rotated; a stored value that differs from the requested one is reported in ' +
+          'driftedKeys',
+      ),
+  })
+  .describe('Check-and-set merge of keys into one Nomad Variable; responses never echo values');
+export type NomadVarMergeRequest = z.infer<typeof NomadVarMergeRequestSchema>;
+
+export const NomadVarMergeResultSchema = z.object({
+  status: z
+    .enum(['written', 'unchanged', 'error'])
+    .describe(
+      'written = merged Items stored; unchanged = the requested keys already held these values; error = see error',
+    ),
+  path: z.string().describe('Variable path the result refers to'),
+  error: z.string().nullable().describe('Failure reason when status is error; never contains variable values'),
+  changedKeys: z
+    .array(z.string())
+    .describe(
+      'Requested key names whose stored value differed (or was absent) before the write; names only, never values. Empty unless status is written',
+    ),
+  driftedKeys: z
+    .array(z.string())
+    .default([])
+    .describe(
+      'With keepExisting: requested key names that were already stored with a different value and were left as stored; names only, never values. Always empty without keepExisting',
+    ),
+});
+export type NomadVarMergeResult = z.infer<typeof NomadVarMergeResultSchema>;
+
+/** Body for POST /plugins/nomad/var-delete. */
+export const NomadVarDeleteRequestSchema = z
+  .object({
+    path: NomadVariablePathSchema.describe(
+      'Exact Nomad Variable path to delete (e.g. "nomad/jobs/brokkr-bridge-a1b2c/api/bridge-api"); one Variable, never a prefix',
+    ),
+    namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
+  })
+  .describe('Delete one Nomad Variable by its exact path; the response never echoes values');
+export type NomadVarDeleteRequest = z.infer<typeof NomadVarDeleteRequestSchema>;
+
+export const NomadVarDeleteResultSchema = z.object({
+  status: z
+    .enum(['deleted', 'absent', 'error'])
+    .describe('deleted = the Variable existed and is gone; absent = there was no such Variable; error = see error'),
+  path: z.string().describe('Variable path the result refers to'),
+  error: z.string().nullable().describe('Failure reason when status is error; never contains variable values'),
+});
+export type NomadVarDeleteResult = z.infer<typeof NomadVarDeleteResultSchema>;
+
+/** No new var-merge attempt starts past this deadline; callers must cap at a higher value. */
+export const VAR_MERGE_DEADLINE_MS = 15_000;
+
+/** A var-delete read or delete request is aborted past this deadline; callers must cap at a higher value. */
+export const VAR_DELETE_DEADLINE_MS = 8_000;
 
 /** Query for GET /plugins/nomad/allocs. */
 export const NomadAllocsQuerySchema = z.object({
@@ -251,6 +328,10 @@ export type NomadJobTaskGroup = z.infer<typeof NomadJobTaskGroupSchema>;
 export const NomadJobReadResultSchema = z.object({
   status: NomadStepStatusSchema.describe('Outcome of the Nomad job read'),
   error: z.string().nullable().optional().describe('Error message if the read failed'),
+  notFound: z
+    .boolean()
+    .optional()
+    .describe('True when Nomad answered 404 for the job (it is not registered); absent or false otherwise'),
   jobId: z.string().describe('Job ID that was read'),
   name: z.string().nullable().describe('Nomad job Name, null if unavailable'),
   jobStatus: z.string().nullable().describe('Nomad job Status (pending, running, dead), null if unavailable'),

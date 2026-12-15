@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
 import { DeviceRole, DeviceStatus, PduPowerStatus } from '@repo/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PduPresenter } from '../pdu.presenter';
 import { PduRecord } from '../pdu.record';
 
 describe('PduRecord', () => {
@@ -46,7 +47,14 @@ describe('PduRecord', () => {
     deletedAt: null as Date | null,
     createdAt: new Date(),
     updatedAt: new Date(),
-    pdu: { id: 'pdu-1', outletCount: 24, ratedAmperage: 30, voltageType: '208V', powerStatus: PduPowerStatus.On },
+    pdu: {
+      id: 'pdu-1',
+      outletCount: 24,
+      ratedAmperage: 30,
+      voltageType: '208V',
+      powerStatus: PduPowerStatus.On,
+      switchable: null as boolean | null,
+    },
     supplier: { id: orgId, name: 'Acme Supply' },
     zone: { id: 'zone-1', name: 'PHX1', uuidSuffix: 'abcde', region: null },
     deviceModel: null,
@@ -84,6 +92,15 @@ describe('PduRecord', () => {
       expect(record.data.id).toBe(deviceId);
       const call = mockDelegate.findFirst.mock.calls[0][0];
       expect(call.where).toMatchObject({ id: deviceId, supplierId: orgId, role: DeviceRole.PDU });
+    });
+
+    it.each([[true], [false], [null]])('reads switchable=%s through to the response unchanged', async (switchable) => {
+      mockDelegate.findFirst.mockResolvedValue({ ...fullPdu, pdu: { ...fullPdu.pdu, switchable } });
+
+      const record = await PduRecord.findByDeviceIdOrThrow(deviceId);
+
+      const body = PduPresenter.toResponse(record.data, { tags: [], cables: 0 });
+      expect(body.switchable).toBe(switchable);
     });
 
     it('throws NotFoundException when nothing matches the scope', async () => {
@@ -198,6 +215,28 @@ describe('PduRecord', () => {
       const call = mockDelegate.update.mock.calls[0][0];
       expect(call.data.nickname).not.toMatch(/[<>]/);
       expect(call.data.pdu).toEqual({ update: { outletCount: 48 } });
+    });
+
+    it.each([[true], [false], [null]])('round-trips switchable=%s from the PATCH body to the read', async (switchable) => {
+      mockDelegate.findFirst.mockResolvedValue({ ...fullPdu, pdu: { ...fullPdu.pdu, switchable: !switchable } });
+      mockDelegate.update.mockImplementation(({ data }: { data: { pdu: { update: object } } }) =>
+        Promise.resolve({ ...fullPdu, pdu: { ...fullPdu.pdu, ...data.pdu.update } }),
+      );
+
+      const { record } = await PduRecord.updateByDeviceId(deviceId, { switchable });
+
+      expect(mockDelegate.update.mock.calls[0][0].data.pdu).toEqual({ update: { switchable } });
+      const body = PduPresenter.toResponse(record.data, { tags: [], cables: 0 });
+      expect(body.switchable).toBe(switchable);
+    });
+
+    it('leaves switchable alone when the PATCH omits it', async () => {
+      mockDelegate.findFirst.mockResolvedValue(fullPdu);
+      mockDelegate.update.mockResolvedValue(fullPdu);
+
+      await PduRecord.updateByDeviceId(deviceId, { outletCount: 12 });
+
+      expect(mockDelegate.update.mock.calls[0][0].data.pdu.update).not.toHaveProperty('switchable');
     });
 
     it('stores null when sanitization strips the nickname to empty', async () => {

@@ -10,6 +10,8 @@ export type PluginHostContextBody = ClientInferResponseBody<typeof contract.getP
 export interface ViewerAudienceFacts {
   isOperatorAudience: boolean;
   isStaff: boolean;
+  /** The organization that the hub acts as for the viewer. A hub older than the field names none. */
+  organizationId?: string;
 }
 
 export const NO_AUDIENCE_FACTS: ViewerAudienceFacts = { isOperatorAudience: false, isStaff: false };
@@ -22,5 +24,7 @@ export function viewerAudienceFacts(body: PluginHostContextBody | undefined): Vi
     body.isOperatorAudience === undefined
       ? body.isInstanceOperator === true || isStaff
       : body.isOperatorAudience === true;
-  return { isStaff, isOperatorAudience };
+  const organizationId =
+    typeof body.organizationId === 'string' && body.organizationId !== '' ? body.organizationId : undefined;
+  return { isStaff, isOperatorAudience, organizationId };
 }

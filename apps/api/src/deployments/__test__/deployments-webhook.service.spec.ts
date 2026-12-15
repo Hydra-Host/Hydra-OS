@@ -5,6 +5,7 @@ import { CloudInitTemplatesService } from 'src/cloud-init-templates/cloud-init-t
 import { ContextService } from 'src/common/context/context.service';
 import { createLoggerProvidersForTest } from 'src/common/logger-test-utils';
 import { LifecycleService } from 'src/lifecycle/lifecycle.service';
+import { MaintenanceGateService } from 'src/lifecycle/maintenance-gate.service';
 import { mockDeploymentInterruptedWebhook, mockSupplyOrganization, mockUser } from 'src/prisma/fixtures';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { CloudInitProcessor, ProvisionValidatorService } from 'src/provision/processors';
@@ -75,6 +76,7 @@ describe('DeploymentsService - Webhook Methods', () => {
         { provide: LifecycleService, useValue: {} },
         { provide: SolLogService, useValue: {} },
         { provide: RescueModeService, useValue: {} },
+        { provide: MaintenanceGateService, useValue: {} },
         {
           provide: DeviceContextService,
           useValue: { resolveZoneContext: vi.fn().mockResolvedValue({ zoneId: 'zone-test' }) },

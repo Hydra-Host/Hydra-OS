@@ -2,7 +2,7 @@ import { PLUGIN_EVENT_BUS, provisionThreadKey } from '@hydrahost/plugin-sdk';
 import { Test } from '@nestjs/testing';
 import { BillingFrequency, JobType } from '@repo/database';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
-import { NotificationService } from 'src/notifications/notification.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProvisionOutcomeNotificationObserver } from '../observers/provision-outcome-notification.observer';
@@ -32,7 +32,7 @@ describe('ProvisionOutcomeNotificationObserver', () => {
       providers: [
         ProvisionOutcomeNotificationObserver,
         { provide: PLUGIN_EVENT_BUS, useValue: eventBus },
-        { provide: NotificationService, useValue: notifications },
+        { provide: NotificationPublisherService, useValue: notifications },
       ],
     }).compile();
     moduleRef.get(ProvisionOutcomeNotificationObserver).onModuleInit();
@@ -42,6 +42,7 @@ describe('ProvisionOutcomeNotificationObserver', () => {
     vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue({
       nickname: 'gpu-box',
       customerId: 'org-1',
+      endDate: null,
       deployer: { id: 'user-1' },
       server: { device: { name: 'host-1' } },
     } as Awaited<ReturnType<FindAggregate>>);
@@ -93,9 +94,55 @@ describe('ProvisionOutcomeNotificationObserver', () => {
       title: 'Provisioning failed',
       body: 'Provisioning of host-1 failed: zone controller timed out',
       href: '/deployments/dep-1',
+      details: [
+        { label: 'Server', value: 'host-1' },
+        { label: 'Deployment', value: 'dep-1' },
+        { label: 'Reason', value: 'zone controller timed out' },
+      ],
+      alertSeverity: 'error',
       threadKey: provisionThreadKey('dep-1'),
       channels: { inApp: true, email: true },
     });
+  });
+
+  it('omits the deployment link when the rental already ended', async () => {
+    vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue({
+      nickname: 'gpu-box',
+      customerId: 'org-1',
+      endDate: new Date('2026-09-01T00:00:00Z'),
+      deployer: { id: 'user-1' },
+      server: { device: { name: 'host-1' } },
+    } as Awaited<ReturnType<FindAggregate>>);
+
+    await handlers.get('provision.failed')!({
+      jobId: 'job-ended',
+      jobType: JobType.Provision,
+      deviceId: 'device-1',
+      deploymentId: 'dep-1',
+      organizationId: 'org-1',
+      reason: 'bridge_failed',
+      error: 'zone controller timed out',
+    });
+
+    expect(notifications.publish).toHaveBeenCalledTimes(1);
+    expect(notifications.publish.mock.calls[0]?.[0]).not.toHaveProperty('href');
+  });
+
+  it('omits the deployment link when dispatch never started the rental', async () => {
+    mockDeployerAggregate();
+
+    await handlers.get('provision.failed')!({
+      jobId: 'job-dispatch',
+      jobType: JobType.Provision,
+      deviceId: 'device-1',
+      deploymentId: 'dep-1',
+      organizationId: 'org-1',
+      reason: 'dispatch_failed',
+      error: 'queue rejected the job',
+    });
+
+    expect(notifications.publish).toHaveBeenCalledTimes(1);
+    expect(notifications.publish.mock.calls[0]?.[0]).not.toHaveProperty('href');
   });
 
   it('skips provision.failed publish when the plugin already notified the customer', async () => {

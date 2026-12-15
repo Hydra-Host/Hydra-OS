@@ -51,15 +51,22 @@ export class LayersService {
     return hosts;
   }
 
-  private assertAllowedManifestUrl(raw: string, allowed: Set<string>): URL {
-    let u: URL;
+  private parseManifestUrl(raw: string): URL {
     try {
-      u = new URL(raw);
+      return new URL(raw);
     } catch {
       throw new BadRequestException(`invalid manifest URL: ${raw}`);
     }
+  }
+
+  private isAllowedHost(u: URL, allowed: Set<string>): boolean {
+    return allowed.has(u.host.toLowerCase()) || allowed.has(u.hostname.toLowerCase());
+  }
+
+  private assertAllowedManifestUrl(raw: string, allowed: Set<string>): URL {
+    const u = this.parseManifestUrl(raw);
     if (u.protocol !== 'https:') throw new BadRequestException(`manifest URLs must be https (got ${u.protocol}//)`);
-    if (!allowed.has(u.host.toLowerCase()) && !allowed.has(u.hostname.toLowerCase()))
+    if (!this.isAllowedHost(u, allowed))
       throw new BadRequestException(
         `manifest host '${u.host}' is not allowed (allowed: ${[...allowed].join(', ') || 'none configured'}) — set LAB_LAYERS_ALLOWED_HOSTS to extend`,
       );
@@ -109,12 +116,22 @@ export class LayersService {
     let resolvedUrl = target;
     let raw = await this.fetchJson(target, allowed);
     if (this.isReleaseIndex(raw)) {
-      // the index body is remote data — re-check so an allowlisted index can't bounce the fetcher anywhere
-      this.assertAllowedManifestUrl(raw.url, allowed);
-      resolvedUrl = raw.url;
+      resolvedUrl = this.manifestUrlFromIndex(target, raw.url, allowed);
       raw = await this.fetchJson(resolvedUrl, allowed);
     }
     return { resolvedUrl, raw };
+  }
+
+  // the index can name its manifest on a host of another domain that also serves the versioned path,
+  // so an unlisted host moves onto the index's own host. the body is remote data, so re-check the result.
+  private manifestUrlFromIndex(indexUrl: string, pointer: string, allowed: Set<string>): string {
+    const u = this.parseManifestUrl(pointer);
+    if (!this.isAllowedHost(u, allowed)) {
+      const index = new URL(indexUrl);
+      u.protocol = index.protocol;
+      u.host = index.host;
+    }
+    return this.assertAllowedManifestUrl(u.toString(), allowed).toString();
   }
 
   async fetchManifest(url?: string): Promise<{ resolvedUrl: string; doc: LayersManifest }> {

@@ -14,7 +14,10 @@ const SHARED_FIXTURES = [
       leaseTtlSeconds: 3600,
       reservations: [{ mac: 'aa:bb:cc:dd:ee:ff', ip: '10.0.1.50' }],
       proxyAllowedMacs: [],
-      dhcpOptions: [{ code: 43, value: '0a:0b:0c' }],
+      dhcpOptions: [
+        { code: 43, value: '0a:0b:0c', force: true },
+        { code: 150, value: '10.0.1.1' },
+      ],
       nextServer: '10.0.1.1',
       ipxeBuildTarget: 'IPXE' as const,
       relay: { relayAgentIp: '10.0.1.254' },

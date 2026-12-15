@@ -12,6 +12,7 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { ReconcileResult } from '../../schemas';
 import { ZoneAclLedgerRepository } from '../zone-acl-ledger.repository';
 import { ZoneAclProvisionerService } from '../zone-acl-provisioner.service';
 import { ReconcileStoppedError, ZoneAclReconciler } from '../zone-acl-reconciler.service';
@@ -34,8 +35,8 @@ function deferred<T = void>() {
   return { promise, resolve };
 }
 
-function makeResult(overrides: Record<string, unknown> = {}) {
-  return { createdZoneIds: [], adoptedZoneIds: [], deactivatedZoneIds: [], errors: [], ...overrides };
+function makeResult(overrides: Partial<ReconcileResult> = {}): ReconcileResult {
+  return { createdZoneIds: [], adoptedZoneIds: [], deactivatedZoneIds: [], mode: 'apply', errors: [], ...overrides };
 }
 
 function makeRedis(): PluginRedisClient & { store: Map<string, string> } {
@@ -411,7 +412,8 @@ describe('ZoneAclRunService.scheduledReconcile', () => {
 
     await service.scheduledReconcile();
 
-    const call = reconcile.mock.calls[0][0] as { actor?: unknown };
+    const call = reconcile.mock.calls[0]?.[0];
+    if (!call) throw new Error('expected reconcile to receive its options');
     expect(call.actor).toBeUndefined();
   });
 

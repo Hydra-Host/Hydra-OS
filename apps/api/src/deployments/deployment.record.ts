@@ -1,8 +1,26 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
-import { DeploymentLifecycleActionType, DeploymentType, Prisma, RequestSource } from '@repo/database';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  ActiveRecordRegistry,
+  conflictOnNicknameViolation,
+  createActiveRecord,
+  DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE,
+  type SaveOptions,
+} from '@repo/active-record';
+import {
+  DeploymentLifecycleActionType,
+  DeploymentType,
+  isDeploymentNicknameTaken,
+  Prisma,
+  RequestSource,
+} from '@repo/database';
+import { attachDevicePrimaryIps } from '@repo/device-domain';
 import { z } from 'zod';
-import { DeploymentAggregate, deploymentAggregateInclude } from './types/deployments.types';
+import {
+  DeploymentAggregate,
+  deploymentAggregateInclude,
+  type DeploymentListAggregate,
+  deploymentListAggregateInclude,
+} from './types/deployments.types';
 
 const DeploymentPersistenceSchema = z.object({
   id: z.string(),
@@ -25,11 +43,13 @@ const DeploymentPersistenceSchema = z.object({
   deploymentProjectId: z.string().nullable(),
 });
 
-// Shared with the admin app, which has no context provider — admin code MUST use the *Unscoped helpers with an explicit customerId.
-export class DeploymentRecord extends createActiveRecord(DeploymentPersistenceSchema, 'deployment', {
+const DeploymentActiveRecord = createActiveRecord(DeploymentPersistenceSchema, 'deployment', {
   tenantField: 'customerId',
   actions: { read: 'deployment:read' },
-}) {
+});
+
+// Shared with a caller that has no context provider — that caller MUST use the *Unscoped helpers with an explicit customerId.
+export class DeploymentRecord extends DeploymentActiveRecord {
   _scopeWhere(): Record<string, unknown> {
     const where = super._scopeWhere();
     const loadedEndDate = 'endDate' in this._changes ? this._changes.endDate!.from : this._data.endDate;
@@ -42,6 +62,16 @@ export class DeploymentRecord extends createActiveRecord(DeploymentPersistenceSc
   static findActiveById(id: string): Promise<DeploymentRecord | null> {
     this.requireAction('read');
     return this.findOne({ where: { id, endDate: null } });
+  }
+
+  static async assertNicknameAvailable(
+    customerId: string,
+    nickname: string,
+    exceptDeploymentId?: string,
+  ): Promise<void> {
+    if (await isDeploymentNicknameTaken(ActiveRecordRegistry.client, { customerId, nickname, exceptDeploymentId })) {
+      throw new ConflictException(DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE);
+    }
   }
 
   static async findActiveByDeviceId(deviceId: string): Promise<DeploymentRecord | null> {
@@ -61,10 +91,15 @@ export class DeploymentRecord extends createActiveRecord(DeploymentPersistenceSc
   static async findActiveAggregatesForCaller(): Promise<DeploymentAggregate[]> {
     this.requireAction('read');
     const delegate = this._delegate();
-    return delegate.findMany({
+    const rows = (await delegate.findMany({
       where: { endDate: null, type: { not: DeploymentType.STACK } },
-      include: deploymentAggregateInclude(),
-    }) as Promise<DeploymentAggregate[]>;
+      include: deploymentListAggregateInclude(),
+    })) as DeploymentListAggregate[];
+    await attachDevicePrimaryIps(
+      ActiveRecordRegistry.client,
+      rows.map((row) => row.server.device),
+    );
+    return rows as unknown as DeploymentAggregate[];
   }
 
   static async findAggregateByDeviceId(deviceId: string): Promise<DeploymentAggregate | null> {
@@ -104,29 +139,31 @@ export class DeploymentRecord extends createActiveRecord(DeploymentPersistenceSc
     interruptibleNoticePeriod?: number | null;
   }): Promise<DeploymentAggregate> {
     const delegate = this._unscopedDelegate();
-    return delegate.create({
-      data: {
-        nickname: data.nickname,
-        customIpxeScript: data.customIpxeScript,
-        startDate: new Date(),
-        type: data.type,
-        diskEncryptionEnabled: data.diskEncryptionEnabled ?? false,
-        isInterruptible: data.isInterruptible ?? false,
-        interruptibleNoticePeriod: data.interruptibleNoticePeriod ?? null,
-        deploymentKeys: {
-          createMany: {
-            data: data.sshKeyIds.map((id) => ({ sshKeyId: id })),
+    const create = () =>
+      delegate.create({
+        data: {
+          nickname: data.nickname.trim(),
+          customIpxeScript: data.customIpxeScript,
+          startDate: new Date(),
+          type: data.type,
+          diskEncryptionEnabled: data.diskEncryptionEnabled ?? false,
+          isInterruptible: data.isInterruptible ?? false,
+          interruptibleNoticePeriod: data.interruptibleNoticePeriod ?? null,
+          deploymentKeys: {
+            createMany: {
+              data: data.sshKeyIds.map((id) => ({ sshKeyId: id })),
+            },
           },
+          baseLayer: { connect: { id: data.baseLayerId } },
+          deployer: { connect: { id: data.deployerId } },
+          customer: { connect: { id: data.customerId } },
+          server: { connect: { deviceId: data.deviceId } },
+          ...(data.reservationId ? { reservation: { connect: { id: data.reservationId } } } : {}),
+          deploymentProject: { connect: { id: data.projectId } },
         },
-        baseLayer: { connect: { id: data.baseLayerId } },
-        deployer: { connect: { id: data.deployerId } },
-        customer: { connect: { id: data.customerId } },
-        server: { connect: { deviceId: data.deviceId } },
-        ...(data.reservationId ? { reservation: { connect: { id: data.reservationId } } } : {}),
-        deploymentProject: { connect: { id: data.projectId } },
-      },
-      include: deploymentAggregateInclude(),
-    }) as Promise<DeploymentAggregate>;
+        include: deploymentAggregateInclude(),
+      }) as Promise<DeploymentAggregate>;
+    return conflictOnNicknameViolation(create);
   }
 
   static async createLifecycleAction(data: {
@@ -178,8 +215,14 @@ export class DeploymentRecord extends createActiveRecord(DeploymentPersistenceSc
     return this.set({ isLocked: !this.data.isLocked });
   }
 
+  /** Stores the trimmed name, the same value the nickname guard and the active-nickname index compare. */
   rename(nickname: string): this {
-    return this.set({ nickname });
+    return this.set({ nickname: nickname.trim() });
+  }
+
+  /** Every write of a nickname answers 409 when the per-organization active-nickname index rejects it. */
+  override async save(opts?: SaveOptions): Promise<this> {
+    return conflictOnNicknameViolation(() => super.save(opts));
   }
 
   endDeployment(): this {

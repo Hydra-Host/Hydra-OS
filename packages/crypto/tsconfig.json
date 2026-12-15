@@ -1,11 +1,10 @@
 {
   "extends": "@repo/typescript-config/base.json",
   "compilerOptions": {
-    "outDir": "./dist",
-    "rootDir": "./src",
     "declaration": false,
-    "declarationMap": false
+    "declarationMap": false,
+    "noEmit": true
   },
-  "include": ["src"],
-  "exclude": ["node_modules", "dist", "src/**/*.test.ts", "src/test-only.ts", "test-vectors"]
+  "include": ["src", "*.config.ts", "test-vectors/**/*"],
+  "exclude": ["node_modules", "dist"]
 }

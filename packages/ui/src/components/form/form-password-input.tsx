@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Eye, EyeOff } from 'lucide-react';
+import { CheckCircle2, Circle } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Controller, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { z } from 'zod';
@@ -6,6 +6,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '../field';
 import { Input } from '../input';
 import { Tooltip, TooltipArrow, TooltipContent, TooltipProvider, TooltipTrigger } from '../tooltip';
 import { cn } from '../utils';
+import { PasswordRevealToggle } from './password-reveal-toggle';
 
 type PasswordCriteria = {
   typesCount: number;
@@ -174,6 +175,7 @@ function FormPasswordInput<T extends FieldValues>({
                 {...inputProps}
                 id={id}
                 type={showPassword ? 'text' : 'password'}
+                className="pr-10"
                 aria-invalid={fieldState.invalid}
                 onFocus={(e) => {
                   setFocused(true);
@@ -185,15 +187,7 @@ function FormPasswordInput<T extends FieldValues>({
                   inputProps.onBlur?.(e);
                 }}
               />
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => setShowPassword((prev) => !prev)}
-                className="text-text-muted hover:text-text-primary absolute top-1/2 right-3 -translate-y-1/2"
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-              >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
+              <PasswordRevealToggle revealed={showPassword} onToggle={() => setShowPassword((prev) => !prev)} />
             </div>
             {description && <FieldDescription>{description}</FieldDescription>}
             {fieldState.invalid && <FieldError errors={[fieldState.error]} />}

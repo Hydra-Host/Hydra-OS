@@ -12,7 +12,7 @@ from local.config import Settings, get_settings
 from local.logger import log
 from local.masking import mask_dsn
 
-_SUBMODEL_ORDER = ("state", "paths", "bridge", "sim", "stores", "runtime")
+_SUBMODEL_ORDER = ("state", "paths", "bridge", "hub", "sim", "stores", "runtime", "ufm_sim")
 
 _SECRET_FIELDS = frozenset({"hub_database_url", "bridge_redis_url"})
 

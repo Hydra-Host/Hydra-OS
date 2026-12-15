@@ -18,8 +18,17 @@ import { DeviceSecretAtomSchema } from 'src/device-secret/device-secret-atom.sch
 import { DeviceSecretService, SecretStorageUnavailableError } from 'src/device-secret/device-secret.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
-import { hashDeviceToken } from '../device-token.crypto';
+import { displayIdFromHash, hashDeviceToken } from '../device-token.crypto';
 import { DeviceTokensService } from '../device-tokens.service';
+
+const { counterAdd } = vi.hoisted(() => ({ counterAdd: vi.fn() }));
+vi.mock('@repo/telemetry', () => ({
+  getTelemetryMeter: () => ({
+    createCounter: (name: string) => ({
+      add: (value: number, attributes?: Record<string, unknown>) => counterAdd(name, value, attributes),
+    }),
+  }),
+}));
 
 const PEPPER = 'test-pepper';
 const PLAINTEXT = 'test-os-token-example';
@@ -84,8 +93,11 @@ describe('DeviceTokensService', () => {
   let txAuditCreate: Mock;
   let configGet: Mock;
   let sealEphemeral: Mock;
+  let loggerWarn: Mock;
 
   beforeEach(async () => {
+    counterAdd.mockReset();
+    loggerWarn = vi.fn();
     findUnique = vi.fn();
     findFirst = vi.fn();
     deviceFindUnique = vi.fn();
@@ -169,7 +181,7 @@ describe('DeviceTokensService', () => {
         { provide: ConfigAtomWriter, useValue: { delKey, writeAtomJson } },
         {
           provide: 'LoggerServiceDeviceTokensService',
-          useValue: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+          useValue: { log: vi.fn(), warn: loggerWarn, error: vi.fn(), debug: vi.fn() },
         },
         { provide: DeviceSecretService, useValue: { sealEphemeral } },
       ],
@@ -207,6 +219,81 @@ describe('DeviceTokensService', () => {
     expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { tokenHash: TOKEN_HASH } }));
   });
 
+  describe('unknown token signal', () => {
+    const route = 'GET /api/v1/bmc/phone-home';
+
+    it('warns once with the peppered display id, ip and route, counts it, and writes no audit row', async () => {
+      findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.verifyPlaintextToken({
+          plaintext: 'not-a-real-token',
+          allowedContexts: [DeviceTokenContext.DEPLOYMENT_OS],
+          ip: '198.51.100.9',
+          route,
+        }),
+      ).rejects.toThrow(new UnauthorizedException('Unknown device token'));
+
+      const fullHash = hashDeviceToken('not-a-real-token', PEPPER);
+      expect(loggerWarn).toHaveBeenCalledTimes(1);
+      expect(loggerWarn).toHaveBeenCalledWith(
+        `device_token.unknown token=${displayIdFromHash(fullHash)} ip=198.51.100.9 route=${route}`,
+      );
+      for (const line of loggerWarn.mock.calls.flat().map(String)) {
+        expect(line).not.toContain('not-a-real-token');
+        expect(line).not.toContain(fullHash);
+      }
+      expect(auditCreate).not.toHaveBeenCalled();
+      expect(txAuditCreate).not.toHaveBeenCalled();
+      expect(counterAdd).toHaveBeenCalledTimes(1);
+      expect(counterAdd).toHaveBeenCalledWith('brokkr.device_token.unknown', 1, { route });
+    });
+
+    it('logs placeholders without ip and route', async () => {
+      findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.verifyPlaintextToken({ plaintext: PLAINTEXT, allowedContexts: [DeviceTokenContext.DEPLOYMENT_OS] }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(loggerWarn).toHaveBeenCalledWith(
+        `device_token.unknown token=${displayIdFromHash(TOKEN_HASH)} ip=- route=-`,
+      );
+      expect(counterAdd).toHaveBeenCalledWith('brokkr.device_token.unknown', 1, { route: 'unknown' });
+    });
+
+    it('does not fire for a valid token', async () => {
+      findUnique.mockResolvedValue(activeToken);
+
+      await service.verifyPlaintextToken({
+        plaintext: PLAINTEXT,
+        allowedContexts: [DeviceTokenContext.DEPLOYMENT_OS],
+        route,
+      });
+
+      expect(counterAdd).not.toHaveBeenCalledWith('brokkr.device_token.unknown', expect.anything(), expect.anything());
+      expect(loggerWarn).not.toHaveBeenCalledWith(expect.stringContaining('device_token.unknown'));
+    });
+
+    it('does not fire for an expired token, which is audited instead', async () => {
+      findUnique.mockResolvedValue({ ...activeToken, expiresAt: new Date(Date.now() - 60_000) });
+
+      await expect(
+        service.verifyPlaintextToken({
+          plaintext: PLAINTEXT,
+          allowedContexts: [DeviceTokenContext.DEPLOYMENT_OS],
+          route,
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(auditCreate).toHaveBeenCalledWith({
+        data: expect.objectContaining({ event: DeviceTokenAuditEventType.USED_AFTER_EXPIRY }),
+      });
+      expect(loggerWarn).not.toHaveBeenCalledWith(expect.stringContaining('device_token.unknown'));
+      expect(counterAdd).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects context mismatches after database lookup', async () => {
     findUnique.mockResolvedValue(activeToken);
     await expect(
@@ -235,6 +322,25 @@ describe('DeviceTokensService', () => {
         userAgent: 'vitest',
       }),
     });
+  });
+
+  // The phone-home guard sets skipFailureAudit once a client IP is over its failed-auth budget, so a NAT'd zone full
+  // of stale tokens (or a box replaying one) can't turn every retry into an audit row.
+  it.each([
+    ['a revoked', { status: DeviceTokenStatus.REVOKED }],
+    ['an expired', { expiresAt: new Date(Date.now() - 60_000) }],
+  ])('still rejects %s token but writes no audit row when skipFailureAudit is set', async (_label, overrides) => {
+    findUnique.mockResolvedValue({ ...activeToken, ...overrides });
+
+    await expect(
+      service.verifyPlaintextToken({
+        plaintext: PLAINTEXT,
+        allowedContexts: [DeviceTokenContext.DEPLOYMENT_OS],
+        skipFailureAudit: true,
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(auditCreate).not.toHaveBeenCalled();
   });
 
   describe('first use of a PENDING token', () => {

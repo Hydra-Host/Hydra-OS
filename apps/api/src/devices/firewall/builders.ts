@@ -42,7 +42,7 @@ function serializeUfwRule(rule: FirewallRule): string {
     }
 
     case 'route':
-      return `ufw route ${rule.action} in on ${rule.inIface} out on ${rule.outIface}${commentSuffix(rule.comment)}`;
+      return `ufw route ${rule.action} in on ${rule.inIface}${rule.outIface ? ` out on ${rule.outIface}` : ''}${commentSuffix(rule.comment)}`;
 
     case 'default':
       return `ufw default ${rule.policy} ${rule.direction}`;
@@ -234,7 +234,12 @@ function serializeIptablesRule(rule: FirewallRule): string {
     }
 
     case 'route':
-      return appendBothFamilies('FORWARD', [`-i ${rule.inIface}`, `-o ${rule.outIface}`], rule.action, rule.comment);
+      return appendBothFamilies(
+        'FORWARD',
+        [`-i ${rule.inIface}`, rule.outIface ? `-o ${rule.outIface}` : undefined],
+        rule.action,
+        rule.comment,
+      );
 
     case 'default': {
       const chain = DEFAULT_CHAIN[rule.direction];

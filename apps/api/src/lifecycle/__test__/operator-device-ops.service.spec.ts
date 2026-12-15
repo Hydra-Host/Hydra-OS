@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LayerRecord } from '@repo/layers';
 import { createLoggerMock, createLoggerProvidersForTest } from 'src/common/logger-test-utils';
@@ -24,6 +24,7 @@ import { ZctrlInventoryCollectionService } from 'src/zctrl/lifecycle/inventory-c
 import { ZctrlPowerControlService } from 'src/zctrl/lifecycle/power-control.service';
 import { ServerTokenService } from 'src/zctrl/server-token/server-token.service';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { MaintenanceGateService } from '../maintenance-gate.service';
 import { OperatorDeviceOpsService } from '../operator-device-ops.service';
 
 function createMockRecord() {
@@ -47,6 +48,10 @@ describe('OperatorDeviceOpsService', () => {
   let mockRunGpuValidation: Mock;
   let mockLoggerWarn: Mock;
   let rescueModeService: RescueModeService;
+  const maintenanceGate = {
+    assertDeviceNotUnderMaintenance: vi.fn<(deviceId: string) => Promise<void>>(),
+    activeWindowMessage: vi.fn<(deviceId: string) => Promise<string | null>>(),
+  };
 
   const deviceId = mockDevice.id;
 
@@ -97,6 +102,7 @@ describe('OperatorDeviceOpsService', () => {
       providers: [
         OperatorDeviceOpsService,
         RescueModeService,
+        { provide: MaintenanceGateService, useValue: maintenanceGate },
         {
           provide: ZctrlInventoryCollectionService,
           useValue: { startInventoryCollection: mockStartInventoryCollection },
@@ -336,6 +342,47 @@ describe('OperatorDeviceOpsService', () => {
 
       await expect(service.deactivateRescueMode(deviceId)).resolves.toBeUndefined();
       expect(mockLoggerWarn).toHaveBeenCalled();
+      expect(mockRebootDevice).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe.each([
+    ['device window', 'Swapping DIMMs'],
+    ['zone window', 'Zone power work'],
+  ])('rescue under a %s', (_kind, message) => {
+    beforeEach(() => {
+      maintenanceGate.assertDeviceNotUnderMaintenance.mockReset();
+      maintenanceGate.activeWindowMessage.mockReset();
+      maintenanceGate.assertDeviceNotUnderMaintenance.mockRejectedValue(new ConflictException(message));
+      maintenanceGate.activeWindowMessage.mockResolvedValue(message);
+    });
+
+    it('activate reaches the rescue service and resolves', async () => {
+      vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate());
+      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
+      vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as never);
+      const activate = vi.spyOn(rescueModeService, 'activate');
+
+      await expect(service.activateRescueMode(deviceId)).resolves.toBeUndefined();
+
+      expect(activate).toHaveBeenCalledOnce();
+      expect(maintenanceGate.assertDeviceNotUnderMaintenance).not.toHaveBeenCalled();
+      expect(maintenanceGate.activeWindowMessage).not.toHaveBeenCalled();
+      expect(mockRebootDevice).toHaveBeenCalledOnce();
+    });
+
+    it('deactivate reaches the rescue service and resolves', async () => {
+      vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
+        buildAggregate({ rescueLayer: mockRescueLiveOs }),
+      );
+      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
+      const deactivate = vi.spyOn(rescueModeService, 'deactivate');
+
+      await expect(service.deactivateRescueMode(deviceId)).resolves.toBeUndefined();
+
+      expect(deactivate).toHaveBeenCalledOnce();
+      expect(maintenanceGate.assertDeviceNotUnderMaintenance).not.toHaveBeenCalled();
+      expect(maintenanceGate.activeWindowMessage).not.toHaveBeenCalled();
       expect(mockRebootDevice).toHaveBeenCalledOnce();
     });
   });

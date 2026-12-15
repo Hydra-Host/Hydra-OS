@@ -1,6 +1,8 @@
 import type { AsnSummary, CircuitSummary, DeviceRoleSummary, IpAddressSummary } from '@repo/api-client';
 import { deviceKindForRole } from '@repo/domain-ui/components/tag-counts';
+import { ChipAnchor } from '@repo/ui/components/link-chip';
 import { asdot, asnLabel } from '@repo/utils';
+import { ExternalLink } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { EmptyCell } from '~/components/empty-cell';
 import { EntityChip, EntityFact, type EntityKind } from '~/components/entity-chip';
@@ -43,8 +45,26 @@ export function EndOwnerChip({
   return <DeviceChip summary={end?.device ?? null} empty={empty} />;
 }
 
-export function AddressChip({ summary, empty = <EmptyCell /> }: ChipProps<IpAddressSummary>) {
-  return summary ? <EntityChip kind="ipAddress" id={summary.id} label={summary.address} /> : empty;
+/** Links to the IP address page, or to `webUiUrl` in a new tab when the device serves a web UI there. */
+export function AddressChip({
+  summary,
+  empty = <EmptyCell />,
+  webUiUrl,
+}: ChipProps<IpAddressSummary> & { webUiUrl?: string | null }) {
+  if (!summary) return empty;
+  if (webUiUrl) {
+    return (
+      <ChipAnchor
+        icon={ExternalLink}
+        label={summary.address}
+        href={webUiUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
+      />
+    );
+  }
+  return <EntityChip kind="ipAddress" id={summary.id} label={summary.address} />;
 }
 
 /** Asplain (`AS4200001006`) with the asdot form (`64086.60910`) as the trailing detail for 4-byte numbers. */

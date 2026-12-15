@@ -16,7 +16,11 @@ interface Tab {
   name: string;
   href: string;
   value?: string;
+  emphasized?: boolean;
 }
+
+// accent outline and text; the selected state still fills the tab, so the active tab reads as usual
+const EMPHASIZED_TAB = 'text-accent ring-accent rounded-sm font-bold ring-1';
 
 interface ResponsiveNavTabsProps {
   tabs: Tab[];
@@ -76,7 +80,9 @@ export function ResponsiveNavTabs({ tabs, activeValue, tabsListClassName }: Resp
                     <DropdownMenuGroup className="max-h-72 overflow-y-auto overscroll-contain">
                       {overflow.map((tab) => (
                         <DropdownMenuItem key={tab.href} asChild>
-                          <Link to={tab.href}>{tab.name}</Link>
+                          <Link to={tab.href} className={cn(tab.emphasized && 'font-bold')}>
+                            {tab.name}
+                          </Link>
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuGroup>
@@ -86,7 +92,12 @@ export function ResponsiveNavTabs({ tabs, activeValue, tabsListClassName }: Resp
             }
           >
             {visible.map((tab) => (
-              <TabsTrigger key={tab.href} value={tab.value ?? tab.href} asChild>
+              <TabsTrigger
+                key={tab.href}
+                value={tab.value ?? tab.href}
+                className={cn(tab.emphasized && EMPHASIZED_TAB)}
+                asChild
+              >
                 <Link to={tab.href}>{tab.name}</Link>
               </TabsTrigger>
             ))}

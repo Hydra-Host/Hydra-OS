@@ -45,7 +45,8 @@ export const runBeforeHook = async ({ prismaClient, verificationOptional }: Auth
     }
     assertSignUpNamesPresent(ctx.body);
   }
-  if (ctx.path === '/sign-in/email') {
+  // the email OTP routes mint a session or a password from the same body email, so the same rule holds them
+  if (ctx.path === '/sign-in/email' || ctx.path === '/sign-in/email-otp' || ctx.path === '/email-otp/reset-password') {
     await rejectSsoRequiredPasswordAuth(prismaClient, ctx.body, isMainAppOwnerCapableRole);
   }
   if (ctx.path === '/reset-password') {

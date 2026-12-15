@@ -28,6 +28,17 @@ describe('ConnectedEndpointSchema', () => {
     ).toBe(false);
   });
 
+  it("parses a far PDU's switchable flag and primary IPv4, null meaning unknown or unset", () => {
+    const ip = { id: '55555555-5555-5555-5555-555555555555', address: '10.4.0.17/16' };
+    const end = (pdu: object) => ({ cable: CABLE, port: PORT, device: DEVICE, circuit: null, pdu });
+
+    expect(ConnectedEndpointSchema.safeParse(end({ switchable: true, primaryIp4: ip })).success).toBe(true);
+    expect(ConnectedEndpointSchema.safeParse(end({ switchable: null, primaryIp4: null })).success).toBe(true);
+    expect(ConnectedEndpointSchema.safeParse(end({ switchable: true, primaryIp4: ip, model: 'x' })).success).toBe(
+      false,
+    );
+  });
+
   it('parses a far end that lands on a circuit side', () => {
     expect(
       ConnectedEndpointSchema.safeParse({ cable: CABLE, port: PORT, device: null, circuit: CIRCUIT }).success,

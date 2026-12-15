@@ -5,7 +5,7 @@ import type { CancelWorkEncoder } from './dispatcher.service';
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
 
-// Canonical CancelWork encoder shared by every Dispatcher host (apps/zctrl, admin-api):
+// Canonical CancelWork encoder shared by every Dispatcher host, including apps/zctrl:
 // field 1 = work_id, field 2 = reason, both length-delimited strings per work.proto.
 export function buildCancelWorkEncoder(): CancelWorkEncoder {
   return {

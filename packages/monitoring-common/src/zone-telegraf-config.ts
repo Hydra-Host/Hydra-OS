@@ -36,6 +36,23 @@ export const TELEGRAF_DEFAULT_PROBE_TIMEOUT_SECONDS = 8;
 export const TELEGRAF_DEFAULT_REDFISH_HOST_CONCURRENCY = 3;
 export const TELEGRAF_DEFAULT_IPMI_HOST_CONCURRENCY = 1;
 
+export const TELEGRAF_REMOTE_WRITE_MODES = ['thanos', 'thanos+clickhouse', 'clickhouse'] as const;
+export type TelegrafRemoteWrite = (typeof TELEGRAF_REMOTE_WRITE_MODES)[number];
+export const TELEGRAF_DEFAULT_REMOTE_WRITE: TelegrafRemoteWrite = 'thanos';
+export const TELEGRAF_DEFAULT_AGENT_INTERVAL_SECONDS = 30;
+export const TELEGRAF_DEFAULT_FLUSH_INTERVAL_SECONDS = 30;
+export const TELEGRAF_DEFAULT_METRIC_BATCH_SIZE = 1000;
+export const TELEGRAF_DEFAULT_METRIC_BUFFER_LIMIT = 100000;
+export const TELEGRAF_AGENT_SETTING_BOUNDS = {
+  agentIntervalSeconds: { min: 1, max: 3600 },
+  flushIntervalSeconds: { min: 1, max: 3600 },
+  metricBatchSize: { min: 1, max: 100_000 },
+  metricBufferLimit: { min: 100, max: 10_000_000 },
+} as const;
+
+export const telegrafExtValueSchema = z.union([z.string(), z.number(), z.boolean()]);
+export type TelegrafExtValue = z.infer<typeof telegrafExtValueSchema>;
+
 // protocols a zone can switch off; snmp covers pdus and switches, redfish covers bmcs and cdus
 export const TELEGRAF_COLLECTION_SOURCES = ['icmp', 'ipmi', 'redfish', 'snmp'] as const;
 export type TelegrafCollectionSource = (typeof TELEGRAF_COLLECTION_SOURCES)[number];
@@ -76,6 +93,12 @@ export const zoneTelegrafConfigSchema = z.object({
   probeTimeoutSeconds: optionalPositiveInt.optional(),
   // strings, not the enum, so a source added by a newer hub does not fail the whole atom
   disabledSources: z.array(z.string()).optional(),
+  remoteWrite: z.string().nullable().optional(),
+  agentIntervalSeconds: optionalPositiveInt.optional(),
+  flushIntervalSeconds: optionalPositiveInt.optional(),
+  metricBatchSize: optionalPositiveInt.optional(),
+  metricBufferLimit: optionalPositiveInt.optional(),
+  ext: z.record(z.string(), telegrafExtValueSchema).nullable().optional(),
   addendum: z.string().nullable(),
   pausedDeviceIds: z.array(z.string().min(1)),
 });

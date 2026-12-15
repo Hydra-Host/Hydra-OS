@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import { sleep } from '@repo/utils';
 import { z } from 'zod';
 
 import { deviceLookup, devicePointers, deviceRecord, normalizeMacForLookup } from '../common/redis/redis-keys';
@@ -67,10 +68,6 @@ export function lookupKey(kind: IdentifierKind, value: string): string {
   return deviceLookup(kind, normalized);
 }
 
-function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 @Injectable()
 export class DeviceRecordService {
   constructor(
@@ -121,7 +118,7 @@ export class DeviceRecordService {
     this.logger.debug(`Awaiting hub-side identifier resolution (kinds=[${Object.keys(usable).join(', ')}])`, jobId);
 
     while (nowMs() < deadline) {
-      await sleepMs(pollIntervalS * 1000);
+      await sleep(pollIntervalS * 1000);
       deviceId = await this.resolveViaPointers(usable, jobId);
       if (deviceId !== null) {
         this.logger.info(`Resolved device ${deviceId} via hub render-on-miss`, jobId);

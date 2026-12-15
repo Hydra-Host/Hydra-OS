@@ -64,10 +64,7 @@ export class UsersService {
 
   // Email deliberately not updatable — it's the account identifier/password-reset target and there is no verified change-email flow.
   async updateUser(id: string, data: { firstName?: string; lastName?: string }) {
-    const current = await this.prisma.user.findUnique({
-      where: { id },
-      select: { firstName: true, lastName: true, kind: true },
-    });
+    const current = await this.prisma.user.findUnique({ where: { id }, select: { kind: true } });
     if (!current) {
       throw new NotFoundException('User not found');
     }
@@ -75,19 +72,21 @@ export class UsersService {
       throw new ForbiddenException("A service user's name cannot be changed");
     }
 
-    const updateData: Prisma.UserUpdateInput = {};
-    if (data.firstName !== undefined) updateData.firstName = data.firstName;
-    if (data.lastName !== undefined) updateData.lastName = data.lastName;
-    if (data.firstName !== undefined || data.lastName !== undefined) {
-      const first = data.firstName ?? current.firstName ?? '';
-      const last = data.lastName ?? current.lastName ?? '';
-      updateData.name = [first, last].filter(Boolean).join(' ') || null;
-    }
+    const names: Prisma.UserUpdateInput = {};
+    if (data.firstName !== undefined) names.firstName = data.firstName;
+    if (data.lastName !== undefined) names.lastName = data.lastName;
+    const renamed = data.firstName !== undefined || data.lastName !== undefined;
 
-    const user = await this.prisma.user.update({
-      where: { id },
-      data: updateData,
-      select: USER_PROFILE_SELECT,
+    const user = await this.prisma.$transaction(async (tx) => {
+      // This write takes the row lock, so the display name is built from names that no overlapping update can change.
+      const stored = await tx.user.update({
+        where: { id },
+        data: names,
+        select: USER_PROFILE_SELECT,
+      });
+      if (!renamed) return stored;
+      const name = [stored.firstName ?? '', stored.lastName ?? ''].filter(Boolean).join(' ') || null;
+      return tx.user.update({ where: { id }, data: { name }, select: USER_PROFILE_SELECT });
     });
     await this.refreshUserSessions(id);
     return user;

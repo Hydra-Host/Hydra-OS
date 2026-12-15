@@ -1,4 +1,4 @@
-// proves the hub CSP gives a plugin document its own sources only, gives every other path the app policy, and skips the API docs.
+// proves the hub CSP gives a plugin document its own sources only, gives every other path the app policy, and skips the API docs off the staff hostname.
 // each case boots a bare Nest app on loopback with the CSP middleware alone, so every path answers 404 with the header set.
 import { definePlugin, PLUGIN_CSP_DIRECTIVES, type PluginCspContribution } from '@hydrahost/plugin-sdk';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -282,8 +282,17 @@ describe('applyContentSecurityPolicy on a staff hostname', () => {
     expect(await policyFor('/', { ...enabled, entries }, { Host: STAFF })).toBe(BASE_POLICY);
   });
 
-  it.each(DOCS_PATHS)('sends no policy for the API docs path %s on the staff hostname', async (path) => {
-    expect(await policyFor(path, onStaffHostname(pluginsWith(true)), { Host: STAFF })).toBeUndefined();
+  it.each(DOCS_PATHS)('gives the API docs path %s the staff policy on the staff hostname', async (path) => {
+    const options = onStaffHostname(pluginsWith(true));
+    const policy = await policyFor(path, options, { Host: STAFF });
+
+    expect(policy).toBe(await policyFor('/', options, { Host: STAFF }));
+    expect(sourcesOf(policy, 'script-src')).toEqual(["'self'"]);
+    expect(sourcesOf(policy, 'connect-src')).toEqual(["'self'", 'https://ops.example']);
+  });
+
+  it.each(DOCS_PATHS)('sends no policy for the API docs path %s on the customer hostname', async (path) => {
+    expect(await policyFor(path, onStaffHostname(pluginsWith(true)), { Host: CUSTOMER })).toBeUndefined();
   });
 
   it('does not select the staff policy for a forged X-Forwarded-Host', async () => {

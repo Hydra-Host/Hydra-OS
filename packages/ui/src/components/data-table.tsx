@@ -77,6 +77,7 @@ interface DataTableProps<TData, TValue> {
   renderTableActions?: (table: TableType<TData>) => React.ReactNode;
   tableInstanceRef?: React.MutableRefObject<TableType<TData> | null>;
   onRowSelectionChange?: (count: number) => void;
+  enableRowSelection?: (row: Row<TData>) => boolean;
   emptyState?: React.ReactNode;
   emptyMessage?: string;
   forceFiltersBelow?: boolean;
@@ -92,8 +93,8 @@ const LONG_ID_RE = /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 
 type IconNodeDef = [string, Record<string, string>][];
 
-// Local copy of the row-id check: @repo/ui is dependency-free by design (it is
-// mirrored into the Commerce repo), so it cannot import @repo/utils' isRecord.
+// Local copy of the row-id check: @repo/ui is dependency-free by design, so it
+// cannot import @repo/utils' isRecord.
 function extractRowId(row: unknown): string | undefined {
   return row != null && typeof row === 'object' && 'id' in row && row.id != null ? String(row.id) : undefined;
 }
@@ -273,9 +274,7 @@ function CellContentWrapper({ children }: { children: React.ReactNode }) {
 
     const containerRect = el.getBoundingClientRect();
     const overflowing: Element[] = [];
-    const descendants = el.getElementsByTagName('*');
-    for (let i = 0; i < descendants.length; i++) {
-      const d = descendants[i];
+    for (const d of el.getElementsByTagName('*')) {
       if (d.scrollWidth > d.clientWidth) overflowing.push(d);
     }
 
@@ -431,6 +430,7 @@ export function DataTable<TData, TValue>({
   renderTableActions,
   tableInstanceRef,
   onRowSelectionChange,
+  enableRowSelection,
   emptyState,
   emptyMessage = 'No results.',
   forceFiltersBelow = false,
@@ -587,6 +587,7 @@ export function DataTable<TData, TValue>({
     ...(!isManualSorting && { getSortedRowModel: getSortedRowModel() }),
     getFilteredRowModel: getFilteredRowModel(),
     onRowSelectionChange: setRowSelection,
+    ...(enableRowSelection ? { enableRowSelection } : {}),
     onColumnVisibilityChange: setColumnVisibility,
     ...(globalFilterFn ? { globalFilterFn } : {}),
     state: {
@@ -1036,22 +1037,42 @@ export function DataTableSortHeader({
   );
 }
 
-export const DataTableSelectColumn: ColumnDef<any> = {
-  id: 'select',
-  header: ({ table }) => (
-    <Checkbox
-      checked={table.getIsAllPageRowsSelected()}
-      onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
-      aria-label="Select all"
-    />
-  ),
-  cell: ({ row }) => (
-    <Checkbox
-      checked={row.getIsSelected()}
-      onCheckedChange={(value) => row.toggleSelected(!!value)}
-      aria-label="Select row"
-    />
-  ),
-  enableSorting: false,
-  enableHiding: false,
+export type DataTableSelectColumnOptions<TData> = {
+  disabledRowLabel?: (row: Row<TData>) => string;
 };
+
+export function dataTableSelectColumn<TData>(options?: DataTableSelectColumnOptions<TData>): ColumnDef<TData> {
+  return {
+    id: 'select',
+    header: ({ table }) => {
+      const selectable = table.getRowModel().rows.some((row) => row.getCanSelect());
+      return (
+        <Checkbox
+          checked={table.getIsAllPageRowsSelected()}
+          disabled={!selectable}
+          onCheckedChange={(value) => table.toggleAllPageRowsSelected(!!value)}
+          aria-label="Select all"
+        />
+      );
+    },
+    cell: ({ row }) => {
+      const canSelect = row.getCanSelect();
+      const disabledLabel = options?.disabledRowLabel?.(row) ?? 'Row cannot be selected';
+      const checkbox = (
+        <Checkbox
+          checked={row.getIsSelected()}
+          disabled={!canSelect}
+          onCheckedChange={(value) => row.toggleSelected(!!value)}
+          aria-label={canSelect ? 'Select row' : disabledLabel}
+          title={canSelect ? undefined : disabledLabel}
+        />
+      );
+      if (canSelect) return checkbox;
+      return <span title={disabledLabel}>{checkbox}</span>;
+    },
+    enableSorting: false,
+    enableHiding: false,
+  };
+}
+
+export const DataTableSelectColumn: ColumnDef<any> = dataTableSelectColumn();

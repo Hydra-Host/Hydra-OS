@@ -28,6 +28,24 @@ describe('prefix DHCP config form helpers', () => {
     expect(payload.dhcpRelayAgentIp).toBe('10.0.1.254');
   });
 
+  it('keeps a stored forced option 43 when the mode is switched off or unset', () => {
+    const ztp = { ...proxyConfig, dhcpMode: 'AUTHORITATIVE' as const, dhcpOptions: [{ code: 43, value: '01:00', force: true }] };
+    for (const mode of ['OFF', ''] as const) {
+      const form = { ...apiToForm(ztp), dhcpMode: mode };
+      expect(dhcpConfigFormSchema.safeParse(form).success).toBe(true);
+      expect(formValuesToPayload(form).dhcpOptions).toEqual([{ code: 43, value: '01:00', force: true }]);
+    }
+  });
+
+  it('blocks saving a PROXY config that still holds option 43, and only because of the 43', () => {
+    const blocked = dhcpConfigFormSchema.safeParse(
+      apiToForm({ ...proxyConfig, dhcpOptions: [{ code: 43, value: '01:00' }] }),
+    );
+    expect(blocked.success).toBe(false);
+    expect(blocked.error?.issues.map((issue) => issue.path.join('.'))).toEqual(['dhcpOptions.0.code']);
+    expect(dhcpConfigFormSchema.safeParse(apiToForm(proxyConfig)).success).toBe(true);
+  });
+
   it('round-trips a PROXY config through form and back unchanged', () => {
     const payload = formValuesToPayload(apiToForm(proxyConfig));
     expect(payload.dhcpMode).toBe('PROXY');

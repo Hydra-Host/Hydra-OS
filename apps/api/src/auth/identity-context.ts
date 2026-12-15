@@ -1,3 +1,4 @@
+import { UnauthorizedException } from '@nestjs/common';
 import { Session } from '@repo/auth';
 import { Member, Organization, OrganizationMembershipRole, User } from '@repo/database';
 
@@ -37,3 +38,19 @@ export type IdentityContext = (BaseIdentityContext & SessionContext) | (BaseIden
 export const isSessionIdentity = (
   identity: IdentityContext | undefined,
 ): identity is Extract<IdentityContext, { authType: AuthType.Session }> => identity?.authType === AuthType.Session;
+
+/** The user behind an identity; exhaustive over AuthType, so a new member fails to compile here. */
+export function actorUserId(identity: IdentityContext): string {
+  switch (identity.authType) {
+    case AuthType.Session:
+      return identity.session.user.id;
+    case AuthType.ApiKey:
+      return identity.user.id;
+    default: {
+      const unknownIdentity: never = identity;
+      throw new UnauthorizedException(
+        `Invalid identity context type: ${String((unknownIdentity as IdentityContext).authType)}`,
+      );
+    }
+  }
+}

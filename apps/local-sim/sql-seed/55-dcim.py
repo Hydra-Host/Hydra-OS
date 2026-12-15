@@ -15,7 +15,7 @@ from local.config import get_settings
 from local.derived import sim_device_uuid
 from local.schema import require_fleet
 from local.seed.interfaces import data_nic_ref, data_nic_where
-from local.seed.tags import emit_tag, emit_tag_assign
+from local.seed.tags import emit_global_tag, emit_tag, emit_tag_assign
 from local.sqlemit import emit_upsert, header, logs_to_stderr, q, qe, wrap_list
 from local.zones import bridge_device_uuid, bridge_ordinal, zone_uuid
 
@@ -175,8 +175,15 @@ TAGS = [
     ("Managed", "10b981"),
     ("Networking", "06b6d4"),
     ("Power", "64748b"),
-    ("OOB", "78716c"),
     ("Cabling", "f59e0b"),
+]
+
+# (name, color) — global tags (organizationId NULL), named and slugged as in prod: the bridge firewall planner and
+# netplan renderer match the oob / oob-upstream / bridge-primary slugs.
+GLOBAL_TAGS = [
+    ("OOB", "78716c"),
+    ("OOB Upstream", "a8a29e"),
+    ("Bridge Primary", "71717a"),
 ]
 
 
@@ -400,6 +407,23 @@ def _tag(name: str, color: str, org_id: str) -> str:
 
 def _tag_assign(tag_name: str, obj_type: str, object_sql: str, org_id: str) -> str:
     return emit_tag_assign(_tag_id(tag_name, org_id), obj_type, object_sql)
+
+
+def _global_tag_id(name: str) -> str:
+    return did(f"tag:global:{name}")
+
+
+def _adopt_org_tag_as_global(name: str, org_id: str) -> str:
+    """Turn the tag an older seed wrote under the sim org into the global one, keeping its assignments.
+
+    Must precede the global upsert: once a global row exists the guard skips and the org row stays as is.
+    """
+    return (
+        f'UPDATE "Tag" SET id = {q(_global_tag_id(name))}, "organizationId" = NULL, "updatedAt" = NOW()\n'
+        f"WHERE id = {q(_tag_id(name, org_id))}\n"
+        f'    AND NOT EXISTS (SELECT 1 FROM "Tag" WHERE "organizationId" IS NULL AND (name = {q(name)} '
+        f"OR slug = {q(slugify(name))}));"
+    )
 
 
 def generate() -> str:
@@ -788,12 +812,15 @@ WHERE id IN ({server_ids});"""
     out.append("\n-- Tags + assignments")
     for name, color in TAGS:
         out.append(_tag(name, color, org_id))
+    out.append(_adopt_org_tag_as_global("OOB", org_id))
+    for name, color in GLOBAL_TAGS:
+        out.append(emit_global_tag(_global_tag_id(name), name, slugify(name), "#" + color))
     for i, _ in servers:
         out.append(_tag_assign("Compute", "DEVICE", q(sim_device_uuid(i)), org_id))
         out.append(_tag_assign("Managed", "DEVICE", q(sim_device_uuid(i)), org_id))
     out.append(_tag_assign("Networking", "DEVICE", peer_ref(SWITCH), org_id))
     out.append(_tag_assign("Power", "DEVICE", peer_ref(PDU), org_id))
-    out.append(_tag_assign("OOB", "DEVICE", peer_ref(CONSERVER), org_id))
+    out.append(emit_tag_assign(_global_tag_id("OOB"), "DEVICE", peer_ref(CONSERVER)))
     zone_bridge = q(bridge_device_uuid(bridge_ordinal(0)))
     out.append(_tag_assign("Managed", "DEVICE", zone_bridge, org_id))
     out.append(_tag_assign("Networking", "DEVICE", zone_bridge, org_id))

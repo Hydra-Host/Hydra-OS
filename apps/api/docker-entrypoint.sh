@@ -39,8 +39,8 @@ echo "wrote runtime env-config.js → $CONFIG_PATH"
 # tables. Plugin SQL still runs at boot, so that role still needs CREATE.
 if [ "${RUN_DB_MIGRATIONS:-true}" != "false" ]; then
   echo "applying database migrations (prisma migrate deploy)…"
-  # prisma bin is hoisted to the root node_modules by pnpm; run from the database
-  # package dir so prisma discovers prisma.config.ts (schema folder + datasource).
+  # /app/node_modules links to the api's deploy tree, which holds the prisma CLI; run from the
+  # database package dir so prisma discovers prisma.config.ts (schema folder + datasource).
   # One replica migrates at a time; see src/scripts/migrate-with-lock.helpers.ts.
   if ! (cd /app/packages/database && node /app/apps/api/dist/scripts/migrate-with-lock.js /app/node_modules/.bin/prisma migrate deploy); then
     echo "database migration failed — aborting startup" >&2

@@ -2,6 +2,7 @@ import { DeviceRole, DeviceStatus, InterfaceType, Prisma } from '@repo/database'
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureIpAddress } from '../../common/ipam/ensure-ip-address';
+import { clearStaleNatMappings, ensureNatMapping } from '../../common/ipam/ensure-nat-mapping';
 import type { EventLogService } from '../../event-log/event-log.service';
 import type { LoggerService } from '../../logger/logger.service';
 import type { PrismaClient } from '../../prisma/prisma.client';
@@ -9,6 +10,11 @@ import { ZctrlPresenceReconcilerService } from '../zctrl-presence-reconciler.ser
 
 vi.mock('../../common/ipam/ensure-ip-address', () => ({
   ensureIpAddress: vi.fn().mockResolvedValue('created'),
+}));
+
+vi.mock('../../common/ipam/ensure-nat-mapping', () => ({
+  ensureNatMapping: vi.fn().mockResolvedValue('linked'),
+  clearStaleNatMappings: vi.fn().mockResolvedValue(0),
 }));
 
 const ZONE = 'deca8b4c-2e65-4f75-96e5-67bdcdc9d79a';
@@ -25,6 +31,7 @@ interface DbIface {
   ipAddresses: Array<{
     id: string;
     address: string;
+    organizationId?: string;
     _count: { gatewayForPrefixes: number; gateways: number; vrrpForPrefixes: number };
   }>;
 }
@@ -100,6 +107,7 @@ function buildService(
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     prefix: { update: vi.fn().mockResolvedValue({}), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+    vrf: { findMany: vi.fn().mockResolvedValue([]) },
     $executeRaw: vi.fn().mockResolvedValue(0),
     $queryRaw: vi.fn().mockResolvedValue([]),
   };
@@ -137,7 +145,15 @@ function buildService(
 }
 
 const ifaceJson = (
-  entries: Array<{ iface: string; mac: string; subnet: string; ip: string; gateway?: string; routed?: boolean }>,
+  entries: Array<{
+    iface: string;
+    mac: string;
+    subnet: string;
+    ip: string;
+    gateway?: string;
+    routed?: boolean;
+    wan_ip?: string;
+  }>,
 ) => JSON.stringify(entries);
 
 const getSqlTexts = (calls: unknown[][]): string[] => calls.map((call) => (call[0] as Prisma.Sql).sql);
@@ -489,6 +505,136 @@ describe('ZctrlPresenceReconcilerService', () => {
         expect.objectContaining({
           data: expect.objectContaining({ name: 'wt0', macAddress: null, type: InterfaceType.VIRTUAL }),
         }),
+      );
+    });
+
+    const NETBIRD_ORG = '11111111-1111-1111-1111-111111111111';
+    const wt0Live = { iface: 'wt0', mac: '00:00:00:00:00:00', subnet: '100.125.0.0/16', ip: '100.125.3.7' };
+    const prefixInsertValues = (tx: ReturnType<typeof buildService>['tx']) =>
+      tx.$executeRaw.mock.calls.flatMap((call) => (call[0] as Prisma.Sql).values);
+
+    // the overlay is one address space for every zone: a row or prefix under the zone's
+    // organization duplicates the global one and splits a host over two organizations
+    it('files a virtual wt0 address under the organization that owns the Netbird VRF, outside any zone', async () => {
+      const { service, tx } = buildService({
+        instance_id: 'spoke-1',
+        interfaces_json: ifaceJson([eno1Live, wt0Live]),
+      });
+      tx.vrf.findMany.mockResolvedValue([{ organizationId: NETBIRD_ORG }]);
+
+      await service.handleCron();
+
+      expect(ensureIpAddress).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ address: '100.125.3.7/16', organizationId: NETBIRD_ORG, zoneId: null }),
+      );
+      expect(ensureIpAddress).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ address: `${eno1Live.ip}/24`, organizationId: ORG, zoneId: ZONE }),
+      );
+      expect(prefixInsertValues(tx)).toContain(eno1Live.subnet);
+      const overlayPrefixInsert = tx.$executeRaw.mock.calls
+        .map((call) => call[0] as Prisma.Sql)
+        .find((sql) => sql.sql.includes('INSERT INTO "Prefix"') && sql.values.includes(wt0Live.subnet));
+      expect(overlayPrefixInsert?.values).toContain(NETBIRD_ORG);
+      expect(overlayPrefixInsert?.values).not.toContain(ZONE);
+    });
+
+    const wt0Db = (organizationId: string) =>
+      dbIface({
+        id: 'if-wt0',
+        name: 'wt0',
+        type: InterfaceType.VIRTUAL,
+        ipAddresses: [{ id: 'ip-wt0', address: '100.125.3.7/16', organizationId, _count: noRefs }],
+      });
+    const overlayMoves = (tx: ReturnType<typeof buildService>['tx']) =>
+      tx.$executeRaw.mock.calls
+        .map((call) => call[0] as Prisma.Sql)
+        .filter((sql) => sql.sql.includes('UPDATE "IpAddress"'));
+
+    // ensureIpAddress looks only inside the organization it is given, so a row left under the zone's
+    // organization would get a live twin under the Netbird organization
+    it('moves a wt0 address filed under the zone organization to the Netbird organization', async () => {
+      const { service, tx, logger } = buildService(
+        { instance_id: 'spoke-1', interfaces_json: ifaceJson([wt0Live]) },
+        undefined,
+        [wt0Db(ORG)],
+      );
+      tx.vrf.findMany.mockResolvedValue([{ organizationId: NETBIRD_ORG }]);
+      tx.$executeRaw.mockResolvedValue(1);
+
+      await service.handleCron();
+
+      expect(overlayMoves(tx)).toHaveLength(1);
+      expect(overlayMoves(tx)[0]?.values).toEqual(expect.arrayContaining([NETBIRD_ORG, 'ip-wt0']));
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining(`from organization ${ORG} to ${NETBIRD_ORG}`));
+      expect(tx.ipAddress.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('retires the zone organization row when the Netbird organization already holds the address', async () => {
+      const { service, tx, logger } = buildService(
+        { instance_id: 'spoke-1', interfaces_json: ifaceJson([wt0Live]) },
+        undefined,
+        [wt0Db(ORG)],
+      );
+      tx.vrf.findMany.mockResolvedValue([{ organizationId: NETBIRD_ORG }]);
+      // no row moves: the guard of the move found the address under the Netbird organization
+      tx.$executeRaw.mockResolvedValue(0);
+
+      await service.handleCron();
+
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('already holds overlay IP 100.125.3.7/16'));
+      expect(tx.ipAddress.updateMany).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 'ip-wt0', interfaceId: 'if-wt0', deletedAt: null },
+        data: { deletedAt: expect.any(Date) },
+      });
+    });
+
+    it('leaves a wt0 address that is already under the Netbird organization alone', async () => {
+      const { service, tx } = buildService(
+        { instance_id: 'spoke-1', interfaces_json: ifaceJson([wt0Live]) },
+        undefined,
+        [wt0Db(NETBIRD_ORG)],
+      );
+      tx.vrf.findMany.mockResolvedValue([{ organizationId: NETBIRD_ORG }]);
+
+      await service.handleCron();
+
+      expect(overlayMoves(tx)).toHaveLength(0);
+      expect(tx.ipAddress.updateMany).not.toHaveBeenCalled();
+    });
+
+    // with no single owner there is no global home to file under, so the address stays with the zone
+    it.each([
+      ['no organization', []],
+      ['two organizations', [{ organizationId: NETBIRD_ORG }, { organizationId: ORG }]],
+    ])('keeps a wt0 address with the zone when %s owns a Netbird VRF', async (_label, owners) => {
+      const { service, tx, logger } = buildService({ instance_id: 'spoke-1', interfaces_json: ifaceJson([wt0Live]) });
+      tx.vrf.findMany.mockResolvedValue(owners);
+
+      await service.handleCron();
+
+      expect(ensureIpAddress).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ address: '100.125.3.7/16', organizationId: ORG, zoneId: ZONE }),
+      );
+      expect(prefixInsertValues(tx)).toContain(wt0Live.subnet);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('a live Netbird VRF'));
+    });
+
+    // only the MAC-less tunnel is the overlay: a physical NIC that happens to be named wt0 is zone inventory
+    it('keeps the addresses of a wt0 NIC with a real MAC in the zone', async () => {
+      const { service, tx } = buildService({
+        instance_id: 'spoke-1',
+        interfaces_json: ifaceJson([{ ...wt0Live, mac: 'aa:bb:cc:dd:ee:09' }]),
+      });
+      tx.vrf.findMany.mockResolvedValue([{ organizationId: NETBIRD_ORG }]);
+
+      await service.handleCron();
+
+      expect(ensureIpAddress).toHaveBeenCalledWith(
+        tx,
+        expect.objectContaining({ address: '100.125.3.7/16', organizationId: ORG, zoneId: ZONE }),
       );
     });
 
@@ -1002,6 +1148,73 @@ describe('ZctrlPresenceReconcilerService', () => {
       expect(insert).toContain('prefix >>= ');
       expect(insert).toContain('"zoneId" = ');
     });
+  });
+
+  describe('wan address', () => {
+    it('stores the reported wan address as a public ip that nats to the reporting interface ip', async () => {
+      const { service, tx } = buildService({
+        instance_id: 'spoke-1',
+        interfaces_json: ifaceJson([{ ...eno1Live, gateway: '10.0.0.1', wan_ip: '203.0.113.7' }, eth9Live]),
+      });
+
+      await service.handleCron();
+
+      expect(ensureNatMapping).toHaveBeenCalledExactlyOnceWith(tx, {
+        outsideAddress: '203.0.113.7',
+        insideAddress: '10.0.0.5',
+        organizationId: ORG,
+        deviceId: expect.any(String),
+      });
+    });
+
+    it('unmaps every other outside address of the controller once the reported one is mapped', async () => {
+      const { service, tx, upsert } = buildService({
+        instance_id: 'spoke-1',
+        interfaces_json: ifaceJson([{ ...eno1Live, wan_ip: '203.0.113.7' }]),
+      });
+
+      await service.handleCron();
+
+      expect(clearStaleNatMappings).toHaveBeenCalledExactlyOnceWith(tx, upsert.mock.calls[0][0].where.id, [
+        '203.0.113.7',
+      ]);
+    });
+
+    it('keeps the stored mapping when the reported wan address could not be mapped', async () => {
+      vi.mocked(ensureNatMapping).mockResolvedValueOnce('outside-in-use');
+      const { service } = buildService({
+        instance_id: 'spoke-1',
+        interfaces_json: ifaceJson([{ ...eno1Live, wan_ip: '203.0.113.7' }]),
+      });
+
+      await service.handleCron();
+
+      expect(clearStaleNatMappings).not.toHaveBeenCalled();
+    });
+
+    it('keeps the stored mapping when a heartbeat reports no wan address, as after a failed lookup', async () => {
+      const { service } = buildService({ instance_id: 'spoke-1', interfaces_json: ifaceJson([eno1Live]) });
+
+      await service.handleCron();
+
+      expect(clearStaleNatMappings).not.toHaveBeenCalled();
+    });
+
+    it.each(['not-an-ip', '10.0.0.5'])(
+      'maps nothing for the wan address %s and still syncs the interfaces',
+      async (wan_ip) => {
+        const { service, tx } = buildService({
+          instance_id: 'spoke-1',
+          interfaces_json: ifaceJson([{ ...eno1Live, wan_ip }]),
+        });
+
+        await service.handleCron();
+
+        expect(ensureNatMapping).not.toHaveBeenCalled();
+        expect(clearStaleNatMappings).not.toHaveBeenCalled();
+        expect(tx.interface.findMany).toHaveBeenCalled();
+      },
+    );
   });
 
   describe('gateway reconcile', () => {

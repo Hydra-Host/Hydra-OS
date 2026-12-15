@@ -58,7 +58,7 @@ describe('chassisStatusPoints', () => {
   it('emits the 8 flags untagged, since the exporter gives them no dimension label', () => {
     const points = chassisStatusPoints(REAL_OUTPUT);
     for (const name of CHASSIS_STATUS_MEASUREMENTS) {
-      expect(Object.keys(points[name][0])).toEqual(['value']);
+      expect(Object.keys(points[name]?.[0] ?? {})).toEqual(['value']);
     }
   });
 

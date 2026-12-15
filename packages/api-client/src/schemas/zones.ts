@@ -58,7 +58,18 @@ export type { ZoneNetworkType };
 export const ZoneEastWestNetworkTypeSchema = zodEnumFromPrisma(ZoneEastWestNetworkType);
 export type { ZoneEastWestNetworkType };
 
+export const EAST_WEST_FABRIC_LABELS: Record<ZoneEastWestNetworkType, string> = {
+  ROCE: 'RoCE',
+  ETHERNET: 'Ethernet',
+  INFINIBAND: 'InfiniBand',
+};
+
 export const ZoneInfinibandPartitionManagerSchema = zodEnumFromPrisma(ZoneInfinibandPartitionManager);
+
+export const INFINIBAND_PARTITION_MANAGER_LABELS: Record<ZoneInfinibandPartitionManager, string> = {
+  NETRIS: 'Netris',
+  BROKKR: 'Brokkr UFM',
+};
 
 export type { ZoneInfinibandPartitionManager };
 
@@ -201,6 +212,30 @@ export const ContactInputSchema = z.object({
 
 export type ContactInput = z.infer<typeof ContactInputSchema>;
 
+export const ExistingOrganizationContactAssignmentSchema = z.object({
+  existingContactId: z
+    .string()
+    .uuid()
+    .describe(
+      'Id of an organization contact to copy onto the new zone. The organization directory row is left in place.',
+    ),
+  contactType: ZoneContactTypeSchema.describe('Role category of the contact on this zone'),
+  isShippingContact: z.boolean().default(false).describe('Whether this contact handles shipping logistics'),
+  title: z
+    .string()
+    .trim()
+    .min(1, 'Title override cannot be empty')
+    .optional()
+    .describe('Job title, required only when the organization contact has none'),
+  phone: E164PhoneSchema.optional().describe('Phone in E.164, required only when the organization contact has none'),
+});
+
+export type ExistingOrganizationContactAssignment = z.infer<typeof ExistingOrganizationContactAssignmentSchema>;
+
+export const CreateZoneContactSchema = z.union([ContactInputSchema, ExistingOrganizationContactAssignmentSchema]);
+
+export type CreateZoneContact = z.infer<typeof CreateZoneContactSchema>;
+
 export const ZoneNameSchema = z
   .string()
   .trim()
@@ -213,9 +248,11 @@ export const CreateZoneRequestSchema = z.object({
   primaryAddress: AddressInputSchema.describe('Primary physical address of the zone'),
   shippingAddress: AddressInputSchema.optional().describe('Optional separate shipping address for the zone'),
   contacts: z
-    .array(ContactInputSchema)
+    .array(CreateZoneContactSchema)
     .min(1, 'At least one contact is required')
-    .describe('List of contacts associated with the zone'),
+    .describe(
+      'Contacts for the zone. Each entry is a new person, or a copy of a contact that already belongs to the organization',
+    ),
 });
 
 export type CreateZoneRequest = z.infer<typeof CreateZoneRequestSchema>;

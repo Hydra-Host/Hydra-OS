@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { ReportWebVitalsRequestSchema, WebVitalMetricSchema } from '../telemetry';
 
 function baseMetric(overrides: Record<string, unknown> = {}) {

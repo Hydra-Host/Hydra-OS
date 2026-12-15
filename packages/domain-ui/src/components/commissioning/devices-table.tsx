@@ -316,6 +316,21 @@ const OPEN_ROW_CLASS = 'data-[state=open]:bg-hover-bg data-[state=open]:hover:bg
 
 const stopRowToggle = (e: MouseEvent<HTMLElement>) => e.stopPropagation();
 
+function BmcIpLink({ ip }: { ip: string | null }) {
+  if (!ip) return '—';
+  return (
+    <a
+      href={`https://${ip.includes(':') ? `[${ip}]` : ip}`}
+      target="_blank"
+      rel="noreferrer"
+      className="underline-offset-2 hover:underline"
+      onClick={stopRowToggle}
+    >
+      {ip}
+    </a>
+  );
+}
+
 export function cellClass(id: CommissionColumnId, extra?: string): string {
   const column = COMMISSION_COLUMNS.find((candidate) => candidate.id === id);
   return cn(
@@ -377,7 +392,9 @@ function ScannedRow({
   const blocking = blockingCode === null ? null : <BlockingFindingIcon code={blockingCode} />;
 
   let action: ReactNode;
-  if (inFlight) {
+  if (row.state.kind === 'commissioning') {
+    action = <ActionButton label="Commissioning…" subject={subject} disabled pending onClick={() => undefined} />;
+  } else if (inFlight) {
     action = (
       <ActionButton
         label="Cancel"
@@ -462,7 +479,9 @@ function ScannedRow({
             />
           )}
         </TableCell>
-        <TableCell className={cellClass('bmcIp', 'font-mono text-xs')}>{d.bmcIp || '—'}</TableCell>
+        <TableCell className={cellClass('bmcIp', 'font-mono text-xs')}>
+          <BmcIpLink ip={d.bmcIp} />
+        </TableCell>
         <TableCell className={cellClass('nicMac', 'font-mono text-xs')}>
           {d.nicMac || (d.enriched ? '—' : '')}
         </TableCell>
@@ -740,7 +759,9 @@ function ProgressRow({
         />
       </TableCell>
       <TableCell className={cellClass('bmcMac', 'font-mono text-xs')}>{item.bmcMac || '—'}</TableCell>
-      <TableCell className={cellClass('bmcIp', 'font-mono text-xs')}>{item.bmcIp || '—'}</TableCell>
+      <TableCell className={cellClass('bmcIp', 'font-mono text-xs')}>
+        <BmcIpLink ip={item.bmcIp} />
+      </TableCell>
       <TableCell className={cellClass('nicMac', 'font-mono text-xs')}>{item.nicMac || '—'}</TableCell>
       <TableCell className={cellClass('serial', 'text-xs')} title={item.serial ?? undefined}>
         {item.serial || '—'}

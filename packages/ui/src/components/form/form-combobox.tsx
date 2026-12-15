@@ -45,6 +45,7 @@ function FormCombobox<T extends FieldValues>({
               field.onBlur();
             }}
             error={fieldState.invalid ? 'true' : undefined}
+            triggerRef={field.ref}
           />
           {description && <FieldDescription>{description}</FieldDescription>}
           {fieldState.invalid && <FieldError errors={[fieldState.error]} />}

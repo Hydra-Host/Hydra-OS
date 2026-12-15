@@ -1,4 +1,4 @@
-export const BRAND_NAME = import.meta.env.VITE_BRAND_NAME?.trim() || 'BoSS';
+export const BRAND_NAME = import.meta.env.VITE_BRAND_NAME?.trim() || 'Hydra OS';
 export const COMPANY_NAME = import.meta.env.VITE_COMPANY_NAME?.trim() || BRAND_NAME;
 export const SUPPORT_EMAIL = import.meta.env.VITE_SUPPORT_EMAIL?.trim() || 'support@example.com';
 export const LEGAL_EMAIL = import.meta.env.VITE_LEGAL_EMAIL?.trim() || 'legal@example.com';

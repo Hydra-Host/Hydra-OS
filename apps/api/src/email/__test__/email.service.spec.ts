@@ -1,3 +1,4 @@
+import type { PluginNotificationAlertSeverity } from '@hydrahost/plugin-sdk';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -143,7 +144,7 @@ describe('EmailService in-app notification links', () => {
       email: 'a@example.com',
       title: 'Approval needed',
       body: 'A request awaits approval.',
-      type: 'provision.approval.requested',
+      alertSeverity: 'warning',
       organizationName: 'Acme Corp',
       href: '/plugins/operator-hub/provision-approvals',
     });
@@ -156,28 +157,10 @@ describe('EmailService in-app notification links', () => {
     expect(html).toContain('Acme Corp');
     expect(html).toContain('#d97706');
     expect(html).not.toContain('http://localhost:3000/plugins/operator-hub/provision-approvals');
-    expect(html).not.toContain('The BoSS Team');
+    expect(html).not.toContain('The Hydra OS Team');
     expect(text).toContain('A request awaits approval.');
     expect(text).toContain('http://localhost:5173/plugins/operator-hub/provision-approvals');
     expect(text).toContain('http://localhost:5173/account/notifications');
-  });
-
-  it.each([
-    ['deployment.fabric_failed', '#dc2626'],
-    ['provision.approval.rejected', '#dc2626'],
-    ['zone.alert', '#dc2626'],
-    ['deployment.interruption.scheduled', '#d97706'],
-    ['provision.completed', 'border-top:1px solid #e5e7eb'],
-  ])('renders the expected status accent for %s', async (type, expected) => {
-    const { service } = await buildService({ IS_LOCAL: 'false', BASE_URL: 'https://app.example.com' }, true);
-    await service.send.inAppNotification({
-      email: 'a@example.com',
-      title: 'Status update',
-      body: 'Body copy.',
-      type,
-    });
-    const html = String(send.mock.calls[0]?.[0]?.html ?? '');
-    expect(html).toContain(expected);
   });
 
   it('falls back to BASE_URL when WEB_BASE_URL is unset', async () => {
@@ -218,6 +201,49 @@ describe('EmailService in-app notification links', () => {
     const html = String(send.mock.calls[0]?.[0]?.html ?? '');
     expect(html).toContain('http://localhost:5173/plugins/operator-hub/provision-approvals');
     expect(html).not.toContain('http://localhost:5173//plugins');
+  });
+
+  it.each<readonly [PluginNotificationAlertSeverity | undefined, string]>([
+    ['error', '#dc2626'],
+    ['warning', '#d97706'],
+    [undefined, 'border-top:1px solid #e5e7eb'],
+  ])('derives the email status accent strictly from alertSeverity (%s)', async (alertSeverity, expected) => {
+    const { service } = await buildService({ IS_LOCAL: 'false', BASE_URL: 'https://app.example.com' }, true);
+    await service.send.inAppNotification({
+      email: 'a@example.com',
+      title: 'Provisioning failed notice',
+      body: 'Status update.',
+      ...(alertSeverity ? { alertSeverity } : {}),
+    });
+    const html = String(send.mock.calls[0]?.[0]?.html ?? '');
+    expect(html).toContain(expected);
+  });
+
+  it('renders structured details with word-wrapping in HTML and plain text', async () => {
+    const { service } = await buildService({ IS_LOCAL: 'false', BASE_URL: 'https://app.example.com' }, true);
+    await service.send.inAppNotification({
+      email: 'a@example.com',
+      title: 'Provisioning failed',
+      body: 'Provisioning of host-1 failed: zone controller timed out',
+      alertSeverity: 'error',
+      details: [
+        { label: 'Server', value: 'host-1' },
+        { label: 'Deployment', value: 'dep-1' },
+        { label: 'Reason', value: 'zone controller timed out' },
+      ],
+      href: '/deployments/dep-1',
+    });
+    const sent = send.mock.calls[0]?.[0];
+    const html = String(sent?.html ?? '');
+    const text = String(sent?.text ?? '');
+    expect(html).toContain('#f9fafb');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).toContain('word-break:break-word');
+    expect(html).toContain('Server: ');
+    expect(html).toContain('host-1');
+    expect(text).toContain('Server: host-1');
+    expect(text).toContain('Deployment: dep-1');
+    expect(text).toContain('Reason: zone controller timed out');
   });
 });
 

@@ -101,8 +101,8 @@ describe('warnRedfishTlsVerificationDisabledOnce', () => {
     warnRedfishTlsVerificationDisabledOnce(log, '10.0.0.5:443', {});
     warnRedfishTlsVerificationDisabledOnce(log, '10.0.0.5:443', {});
     expect(log).toHaveBeenCalledTimes(1);
-    expect(log.mock.calls[0][0]).toContain('REDFISH_TLS_VERIFY=true');
-    expect(log.mock.calls[0][0]).toContain('10.0.0.5:443');
+    expect(log.mock.calls[0]?.[0]).toContain('REDFISH_TLS_VERIFY=true');
+    expect(log.mock.calls[0]?.[0]).toContain('10.0.0.5:443');
   });
 });
 
@@ -131,5 +131,10 @@ describe('buildRedfishConfig SIM_REDFISH_PORT', () => {
     expect(() => buildRedfishConfig({ SIM_REDFISH_PORT: 'sushy' })).toThrow();
     expect(() => buildRedfishConfig({ SIM_REDFISH_PORT: '8443x' })).toThrow();
     expect(() => buildRedfishConfig({ SIM_REDFISH_PORT: '' })).toThrow();
+  });
+
+  it('rejects a port no origin can use', () => {
+    expect(() => buildRedfishConfig({ SIM_REDFISH_PORT: '0' })).toThrow(RangeError);
+    expect(() => buildRedfishConfig({ SIM_REDFISH_PORT: '84430' })).toThrow(RangeError);
   });
 });

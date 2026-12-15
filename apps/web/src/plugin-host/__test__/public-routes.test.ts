@@ -123,4 +123,19 @@ describe('publicRedirectFromPluginAppMount', () => {
   it('does not redirect unknown plugin ids', () => {
     expect(publicRedirectFromPluginAppMount('/plugins/other', '', [examplePublic])).toBeUndefined();
   });
+
+  it('keeps the redirect to the mount root for a plugin that also has a root route', () => {
+    const rooted = new Set(['example']);
+
+    expect(publicRedirectFromPluginAppMount('/plugins/example', '?offerId=1', [examplePublic], rooted)).toBe(
+      '/ext/example/listings?offerId=1',
+    );
+    expect(publicRedirectFromPluginAppMount('/plugins/example/', '', [examplePublic], rooted)).toBe(
+      '/ext/example/listings',
+    );
+    expect(publicRedirectFromPluginAppMount('/plugins/example/nested', '', [examplePublic], rooted)).toBeUndefined();
+    expect(publicRedirectFromPluginAppMount('/plugins/example/nested', '', [examplePublic], new Set())).toBe(
+      '/ext/example/listings',
+    );
+  });
 });

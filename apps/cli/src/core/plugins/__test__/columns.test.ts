@@ -1,8 +1,8 @@
 // Pins the WHY text that the doctor prints for every status reason code, and the plugin table at 120 columns.
-import type { PluginConfigLayer, PluginGrantRow, PluginStatusRow } from '@repo/api-client';
+import { pluginWhy, type PluginConfigLayer, type PluginGrantRow, type PluginStatusRow } from '@repo/api-client';
 import { describe, expect, it } from 'vitest';
 import { buildRow, computeWidths } from '../../../tui/components/table-renderer.js';
-import { grantColumns, pluginColumns, pluginWhy } from '../columns.js';
+import { grantColumns, pluginColumns } from '../columns.js';
 
 const OPERATOR_FILE = '/etc/hydraos/hydraos.config.json';
 const LAYERS: PluginConfigLayer[] = [{ kind: 'operator-file', spec: OPERATOR_FILE }];

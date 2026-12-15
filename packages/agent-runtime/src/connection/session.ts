@@ -20,6 +20,8 @@ import {
   Arch,
   BundleRequest_Artifact,
   BundleRequestSchema,
+  FirewallFailure,
+  FirewallState,
   Readiness,
 } from '@repo/agent-channel-client/gen/brokkr/agent/v1/agent_pb';
 import {
@@ -61,6 +63,35 @@ export interface SessionResult {
 export interface RegistrationFacts {
   nomadCertsPresent?: boolean;
   netbirdConnected?: boolean;
+  firewall?: FirewallFact;
+}
+
+/** Firewall enforcement as the agent knows it: `digest` is the confirmed ruleset, not proof it is live. */
+export interface FirewallFact {
+  state: 'none' | 'applied' | 'failed';
+  failure?: 'apply_failed' | 'input_unusable' | 'restore_failed';
+  digest?: string;
+}
+
+const FIREWALL_STATES = {
+  none: FirewallState.NONE,
+  applied: FirewallState.APPLIED,
+  failed: FirewallState.FAILED,
+} as const;
+
+const FIREWALL_FAILURES = {
+  apply_failed: FirewallFailure.APPLY_FAILED,
+  input_unusable: FirewallFailure.INPUT_UNUSABLE,
+  restore_failed: FirewallFailure.RESTORE_FAILED,
+} as const;
+
+function firewallFields(fact: FirewallFact | undefined) {
+  if (fact === undefined) return {};
+  return {
+    firewallState: FIREWALL_STATES[fact.state],
+    ...(fact.failure === undefined ? {} : { firewallFailure: FIREWALL_FAILURES[fact.failure] }),
+    ...(fact.digest === undefined ? {} : { firewallRulesetDigest: fact.digest }),
+  };
 }
 
 export interface SessionRuntime {
@@ -119,6 +150,7 @@ export async function runSession(
     readiness: Readiness.READY,
     ...(facts.nomadCertsPresent === undefined ? {} : { nomadCertsPresent: facts.nomadCertsPresent }),
     ...(facts.netbirdConnected === undefined ? {} : { netbirdConnected: facts.netbirdConnected }),
+    ...firewallFields(facts.firewall),
   });
 
   const sessionAbort = new AbortController();

@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { NomadConfig } from '../../schemas';
 import { BRIDGE_SERVICES_SAMPLE_VARIABLES } from '../jobspecs';
-import { NomadJobsService } from '../nomad-jobs.service';
+import { NomadJobsService, VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS } from '../nomad-jobs.service';
 import { NomadClient } from '../nomad.client';
 import { NomadHttpError } from '../nomad.errors';
 
@@ -12,6 +12,7 @@ const config: NomadConfig = {
   namespace: 'default',
   timeoutMs: 5_000,
   tlsSkipVerify: false,
+  adminOrganizationId: '',
 };
 
 function stubJsonFetch(handler: (url: string, init?: RequestInit) => { status: number; body: unknown }) {
@@ -26,6 +27,12 @@ function stubJsonFetch(handler: (url: string, init?: RequestInit) => { status: n
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
+
+/** A fetch that never answers: it rejects only once the request's signal aborts, like a Nomad that stopped answering. */
+const hangUntilAborted = (init?: RequestInit) =>
+  new Promise<never>((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('The operation was aborted')));
+  });
 
 describe('NomadJobsService', () => {
   afterEach(() => {
@@ -293,7 +300,7 @@ describe('NomadJobsService', () => {
     );
 
     const service = new NomadJobsService(new NomadClient(config));
-    const result = await service.status({ jobId: 'missing-job' });
+    const result = await service.status({ jobId: 'missing-job', oneShot: false });
 
     expect(result.ok).toBe(false);
     expect(result.done).toBe(true);
@@ -333,7 +340,7 @@ describe('NomadJobsService', () => {
     });
 
     const service = new NomadJobsService(new NomadClient(config));
-    const result = await service.status({ jobId: 'job-1', elapsedMs: 1000 });
+    const result = await service.status({ jobId: 'job-1', elapsedMs: 1000, oneShot: false });
 
     expect(result.stage).toBe('running');
     expect(result.done).toBe(true);
@@ -536,6 +543,17 @@ describe('NomadJobsService', () => {
     expect(result.jobStatus).toBeNull();
     expect(result.taskGroups).toEqual([]);
     expect(result.error).toMatch(/not found|HTTP 404/i);
+    expect(result.notFound).toBe(true);
+  });
+
+  it('readJob does not flag notFound for a non-404 Nomad failure', async () => {
+    stubJsonFetch(() => ({ status: 403, body: 'ACL token not found' }));
+
+    const service = new NomadJobsService(new NomadClient(config));
+    const result = await service.readJob({ jobId: 'any-job' });
+
+    expect(result.status).toBe('error');
+    expect(result.notFound).toBe(false);
   });
 
   it('logs returns raw text with echoed read parameters', async () => {
@@ -839,6 +857,319 @@ describe('NomadJobsService', () => {
     expect(result.error).toMatch(/permission denied|HTTP 403/i);
   });
 
+  describe('varMerge', () => {
+    // A tiny in-memory Nomad Variables store with the real check-and-set contract: ModifyIndex moves on every
+    // write and a cas that does not match answers 409 with the stored variable (Items included).
+    function stubVariableStore(initial: Record<string, string> | null, hooks: { beforePut?: () => void } = {}) {
+      const state: { items: Record<string, string> | null; modifyIndex: number } = {
+        items: initial === null ? null : { ...initial },
+        modifyIndex: initial === null ? 0 : 10,
+      };
+      const puts: Array<{ cas: string | null; items: Record<string, string> }> = [];
+      const fetchMock = stubJsonFetch((url, init) => {
+        const cas = new URL(url).searchParams.get('cas');
+        if (init?.method === 'PUT') {
+          hooks.beforePut?.();
+          const items = (JSON.parse(init.body as string) as { Items: Record<string, string> }).Items;
+          puts.push({ cas, items });
+          const stored = state.items !== null;
+          if (Number(cas) !== (stored ? state.modifyIndex : 0)) {
+            return { status: 409, body: { Path: 'p', Items: state.items ?? {}, ModifyIndex: state.modifyIndex } };
+          }
+          state.items = { ...items };
+          state.modifyIndex += 1;
+          return { status: 200, body: { Path: 'p', Items: state.items, ModifyIndex: state.modifyIndex } };
+        }
+        if (state.items === null) return { status: 404, body: { message: 'variable not found' } };
+        return { status: 200, body: { Path: 'p', Items: state.items, ModifyIndex: state.modifyIndex } };
+      });
+      return { state, puts, fetchMock };
+    }
+
+    it('creates an absent variable with cas=0 and names the changed keys', async () => {
+      const { state, puts } = stubVariableStore(null);
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'brokkr-bridge/env', items: { HH_ENV: 'lab' } });
+
+      expect(result).toEqual({
+        status: 'written',
+        path: 'brokkr-bridge/env',
+        error: null,
+        changedKeys: ['HH_ENV'],
+        driftedKeys: [],
+      });
+      expect(puts).toEqual([{ cas: '0', items: { HH_ENV: 'lab' } }]);
+      expect(state.items).toEqual({ HH_ENV: 'lab' });
+    });
+
+    it('keeps the keys another writer stored (the whole-variable put drops them)', async () => {
+      const { state, puts } = stubVariableStore({ HF_TOKEN: 'hf-secret', HH_ENV: 'old' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'brokkr-bridge/env', items: { HH_ENV: 'lab' } });
+
+      expect(result.status).toBe('written');
+      expect(result.changedKeys).toEqual(['HH_ENV']);
+      expect(state.items).toEqual({ HF_TOKEN: 'hf-secret', HH_ENV: 'lab' });
+      expect(puts[0]?.cas).toBe('10');
+    });
+
+    it('does not write when the requested keys already hold these values', async () => {
+      const { puts, fetchMock } = stubVariableStore({ HH_ENV: 'lab', OTHER: 'x' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'brokkr-bridge/env', items: { HH_ENV: 'lab' } });
+
+      expect(result).toEqual({
+        status: 'unchanged',
+        path: 'brokkr-bridge/env',
+        error: null,
+        changedKeys: [],
+        driftedKeys: [],
+      });
+      expect(puts).toEqual([]);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-reads and retries on a check-and-set conflict, so a concurrent writer key survives', async () => {
+      let raced = false;
+      const store = stubVariableStore(
+        { A: '1' },
+        {
+          beforePut: () => {
+            if (raced) return;
+            raced = true;
+            // another writer lands between our read and our write
+            store.state.items = { ...store.state.items, B: 'theirs' };
+            store.state.modifyIndex += 1;
+          },
+        },
+      );
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'p', items: { C: '3' } });
+
+      expect(result.status).toBe('written');
+      expect(store.state.items).toEqual({ A: '1', B: 'theirs', C: '3' });
+      expect(store.puts.map((put) => put.cas)).toEqual(['10', '11']);
+    });
+
+    it('gives up with a value-free error when the conflict persists', async () => {
+      const store = stubVariableStore(
+        { A: 'secret-a' },
+        {
+          beforePut: () => {
+            store.state.modifyIndex += 1;
+          },
+        },
+      );
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'p', items: { C: 'secret-c' } });
+
+      expect(result.status).toBe('error');
+      expect(result.error).toContain('check-and-set conflict persisted after 5 attempts');
+      expect(JSON.stringify(result)).not.toMatch(/secret-a|secret-c/);
+      expect(store.puts).toHaveLength(5);
+    });
+
+    it('starts no new attempt past the deadline', async () => {
+      vi.useFakeTimers();
+      try {
+        const store = stubVariableStore(
+          { A: '1' },
+          {
+            beforePut: () => {
+              store.state.modifyIndex += 1;
+              vi.setSystemTime(Date.now() + VAR_MERGE_DEADLINE_MS + 1);
+            },
+          },
+        );
+        const service = new NomadJobsService(new NomadClient(config));
+
+        const result = await service.varMerge({ path: 'p', items: { C: '3' } });
+
+        expect(result.status).toBe('error');
+        expect(result.error).toContain(`merge deadline of ${VAR_MERGE_DEADLINE_MS}ms`);
+        expect(store.puts).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('keepExisting sets only absent keys and never rotates a stored one', async () => {
+      const { state, puts } = stubVariableStore({ TOKEN: 'stored', OTHER: 'x' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({
+        path: 'p',
+        items: { TOKEN: 'fresh', ADDED: 'new' },
+        keepExisting: true,
+      });
+
+      expect(result.status).toBe('written');
+      expect(result.changedKeys).toEqual(['ADDED']);
+      expect(state.items).toEqual({ TOKEN: 'stored', OTHER: 'x', ADDED: 'new' });
+      expect(puts).toHaveLength(1);
+    });
+
+    it('keepExisting reports unchanged without writing when every requested key is stored', async () => {
+      const { puts } = stubVariableStore({ TOKEN: 'stored' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'p', items: { TOKEN: 'fresh' }, keepExisting: true });
+
+      expect(result.status).toBe('unchanged');
+      expect(puts).toEqual([]);
+    });
+
+    it('keepExisting treats a key named like an Object.prototype member as absent, not as stored', async () => {
+      const { state } = stubVariableStore({ OTHER: 'x' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({
+        path: 'p',
+        items: { toString: 'a', constructor: 'b', hasOwnProperty: 'c' },
+        keepExisting: true,
+      });
+
+      expect(result).toMatchObject({ status: 'written', driftedKeys: [] });
+      expect([...result.changedKeys].sort()).toEqual(['constructor', 'hasOwnProperty', 'toString']);
+      expect(state.items).toEqual({ OTHER: 'x', toString: 'a', constructor: 'b', hasOwnProperty: 'c' });
+    });
+
+    it('keepExisting names a stored key whose value differs, never its value, and writes nothing for it', async () => {
+      const { state, puts } = stubVariableStore({ TOKEN: 'stored-secret', SAME: 'equal' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({
+        path: 'p',
+        items: { TOKEN: 'hub-secret', SAME: 'equal' },
+        keepExisting: true,
+      });
+
+      expect(result).toEqual({ status: 'unchanged', path: 'p', error: null, changedKeys: [], driftedKeys: ['TOKEN'] });
+      expect(JSON.stringify(result)).not.toMatch(/stored-secret|hub-secret/);
+      expect(state.items).toEqual({ TOKEN: 'stored-secret', SAME: 'equal' });
+      expect(puts).toEqual([]);
+    });
+
+    it('keepExisting still reports drift when it writes an absent key in the same call', async () => {
+      const { state } = stubVariableStore({ TOKEN: 'stored-secret' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({
+        path: 'p',
+        items: { TOKEN: 'hub-secret', ADDED: 'new' },
+        keepExisting: true,
+      });
+
+      expect(result).toMatchObject({ status: 'written', changedKeys: ['ADDED'], driftedKeys: ['TOKEN'] });
+      expect(state.items).toEqual({ TOKEN: 'stored-secret', ADDED: 'new' });
+    });
+
+    it('without keepExisting a differing key is overwritten and nothing is reported as drift', async () => {
+      const { state } = stubVariableStore({ TOKEN: 'stored-secret' });
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'p', items: { TOKEN: 'hub-secret' } });
+
+      expect(result).toMatchObject({ status: 'written', changedKeys: ['TOKEN'], driftedKeys: [] });
+      expect(state.items).toEqual({ TOKEN: 'hub-secret' });
+    });
+
+    describe('deadline reaches the requests themselves', () => {
+      const START = 1_000_000;
+      const DEADLINE = START + VAR_MERGE_DEADLINE_MS;
+      let clock = START;
+
+      /** Fetch whose handler can hang until the request's signal aborts, like a Nomad that stopped answering. */
+      function stubFetch(handler: (url: string, init: RequestInit) => Promise<{ status: number; body: unknown }>) {
+        const fetchMock = vi.fn().mockImplementation(async (url: string, init: RequestInit) => {
+          const { status, body } = await handler(url, init);
+          return { ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body) };
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return fetchMock;
+      }
+
+      beforeEach(() => {
+        clock = START;
+        vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      });
+
+      it('aborts a read that is still in flight when the deadline passes, and writes nothing', async () => {
+        // the first clock read fixes the deadline; every later one finds 30 ms of it left
+        let reads = 0;
+        vi.spyOn(Date, 'now').mockImplementation(() => (reads++ === 0 ? START : DEADLINE - 30));
+        const fetchMock = stubFetch(async (_url, init) => hangUntilAborted(init));
+        const service = new NomadJobsService(new NomadClient({ ...config, timeoutMs: 60_000 }));
+
+        const result = await service.varMerge({ path: 'p', items: { A: '1' } });
+
+        expect(result.status).toBe('error');
+        expect(result.error).toContain(`merge deadline of ${VAR_MERGE_DEADLINE_MS}ms`);
+        expect(result.error).toContain('while reading');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not start the write when the read used up the deadline', async () => {
+        const fetchMock = stubFetch(async () => {
+          clock = DEADLINE + 1;
+          return { status: 200, body: { Path: 'p', Items: { B: '2' }, ModifyIndex: 10 } };
+        });
+        const service = new NomadJobsService(new NomadClient(config));
+
+        const result = await service.varMerge({ path: 'p', items: { A: '1' } });
+
+        expect(result.status).toBe('error');
+        expect(result.error).toContain('before the write was started; nothing was written');
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+
+      it('aborts a write that is still in flight at the deadline and says it may have been applied', async () => {
+        const fetchMock = stubFetch(async (_url, init) => {
+          if (init.method === 'PUT') return hangUntilAborted(init);
+          // the read answers with 30 ms of the deadline left, so the write has 30 ms
+          clock = DEADLINE - 30;
+          return { status: 200, body: { Path: 'p', Items: { B: '2' }, ModifyIndex: 10 } };
+        });
+        const service = new NomadJobsService(new NomadClient({ ...config, timeoutMs: 60_000 }));
+
+        const result = await service.varMerge({ path: 'p', items: { A: '1' } });
+
+        expect(result.status).toBe('error');
+        expect(result.error).toContain('write was in flight');
+        expect(result.error).toContain('may or may not have been applied');
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(JSON.stringify(result)).not.toMatch(/"1"|"2"/);
+      });
+    });
+
+    it('refuses to write when Nomad returns no ModifyIndex for an existing variable', async () => {
+      const fetchMock = stubJsonFetch(() => ({ status: 200, body: { Path: 'p', Items: { A: '1' } } }));
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'p', items: { B: '2' } });
+
+      expect(result.status).toBe('error');
+      expect(result.error).toContain('no ModifyIndex');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns a value-free error on Nomad rejection instead of throwing', async () => {
+      stubJsonFetch(() => ({ status: 403, body: 'Permission denied' }));
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varMerge({ path: 'p', items: { A: 'secret-a' } });
+
+      expect(result.status).toBe('error');
+      expect(result.error).toMatch(/permission denied|HTTP 403/i);
+      expect(JSON.stringify(result)).not.toContain('secret-a');
+    });
+  });
+
   it('stop returns status error on Nomad rejection', async () => {
     stubJsonFetch(() => ({ status: 500, body: 'permission denied' }));
 
@@ -850,5 +1181,157 @@ describe('NomadJobsService', () => {
     expect(result.jobId).toBe('job-1');
     expect(result.purge).toBe(true);
     expect(result.error).toMatch(/permission denied|HTTP 500/i);
+  });
+});
+
+describe('NomadJobsService.varDelete', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  function stubStore(exists: boolean) {
+    const calls: Array<{ method: string; url: string }> = [];
+    const fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      calls.push({ method, url });
+      if (method === 'DELETE') return { ok: true, status: 200, text: async () => '' };
+      if (!exists) return { ok: false, status: 404, text: async () => '{"message":"variable not found"}' };
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ Path: 'p', Items: { SECRET: 'stored-secret' }, ModifyIndex: 4 }),
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return { calls };
+  }
+
+  it('deletes an existing Variable and never returns its value', async () => {
+    const { calls } = stubStore(true);
+    const service = new NomadJobsService(new NomadClient(config));
+
+    const result = await service.varDelete({ path: 'nomad/jobs/j/api/bridge-api' });
+
+    expect(result).toEqual({ status: 'deleted', path: 'nomad/jobs/j/api/bridge-api', error: null });
+    expect(JSON.stringify(result)).not.toContain('stored-secret');
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'DELETE']);
+  });
+
+  it('reports absent, and sends no DELETE, when the Variable does not exist', async () => {
+    const { calls } = stubStore(false);
+    const service = new NomadJobsService(new NomadClient(config));
+
+    const result = await service.varDelete({ path: 'nomad/jobs/j/api/bridge-api' });
+
+    expect(result).toEqual({ status: 'absent', path: 'nomad/jobs/j/api/bridge-api', error: null });
+    expect(calls.map((call) => call.method)).toEqual(['GET']);
+  });
+
+  describe('deadline reaches the requests themselves', () => {
+    // The client's own timeout is 60 s in these tests, so only the deadline signal can end a hung request.
+    const shortenDeadlineSignal = () =>
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), Math.min(ms, 30));
+        return controller.signal;
+      });
+
+    it('aborts a read that hangs, deletes nothing, and the signal carries the deadline', async () => {
+      const timeout = shortenDeadlineSignal();
+      const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => hangUntilAborted(init));
+      vi.stubGlobal('fetch', fetchMock);
+      const service = new NomadJobsService(new NomadClient({ ...config, timeoutMs: 60_000 }));
+
+      const result = await service.varDelete({ path: 'p' });
+
+      expect(result.status).toBe('error');
+      expect(result.error).toContain(`delete deadline of ${VAR_DELETE_DEADLINE_MS}ms`);
+      expect(result.error).toContain('while reading');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(timeout.mock.calls[0]?.[0]).toBeLessThanOrEqual(VAR_DELETE_DEADLINE_MS);
+    });
+
+    it('aborts a delete that hangs and says the Variable may have been deleted', async () => {
+      const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') return hangUntilAborted(init);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ Path: 'p', Items: { SECRET: 'stored-secret' }, ModifyIndex: 4 }),
+        };
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const service = new NomadJobsService(new NomadClient({ ...config, timeoutMs: 60_000 }));
+      shortenDeadlineSignal();
+
+      const result = await service.varDelete({ path: 'p' });
+
+      expect(result.status).toBe('error');
+      expect(result.error).toContain('delete was in flight');
+      expect(result.error).toContain('may or may not have been deleted');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(result)).not.toContain('stored-secret');
+    });
+
+    it('gives the delete only the time the read left, not a fresh full budget', async () => {
+      const START = 3_000_000;
+      const READ_MS = 5_000;
+      let clock = START;
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      const timeout = shortenDeadlineSignal();
+      const fetchMock = vi.fn().mockImplementation(async (_url: string, init?: RequestInit) => {
+        if (init?.method === 'DELETE') return hangUntilAborted(init);
+        clock += READ_MS;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ Path: 'p', Items: { SECRET: 'stored-secret' }, ModifyIndex: 4 }),
+        };
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const CLIENT_TIMEOUT_MS = 60_000;
+      const service = new NomadJobsService(new NomadClient({ ...config, timeoutMs: CLIENT_TIMEOUT_MS }));
+
+      const result = await service.varDelete({ path: 'p' });
+
+      expect(result.error).toContain('delete was in flight');
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // The client also makes its own per-request timeout; the deadline ones are the other calls: read, then delete.
+      const deadlineMs = timeout.mock.calls.map(([ms]) => ms).filter((ms) => ms !== CLIENT_TIMEOUT_MS);
+      expect(deadlineMs).toEqual([VAR_DELETE_DEADLINE_MS, VAR_DELETE_DEADLINE_MS - READ_MS]);
+      expect(deadlineMs[1]).toBeLessThan(VAR_DELETE_DEADLINE_MS);
+    });
+
+    it('does not start the delete when the read used up the deadline', async () => {
+      const START = 2_000_000;
+      let clock = START;
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      const fetchMock = vi.fn().mockImplementation(async () => {
+        clock = START + VAR_DELETE_DEADLINE_MS + 1;
+        return { ok: true, status: 200, text: async () => JSON.stringify({ Path: 'p', Items: {}, ModifyIndex: 4 }) };
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const service = new NomadJobsService(new NomadClient(config));
+
+      const result = await service.varDelete({ path: 'p' });
+
+      expect(result.status).toBe('error');
+      expect(result.error).toContain('before the delete was started; nothing was deleted');
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('reports an error result, not a throw, when Nomad refuses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async () => ({ ok: false, status: 403, text: async () => '{"message":"denied"}' })),
+    );
+    const service = new NomadJobsService(new NomadClient(config));
+
+    const result = await service.varDelete({ path: 'p' });
+
+    expect(result.status).toBe('error');
+    expect(result.error).toContain('/v1/var/p');
   });
 });

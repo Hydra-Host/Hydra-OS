@@ -1,9 +1,9 @@
 {
   "extends": "@repo/typescript-config/nestjs.json",
   "compilerOptions": {
-    "baseUrl": "./",
-    "outDir": "./dist",
+    "declaration": false,
+    "declarationMap": false,
     "types": ["vitest/globals"]
   },
-  "exclude": ["node_modules", "dist", "test/corpus-generators", "test/live", "src/_example"]
+  "exclude": ["node_modules", "dist", "test/corpus-generators", "src/_example"]
 }

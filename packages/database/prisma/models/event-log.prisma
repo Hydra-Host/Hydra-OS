@@ -64,7 +64,7 @@ model EventLog {
   // The retention sweep filters `createdAt` across every tenant, which no organization-leading
   // index can serve; without this the nightly prune sequentially scans the table once per batch.
   @@index([createdAt(sort: Desc), id(sort: Desc)], map: "EventLog_createdAt_id_desc_idx")
-  // Cross-organization operator review (admin panel) matches no organizationId-leading
+  // Cross-organization operator review matches no organizationId-leading
   // prefix. Its newest-first feed rides EventLog_createdAt_id_desc_idx.
   @@index([actionKey, createdAt(sort: Desc), id(sort: Desc)], map: "EventLog_actionKey_createdAt_id_desc_idx")
 }

@@ -23,5 +23,5 @@
     "frontend/**/*.ts",
     "frontend/**/*.tsx"
   ],
-  "exclude": ["node_modules", "dist", "database"]
+  "exclude": ["node_modules", "dist", "database", "frontend/**/__test__/**"]
 }

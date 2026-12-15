@@ -29,7 +29,7 @@ function screenedHash(): (password: string) => Promise<string> {
   return breachedPasswordCheck().init(ctx).context.password.hash;
 }
 
-function hashAt(path: string, password: string): Promise<string> {
+async function hashAt(path: string, password: string): Promise<string> {
   return runWithEndpointContext({ path } as never, () => screenedHash()(password));
 }
 

@@ -3,13 +3,13 @@ import type { Request } from 'express';
 import type { Redis } from 'ioredis';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { REDIS_CLIENT } from 'src/common/redis';
+import { consumeFixedWindowBudget } from 'src/common/redis/fixed-window-budget';
 import { LoggerService } from 'src/logger/logger.service';
 import {
   SSO_DOMAIN_CHECK_MAX_REQUESTS,
   SSO_DOMAIN_CHECK_WINDOW_SECONDS,
   shouldSkipSsoDomainCheckThrottle,
 } from './sso-domain-check.throttle';
-import { consumeFixedWindowBudget } from './sso-throttle';
 
 @Injectable()
 export class SsoDomainCheckThrottleGuard implements CanActivate {

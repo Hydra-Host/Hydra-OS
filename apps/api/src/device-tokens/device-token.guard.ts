@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { DeviceTokenContext } from '@repo/database';
 import type { Request } from 'express';
 import { ContextService } from 'src/common/context/context.service';
-import { extractBearerToken, readHeaderValue } from './bearer-token.utils';
+import { extractBearerToken, readHeaderValue, routeTemplate } from './bearer-token.utils';
 import { DEVICE_TOKEN_CONTEXTS_KEY } from './device-token.constants';
 import { DeviceTokensService } from './device-tokens.service';
 
@@ -29,6 +29,7 @@ export class DeviceTokenGuard implements CanActivate {
       allowedContexts,
       ip: request.ip,
       userAgent: readHeaderValue(request.headers['user-agent']),
+      route: routeTemplate(request),
     });
 
     this.contextService.deviceIdentity = deviceIdentity;

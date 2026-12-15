@@ -1,0 +1,3386 @@
+# What EmailService.send.inAppNotification hands to the transport, one section per input case.
+# View: a line break follows every ">" in html and every \n; \\ \n \r \t \u{hex} are escapes;
+# \{filler*N} is N repeats of the preview filler; \{end} closes a value. The sha256 is over UTF-16LE.
+
+=== 1. only the required fields
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2923 units, sha256 ba332d72435768841a2871e097068b0320defaf9afce89451f28d4915bdc7c4d
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 267 units, sha256 4c89e7b09b488e4b421e4b5febc67c5fffbde7d201a4005ce1dbd6ed9f2f536a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 2. every optional field, error severity
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 4990 units, sha256 2384e0eb5f12214404ac4a8837223e0f1e18d50718bab5bb662753eb983ec76f
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 409 units, sha256 1d8e3f58b7a6295fe45aa97b4157bdf07cac1d42f4b22c26a567e3089f6ab2e0
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS https://app.example.com/deployments/dep-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 3. warning severity
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2923 units, sha256 28c0989565c7e182206b0d3192a656edb06ed5afd4f8562dc6d0020847b15e00
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #d97706">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 267 units, sha256 4c89e7b09b488e4b421e4b5febc67c5fffbde7d201a4005ce1dbd6ed9f2f536a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 4. link without a leading slash
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3851 units, sha256 5e8c82e2b5ebc3385cd6e933762a56d7390cf8ec3bd6ee371b593f01b9b6bc51
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/plugins/operator-hub/provision-approvals" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/plugins/operator-hub/provision-approvals" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/plugins/operator-hub/provision-approvals</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 350 units, sha256 9ef6eb07c60183b2a90ca245d27566fffd4239059a0184382511403acd63a57d
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Open in Hydra OS https://app.example.com/plugins/operator-hub/provision-approvals\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 5. empty link
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2923 units, sha256 ba332d72435768841a2871e097068b0320defaf9afce89451f28d4915bdc7c4d
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 267 units, sha256 4c89e7b09b488e4b421e4b5febc67c5fffbde7d201a4005ce1dbd6ed9f2f536a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 6. empty organization name
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2923 units, sha256 ba332d72435768841a2871e097068b0320defaf9afce89451f28d4915bdc7c4d
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 267 units, sha256 4c89e7b09b488e4b421e4b5febc67c5fffbde7d201a4005ce1dbd6ed9f2f536a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 7. empty details list
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2923 units, sha256 ba332d72435768841a2871e097068b0320defaf9afce89451f28d4915bdc7c4d
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 267 units, sha256 4c89e7b09b488e4b421e4b5febc67c5fffbde7d201a4005ce1dbd6ed9f2f536a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 8. one detail
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3461 units, sha256 d49d07b47a88ae0d6edd4dc7ba3fdf72738403809f548daf929f0d6abb474976
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 283 units, sha256 5210c724a7ea009ebd1cb6d09384f6dfc46a0a3c19ebce5392472552d68cf58f
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 9. details with repeated labels and empty or blank parts
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 5360 units, sha256 ca7557b0390dc9ed0d64b257144ba0234f51f90f1489c44b3a3be2166b9342c0
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-2</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+no label</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+No value: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+  : </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+ \t </span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Spaced  label\t: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+  spaced\n
+value  </span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 357 units, sha256 7f80ca11a7f676abbefc806f94382cd36a222b7d8cc68d7f3eba0a979705c6a0
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Server: host-2\n
+\n
+: no label\n
+\n
+No value:\n
+\n
+:\n
+\n
+:\n
+\n
+Spaced label : spaced value\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 10. no base url, so neither link is rendered
+brand: (default)
+config: (no base url)
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3940 units, sha256 0107cb039db29c2d22d41c279c71cb94bf8b6411179263be9bf02695878b7f75
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 270 units, sha256 ca683979d49c85eba58b56384fd68409504e615add68ff5a9ee974d5917c27a5
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS.\{end}
+
+=== 11. html metacharacters in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "<a&b>"c'@example.com"
+from: (none)
+subject: "<b>Tom & "Jerry's"</b> <script>alert('x')</script> &amp; &lt; &#39; ]]> >"
+html: 5178 units, sha256 e57aa8c52b71702bfab298cd04897ca4a604aad132dc30f9ad69fbdbea2c3426
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt; — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;<div>
+\{filler*77}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #d97706">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · &lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/search?q=&lt;b&gt;&amp;x=&quot;y&quot;&amp;z=&#x27;w&#x27;" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/search?q=&lt;b&gt;&amp;x=&quot;y&quot;&amp;z=&#x27;w&#x27;" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/search?q=&lt;b&gt;&amp;x=&quot;y&quot;&amp;z=&#x27;w&#x27;</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 630 units, sha256 3fc07c3224414e23e4fe9c3d858ccf346602acdaf490b4957ae3e6cdad5cf484
+Hydra OS · <b>Tom & "Jerry's"</b> <script>alert('x')</script> &amp; &lt; &#39; ]]> >\n
+\n
+\n
+<B>TOM & "JERRY'S"</B> <SCRIPT>ALERT('X')</SCRIPT> &AMP; &LT; &#39; ]]> >\n
+\n
+<b>Tom & "Jerry's"</b> <script>alert('x')</script> &amp; &lt; &#39; ]]> >\n
+\n
+<b>Tom & "Jerry's"</b> <script>alert('x')</script> &amp; &lt; &#39; ]]> >: <b>Tom & "Jerry's"</b> <script>alert('x')</script> &amp; &lt; &#39; ]]> >\n
+\n
+Open in Hydra OS https://app.example.com/search?q=<b>&x="y"&z='w'\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 12. unicode and emoji in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "zoë@exämple.com"
+from: (none)
+subject: "Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵"
+html: 4567 units, sha256 fec60ed3f2bed9705a0738ab19445eda0c45092450ec5a1ced1decf4be876fa7
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵 — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵<div>
+\{filler*80}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/zurücksetzen/東京?q=🎉" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/zurücksetzen/東京?q=🎉" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/zurücksetzen/東京?q=🎉</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 613 units, sha256 a97e5ccf655faea628e05b53ea31f900f9cfa8ad502f142d5114118e0787d8eb
+Hydra OS · Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵\n
+\n
+\n
+ZOË ÅSTRÖM — 東京 مرحبا नमस्ते STRASSE FIRE É “QUOTED” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵\n
+\n
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵\n
+\n
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵: Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵\n
+\n
+Open in Hydra OS https://app.example.com/zurücksetzen/東京?q=🎉\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 13. long strings without spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com"
+from: (none)
+subject: "w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀"
+html: 13256 units, sha256 95a9f16ad1c36e44af283a13ffe67063dde34b20cfde1e52acd8d7dea78b4125
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀 — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 6491 units, sha256 f49168f322540bad3a9a9b681efb9d51faf8ac653bdf61a7cdc1043846652974
+Hydra OS · w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀\n
+\n
+\n
+W0É🚀W1É🚀W2É🚀W3É🚀W4É🚀W5É🚀W6É🚀W7É🚀W8É🚀W9É🚀W10É🚀W11É🚀W12É🚀W13É🚀W14É🚀W15É🚀W16É🚀W17É🚀W18É🚀W19É🚀W20É🚀W21É🚀W22É🚀W23É🚀W24É🚀W25É🚀W26É🚀W27É🚀W28É🚀W29É🚀W30É🚀W31É🚀W32É🚀W33É🚀W34É🚀W35É🚀W36É🚀W37É🚀W38É🚀W39É🚀W40É🚀W41É🚀W42É🚀W43É🚀W44É🚀W45É🚀W46É🚀W47É🚀W48É🚀W49É🚀W50É🚀W51É🚀W52É🚀W53É🚀W54É🚀W55É🚀W56É🚀W57É🚀W58É🚀W59É🚀W60É🚀W61É🚀W62É🚀W63É🚀W64É🚀W65É🚀W66É🚀W67É🚀W68É🚀W69É🚀W70É🚀W71É🚀W72É🚀W73É🚀W74É🚀W75É🚀W76É🚀W77É🚀W78É🚀W79É🚀W80É🚀W81É🚀W82É🚀W83É🚀W84É🚀W85É🚀W86É🚀W87É🚀W88É🚀W89É🚀W90É🚀W91É🚀W92É🚀W93É🚀W94É🚀W95É🚀W96É🚀W97É🚀W98É🚀W99É🚀W100É🚀W101É🚀W102É🚀W103É🚀W104É🚀W105É🚀W106É🚀W107É🚀W108É🚀W109É🚀W110É🚀W111É🚀W112É🚀W113É🚀W114É🚀W115É🚀W116É🚀W117É🚀W118É🚀W119É🚀W120É🚀W121É🚀W122É🚀W123É🚀W124É🚀W125É🚀W126É🚀W127É🚀W128É🚀W129É🚀W130É🚀W131É🚀W132É🚀W133É🚀W134É🚀W135É🚀W136É🚀W137É🚀W138É🚀W139É🚀W140É🚀W141É🚀W142É🚀W143É🚀W144É🚀W145É🚀W146É🚀W147É🚀W148É🚀W149É🚀W150É🚀W151É🚀W152É🚀W153É🚀W154É🚀W155É🚀W156É🚀W157É🚀W158É🚀W159É🚀\n
+\n
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀\n
+\n
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀: w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀\n
+\n
+Open in Hydra OS https://app.example.com/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/segment/\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 14. long strings with spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159"
+html: 14117 units, sha256 9ba0d4e972866d8ee3103cba1fb03121de193d9715a0bc8d804ad8ff655bcf69
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159 — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 7255 units, sha256 6ce213f1ef40671106fd29cdebdf8a77434cd91fab65787ac6e545fa3348b970
+Hydra OS · word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159\n
+\n
+\n
+WORD0 WORD1 WORD2 WORD3 WORD4 WORD5 WORD6 WORD7 WORD8 WORD9 WORD10 WORD11 WORD12 WORD13 WORD14 WORD15 WORD16 WORD17 WORD18 WORD19 WORD20 WORD21 WORD22 WORD23 WORD24 WORD25 WORD26 WORD27 WORD28 WORD29 WORD30 WORD31 WORD32 WORD33 WORD34 WORD35 WORD36 WORD37 WORD38 WORD39 WORD40 WORD41 WORD42 WORD43 WORD44 WORD45 WORD46 WORD47 WORD48 WORD49 WORD50 WORD51 WORD52 WORD53 WORD54 WORD55 WORD56 WORD57 WORD58 WORD59 WORD60 WORD61 WORD62 WORD63 WORD64 WORD65 WORD66 WORD67 WORD68 WORD69 WORD70 WORD71 WORD72 WORD73 WORD74 WORD75 WORD76 WORD77 WORD78 WORD79 WORD80 WORD81 WORD82 WORD83 WORD84 WORD85 WORD86 WORD87 WORD88 WORD89 WORD90 WORD91 WORD92 WORD93 WORD94 WORD95 WORD96 WORD97 WORD98 WORD99 WORD100 WORD101 WORD102 WORD103 WORD104 WORD105 WORD106 WORD107 WORD108 WORD109 WORD110 WORD111 WORD112 WORD113 WORD114 WORD115 WORD116 WORD117 WORD118 WORD119 WORD120 WORD121 WORD122 WORD123 WORD124 WORD125 WORD126 WORD127 WORD128 WORD129 WORD130 WORD131 WORD132 WORD133 WORD134 WORD135 WORD136 WORD137 WORD138 WORD139 WORD140 WORD141 WORD142 WORD143 WORD144 WORD145 WORD146 WORD147 WORD148 WORD149 WORD150 WORD151 WORD152 WORD153 WORD154 WORD155 WORD156 WORD157 WORD158 WORD159\n
+\n
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159\n
+\n
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159: word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159\n
+\n
+Open in Hydra OS https://app.example.com/word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 15. newlines, tabs and runs of spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: " ada @example.com\n"
+from: (none)
+subject: "  two  spaces\tand a tab\nsecond line\r\nthird line\n\n\nafter blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  "
+html: 4540 units, sha256 2adf442e349cb860015450dfe5cdd81098401c417aa6b91c2a5b45274ad6cb12
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator   — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  <div>
+\{filler*50}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS ·   two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  </p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  </h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  </p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  : </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  </span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/a b\tc\n
+d  e " style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/a b\tc\n
+d  e " style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/a b\tc\n
+d  e </a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 711 units, sha256 aa66d9ec499a774237bfcc99e8ef80743466bde3a3771b3f7fbe4fa6dccb0992
+Hydra OS · two spaces and a tab second line third line after blank lines \u{a0}nbsp zwsp form feed\u{2028}separator\n
+\n
+\n
+TWO SPACES AND A TAB SECOND LINE THIRD LINE AFTER BLANK LINES \u{a0}NBSP ZWSP FORM FEED\u{2028}SEPARATOR\n
+\n
+two spaces and a tab second line third line after blank lines \u{a0}nbsp zwsp form feed\u{2028}separator\n
+\n
+two spaces and a tab second line third line after blank lines \u{a0}nbsp zwsp form feed\u{2028}separator : two spaces and a tab second line third line after blank lines \u{a0}nbsp zwsp form feed\u{2028}separator\n
+\n
+Open in Hydra OS https://app.example.com/a b c d e\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 16. empty strings
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: ""
+from: (none)
+subject: ""
+html: 2511 units, sha256 ecb31c993baac783a8c890ed449d1767905f7dd24cffd3f85e12881468f17a20
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+ — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 194 units, sha256 ae09760fa5cdd0ace2d36450f621b7ed8a243437da1caacde33811baa7c32c33
+Hydra OS\n
+\n
+\n
+\n
+\n
+\n
+\n
+:\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 17. blank title and body
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "   "
+html: 3156 units, sha256 7ccf7ce69c197fc4db403ff619af9e7f506e04b6d2bf75ef81502c0d4b76806e
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+    — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+ \n
+\t <div>
+\{filler*146}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+   </h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+ \n
+\t </p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 191 units, sha256 b3d99e2c43acd4d0d8ee6e0b7fa7b0fa52165c7d83ca59e461ef33e4e0307e27
+Hydra OS\n
+\n
+\n
+\n
+\n
+\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 18. link with a query string, an encoded space, quotes and a fragment
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3932 units, sha256 22310eadf78ae6c7c14d77c7c4409f4a4dd3dd49823d95f50b3decbfe97e1bc6
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/search?q=a&amp;b=c%20d&amp;e=&quot;f&quot;&amp;g=&#x27;h&#x27;#frag" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/search?q=a&amp;b=c%20d&amp;e=&quot;f&quot;&amp;g=&#x27;h&#x27;#frag" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/search?q=a&amp;b=c%20d&amp;e=&quot;f&quot;&amp;g=&#x27;h&#x27;#frag</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 345 units, sha256 fbcab70918bdf9db9de56876889444c0c115f29e013b0450986343bcc6f63830
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Open in Hydra OS https://app.example.com/search?q=a&b=c%20d&e="f"&g='h'#frag\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 19. link that is only a fragment
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3743 units, sha256 c15ff213e042ee46f1469abe5fb64f2b0468cec5d7f2711bb1e2c8cdbbb4718b
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/#top" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/#top" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/#top</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 314 units, sha256 76e29bce78d904ac0b1464d97e87b402fd79f06119b7ef2bf413cdd8ebf9990a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Open in Hydra OS https://app.example.com/#top\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 20. link that starts with two slashes
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3791 units, sha256 a419cae08c9ce7690db6a3b933c12085dd034b9e05318eadc9b5752110a60cc1
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com//other.example.com/x" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com//other.example.com/x" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com//other.example.com/x</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 330 units, sha256 48f9e6bf2549a62e96197c32350745f32f3db53e05561f1ba4b5e76e0000ed8a
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Open in Hydra OS https://app.example.com//other.example.com/x\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 21. web base url with padding and a trailing slash
+brand: (default)
+config: BASE_URL="https://api.example.com/" WEB_BASE_URL="  https://web.example.com/hub/  "
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 5006 units, sha256 741080cb310259d3f7d00eb75c747acdcceaa289180d796bed12783fcafce70e
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://web.example.com/hub/deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://web.example.com/hub/deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://web.example.com/hub/deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://web.example.com/hub/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 417 units, sha256 acc091a7eab5162f15315b3ca0dc66f11945866a0ee69d6f29cc050c68552c24
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS https://web.example.com/hub/deployments/dep-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://web.example.com/hub/account/notifications.\{end}
+
+=== 22. base url with a query string, quotes and a fragment
+brand: (default)
+config: BASE_URL="https://app.example.com/hub?tenant=a&next="b"#frag%20'c'"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 5218 units, sha256 15af40f2850db54d6da2638dbbae531a18d8d250426b1a122edc19f58a33c95f
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/hub?tenant=a&amp;next=&quot;b&quot;#frag%20&#x27;c&#x27;/deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/hub?tenant=a&amp;next=&quot;b&quot;#frag%20&#x27;c&#x27;/deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/hub?tenant=a&amp;next=&quot;b&quot;#frag%20&#x27;c&#x27;/deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/hub?tenant=a&amp;next=&quot;b&quot;#frag%20&#x27;c&#x27;/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 475 units, sha256 2c449eb3a2cb2f8c12a01314c68a26d8f9eca2ce0b8d482d0dacd889840688ec
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS https://app.example.com/hub?tenant=a&next="b"#frag%20'c'/deployments/dep-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/hub?tenant=a&next="b"#frag%20'c'/account/notifications.\{end}
+
+=== 23. mailto base url
+brand: (default)
+config: BASE_URL="mailto:ops@example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 4986 units, sha256 83d5c6da58a073e11854cf7496b92126a4e78225ac2e38d1218a5c92671aa351
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="mailto:ops@example.com/deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="mailto:ops@example.com/deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+mailto:ops@example.com/deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="mailto:ops@example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 393 units, sha256 149ccedd8a9a38664d74cb07e50433da97f6bb0190eaf69194361df1972ff1fb
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS ops@example.com/deployments/dep-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences ops@example.com/account/notifications.\{end}
+
+=== 24. fragment base url
+brand: (default)
+config: BASE_URL="#hub"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 4914 units, sha256 9e30d9fe19771e092ddae7992a1c5301923fb5b6d1b1e574d0835baf96b16dc3
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="#hub/deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="#hub/deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+#hub/deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="#hub/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 321 units, sha256 48bca63da1f81d004f11a522f484daf862bfe3812fbff6344c20bb7b83e490df
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences.\{end}
+
+=== 25. javascript base url
+brand: (default)
+config: BASE_URL="javascript:alert(1)//"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 5163 units, sha256 e5f40e5bf8b9b7d4dd54b8d6f9e3a7a7ea2d5dcc5503891ca002a0607035810b
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="javascript:throw new Error(&#x27;React has blocked a javascript: URL as a security precaution.&#x27;)" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="javascript:throw new Error(&#x27;React has blocked a javascript: URL as a security precaution.&#x27;)" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+javascript:alert(1)//deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="javascript:throw new Error(&#x27;React has blocked a javascript: URL as a security precaution.&#x27;)" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 505 units, sha256 4aec9e09560cd027cf4b199bab89303375953fcfe63bf1b52800a20147791761
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS javascript:throw new Error('React has blocked a javascript: URL as a security precaution.')\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences javascript:throw new Error('React has blocked a javascript: URL as a security precaution.').\{end}
+
+=== 26. base url with spaces
+brand: (default)
+config: BASE_URL=" https://app.example.com/a b\tc "
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 5022 units, sha256 38c1944e583171c07fd62cb58959a5d2718d9a08066567e0b98c0bed1b618fa7
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href=" https://app.example.com/a b\tc /deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href=" https://app.example.com/a b\tc /deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+ https://app.example.com/a b\tc /deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href=" https://app.example.com/a b\tc /account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 423 units, sha256 3aa54e05786a77f6b22e30f71d3fb70ff692b3cd0c163a1b2424af506ccd9815
+Hydra OS · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in Hydra OS https://app.example.com/a b c /deployments/dep-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/a b c /account/notifications.\{end}
+
+=== 27. body one unit short of the preview limit
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2463 units, sha256 57a260440fe6713d5b015d32eabd06cdab586cba6eb9f839aa4cc4c7b42b8eed
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678<div>
+\{filler*1}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 359 units, sha256 f9b659aec1683976a11a605810b834ddc20dc957dee75884dedbf97e02f2ca1d
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 28. body exactly at the preview limit
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2447 units, sha256 b61b248310f87cbfe61396e3649cbe735f69caf790369d3f877a18068a54e45c
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 360 units, sha256 de141ae5457622ef8627672b2cb19e89193c9f0f2345d84b10b704e371de6c82
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 29. body one unit over the preview limit
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2448 units, sha256 d659cd9951485588c2c78427d3940a6f145589783c347787d0736dfaa55ab662
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 361 units, sha256 72ec49c169ede15257c28ea3548b5abaa15d03a575c256625425f694486e68a3
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 30. preview limit that splits a surrogate pair
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2462 units, sha256 04285bd37cffd002fe00da521866b3c0bdb5f040fde42f08d795d7b0d83c97f3
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678\u{fffd}</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678🚀 after the cut</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 375 units, sha256 c106e6197f2c738125b5f3958b8a26f6f3e0e40885ff1e6504efe62a2f7eaf04
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678🚀 after the cut\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 31. preview limit that falls between metacharacters
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 2483 units, sha256 ec6a4a218dbad04e6f4303dbda31d43f8cc5430c349ea248bf41ad5c787387fc
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567&amp;&lt;</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567&amp;&lt;tail&gt; after the cut</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 379 units, sha256 5cb7831dd98133a1cba5cff660a23b92475fd56029456125089c43536143db0d
+Hydra OS\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567&<tail> after the cut\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 32. control characters and lone surrogates in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{d83d} low\u{de00} swapped\u{de00}\u{d83d} bom\u{feff} end"
+html: 4684 units, sha256 63e50289c714b2f96994820d18f68db805839b75563f3f30fcbe10a1712fdde4
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end<div>
+\{filler*91}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in Hydra OS</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+Hydra OS<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 595 units, sha256 f8008c16bef1b81859f5e6e14f8900459ca59430df9bafd09786330dc31b4a39
+Hydra OS · nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end\n
+\n
+\n
+NUL\u{0} BELL\u{7} ESC\u{1b}[31M DEL\u{7f} NEL\u{85} HIGH\u{fffd} LOW\u{fffd} SWAPPED\u{fffd}\u{fffd} BOM\u{feff} END\n
+\n
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end\n
+\n
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end: nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end\n
+\n
+Open in Hydra OS https://app.example.com/nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from Hydra OS. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 33. hostile brand, only the required fields
+brand: "R&D <Labs>  "Q"\tO'Neil 🚀"
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3049 units, sha256 0757aeabc7478aa9ab41f1426cc4112b911450e513ed88885536ff939f5a9682
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 299 units, sha256 1a7d8fdc414d945fe9fc3bfe6798e8bde9c874edb5f3ac0ff2aa33a58e518350
+R&D <Labs> "Q" O'Neil 🚀\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from R&D <Labs> "Q" O'Neil 🚀. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 34. hostile brand, every optional field
+brand: "R&D <Labs>  "Q"\tO'Neil 🚀"
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 5158 units, sha256 d84122b927e2f5cc48a94367f76cb668bac0bf0e34baf776450efcb1cb6d1ff1
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:3px solid #dc2626">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀 · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:16px;padding:10px 14px">
+<tbody>
+<tr>
+<td>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Server: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+host-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Deployment: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+dep-1</span>
+</p>
+<p style="font-size:13px;line-height:20px;margin:0;padding:4px 0;border-top:1px solid #e5e7eb;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+<span style="color:#6b7280;font-weight:500">
+Reason: </span>
+<span style="color:#111827;font-weight:600;overflow-wrap:anywhere;word-break:break-word">
+zone controller timed out</span>
+</p>
+</td>
+</tr>
+</tbody>
+</table>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments/dep-1" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="https://app.example.com/deployments/dep-1" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+https://app.example.com/deployments/dep-1</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+.<!-- -->
+ <a href="https://app.example.com/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 457 units, sha256 a11d49f568634147f1c06cce0aad7882cafea25eef130cb58cdf33e5179c8253
+R&D <Labs> "Q" O'Neil 🚀 · Acme Corp\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Server: host-1\n
+\n
+Deployment: dep-1\n
+\n
+Reason: zone controller timed out\n
+\n
+Open in R&D <Labs> "Q" O'Neil 🚀 https://app.example.com/deployments/dep-1\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from R&D <Labs> "Q" O'Neil 🚀. Manage notification preferences https://app.example.com/account/notifications.\{end}
+
+=== 35. brand and base url that make the link text equal its address
+brand: "x/a"
+config: BASE_URL="Openinx"
+outcome: sent, 1 message(s)
+keys: html, subject, text, to
+to: "ada@example.com"
+from: (none)
+subject: "Provisioning failed"
+html: 3650 units, sha256 0a559cbe9ffd223684c45e4feca072b43631e9c4812e97c42545b0377b79e64d
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Provisioning failed — x/a</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Provisioning of host-1 failed: zone controller timed out.<div>
+\{filler*93}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+x/a</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Provisioning failed</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0;white-space:pre-line;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+Provisioning of host-1 failed: zone controller timed out.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="Openinx/a" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Open in x/a</a>
+<p data-skip-in-text="true" style="font-size:12px;line-height:18px;color:#6b7280;margin:12px 0 0;word-break:break-all;margin-top:12px;margin-right:0;margin-bottom:0;margin-left:0">
+Or copy this link:<!-- -->
+ <a href="Openinx/a" style="color:#6b7280;text-decoration-line:none;text-decoration:underline" target="_blank">
+Openinx/a</a>
+</p>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+You&#x27;re receiving this notification email from <!-- -->
+x/a<!-- -->
+.<!-- -->
+ <a href="Openinx/account/notifications" style="color:#4b5563;text-decoration-line:none;text-decoration:underline" target="_blank">
+Manage notification preferences</a>
+.</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: 254 units, sha256 84460bc6114d20e8d1ea25a7612b1caa0d3cd35576b879f380515d7e3425c864
+x/a\n
+\n
+\n
+PROVISIONING FAILED\n
+\n
+Provisioning of host-1 failed: zone controller timed out.\n
+\n
+Open in x/a\n
+\n
+----------------------------------------\n
+\n
+You're receiving this notification email from x/a. Manage notification preferences Openinx/account/notifications.\{end}

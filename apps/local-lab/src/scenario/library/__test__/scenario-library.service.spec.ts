@@ -16,7 +16,7 @@ const source: ValidateContextSource = {
 const tmp = () => mkdtempSync(join(tmpdir(), 'lib-'));
 const manifestOf = (id: string) =>
   [
-    'apiVersion: brokkr.scenario/v1',
+    'apiVersion: hydraos.scenario/v1',
     'kind: Scenario',
     `id: ${id}`,
     'version: 1.0.0',
@@ -47,7 +47,7 @@ async function packed(extraSteps?: string): Promise<string> {
     dir,
     extraSteps === undefined
       ? {}
-      : { 'steps.yaml': `apiVersion: brokkr.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n    that: '${extraSteps}'\n` },
+      : { 'steps.yaml': `apiVersion: hydraos.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n    that: '${extraSteps}'\n` },
   );
   const file = join(tmp(), 'unit.tgz');
   await packBundle(dir, file);
@@ -75,7 +75,7 @@ describe('ScenarioLibraryService', () => {
   });
 
   it('throws when a built-in bundle cannot be read, naming its folder', async () => {
-    writeMinimalBundle(join(builtin, 'broken'), { 'steps.yaml': 'apiVersion: brokkr.scenario/v2\nkind: Steps\n' });
+    writeMinimalBundle(join(builtin, 'broken'), { 'steps.yaml': 'apiVersion: hydraos.scenario/v2\nkind: Steps\n' });
     await library.reload();
     expect(() => library.list()).toThrow(`the built-in bundle ${join(builtin, 'broken')} cannot be read`);
   });
@@ -83,7 +83,7 @@ describe('ScenarioLibraryService', () => {
   it('lists an unreadable vendor bundle and user entry as problems and keeps the rest', async () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const vendor = join(tmp(), 'acme', 'scenarios');
-    writeMinimalBundle(join(vendor, 'broken'), { 'steps.yaml': 'apiVersion: brokkr.scenario/v2\nkind: Steps\n' });
+    writeMinimalBundle(join(vendor, 'broken'), { 'steps.yaml': 'apiVersion: hydraos.scenario/v2\nkind: Steps\n' });
     writeFileSync(join(user, 'index.json'), JSON.stringify({ gone: { '1.0.0': 'f'.repeat(64) } }));
     const withVendor = new ScenarioLibraryService({ builtin, vendor: [vendor], user }, source);
     expect(withVendor.list().map((e) => e.id)).toEqual(['unit']);
@@ -91,7 +91,7 @@ describe('ScenarioLibraryService', () => {
       {
         rootId: 'vendor:acme',
         ref: 'broken',
-        message: 'unsupported apiVersion brokkr.scenario/v2 for Steps; this lab accepts brokkr.scenario/v1',
+        message: 'unsupported apiVersion hydraos.scenario/v2 for Steps; this lab accepts hydraos.scenario/v1',
       },
       { rootId: 'user', ref: 'gone@1.0.0', message: expect.stringContaining('ENOENT') },
     ]);
@@ -123,7 +123,7 @@ describe('ScenarioLibraryService', () => {
     const existing = library.get({ id: 'unit' }).entry.contentDigest;
     const dir = join(tmp(), 'unit');
     writeMinimalBundle(dir, {
-      'steps.yaml': "apiVersion: brokkr.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n    that: '${{ true }}'\n",
+      'steps.yaml': "apiVersion: hydraos.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n    that: '${{ true }}'\n",
     });
     const file = join(tmp(), 'unit.tgz');
     const { contentDigest: incoming } = await packBundle(dir, file);
@@ -145,7 +145,7 @@ describe('ScenarioLibraryService', () => {
     const long = `a${'b'.repeat(61)}`;
     const manifest = (title: string) =>
       [
-        'apiVersion: brokkr.scenario/v1',
+        'apiVersion: hydraos.scenario/v1',
         'kind: Scenario',
         `id: ${long}`,
         'version: 1.0.0',
@@ -197,7 +197,7 @@ describe('ScenarioLibraryService', () => {
   it('refuses an import that fails validation', async () => {
     const dir = join(tmp(), 'bad');
     writeMinimalBundle(dir, {
-      'steps.yaml': 'apiVersion: brokkr.scenario/v1\nkind: Steps\nsteps:\n  - step: warp.drive\n',
+      'steps.yaml': 'apiVersion: hydraos.scenario/v1\nkind: Steps\nsteps:\n  - step: warp.drive\n',
       'assets/note.txt': 'x',
     });
     const file = join(tmp(), 'bad.tgz');
@@ -247,7 +247,7 @@ describe('ScenarioLibraryService', () => {
       const dir = join(tmp(), 'twin');
       writeMinimalBundle(dir, {
         'scenario.yaml': manifestOf('twin'),
-        'steps.yaml': `apiVersion: brokkr.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n    that: '${that}'\n`,
+        'steps.yaml': `apiVersion: hydraos.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n    that: '${that}'\n`,
       });
       const file = join(tmp(), 'twin.tgz');
       await packBundle(dir, file);
@@ -271,7 +271,7 @@ describe('ScenarioLibraryService', () => {
     library.list();
     writeMinimalBundle(join(builtin, 'later'), {
       'scenario.yaml': [
-        'apiVersion: brokkr.scenario/v1',
+        'apiVersion: hydraos.scenario/v1',
         'kind: Scenario',
         'id: later',
         'version: 1.0.0',
@@ -334,7 +334,7 @@ describe('ScenarioLibraryService', () => {
 
   it('removes its work directory when an import fails validation', async () => {
     const dir = join(tmp(), 'bad');
-    writeMinimalBundle(dir, { 'steps.yaml': 'apiVersion: brokkr.scenario/v1\nkind: Steps\nsteps:\n  - step: warp.drive\n' });
+    writeMinimalBundle(dir, { 'steps.yaml': 'apiVersion: hydraos.scenario/v1\nkind: Steps\nsteps:\n  - step: warp.drive\n' });
     const file = join(tmp(), 'bad.tgz');
     await packBundle(dir, file);
     const scratch = tmp();

@@ -119,6 +119,7 @@ in
     ./devenv/modules/profiles.nix
     ./devenv/modules/dx.nix
     ./devenv/modules/vrrp-sim.nix
+    ./devenv/modules/ufm-sim.nix
     ./devenv/modules/telemetry.nix
     ./devenv/modules/agent-tooling.nix
   ]

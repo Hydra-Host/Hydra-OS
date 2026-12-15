@@ -110,7 +110,7 @@ Default `false`: the seed writes `Server.netplanOverride` and the hub skips publ
 atom, so the guest's address comes from a static file the sim controls end to end.
 
 Set `true` and the sim stops short-circuiting the renderer — the override is not written (so
-`NetplanService` falls through to `renderNetworkPlan`) and the hub publishes the atom for real. The
+`NetplanService` falls through to `renderNetworkPlanResult`) and the hub publishes the atom for real. The
 primary prefix's `Gateway` row, which the planner resolves the default route from, is seeded by
 `46-prefixes` in every mode. Use it to diff rendered output against the known-good static netplan on
 the same fleet.
@@ -180,6 +180,10 @@ The spoke must run with `LOCAL_SIMULATION_ENABLED=true`, which flips two behavio
 2. The cpio packer appends `-R 0:0` so files in discovery initrds are owned by UID 0 — required because the spoke runs as the dev user and sshd's `StrictModes yes` rejects an `authorized_keys` not owned by root.
 
 **SSH key:** set `BRIDGE_SSH_PRIVKEY_PATH=$HOME/.ssh/id_ed25519` (or wherever) — the spoke bakes the `.pub` into the discovery initrd's `/root/.ssh/authorized_keys`. Without it, root SSH from the spoke hangs `wait_for_brokkr_live`.
+
+### Simulated UFM (InfiniBand partitions)
+
+Set `ufmSim.enable = true` (in `devenv.local.nix` or `stack.local.nix`) to run `ufm-sim`, an https stand-in for NVIDIA UFM, and the ufm plugin on the hub and every bridge. `BROKKR_CFG_ufmSim__enable=true task up` also turns it on. The pin stays in `env.local.nix` only until the next `task up` or direnv load with the variable unset; for a setting that stays, use `devenv.local.nix`, `stack.local.nix` or the knob catalog. The seed then types the primary sim zone `INFINIBAND` / `BROKKR`-managed and names each VM's IB port `mlx5_0`. A rental in that zone adds the VM's GUID to its organization's partition; ending the rental removes it. Watch it on the control center's **UFM** page, or run the **UFM partition** scenario. It needs the ufm plugin (`packages/plugins/ufm`), which the public repository does not ship; there the knob is read-only. See [`devenv/README.md`](../../devenv/README.md#simulated-ufm-opt-in) for the wiring.
 
 ## Seed — Hub Postgres state the provision saga reads
 

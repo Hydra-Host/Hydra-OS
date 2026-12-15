@@ -1,7 +1,6 @@
-import type { HttpService } from '@nestjs/axios';
 import { TeeCapability } from '@repo/database';
-import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NVIDIA_ATTESTATION_URL } from '../../../constants/discovery.constants';
 import type { CollectorContext } from '../../collectors/collector.types';
 import { TeeComposer } from '../tee.composer';
 
@@ -17,10 +16,18 @@ const makeCtx = (
     logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as any,
   }) as CollectorContext;
 
-const mockHttp = (ids: string[] = []) =>
-  ({
-    get: vi.fn(() => of({ data: { ids } })),
-  }) as unknown as HttpService;
+const stubAttestation = (ids: string[] = []) => {
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ ids }));
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+};
+
+const stubAttestationResponse = (body: string, status = 200) => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(body, { status })),
+  );
+};
 
 const bmcVgaCard = {
   address: '0000:03:00.0',
@@ -72,11 +79,13 @@ describe('TeeComposer', () => {
   let composer: TeeComposer;
 
   beforeEach(() => {
-    composer = new TeeComposer(mockHttp());
+    stubAttestation();
+    composer = new TeeComposer();
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it('writes FALSE when CPU family/model is not TEE-capable', async () => {
@@ -115,13 +124,13 @@ describe('TeeComposer', () => {
   });
 
   it('writes TRUE when attestation matches the vBIOS', async () => {
-    composer = new TeeComposer(mockHttp(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']));
+    stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
     const mutation = await composer.compose(makeCtx(capableBundle('DEADBEEF')));
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.TRUE });
   });
 
   it('accepts supermicro bios 1.5b', async () => {
-    composer = new TeeComposer(mockHttp(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']));
+    stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
     const bundle = capableBundle('DEADBEEF');
     bundle.ghw_bios.bios.version = '1.5b';
     const mutation = await composer.compose(makeCtx(bundle));
@@ -129,7 +138,7 @@ describe('TeeComposer', () => {
   });
 
   it('matches the TEE vendor through the baseboard when the BIOS vendor is AMI', async () => {
-    composer = new TeeComposer(mockHttp(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']));
+    stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
     const bundle = capableBundle('DEADBEEF');
     bundle.ghw_bios.bios.vendor = 'American Megatrends International, LLC.';
     const mutation = await composer.compose(
@@ -173,7 +182,7 @@ describe('TeeComposer', () => {
     ],
     ['attestation mismatch', () => capableBundle('DEADBEEF')],
   ])('logs the reason at the %s PATCH exit', async (_label, bundle) => {
-    composer = new TeeComposer(mockHttp(['NV_GPU_VBIOS_H100_80G_SXM_OTHERSTRING']));
+    stubAttestation(['NV_GPU_VBIOS_H100_80G_SXM_OTHERSTRING']);
     const ctx = makeCtx(bundle());
     const mutation = await composer.compose(ctx);
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.PATCH });
@@ -181,26 +190,24 @@ describe('TeeComposer', () => {
   });
 
   it('writes PATCH when attestation does not contain the vBIOS', async () => {
-    composer = new TeeComposer(mockHttp(['NV_GPU_VBIOS_H100_80G_SXM_OTHERSTRING']));
+    stubAttestation(['NV_GPU_VBIOS_H100_80G_SXM_OTHERSTRING']);
     const mutation = await composer.compose(makeCtx(capableBundle('DEADBEEF')));
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.PATCH });
   });
 
   it('does not fetch the NVIDIA attestation in sandbox mode', async () => {
     vi.stubEnv('BROKKR_SANDBOX', 'true');
-    const http = mockHttp(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
-    composer = new TeeComposer(http);
+    const fetchMock = stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
     const mutation = await composer.compose(makeCtx(capableBundle('DEADBEEF')));
-    expect(http.get).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.PATCH });
   });
 
   it('writes TRUE for a GPU-less host whose only display device is the BMC VGA', async () => {
-    const http = mockHttp();
-    composer = new TeeComposer(http);
+    const fetchMock = stubAttestation();
     const mutation = await composer.compose(makeCtx(cpuOnlyBundle()));
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.TRUE });
-    expect(http.get).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('writes TRUE for a GPU-less host when nvidia is an empty object', async () => {
@@ -297,36 +304,109 @@ describe('TeeComposer', () => {
   });
 
   it('caches attestation — HTTP called once across successive runs', async () => {
-    const http = mockHttp(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
-    composer = new TeeComposer(http);
+    const fetchMock = stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
     await composer.compose(makeCtx(capableBundle()));
     await composer.compose(makeCtx(capableBundle()));
-    expect(http.get).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the NVIDIA attestation endpoint for JSON under a 15 second deadline', async () => {
+    const fetchMock = stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+
+    await composer.compose(makeCtx(capableBundle()));
+
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(NVIDIA_ATTESTATION_URL);
+    expect(init.method).toBeUndefined();
+    expect(new Headers(init.headers).get('accept')).toBe('application/json, text/plain, */*');
+    expect(timeout).toHaveBeenCalledWith(15000);
+    timeout.mockRestore();
+  });
+
+  it.each([
+    ['plain text', 'service unavailable'],
+    ['an empty body', ''],
+    ['a JSON list', '["NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF"]'],
+    ['an object with no ids', '{}'],
+    ['an object with null ids', '{"ids":null}'],
+  ])('reads a 2xx answer of %s as an empty id list and caches it', async (_label, body) => {
+    stubAttestationResponse(body);
+    const ctx = makeCtx(capableBundle('DEADBEEF'));
+
+    const mutation = await composer.compose(ctx);
+
+    expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.PATCH });
+    expect(ctx.logger.log).toHaveBeenCalledWith('NVIDIA attestation refreshed: 0 IDs');
+    expect(ctx.logger.error).not.toHaveBeenCalled();
+  });
+
+  it('logs an answer outside 2xx as a failed fetch and does not cache it', async () => {
+    stubAttestationResponse('{"ids":["NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF"]}', 503);
+    const ctx = makeCtx(capableBundle('DEADBEEF'));
+
+    const mutation = await composer.compose(ctx);
+
+    expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.PATCH });
+    expect(ctx.logger.error).toHaveBeenCalledWith(
+      'Failed to fetch NVIDIA attestation: Request failed with status code 503',
+    );
+
+    stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
+    const retried = await composer.compose(makeCtx(capableBundle('DEADBEEF')));
+    expect(retried.serverUpdate).toEqual({ teeCapable: TeeCapability.TRUE });
+  });
+
+  it('logs a deadline that passes as the timeout of the fetch', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }),
+    );
+    const ctx = makeCtx(capableBundle('DEADBEEF'));
+
+    await composer.compose(ctx);
+
+    expect(ctx.logger.error).toHaveBeenCalledWith('Failed to fetch NVIDIA attestation: timeout of 15000ms exceeded');
+  });
+
+  it('logs ids that are not a list of strings as a failed fetch', async () => {
+    stubAttestationResponse('{"ids":"NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF"}');
+    const ctx = makeCtx(capableBundle('DEADBEEF'));
+
+    const mutation = await composer.compose(ctx);
+
+    expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.PATCH });
+    expect(ctx.logger.error).toHaveBeenCalledWith(expect.stringContaining('Failed to fetch NVIDIA attestation: '));
   });
 
   it('swallows attestation fetch failures and keeps prior cache', async () => {
-    const http = {
-      get: vi
+    vi.stubGlobal(
+      'fetch',
+      vi
         .fn()
-        .mockReturnValueOnce(of({ data: { ids: ['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF'] } }))
-        .mockReturnValueOnce(throwError(() => new Error('network'))),
-    } as unknown as HttpService;
-    composer = new TeeComposer(http);
+        .mockResolvedValueOnce(Response.json({ ids: ['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF'] }))
+        .mockRejectedValueOnce(new TypeError('fetch failed', { cause: new Error('network') })),
+    );
 
     const first = await composer.compose(makeCtx(capableBundle()));
     expect(first.serverUpdate).toEqual({ teeCapable: TeeCapability.TRUE });
 
     (composer as unknown as { attestationFetchedAt: number }).attestationFetchedAt = 0;
-    const second = await composer.compose(makeCtx(capableBundle()));
+    const ctx = makeCtx(capableBundle());
+    const second = await composer.compose(ctx);
     expect(second.serverUpdate).toEqual({ teeCapable: TeeCapability.TRUE });
+    expect(ctx.logger.error).toHaveBeenCalledWith('Failed to fetch NVIDIA attestation: network');
   });
+
   it('writes FALSE when ghw_cpu reports an AMD vendor on a CPU-only otherwise-capable host', async () => {
     const mutation = await composer.compose(makeCtx({ ...cpuOnlyBundle(), ghw_cpu: ghwCpu('AuthenticAMD') }));
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.FALSE });
   });
 
   it('writes FALSE when ghw_cpu reports an AMD vendor even though the vBIOS attestation matches', async () => {
-    composer = new TeeComposer(mockHttp(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']));
+    stubAttestation(['NV_GPU_VBIOS_H200_80G_SXM_DEADBEEF']);
     const mutation = await composer.compose(makeCtx({ ...capableBundle('DEADBEEF'), ghw_cpu: ghwCpu('AuthenticAMD') }));
     expect(mutation.serverUpdate).toEqual({ teeCapable: TeeCapability.FALSE });
   });

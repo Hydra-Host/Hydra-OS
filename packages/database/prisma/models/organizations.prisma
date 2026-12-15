@@ -19,7 +19,7 @@ model Organization {
   /// partial unique index enforces the singleton at the database level.
   isInstanceOperator Boolean @default(false)
 
-  /// Managed-edition GTM: we already have a relationship with this org.
+  /// We already have a relationship with this org.
   /// Not billing onboarding — invites do not need this flag.
   knownAccount Boolean @default(false)
 

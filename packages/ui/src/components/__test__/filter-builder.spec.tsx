@@ -13,6 +13,7 @@ const fields: FilterFieldConfig[] = [
   { field: 'status', label: 'Status', type: 'enum', options: ['ACTIVE', 'RESERVED'] },
   { field: 'zone', label: 'Zone', type: 'enum', options: ['sim-zone', 'sim-zone-maintenance'] },
   { field: 'vrf', label: 'VRF', type: 'enum', options: ['sim-vrf'] },
+  { field: 'organizationId', label: 'Organization ID', type: 'string', hidden: true },
 ];
 
 function Bar() {
@@ -90,5 +91,20 @@ describe('FilterBuilder with useFilters: identical pills', () => {
 
     await waitFor(() => expect(filtersParam()).toBe('status:eq:RESERVED|status:eq:ACTIVE'));
     expect(screen.getAllByRole('option')).toHaveLength(2);
+  });
+});
+
+describe('FilterBuilder with useFilters: a hidden field', () => {
+  it('renders the pill a link put in the url but is not offered in the field menu', async () => {
+    await renderTwoPills('status:eq:RESERVED|organizationId:eq:org-1');
+    screen.getByRole('option', { name: /^Organization ID/ });
+
+    pick('Change field from Status');
+
+    screen.getByRole('button', { name: /^VRF/ });
+    expect(screen.queryByRole('button', { name: /^Organization ID/ })).toBeNull();
+
+    fireEvent.change(screen.getByPlaceholderText('Search fields...'), { target: { value: 'nomatch' } });
+    screen.getByText('0/3');
   });
 });

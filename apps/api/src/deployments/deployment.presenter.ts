@@ -1,18 +1,27 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { type AppliedLayer, AppliedLayerSchema, type Deployment as DeploymentResponse } from '@repo/api-client';
+import {
+  type AppliedLayer,
+  AppliedLayerSchema,
+  type Deployment as DeploymentResponse,
+  INSTALL_JOB_TYPES,
+} from '@repo/api-client';
 import {
   AdminLifecycleRequest,
   AdminLifecycleRequestStatus,
   AdminLifecycleRequestType,
   DeploymentLifecycleActionType,
+  JobType,
   LayerKind,
+  LifecycleJobPhase,
   User,
 } from '@repo/database';
 import { serverPowerStatusToLegacy, ServerSpecHelper } from '@repo/device-domain';
 import { type CustomizationCatalog } from '@repo/layers';
+import { TERMINAL_PHASES } from '@repo/lifecycle';
 import {
   capitalizeFirstLetter,
   compareCustomizationLayers,
+  DeviceStatus,
   isLiveOsSlug,
   mapStatusToDeploymentStatus,
 } from '@repo/utils';
@@ -25,6 +34,10 @@ const CUSTOMER_VISIBLE_LAYER_KINDS: ReadonlySet<string> = new Set(AppliedLayerSc
 
 function isCustomerVisibleLayer(layer: AppliedLayerRow): layer is AppliedLayerRow & { kind: AppliedLayer['kind'] } {
   return CUSTOMER_VISIBLE_LAYER_KINDS.has(layer.kind);
+}
+
+function installKind(jobType: JobType): (typeof INSTALL_JOB_TYPES)[number] | null {
+  return INSTALL_JOB_TYPES.find((kind) => kind === jobType) ?? null;
 }
 
 export class DeploymentPresenter {
@@ -53,6 +66,7 @@ export class DeploymentPresenter {
     const status = this.resolveStatus(aggregate);
     const specs = ServerSpecHelper.specs(device);
     const power = serverPowerStatusToLegacy(aggregate.server.powerStatus ?? null) ?? 'Unknown';
+    const openInstall = this.openInstallKind(aggregate.lifecycleJobs);
 
     return {
       id: aggregate.id,
@@ -60,8 +74,12 @@ export class DeploymentPresenter {
       location: ServerSpecHelper.region(device),
       status: {
         value: status,
-        label: this.statusLabel(status),
+        label:
+          openInstall === 'Reprovision' && (status === 'provisioning' || status === 'queued')
+            ? DeviceStatus.Reprovisioning
+            : this.statusLabel(status),
       },
+      lastProvision: this.lastProvision(aggregate.lifecycleJobs),
       powerStatus: {
         value: power,
         label: power,
@@ -164,7 +182,7 @@ export class DeploymentPresenter {
   }
 
   private static resolveStatus(aggregate: DeploymentAggregate): string {
-    if (aggregate.lifecycleJobs.length > 0) return 'awaiting_approval';
+    if (aggregate.lifecycleJobs.some((job) => job.phase === LifecycleJobPhase.DEFERRED)) return 'awaiting_approval';
 
     const rawStatus = (aggregate.server.lifecycleStatus ?? aggregate.server.device.status ?? '').toString();
     const deviceStatus = rawStatus.toLowerCase();
@@ -188,6 +206,28 @@ export class DeploymentPresenter {
     }
 
     return mapStatusToDeploymentStatus(deviceStatus);
+  }
+
+  private static lastProvision(jobs: DeploymentAggregate['lifecycleJobs']): DeploymentResponse['lastProvision'] {
+    const completed = jobs
+      .filter((job) => job.phase === LifecycleJobPhase.COMPLETED)
+      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+    for (const job of completed) {
+      const kind = installKind(job.jobType);
+      if (kind !== null) return { jobType: kind, finishedAt: job.updatedAt.toISOString() };
+    }
+    return null;
+  }
+
+  private static openInstallKind(jobs: DeploymentAggregate['lifecycleJobs']): 'Provision' | 'Reprovision' | null {
+    const open = jobs
+      .filter((job) => !TERMINAL_PHASES.has(job.phase))
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    for (const job of open) {
+      const kind = installKind(job.jobType);
+      if (kind !== null) return kind;
+    }
+    return null;
   }
 
   static lifecycleRequestsToJSON(aggregate: DeploymentAggregate) {

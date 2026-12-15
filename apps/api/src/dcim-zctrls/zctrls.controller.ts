@@ -1,11 +1,23 @@
 import { Controller } from '@nestjs/common';
 import { contract } from '@repo/api-client';
 import { TsRestHandler, tsRestHandler } from '@ts-rest/nest';
+import { ZctrlEgressService } from './zctrl-egress.service';
 import { ZctrlsService } from './zctrls.service';
 
 @Controller()
 export class ZctrlsController {
-  constructor(private readonly zctrlsService: ZctrlsService) {}
+  constructor(
+    private readonly zctrlsService: ZctrlsService,
+    private readonly zctrlEgressService: ZctrlEgressService,
+  ) {}
+
+  @TsRestHandler(contract.getZctrlEgress)
+  async getZctrlEgress() {
+    return tsRestHandler(contract.getZctrlEgress, async () => {
+      const body = await this.zctrlEgressService.getEgressNetworks();
+      return { status: 200, body };
+    });
+  }
 
   // Canonical pair. Same service calls as the retired /bridges handlers below, so both answer
   // one body from one organization-scoped query.

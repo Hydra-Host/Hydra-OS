@@ -3,18 +3,24 @@ import { randomUUID } from 'node:crypto';
 import {
   PLUGIN_DEVICE_FACTS,
   PLUGIN_EVENT_BUS,
-  type DeviceFacts,
   type HydraOsEventMap,
   type PluginDeviceFacts,
   type PluginEventBus,
 } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
-import { hubEventSource, USAGE_EVENT_PROPERTIES, type HydraConnectEvent } from '@repo/hydra-connect-client';
+import {
+  DeviceSummarySchema,
+  hubEventSource,
+  USAGE_EVENT_PROPERTIES,
+  type DeviceSummary,
+  type HydraConnectEvent,
+} from '@repo/hydra-connect-client';
 import { getErrorMessage } from '@repo/utils';
 
 import type { HydraConnectConfig } from '../schemas';
 import { HYDRA_CONNECT_CONFIG } from './config.token';
 import { ConnectClient } from './connect.client';
+import './device-facts.types';
 import { InstanceRepository, type InstanceStore } from './instance.repository';
 import {
   USAGE_EVENT_NAMES,
@@ -90,10 +96,12 @@ export class UsageEventSender implements OnApplicationBootstrap, OnApplicationSh
     }
   }
 
-  private async readDevice(event: UsageEvent, deviceId: UsageProperty | undefined): Promise<DeviceFacts | null> {
+  private async readDevice(event: UsageEvent, deviceId: UsageProperty | undefined): Promise<DeviceSummary | null> {
     if (typeof deviceId !== 'string') return null;
     try {
-      return await this.deviceFacts.read(deviceId);
+      const facts = await this.deviceFacts.read(deviceId);
+      // Parsing drops any field core adds to DeviceFacts until Hydra Connect lists it.
+      return facts && DeviceSummarySchema.parse(facts);
     } catch (error) {
       this.logger.warn(`Hydra Connect sends ${event} without its device: ${getErrorMessage(error)}`);
       return null;

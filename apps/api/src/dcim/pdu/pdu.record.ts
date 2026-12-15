@@ -28,6 +28,7 @@ export const PduPersistenceSchema = DeviceSpecColumnsSchema.merge(DeviceCoreRowS
     ratedAmperage: z.number().int().nullable(),
     voltageType: z.string().nullable(),
     powerStatus: z.nativeEnum(PduPowerStatus).nullable(),
+    switchable: z.boolean().nullable(),
   }),
 });
 
@@ -103,11 +104,13 @@ export class PduRecord extends createActiveRecord(PduPersistenceSchema, 'device'
       ratedAmperage?: number | null;
       voltageType?: string | null;
       powerStatus?: PduPowerStatus | null;
+      switchable?: boolean | null;
     } = {};
     if (input.outletCount !== undefined) pduPatch.outletCount = input.outletCount;
     if (input.ratedAmperage !== undefined) pduPatch.ratedAmperage = input.ratedAmperage;
     if (input.voltageType !== undefined) pduPatch.voltageType = input.voltageType;
     if (input.powerStatus !== undefined) pduPatch.powerStatus = input.powerStatus;
+    if (input.switchable !== undefined) pduPatch.switchable = input.switchable;
 
     this.set({ ...devicePatch, ...(Object.keys(pduPatch).length > 0 ? { pdu: pduPatch } : {}) });
   }

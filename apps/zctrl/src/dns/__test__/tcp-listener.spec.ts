@@ -1,4 +1,3 @@
-
 import { describe, expect, it, vi } from 'vitest';
 
 import { frameMessage } from '../tcp-framing.js';
@@ -109,7 +108,7 @@ describe('handleTcpConnection', () => {
     await flush();
 
     expect(conn.writes).toHaveLength(1);
-    expect(conn.writes[0].equals(frame(Buffer.from('reply')))).toBe(true);
+    expect(conn.writes[0]?.equals(frame(Buffer.from('reply')))).toBe(true);
     expect(conn.destroyed).toBe(false);
   });
 
@@ -156,7 +155,7 @@ describe('handleTcpConnection', () => {
     await flush();
 
     expect(conn.writes).toHaveLength(1);
-    expect(conn.writes[0].equals(frame(Buffer.from('ok')))).toBe(true);
+    expect(conn.writes[0]?.equals(frame(Buffer.from('ok')))).toBe(true);
     expect(conn.timeoutListenerCount).toBe(1);
   });
 
@@ -249,7 +248,7 @@ describe('handleTcpConnection', () => {
 
   it('21: a client RST mid-resolve never writes to the destroyed socket, fires no throw', async () => {
     const conn = new FakeTcpConn();
-    let release: (() => void) | null = null;
+    let release: () => void = () => {};
     handleTcpConnection(
       conn,
       makeDeps({
@@ -267,7 +266,7 @@ describe('handleTcpConnection', () => {
     expect(() => conn.emitError(new Error('ECONNRESET'))).not.toThrow();
     expect(conn.destroyed).toBe(true);
 
-    release?.();
+    release();
     await flush();
     expect(conn.writes).toHaveLength(0);
   });
@@ -300,7 +299,7 @@ describe('handleTcpConnection', () => {
 
   it('24: defer-site teardown is not raced by a subsequent data event (draining latch)', async () => {
     const conn = new FakeTcpConn();
-    let release: (() => void) | null = null;
+    let release: () => void = () => {};
     const resolve = vi.fn(async () => {
       await new Promise<void>((r) => {
         release = r;
@@ -318,7 +317,7 @@ describe('handleTcpConnection', () => {
     conn.emitData(frame(Buffer.from('q2')));
     await flush();
 
-    release?.();
+    release();
     await flush();
 
     expect(conn.writes).toHaveLength(1);
@@ -329,7 +328,7 @@ describe('handleTcpConnection', () => {
 
   it('25: arrival-guard teardown is not raced by a subsequent data event (draining latch)', async () => {
     const conn = new FakeTcpConn();
-    let release: (() => void) | null = null;
+    let release: () => void = () => {};
     const resolve = vi.fn(async () => {
       await new Promise<void>((r) => {
         release = r;
@@ -349,12 +348,46 @@ describe('handleTcpConnection', () => {
     conn.emitData(frame(Buffer.from('q2')));
     await flush();
 
-    release?.();
+    release();
     await flush();
 
     expect(conn.writes).toHaveLength(1);
     expect(resolve).toHaveBeenCalledTimes(1);
     expect(conn.destroyCount).toBe(1);
+    expect(conn.destroyed).toBe(true);
+  });
+});
+
+describe('handleTcpConnection length-prefix reassembly', () => {
+  it('answers a query whose length prefix arrives after an empty chunk and split across chunks', async () => {
+    const conn = new FakeTcpConn();
+    handleTcpConnection(conn, makeDeps({ resolve: async () => Buffer.from('ok') }));
+
+    const framed = frame(Buffer.from('q'));
+    conn.emitData(Buffer.alloc(0));
+    conn.emitData(framed.subarray(0, 1));
+    conn.emitData(framed.subarray(1));
+    await flush();
+
+    expect(conn.writes).toHaveLength(1);
+    expect(conn.writes[0]?.equals(frame(Buffer.from('ok')))).toBe(true);
+    expect(conn.destroyed).toBe(false);
+  });
+
+  it('tears down without resolving when an oversized length prefix arrives split after an empty chunk', async () => {
+    const conn = new FakeTcpConn();
+    const resolve = vi.fn(async (q: Buffer) => q);
+    handleTcpConnection(conn, makeDeps({ maxMessageBytes: 8, resolve }));
+
+    const head = Buffer.alloc(2);
+    head.writeUInt16BE(9000, 0);
+    conn.emitData(Buffer.alloc(0));
+    conn.emitData(head.subarray(0, 1));
+    conn.emitData(head.subarray(1));
+    await flush();
+
+    expect(resolve).not.toHaveBeenCalled();
+    expect(conn.writes).toHaveLength(0);
     expect(conn.destroyed).toBe(true);
   });
 });

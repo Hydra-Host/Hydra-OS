@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildColumnVisibility,
+  buildTableVisibility,
   defaultVisibleIds,
   parseColumnsParam,
   pickableColumns,
@@ -31,6 +32,9 @@ describe('pickableColumns', () => {
       { id: 'serial', label: 'Serial' },
       { id: 'actions', label: 'actions' },
     ]);
+  });
+  it('falls back to column id when header is an empty string', () => {
+    expect(pickableColumns([{ id: 'actions', header: '' }])).toEqual([{ id: 'actions', label: 'actions' }]);
   });
 });
 
@@ -83,6 +87,29 @@ describe('buildColumnVisibility', () => {
       name: true,
       zone: false,
       serial: false,
+    });
+  });
+});
+
+describe('buildTableVisibility', () => {
+  it('keeps a responsive-hidden pickable column hidden when the url selects it', () => {
+    expect(buildTableVisibility(['status', 'body'], ['status', 'body'], { status: false, body: false })).toEqual({
+      status: false,
+      body: false,
+    });
+  });
+
+  it('hides a non-pickable breakpoint column from the responsive map', () => {
+    expect(buildTableVisibility(['status'], ['status'], { status: true, actions: false })).toEqual({
+      status: true,
+      actions: false,
+    });
+  });
+
+  it('hides a pickable column the url omitted even when the breakpoint would show it', () => {
+    expect(buildTableVisibility(['status', 'type'], ['status'], { status: true, type: true })).toEqual({
+      status: true,
+      type: false,
     });
   });
 });

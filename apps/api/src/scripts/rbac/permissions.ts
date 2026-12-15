@@ -1,8 +1,4 @@
-/**
- * Must run after migrations. Safe to run against live traffic: permission and role writes are
- * upserts, and RolePermission rows are rewritten transactionally (upsert-then-prune), so a
- * role's permission set is never observably empty mid-seed.
- */
+/** Seeds permissions after migrations. Role permission sets are rewritten transactionally, so a set is never observably empty mid-seed. */
 
 import { createPrismaClient, type PrismaClient } from '@repo/database';
 import { getErrorMessage } from '../../common/error-utils';
@@ -73,11 +69,8 @@ export async function seedPermissions(db: PrismaClient): Promise<SeedSummary> {
         .map((key) => permissionIdMap.get(key))
         .filter((id): id is string => id !== undefined);
 
-      // Insert-then-prune inside a transaction so a hot role never has an empty permission set —
-      // this runs at every boot while other instances (api replicas, admin-api) serve live traffic.
-      // Two set-based statements (not per-row upserts) keep the interactive transaction well under
-      // Prisma's default 5s timeout: skipDuplicates leans on @@unique([roleId, permissionId]) to
-      // leave existing rows untouched, then the prune drops rows absent from the catalog.
+      // Insert-then-prune keeps a hot role from looking empty while other instances serve live traffic.
+      // Set-based statements keep the transaction under Prisma's 5s timeout; skipDuplicates leaves existing rows.
       const roleId = role.id;
       const { created: rowsCreated, pruned: rowsPruned } = await db.$transaction(async (tx) => {
         const { count: createdCount } = await tx.rolePermission.createMany({

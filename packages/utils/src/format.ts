@@ -305,6 +305,22 @@ export function formatIpAddress(ip: string) {
   return ip.split('/')[0];
 }
 
+export function stripHostMask(address: string): string {
+  const slash = address.indexOf('/');
+  return slash === -1 ? address : address.slice(0, slash);
+}
+
+// IPv6 hosts must be bracketed in a URL authority.
+export function hostHttpsUrl(address: string): string {
+  const host = stripHostMask(address);
+  return `https://${host.includes(':') ? `[${host}]` : host}`;
+}
+
+/** A switchable PDU's web UI, on its primary IPv4; null when not switchable, unknown, or unaddressed. */
+export function pduWebUiUrl(pdu: { switchable: boolean | null; primaryIp4: { address: string } | null }) {
+  return pdu.switchable === true && pdu.primaryIp4 ? hostHttpsUrl(pdu.primaryIp4.address) : null;
+}
+
 export function formatBillingFrequency(gpuCount: number | null) {
   if (Boolean(gpuCount) === true) {
     return 'per card-hour';
@@ -454,6 +470,7 @@ export function getDeviceStatusBadgeVariant(status: string) {
       return 'success';
     case DeviceStatus.Queued:
     case DeviceStatus.Provisioning:
+    case DeviceStatus.Reprovisioning:
     case DeviceStatus.Rebooting:
     case DeviceStatus.ShuttingDown:
     case DeviceStatus.Starting:
@@ -565,27 +582,10 @@ export function getZoneControllerTypeBadgeVariant(type: string) {
   }
 }
 
-export function getZoneControllerRequestStatusBadgeVariant(status: string) {
-  switch (status.toUpperCase()) {
-    case 'PENDING':
-      return 'warning';
-    case 'APPROVING':
-      return 'info';
-    case 'APPROVED':
-      return 'success';
-    case 'REJECTED':
-      return 'destructive';
-    default:
-      return 'secondary';
-  }
-}
-
 /** @deprecated Use `getZoneControllerStatusBadgeVariant`. */
 export const getBridgeStatusBadgeVariant = getZoneControllerStatusBadgeVariant;
 /** @deprecated Use `getZoneControllerTypeBadgeVariant`. */
 export const getBridgeTypeBadgeVariant = getZoneControllerTypeBadgeVariant;
-/** @deprecated Use `getZoneControllerRequestStatusBadgeVariant`. */
-export const getBridgeRequestStatusBadgeVariant = getZoneControllerRequestStatusBadgeVariant;
 
 export function getPrefixTypeBadgeVariant(type: string) {
   switch (type) {
@@ -621,6 +621,7 @@ export function getIpamStatusBadgeVariant(status: string) {
 export function getStatusPulseEffect(status: string) {
   switch (capitalizeFirstLetter(status)) {
     case DeviceStatus.Provisioning:
+    case DeviceStatus.Reprovisioning:
     case DeviceStatus.Rebooting:
     case DeviceStatus.ShuttingDown:
     case DeviceStatus.Starting:

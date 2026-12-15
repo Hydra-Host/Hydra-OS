@@ -44,6 +44,7 @@ interface WrapCryptoErrorInit {
 }
 
 function wrapCryptoError(error: unknown, init: WrapCryptoErrorInit): never {
+  // Callers wrap only the primitive call: zctrl-level SealOpenErrors are the same class and would be re-tagged.
   if (error instanceof CryptoSealOpenError) {
     throw new SealOpenError(error.message, {
       reason: init.reason,

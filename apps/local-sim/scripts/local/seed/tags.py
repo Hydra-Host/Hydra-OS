@@ -14,6 +14,22 @@ def emit_tag(tag_id: str, name: str, slug: str, color: str, org_id: str) -> str:
     )
 
 
+def emit_global_tag(tag_id: str, name: str, slug: str, color: str) -> str:
+    """Upsert a global tag (``organizationId`` NULL).
+
+    NULLs are distinct in the composite ``(organizationId, slug)`` key, so the conflict target is the
+    ``Tag_global_slug_key`` partial index instead; refreshing ``id`` mirrors :func:`emit_tag`.
+    """
+    return emit_upsert(
+        "Tag",
+        "id name slug color organizationId",
+        [q(tag_id), q(name), q(slug), q(color), q(None)],
+        "slug",
+        where='"organizationId" IS NULL',
+        update="id name color",
+    )
+
+
 def emit_tag_assign(tag_id: str, obj_type: str, object_sql: str) -> str:
     return emit_upsert(
         "TagAssignment",

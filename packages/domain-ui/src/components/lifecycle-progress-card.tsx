@@ -1,5 +1,6 @@
 import type { LifecycleJobSummary } from '@repo/api-client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/card';
+import { JobTypeBadge } from '@repo/ui/components/job-type-badge';
 import { Label } from '@repo/ui/components/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@repo/ui/components/select';
 import { Skeleton } from '@repo/ui/components/skeleton';
@@ -7,11 +8,11 @@ import { ListChecks } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { isForbiddenError } from '../hooks/api-errors';
 import { OPEN_JOB_POLL_MS } from '../hooks/poll-intervals';
-import { useJobTimeline, type TimelineJob } from '../hooks/saga-timeline';
+import { useJobTimeline, type JobTimelineState, type TimelineJob } from '../hooks/saga-timeline';
 import { useDiagnosticsApi, type LifecycleJobsScope } from '../hooks/use-diagnostics-api';
 import { formatDate, useLifecycleJobs } from './job-history-columns';
 import { JobStepsPane, NO_JOB_EVENTS_ACCESS_MESSAGE } from './job-steps-pane';
-import { SagaStepFocus } from './saga-step-focus';
+import { NODE_NOT_BACK_NOTE, SagaStepFocus, WAITING_FOR_NODE_NOTE } from './saga-step-focus';
 
 export const JOBS_PAGE = { query: { page: 1, pageSize: 20 } };
 export const JOBS_UNAVAILABLE_MESSAGE = 'The lifecycle jobs could not be loaded.';
@@ -103,6 +104,7 @@ function LifecycleProgress({
 
   return (
     <div className="space-y-4">
+      <JobSummary job={selected} />
       {jobs.rows.length > 1 && (
         <div className="flex items-center gap-2">
           <Label htmlFor={selectId}>Job</Label>
@@ -130,16 +132,47 @@ function LifecycleProgress({
   );
 }
 
+function JobSummary({ job }: { job: LifecycleJobSummary }) {
+  const finished = job.completedAt === null ? null : formatDate(job.completedAt);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      <JobTypeBadge jobType={job.jobType} />
+      <span className="text-muted-foreground">Requested {formatDate(job.createdAt)}</span>
+      {finished !== null && <span className="text-muted-foreground">Finished {finished}</span>}
+    </div>
+  );
+}
+
 // no device id anywhere below: a renter card must not become a path to device-scoped reads
 function JobProgress({ jobId, job, redact }: { jobId: string; job?: TimelineJob; redact: boolean }) {
   const state = useJobTimeline(jobId, job);
   const run = state.kind === 'ready' ? state.timeline.runs.at(-1) : undefined;
+  const pendingPhoneHome = job?.phase === 'AWAITING_PHONE_HOME';
+  const focus = run !== undefined && run.steps.length > 0;
+  const phoneHomeNote = pendingPhoneHome && !focus ? phoneHomeNoteFor(state) : null;
   return (
     <div className="space-y-4">
-      {run !== undefined && <SagaStepFocus run={run} redact={redact} />}
-      <JobStepsPane state={state} redact={redact} focusShown={run !== undefined} />
+      {phoneHomeNote !== null && <p className="text-sm">{phoneHomeNote}</p>}
+      {focus && run !== undefined && <SagaStepFocus run={run} redact={redact} pendingPhoneHome={pendingPhoneHome} />}
+      <JobStepsPane state={state} redact={redact} focusShown={focus} />
     </div>
   );
+}
+
+// The phone-home phase comes from the job row, so it holds without step events; only claim the steps finished when they were read.
+function phoneHomeNoteFor(state: JobTimelineState): string | null {
+  switch (state.kind) {
+    case 'loading':
+      return null;
+    case 'ready':
+      return state.eventCount > 0 ? WAITING_FOR_NODE_NOTE : NODE_NOT_BACK_NOTE;
+    case 'forbidden':
+    case 'error':
+      return NODE_NOT_BACK_NOTE;
+    default:
+      state satisfies never;
+      return null;
+  }
 }
 
 function jobLabel(job: LifecycleJobSummary): string {

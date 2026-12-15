@@ -4,25 +4,41 @@ type CreateApiKey = AuthClient['api']['createApiKey'];
 export type MintApiKeyBody = NonNullable<Parameters<CreateApiKey>[0]>['body'];
 export type MintedApiKey = Awaited<ReturnType<CreateApiKey>>;
 
-export interface ApiKeyMintDeps {
+/** Fields mint/revoke callers need after createApiKey; full Better Auth rows remain assignable. */
+export type MintedApiKeySummary = {
+  id: string;
+  key: string;
+  name: string | null;
+  rateLimitEnabled: boolean;
+  expiresAt: Date | null;
+  createdAt: Date;
+};
+
+export interface ApiKeyMintDeps<TMinted extends MintedApiKeySummary = MintedApiKeySummary> {
   authClient: {
     api: {
-      createApiKey(args: { body: MintApiKeyBody }): Promise<MintedApiKey>;
+      createApiKey(args: { body: MintApiKeyBody }): Promise<TMinted | null>;
       deleteApiKey(args: { body: { keyId: string }; headers?: Record<string, string> }): Promise<{ success: boolean }>;
     };
   };
   prisma: {
     apiKey: {
-      update(args: { where: { id: string }; data: { organizationId: string } }): Promise<unknown>;
+      update(args: {
+        where: { id: string };
+        data: { organizationId: string; operatorScopeGranted: boolean };
+      }): Promise<unknown>;
       delete(args: { where: { id: string } }): Promise<unknown>;
     };
   };
   logger: { warn(message: string): void; error(message: string): void };
 }
 
-export interface MintApiKeyWithOrgScopeInput extends ApiKeyMintDeps {
+export interface MintApiKeyWithOrgScopeInput<TMinted extends MintedApiKeySummary = MintedApiKeySummary>
+  extends ApiKeyMintDeps<TMinted> {
   body: MintApiKeyBody;
   organizationId: string;
+  /** Whether a caller in the operator audience makes the key. Never a value from a request body. */
+  operatorScopeGranted: boolean;
   logLabel: string;
   headers?: Record<string, string>;
 }
@@ -67,16 +83,17 @@ async function rollBackOrphanedApiKey(input: DeleteApiKeyInput): Promise<void> {
   }
 }
 
-export async function mintApiKeyWithOrgScope({
+export async function mintApiKeyWithOrgScope<TMinted extends MintedApiKeySummary>({
   body,
   organizationId,
+  operatorScopeGranted,
   ...deps
-}: MintApiKeyWithOrgScopeInput): Promise<MintedApiKey> {
+}: MintApiKeyWithOrgScopeInput<TMinted>): Promise<TMinted | null> {
   const result = await deps.authClient.api.createApiKey({ body });
   if (!result) return result;
 
   try {
-    await deps.prisma.apiKey.update({ where: { id: result.id }, data: { organizationId } });
+    await deps.prisma.apiKey.update({ where: { id: result.id }, data: { organizationId, operatorScopeGranted } });
   } catch (error) {
     await rollBackOrphanedApiKey({ ...deps, keyId: result.id });
     throw error;

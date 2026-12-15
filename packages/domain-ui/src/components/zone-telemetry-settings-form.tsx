@@ -1,6 +1,9 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
+  ZONE_TELEMETRY_DEFAULT_REMOTE_WRITE,
+  ZONE_TELEMETRY_REMOTE_WRITE_MODES,
   ZONE_TELEMETRY_SOURCES,
+  ZoneTelemetryExtSchema,
   ZoneTelemetrySettingsSchema,
   type ZoneTelemetrySettings,
   type ZoneTelemetrySettingsResponse,
@@ -12,24 +15,41 @@ import { Label } from '@repo/ui/components/label';
 import { Switch } from '@repo/ui/components/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@repo/ui/components/table';
 import { FormNumberInput } from '@repo/ui/form/form-number-input';
+import { FormSelect } from '@repo/ui/form/form-select';
 import { FormTextarea } from '@repo/ui/form/form-textarea';
-import { Activity, FileCode } from 'lucide-react';
+import { Activity, FileCode, Send } from 'lucide-react';
 import { Fragment, useEffect } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 
 // blank = use the default, so every number is optional here and sent as null; bounds come from the contract
+const DEFAULT_REMOTE_WRITE = 'default';
+
+function parseExt(text: string): ZoneTelemetrySettings['ext'] | undefined {
+  if (!text.trim()) return null;
+  try {
+    const parsed = ZoneTelemetryExtSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const telemetryFormSchema = ZoneTelemetrySettingsSchema.partial()
-  .omit({ disabledSources: true })
+  .omit({ disabledSources: true, remoteWrite: true, ext: true })
   .extend({
     addendum: z.string(),
+    remoteWrite: z.enum([DEFAULT_REMOTE_WRITE, ...ZONE_TELEMETRY_REMOTE_WRITE_MODES]),
+    ext: z.string().refine((text) => parseExt(text) !== undefined, {
+      message: 'Enter a JSON object of up to 32 snake_case option names, each set to a string, a number or a boolean.',
+    }),
     // checked = collected; stored inverted as the disabled list so a missing row means everything runs
     enabledSources: z.object({ icmp: z.boolean(), ipmi: z.boolean(), redfish: z.boolean(), snmp: z.boolean() }),
   });
 
 type TelemetryFormData = z.infer<typeof telemetryFormSchema>;
-type NumberField = Exclude<keyof ZoneTelemetrySettings, 'addendum' | 'disabledSources'>;
-type FieldGroup = 'interval' | 'timeout' | 'zctrl' | 'throttle';
+type NumberField = Exclude<keyof ZoneTelemetrySettings, 'addendum' | 'disabledSources' | 'remoteWrite' | 'ext'>;
+type FieldGroup = 'interval' | 'timeout' | 'zctrl' | 'throttle' | 'agent';
 
 // keyed by every contract number, so a new setting cannot be left off the panel
 const NUMBER_FIELDS: Record<NumberField, { group: FieldGroup; label: string; description: string }> = {
@@ -150,7 +170,32 @@ const NUMBER_FIELDS: Record<NumberField, { group: FieldGroup; label: string; des
     label: 'Redfish request timeout (s)',
     description: 'One request in a sensor scrape. Must be below the scrape timeout.',
   },
+  agentIntervalSeconds: {
+    group: 'agent',
+    label: 'Agent interval (s)',
+    description: 'Default collection interval of the telegraf agent and of its own metrics.',
+  },
+  flushIntervalSeconds: {
+    group: 'agent',
+    label: 'Flush interval (s)',
+    description: 'How often telegraf sends its buffered metrics.',
+  },
+  metricBatchSize: {
+    group: 'agent',
+    label: 'Batch size',
+    description: 'Metrics in one write. Must not be above the buffer limit.',
+  },
+  metricBufferLimit: {
+    group: 'agent',
+    label: 'Buffer limit',
+    description: 'Metrics kept per output while writes fail. Past it, telegraf drops the oldest.',
+  },
 };
+
+const REMOTE_WRITE_OPTIONS = [
+  { value: DEFAULT_REMOTE_WRITE, label: `Default (${ZONE_TELEMETRY_DEFAULT_REMOTE_WRITE})` },
+  ...ZONE_TELEMETRY_REMOTE_WRITE_MODES.map((mode) => ({ value: mode, label: mode })),
+];
 
 const SOURCE_FIELDS: ReadonlyArray<{ name: ZoneTelemetrySource; label: string; description: string }> = [
   { name: 'icmp', label: 'ICMP', description: 'Ping of every device address.' },
@@ -197,6 +242,12 @@ function toFormData(settings: ZoneTelemetrySettings): TelemetryFormData {
     redfishHostConcurrency: settings.redfishHostConcurrency ?? undefined,
     ipmiHostConcurrency: settings.ipmiHostConcurrency ?? undefined,
     probeTimeoutSeconds: settings.probeTimeoutSeconds ?? undefined,
+    agentIntervalSeconds: settings.agentIntervalSeconds ?? undefined,
+    flushIntervalSeconds: settings.flushIntervalSeconds ?? undefined,
+    metricBatchSize: settings.metricBatchSize ?? undefined,
+    metricBufferLimit: settings.metricBufferLimit ?? undefined,
+    remoteWrite: settings.remoteWrite ?? DEFAULT_REMOTE_WRITE,
+    ext: settings.ext === null ? '' : JSON.stringify(settings.ext, null, 2),
     addendum: settings.addendum ?? '',
     enabledSources: {
       icmp: !settings.disabledSources?.includes('icmp'),
@@ -233,6 +284,12 @@ function toBody(form: TelemetryFormData): ZoneTelemetrySettings {
     redfishHostConcurrency: form.redfishHostConcurrency ?? null,
     ipmiHostConcurrency: form.ipmiHostConcurrency ?? null,
     probeTimeoutSeconds: form.probeTimeoutSeconds ?? null,
+    agentIntervalSeconds: form.agentIntervalSeconds ?? null,
+    flushIntervalSeconds: form.flushIntervalSeconds ?? null,
+    metricBatchSize: form.metricBatchSize ?? null,
+    metricBufferLimit: form.metricBufferLimit ?? null,
+    remoteWrite: form.remoteWrite === DEFAULT_REMOTE_WRITE ? null : form.remoteWrite,
+    ext: parseExt(form.ext) ?? null,
     addendum: form.addendum.trim() ? form.addendum : null,
     disabledSources: ZONE_TELEMETRY_SOURCES.filter((source) => !form.enabledSources[source]),
   };
@@ -359,6 +416,65 @@ export function ZoneTelemetrySettingsForm({ response, isSaving, onSave }: ZoneTe
               ))}
             </TableBody>
           </Table>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Send className="h-5 w-5" />
+            Agent and outputs
+          </CardTitle>
+          <CardDescription>
+            The telegraf agent and where it sends metrics. telegraf-manager writes these into the telegraf config of
+            each zone controller that runs the telegraf job. Leave a value blank to use the default.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <FormSelect
+            control={control}
+            name="remoteWrite"
+            label="Remote write"
+            options={REMOTE_WRITE_OPTIONS}
+            description="An output with no credentials in the zone controller job is left out. If no chosen output has credentials, telegraf sends to the one that has."
+            className="max-w-sm"
+          />
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-40">Value</TableHead>
+                <TableHead>Parameter</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {fieldsIn('agent').map((name) => (
+                <TableRow key={name}>
+                  <TableCell>
+                    <FormNumberInput
+                      control={control}
+                      name={name}
+                      label={NUMBER_FIELDS[name].label}
+                      hideLabel
+                      placeholder={String(response.defaults[name])}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    <div className="font-medium">{NUMBER_FIELDS[name].label}</div>
+                    <div className="text-muted-foreground text-xs">{NUMBER_FIELDS[name].description}</div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+          <FormTextarea
+            control={control}
+            name="ext"
+            label="Extra agent options (JSON)"
+            rows={4}
+            spellCheck={false}
+            className="font-mono text-xs"
+            placeholder={'{ "flush_jitter": "5s", "debug": false }'}
+          />
         </CardContent>
       </Card>
 

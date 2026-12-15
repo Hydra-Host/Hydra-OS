@@ -14,11 +14,16 @@ import { buildApiKeyIdentityContext } from '../../../auth/api-key-identity';
 import { PrismaClient } from '../../../prisma/prisma.client';
 import { hashApiKey } from '../api-key-hash';
 import {
+  EGRESS_READER_KEY,
+  EGRESS_READER_USER_EMAIL,
   OPERATOR_AUTOMATION_KEY_NAME,
   OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS,
   OPERATOR_AUTOMATION_USER_EMAIL,
   operatorAutomationKeyId,
   operatorAutomationRoleId,
+  seededKeyId,
+  seededRoleId,
+  seedEgressReaderKey,
   seedOperatorAutomationKey,
 } from '../seed-operator-automation-key';
 
@@ -49,7 +54,11 @@ const CATALOG = [
   'device:update',
   'api-key:create',
 ].map((key) => permission(key));
-const OPERATOR_CATALOG = [...CATALOG, permission('probe:operate', 'operator')];
+const OPERATOR_CATALOG = [
+  ...CATALOG,
+  permission('probe:operate', 'operator'),
+  permission('zctrl-egress:read', 'operator'),
+];
 const permissionRowId = (key: string) => `permission-${key}`;
 
 function role(
@@ -106,7 +115,14 @@ interface AppOptions {
   organization?: { deletedAt: Date | null } | null;
   user?: { id: string; kind: 'Service' | 'Human' } | null;
   member?: { id: string; assignedRoleId: string; deletedAt: Date | null } | null;
-  apiKey?: { key: string; permissions: string | null; userId: string; organizationId: string; enabled: boolean } | null;
+  apiKey?: {
+    key: string;
+    permissions: string | null;
+    userId: string;
+    organizationId: string;
+    enabled: boolean;
+    operatorScopeGranted: boolean | null;
+  } | null;
   userCreateError?: Error;
   apiKeyCreateError?: Error;
   organizationLookup?: () => Promise<unknown>;
@@ -135,6 +151,7 @@ const seededKey = {
   userId: USER_ID,
   organizationId: ORG_ID,
   enabled: true,
+  operatorScopeGranted: false,
 };
 
 function makeApp(options: AppOptions = {}) {
@@ -322,6 +339,7 @@ describe('seedOperatorAutomationKey', () => {
         userId: USER_ID,
         organizationId: ORG_ID,
         enabled: true,
+        operatorScopeGranted: false,
         rateLimitEnabled: true,
         rateLimitTimeWindow: 60_000,
         rateLimitMax: 100,
@@ -372,6 +390,21 @@ describe('seedOperatorAutomationKey', () => {
       data: expect.objectContaining({
         permissions: JSON.stringify({ device: ['read'], organization: ['configure-sso'] }),
       }),
+    });
+  });
+
+  it.each([null, true])('stores no operator-scope grant on a key that has the grant %s', async (grant) => {
+    const { app, prisma } = makeApp({
+      user: seededUser,
+      member: seededMember,
+      apiKey: { ...seededKey, operatorScopeGranted: grant },
+    });
+
+    await seedOperatorAutomationKey(app, automationEnv);
+
+    expect(prisma.apiKey.update).toHaveBeenCalledWith({
+      where: { id: KEY_ID },
+      data: expect.objectContaining({ operatorScopeGranted: false }),
     });
   });
 
@@ -1160,7 +1193,7 @@ describe('seedOperatorAutomationKey', () => {
           }),
         },
         rbacResolver: { resolveEffectivePermissions: vi.fn().mockResolvedValue(new Set(ADMIN_PERMISSIONS)) },
-        operatorAudience: { isOperatorAudience: vi.fn().mockReturnValue(true) },
+        operatorAudience: { resolvesOperatorScope: vi.fn().mockReturnValue(true) },
         logger: { error: vi.fn(), warn: vi.fn() },
       },
       { onStaffHost: false },
@@ -1170,5 +1203,129 @@ describe('seedOperatorAutomationKey', () => {
     expect(identity.permissions.has('organization:configure-sso')).toBe(true);
     expect(identity.permissions.has('device:update')).toBe(false);
     expect([...identity.permissions]).toEqual(['organization:configure-sso']);
+  });
+});
+
+describe('seedEgressReaderKey', () => {
+  const EGRESS_KEY_ID = seededKeyId(EGRESS_READER_KEY, ORG_ID);
+  const EGRESS_ROLE_ID = seededRoleId(EGRESS_READER_KEY, ORG_ID);
+  const egressEnv = { HYDRAOS_OPERATOR_ORG_ID: ORG_ID, HYDRAOS_EGRESS_READER_API_KEY: API_KEY };
+  let logLine: ReturnType<typeof vi.spyOn>;
+  let logError: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    logLine = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([undefined, '', '   '])('does nothing when the key is %j', async (value) => {
+    const { app, get } = makeApp();
+
+    await seedEgressReaderKey(app, { ...egressEnv, HYDRAOS_EGRESS_READER_API_KEY: value });
+
+    expect(get).not.toHaveBeenCalled();
+    expect(logLine).not.toHaveBeenCalled();
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it('creates its own role, service user, membership, and key scoped to zctrl-egress:read alone', async () => {
+    const { app, prisma } = makeApp();
+
+    await seedEgressReaderKey(app, {
+      ...egressEnv,
+      HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS: 'organization:configure-sso',
+      HYDRAOS_BOOTSTRAP_API_KEY_ROLE: 'admin',
+    });
+
+    expect(prisma.organizationMemberRole.create).toHaveBeenCalledWith({
+      data: {
+        id: EGRESS_ROLE_ID,
+        name: 'Hub egress reader',
+        slug: 'hub-egress-reader',
+        description: EGRESS_READER_KEY.roleDescription,
+        isSystem: false,
+        organizationId: ORG_ID,
+        rolePermissions: { create: [{ permissionId: permissionRowId('zctrl-egress:read') }] },
+      },
+    });
+    expect(prisma.user.create).toHaveBeenCalledWith({
+      data: { email: EGRESS_READER_USER_EMAIL, emailVerified: true, name: 'Egress reader', kind: 'Service' },
+    });
+    expect(prisma.member.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ organizationId: ORG_ID, assignedRoleId: EGRESS_ROLE_ID }),
+    });
+    expect(prisma.apiKey.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        id: EGRESS_KEY_ID,
+        name: 'egress reader (environment)',
+        key: hashApiKey(API_KEY),
+        permissions: JSON.stringify({ 'zctrl-egress': ['read'] }),
+        operatorScopeGranted: true,
+      }),
+    });
+    expect(logError).not.toHaveBeenCalled();
+    expect(logLine).toHaveBeenCalledWith(expect.stringContaining('Egress reader key created'));
+  });
+
+  const egressKey = {
+    ...seededKey,
+    permissions: JSON.stringify({ 'zctrl-egress': ['read'] }),
+    operatorScopeGranted: true,
+  };
+  const egressMember = { ...seededMember, assignedRoleId: EGRESS_ROLE_ID };
+
+  it.each([false, null])('stores the operator-scope grant on a key that has the grant %s', async (grant) => {
+    const { app, prisma } = makeApp({
+      user: seededUser,
+      member: egressMember,
+      apiKey: { ...egressKey, operatorScopeGranted: grant },
+    });
+
+    await seedEgressReaderKey(app, egressEnv);
+
+    expect(prisma.apiKey.update).toHaveBeenCalledWith({
+      where: { id: EGRESS_KEY_ID },
+      data: expect.objectContaining({ operatorScopeGranted: true }),
+    });
+  });
+
+  it('leaves a key that already has the operator-scope grant unchanged', async () => {
+    const { app, prisma } = makeApp({ user: seededUser, member: egressMember, apiKey: egressKey });
+
+    await seedEgressReaderKey(app, egressEnv);
+
+    expect(prisma.apiKey.create).not.toHaveBeenCalled();
+    expect(prisma.apiKey.update).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing and logs one error line when the operator organization is not set', async () => {
+    const { app, prisma } = makeApp();
+
+    await expect(seedEgressReaderKey(app, { HYDRAOS_EGRESS_READER_API_KEY: API_KEY })).resolves.toBeUndefined();
+
+    expectNoWrites(prisma);
+    expect(logError).toHaveBeenCalledTimes(1);
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining('HYDRAOS_OPERATOR_ORG_ID'));
+  });
+
+  it('never logs the key when a write fails with a message that carries it', async () => {
+    const { app } = makeApp({ userCreateError: new Error(`driver echoed ${API_KEY}`) });
+
+    await seedEgressReaderKey(app, egressEnv);
+
+    const lines = logError.mock.calls.map(([line]) => String(line)).join('\n');
+    expect(lines).toContain('[redacted]');
+    expect(lines).not.toContain(API_KEY);
+  });
+
+  it('derives ids of its own, apart from the ids of the automation key', () => {
+    expect(EGRESS_KEY_ID).toBe('48ae8826-1f3b-5de6-ba1d-9cce094bfafc');
+    expect(EGRESS_ROLE_ID).toBe('32137a72-97d8-5f76-857d-fff5a76429e3');
+    expect(new Set([EGRESS_KEY_ID, EGRESS_ROLE_ID, KEY_ID, ROLE_ID]).size).toBe(4);
   });
 });

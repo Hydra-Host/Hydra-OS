@@ -1,11 +1,12 @@
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
+import { GPUVAL_RUNNER_TAG } from '@repo/api-client';
 import { JobType } from '@repo/database';
 import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { ZctrlQueueService } from '../../queue/zctrl-queue.service';
 import { BenchmarksRepository } from '../benchmarks.repository';
-import { GPUVAL_RUNNER_TAG, GpuValidationService } from '../gpu-validation.service';
+import { GpuValidationService } from '../gpu-validation.service';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440099';
 const ZONE_ID = '1-1-1';
@@ -106,7 +107,7 @@ describe('GpuValidationService', () => {
   });
 
   it('pins a released gpuval version', () => {
-    expect(GPUVAL_RUNNER_TAG).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(GPUVAL_RUNNER_TAG).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('sends each requested tier once', async () => {

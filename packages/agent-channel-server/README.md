@@ -14,7 +14,10 @@ decoupling plan, Phase 3).
 - `gateway/` — the `AgentService` servicer (port-based; all I/O injected),
   bearer-token auth interceptor, gRPC server lifecycle service, transport
   factory (`@grpc/grpc-js` + proto-loader bindings), env config parsing, and
-  peer-IP parsing.
+  peer-IP parsing. With `ReloadableTlsServerCredentials` the factory ends TLS
+  itself (`alpn-split-listener.ts`): `h2` sockets go to grpc-js, other sockets
+  to an `http.RequestListener` the app passes (404 for every request when it
+  passes none). A certificate reload calls `setSecureContext` on that listener.
 - `topology/` — wire types for zone-controller topology plus `buildEndpoints`.
 - `agent-log/` — normalization of agent-shipped log entries.
 - `logging.ts` — process-wide logger port. Defaults to `console`; the host app

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as layers from '../index';
 
 describe('@repo/layers public exports', () => {
-  it('re-exports the symbols apps/api and apps/admin-api import', () => {
+  it('re-exports the symbols the hub imports', () => {
     expect(layers.LAYER_SLUGS).toBeDefined();
     expect(typeof layers.hardwareEligibleLayerSlugs).toBe('function');
     expect(typeof layers.resolveEffectiveBuild).toBe('function');

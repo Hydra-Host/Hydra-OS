@@ -13,7 +13,6 @@ import type { RedfishBootHandler } from '../base/boot.js';
 import type { RedfishDiscoveryHandler } from '../base/discovery.js';
 import type { RedfishPowerHandler } from '../base/power.js';
 import { pollResetRebootWithPendingBios } from '../base/reboot-helpers.js';
-import { registerVendorProfile } from '../base/registry.js';
 import type { RedfishTeeHandler } from '../base/tee.js';
 import { BaseVendorProfile } from '../base/vendor-profile.js';
 
@@ -391,5 +390,3 @@ export class AivresVendorProfile extends BaseVendorProfile {
     await handler.fetch('PATCH', handler.device.networkEndpoint, { IPMI: { ProtocolEnabled: newSetting } });
   }
 }
-
-registerVendorProfile(new AivresVendorProfile());

@@ -13,10 +13,10 @@ model User {
   updatedAt     DateTime? @updatedAt
 
   // Service accounts: no password/2FA/session, created directly by an admin action. Excluded
-  // from people-facing listings (see apps/admin-web/src/routes/users).
+  // from people-facing listings.
   kind UserKind @default(Human)
 
-  // Admin plugin fields
+  // Admin fields
   role       String    @default("user")
   banned     Boolean   @default(false)
   banReason  String?
@@ -66,7 +66,7 @@ model Session {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  // Admin plugin field for impersonation
+  // Admin field for impersonation
   impersonatedBy String?
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)

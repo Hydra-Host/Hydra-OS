@@ -11,18 +11,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuditController } from '../audit/audit.controller';
 import { BuildController } from '../build/build.controller';
-import { type Capability, type RouteCapability } from '../common/lab-capability';
 import { LabAuthGuard } from '../common/lab-auth';
+import { type Capability, type RouteCapability } from '../common/lab-capability';
 import { LAB_PUBLIC_ROUTE, LAB_ROUTE, type LabRouteOptions } from '../common/lab-route';
 import { capabilityRefusalMessage, contract } from '../contract';
 import { DatastoreController } from '../datastore/datastore.controller';
 import { closeDb } from '../db/db';
 import { ApiDocsController } from '../docs/api-docs.controller';
-import { AuditStore } from '../ledger/audit-store';
 import { FleetController } from '../fleet/fleet.controller';
 import { HealthController } from '../health/health.controller';
 import { HubController } from '../hub/hub.controller';
 import { LayersController } from '../layers/layers.controller';
+import { AuditStore } from '../ledger/audit-store';
 import { QueuesController } from '../queues/queues.controller';
 import { RunCapabilityGuard } from '../runs/run-capability.guard';
 import { RunsController } from '../runs/runs.controller';
@@ -34,6 +34,7 @@ import { StatusController } from '../status/status.controller';
 import { StorageController } from '../storage/storage.controller';
 import { SudoController } from '../sudo/sudo.controller';
 import { TestController } from '../test/test.controller';
+import { UfmController } from '../ufm/ufm.controller';
 import { ZonesController } from '../zones/zones.controller';
 
 const CONTROLLERS = [
@@ -55,10 +56,14 @@ const CONTROLLERS = [
   StorageController,
   SudoController,
   TestController,
+  UfmController,
   ZonesController,
 ];
 
 const EXPECTED: Record<string, RouteCapability> = {
+  addUfmFault: 'operate',
+  clearUfmFaults: 'operate',
+  setUfmCreateConflict: 'operate',
   buildAgent: 'operate',
   buildIpxe: 'operate',
   buildNetbootGrub: 'operate',
@@ -152,6 +157,7 @@ const EXPECTED: Record<string, RouteCapability> = {
   listThanosMetrics: 'read',
   listWebhookDeliveries: 'read',
   listZoneRuntimes: 'read',
+  getUfmSim: 'read',
   postTestEvent: 'read',
   queryThanos: 'read',
   queryThanosRange: 'read',
@@ -161,7 +167,8 @@ const EXPECTED: Record<string, RouteCapability> = {
 };
 
 const TOKEN_OK_BY_DESIGN: Record<string, string> = {
-  postTestEvent: 'a test running inside a VM posts its own events back; anything above read would break in-VM reporting',
+  postTestEvent:
+    'a test running inside a VM posts its own events back; anything above read would break in-VM reporting',
   verifyStorage: 'a POST that only reads — it compares upstream shas against on-disk cache metadata',
   seedManifest: 'writes catalog rows to the hub database — data, not root',
 };
@@ -284,7 +291,6 @@ describe('lab route capability classification', () => {
   it('gives every justification a non-empty reason', () => {
     expect(Object.entries(TOKEN_OK_BY_DESIGN).filter(([, reason]) => reason.trim() === '')).toEqual([]);
   });
-
 });
 
 describe('stream inventory', () => {

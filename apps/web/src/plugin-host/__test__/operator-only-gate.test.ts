@@ -90,7 +90,7 @@ describe('loadPluginRegistry operatorOnly gate', () => {
   it('omits an operatorOnly plugin route for a non-operator org', async () => {
     const registry = await loadPluginRegistry(noCorePath);
     expect(registry.routes.has('operator-thing')).toBe(false);
-    expect(registry.routes.has('everyone-thing')).toBe(false);
+    expect(registry.routes.has('everyone-thing')).toBe(true);
     expect(registry.publicRoutes.map((entry) => entry.pluginId)).toEqual(['everyone-thing']);
   });
 
@@ -98,7 +98,7 @@ describe('loadPluginRegistry operatorOnly gate', () => {
     state.isInstanceOperator = true;
     const registry = await loadPluginRegistry(noCorePath);
     expect(registry.routes.has('operator-thing')).toBe(true);
-    expect(registry.routes.has('everyone-thing')).toBe(false);
+    expect(registry.routes.has('everyone-thing')).toBe(true);
   });
 
   it('omits a plugin the backend does not report as enabled, even for an operator', async () => {
@@ -115,9 +115,9 @@ describe('loadPluginRegistry operatorOnly gate', () => {
     expect(registry.publicRoutes.map((entry) => entry.pluginId)).toEqual(['public-only']);
   });
 
-  it('does not register rootRoute when the plugin also declares publicRoutes', async () => {
+  it('registers the root route of a plugin that also declares publicRoutes', async () => {
     const registry = await loadPluginRegistry(noCorePath);
-    expect(registry.routes.has('everyone-thing')).toBe(false);
+    expect(registry.routes.has('everyone-thing')).toBe(true);
     expect(registry.publicRoutes.map((entry) => entry.pluginId)).toEqual(['everyone-thing']);
   });
 

@@ -1,0 +1,38 @@
+enum NetworkFactObjectType {
+  INTERFACE
+  IP_ADDRESS
+  PREFIX
+  GATEWAY
+  VLAN
+}
+
+// An inventory row created from a host's `setup.collectNetworkFacts` report; the next report re-creates it if deleted.
+// `recordedUpdatedAt` is its updatedAt right after that write: a moved updatedAt means someone else edited it.
+// classification: internal; object row identities and timestamps that provenance-track a host's network topology.
+model NetworkFactRow {
+  id String @id @default(uuid())
+
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId String
+
+  objectType NetworkFactObjectType
+  // No FK: the object lives in one of several tables.
+  objectId   String
+
+  recordedUpdatedAt DateTime
+  createdAt         DateTime @default(now())
+
+  @@unique([objectType, objectId])
+  @@index([deviceId])
+}
+
+// What a device's last report holds that the netplan render cannot express, as `<reason>:<interface name>` entries.
+// A non-empty list makes the netplan apply refuse; stage-only runs are unaffected.
+// classification: internal; per-device interface names that describe a host's network topology.
+model NetworkFactReport {
+  device   Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  deviceId String @id
+
+  unrenderedLinks String[] @default([])
+  collectedAt     DateTime
+}

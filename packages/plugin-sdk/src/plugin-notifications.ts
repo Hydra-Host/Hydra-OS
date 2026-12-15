@@ -5,6 +5,13 @@ export interface PluginNotificationChannels {
   email: boolean;
 }
 
+export interface PluginNotificationDetail {
+  readonly label: string;
+  readonly value: string;
+}
+
+export type PluginNotificationAlertSeverity = 'error' | 'warning';
+
 export interface PluginNotificationPublishInput {
   type: string;
   idempotencyKey: string;
@@ -13,6 +20,8 @@ export interface PluginNotificationPublishInput {
   title: string;
   body: string;
   href?: string;
+  readonly details?: readonly PluginNotificationDetail[];
+  readonly alertSeverity?: PluginNotificationAlertSeverity;
   // Collapses later events for the same server action into one inbox row.
   threadKey?: string;
   channels: PluginNotificationChannels;

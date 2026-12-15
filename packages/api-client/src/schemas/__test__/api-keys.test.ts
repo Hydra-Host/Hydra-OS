@@ -137,4 +137,12 @@ describe('API key permission scope', () => {
     expect(result.success).toBe(false);
     expect(result.error?.issues.map((issue) => issue.message)).toEqual([API_KEY_EMPTY_PERMISSIONS_UPDATE_MESSAGE]);
   });
+
+  it('drops an operator-scope grant that a request names', () => {
+    const create = CreateApiKeyRequestSchema.parse({ ...base, operatorScopeGranted: true });
+    const update = UpdateApiKeyRequestSchema.parse({ permissions: null, operatorScopeGranted: true });
+
+    expect(create).not.toHaveProperty('operatorScopeGranted');
+    expect(update).not.toHaveProperty('operatorScopeGranted');
+  });
 });

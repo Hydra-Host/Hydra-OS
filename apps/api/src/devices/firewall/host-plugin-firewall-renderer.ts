@@ -1,5 +1,7 @@
 import type {
   PluginFirewallRenderer,
+  PluginRenderFirewallApplyPayloadRequest,
+  PluginRenderFirewallApplyPayloadResult,
   PluginRenderFirewallRequest,
   PluginRenderFirewallResult,
 } from '@hydrahost/plugin-sdk';
@@ -12,5 +14,11 @@ export class HostPluginFirewallRenderer implements PluginFirewallRenderer {
 
   renderForDevice(input: PluginRenderFirewallRequest): Promise<PluginRenderFirewallResult> {
     return this.firewallService.renderForDevice(input.deviceId, input.format);
+  }
+
+  renderApplyPayloadForDevice(
+    input: PluginRenderFirewallApplyPayloadRequest,
+  ): Promise<PluginRenderFirewallApplyPayloadResult> {
+    return this.firewallService.renderApplyPayloadForDevice(input.deviceId);
   }
 }

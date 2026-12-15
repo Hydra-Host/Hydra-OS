@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestServer, runFixture, stubApi, type StubCall } from '../testkit.js';
+import { createTestServer, runFixture, stubApi, toolText, type StubCall } from '../testkit.js';
 
 describe('run-ledger tools', () => {
   it('lab_list_runs forwards filters as query params', async () => {
@@ -16,7 +16,7 @@ describe('run-ledger tools', () => {
       stubApi({ 'GET /api/runs/r1': { status: 200, body: runFixture({ status: 'failed' }) } }),
     );
     const result = await client.callTool({ name: 'lab_get_run', arguments: { runId: 'r1' } });
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('"status":"failed"');
   });
 
@@ -25,7 +25,7 @@ describe('run-ledger tools', () => {
       sseByPath: { '/api/runs/r1/stream': 'data: {"line":"line-one"}\n\ndata: {"done":true}\n\n' },
     });
     const result = await client.callTool({ name: 'lab_get_run_logs', arguments: { runId: 'r1' } });
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('line-one');
     expect(text).toContain('"done":true');
   });
@@ -37,7 +37,7 @@ describe('run-ledger tools', () => {
     );
     const result = await client.callTool({ name: 'lab_cancel_run', arguments: { runId: 'r1' } });
     expect(calls[0]?.method).toBe('POST');
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('"cancelled":true');
   });
 });

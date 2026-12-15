@@ -2,11 +2,13 @@ import {
   getPluginConfigToken,
   PLUGIN_REQUEST_CONTEXT,
   PLUGIN_SEALED_SECRETS,
+  PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD,
   type PluginRequestContext,
   type PluginSealedSecrets,
   type PluginSecretActor,
+  type PluginZoneRedisCredentialRecord,
 } from '@hydrahost/plugin-sdk';
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { DeviceSecretKind, ZoneSecretPurpose } from '@repo/database';
 import { zoneIdFromAclUsername } from '@repo/utils';
 
@@ -51,6 +53,21 @@ function optionalId(id: string | null): number | undefined {
   return id === null ? undefined : Number(id);
 }
 
+/** The spoke password and zone encryption key a ACL user is made with; plaintext, memory only. */
+interface SpokeCredential {
+  password: string;
+  encryptionKey: string;
+}
+
+// The record keeps the whole redis_url the zone controller reads; the ACL user's password is its password part.
+function credentialFromRecord(credential: { redisUrl: string; redisEncryptionKey: string }): SpokeCredential {
+  const password = decodeURIComponent(new URL(credential.redisUrl).password);
+  if (password === '') {
+    throw new Error('the stored zone Redis credential has no password');
+  }
+  return { password, encryptionKey: credential.redisEncryptionKey };
+}
+
 @Injectable()
 export class ZoneAclProvisionerService {
   private readonly logger = new Logger(ZoneAclProvisionerService.name);
@@ -63,6 +80,11 @@ export class ZoneAclProvisionerService {
     @Inject(REDISCLOUD_ZONE_ACL_CONFIG_TOKEN) private readonly config: RedisCloudZoneAclConfig,
     @Inject(PLUGIN_REQUEST_CONTEXT) private readonly ctx: PluginRequestContext,
     @Inject(PLUGIN_SEALED_SECRETS) private readonly secrets: PluginSealedSecrets,
+    // The host's zone Redis credential record, when the host has one. Without it (or for a zone with no live
+    // record) the credential lives only in this plugin's ledger, as before.
+    @Optional()
+    @Inject(PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD)
+    private readonly record: PluginZoneRedisCredentialRecord | null = null,
   ) {}
 
   async resolveTarget(): Promise<ZoneAclProvisionTarget> {
@@ -211,10 +233,12 @@ export class ZoneAclProvisionerService {
     if (this.planned(`provision the RedisCloud ACL of zone ${zoneId}`)) return;
     const name = aclUserName(zoneId);
     const { ruleId, roleId } = await this.ensureRuleAndRole(zoneId, existing, target, signal);
-    const password = generateSpokePassword();
+    // The host's record takes the credential before anything is created with it, so a crash after the user exists
+    // can resume from the record. A record that already holds one wins: the credential is minted once per zone.
+    const { password, encryptionKey } = await this.credentialForNewUser(zoneId, target);
     const credential = {
       wrappedPassword: wrapSecret(this.config.kek, zoneId, 'password', password),
-      wrappedEncKey: wrapSecret(this.config.kek, zoneId, 'encKey', generateEncryptionKey()),
+      wrappedEncKey: wrapSecret(this.config.kek, zoneId, 'encKey', encryptionKey),
     };
 
     const recorded = await this.ledger.upsertPending({
@@ -240,21 +264,72 @@ export class ZoneAclProvisionerService {
     this.logger.log(`${resumed ? 'Completed' : 'Provisioned'} RedisCloud ACL for zone ${zoneId} as ${name}`);
   }
 
+  // Reuses the record's credential, or mints one and stores it in the record first. A zone with no live record, or a
+  // host whose record is not configured, gets a fresh credential that only the ledger keeps.
+  private async credentialForNewUser(zoneId: string, target: ZoneAclProvisionTarget): Promise<SpokeCredential> {
+    if (this.record === null) {
+      return { password: generateSpokePassword(), encryptionKey: generateEncryptionKey() };
+    }
+    const stored = await this.record.read(zoneId);
+    if (stored !== null) {
+      return credentialFromRecord(stored);
+    }
+    const fresh = { password: generateSpokePassword(), encryptionKey: generateEncryptionKey() };
+    const outcome = await this.record.writeIfEmpty(zoneId, {
+      redisUrl: spokeRedisUrl(target, zoneId, fresh.password),
+      redisPrefix: zoneId,
+      redisEncryptionKey: fresh.encryptionKey,
+    });
+    if (outcome === 'not_configured') {
+      // The hub has no Redis credential key or the feature is off: today's behaviour, with the ledger as the only copy.
+      this.logger.warn(
+        `the zone Redis credential record is not configured on the host; the credential of zone ${zoneId} is kept only in the plugin ledger`,
+      );
+      return fresh;
+    }
+    if (outcome !== 'exists') {
+      return fresh;
+    }
+    // A second writer stored one between the read and the write; theirs is the one in use.
+    const winner = await this.record.read(zoneId);
+    if (winner === null) {
+      throw new Error(`the zone Redis credential record of zone ${zoneId} changed while its ACL was being provisioned`);
+    }
+    return credentialFromRecord(winner);
+  }
+
   private async resumePendingAcl(
     row: LedgerRow,
     existing: ExistingZoneAcl,
     target: ZoneAclProvisionTarget,
     signal?: AbortSignal,
   ): Promise<void> {
-    const { zoneId, wrappedPassword, wrappedEncKey } = row;
-    if (wrappedPassword === null || wrappedEncKey === null) {
+    const { zoneId } = row;
+    // The record is the credential of record when it holds one; the ledger copy is the fallback.
+    const recorded = this.record === null ? null : await this.record.read(zoneId);
+    if (recorded === null && (row.wrappedPassword === null || row.wrappedEncKey === null)) {
       throw new Error(
         `pending ledger row for zone ${zoneId} has no stored credential; tear the zone down and provision it again`,
       );
     }
     if (this.planned(`finish the pending RedisCloud ACL of zone ${zoneId}`)) return;
     const name = aclUserName(zoneId);
-    const password = unwrapSecret(this.config.kek, zoneId, 'password', wrappedPassword);
+    // The ledger keeps a wrapped copy either way, so a reader of the ledger sees the credential the user is made with.
+    const { password, wrappedPassword, wrappedEncKey } =
+      recorded === null
+        ? {
+            password: unwrapSecret(this.config.kek, zoneId, 'password', row.wrappedPassword as string),
+            wrappedPassword: row.wrappedPassword as string,
+            wrappedEncKey: row.wrappedEncKey as string,
+          }
+        : (() => {
+            const credential = credentialFromRecord(recorded);
+            return {
+              password: credential.password,
+              wrappedPassword: wrapSecret(this.config.kek, zoneId, 'password', credential.password),
+              wrappedEncKey: wrapSecret(this.config.kek, zoneId, 'encKey', credential.encryptionKey),
+            };
+          })();
     const { ruleId, roleId } = await this.ensureRuleAndRole(zoneId, existing, target, signal);
 
     if (existing.userId !== undefined) {

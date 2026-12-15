@@ -141,7 +141,9 @@ describe('TftpServer session-end reporting', () => {
 
     const running = server.listen({ listenip: '127.0.0.1', listenport: 0, timeout: 0.01, retries: 3 });
     await new Promise<void>((resolve) => setTimeout(resolve, 20));
-    clientSock.send(Buffer.from([0, 1]), server.listenport, '127.0.0.1');
+    const port = server.listenport;
+    if (port === null) throw new Error('server did not bind a port');
+    clientSock.send(Buffer.from([0, 1]), port, '127.0.0.1');
     await running;
 
     expect(resends).toBe(2);

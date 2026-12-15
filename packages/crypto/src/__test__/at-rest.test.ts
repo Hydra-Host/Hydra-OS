@@ -49,7 +49,7 @@ describe('AtRestEncryptor — failure modes', () => {
   it('rejects tampered ciphertext', () => {
     const enc = new AtRestEncryptor(KEY_B64);
     const raw = Buffer.from(enc.encrypt('secret'), 'base64');
-    raw[14] ^= 0xff;
+    raw.writeUInt8(raw.readUInt8(14) ^ 0xff, 14);
     expect(() => enc.decrypt(raw.toString('base64'))).toThrow(AtRestEncryptionError);
   });
 

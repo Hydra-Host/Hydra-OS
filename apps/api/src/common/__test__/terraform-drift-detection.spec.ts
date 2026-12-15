@@ -31,7 +31,9 @@ describe.skipIf(!existsSync(pipelinePath) || !existsSync(stubPath))('terraform d
   it('gives the Drift Detect job a tf-drift task that plans terraform/ and fails on drift', () => {
     const task = taskBody(readFileSync(stubPath, 'utf8'), 'tf-drift');
     expect(task).toContain("dir: '{{.ROOT_DIR}}/terraform'");
-    expect(task).toMatch(/terraform plan -detailed-exitcode .*-var-file=tfvars\/\$HH_ENV\.tfvars/);
+    expect(task).toMatch(
+      /(terraform plan|connect-state-move\.sh plan terraform) -detailed-exitcode .*-var-file=tfvars\/\$HH_ENV\.tfvars/,
+    );
     expect(task).not.toContain('internal: true');
   });
 

@@ -44,6 +44,17 @@ export class OrganizationsController {
     });
   }
 
+  @TsRestHandler(contract.listOperatorOrganizations)
+  async listForOperator() {
+    return tsRestHandler(contract.listOperatorOrganizations, async ({ query }) => {
+      const organizations = await this.organizationsService.listForOperator(query.type);
+      return {
+        status: 200 as const,
+        body: organizations,
+      };
+    });
+  }
+
   @TsRestHandler(contract.getOrganization)
   async getById() {
     return tsRestHandler(contract.getOrganization, async () => {
@@ -52,6 +63,14 @@ export class OrganizationsController {
         status: 200 as const,
         body: organization,
       };
+    });
+  }
+
+  @TsRestHandler(contract.getOrganizationContacts)
+  async getOrganizationContacts() {
+    return tsRestHandler(contract.getOrganizationContacts, async () => {
+      const body = await this.organizationsService.listContacts();
+      return { status: 200 as const, body };
     });
   }
 

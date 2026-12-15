@@ -23,6 +23,7 @@ interface FormSelectProps<T extends FieldValues> {
   disabled?: boolean;
   className?: string;
   triggerClassName?: string;
+  contentClassName?: string;
   onValueChange?: (value: string) => void;
 }
 
@@ -38,6 +39,7 @@ function FormSelect<T extends FieldValues>({
   disabled,
   className,
   triggerClassName,
+  contentClassName,
   onValueChange,
 }: FormSelectProps<T>) {
   const id = useId();
@@ -97,7 +99,7 @@ function FormSelect<T extends FieldValues>({
                 </SelectValue>
               )}
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className={contentClassName}>
               {options.map((option) => (
                 <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
                   {option.label}

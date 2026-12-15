@@ -14,7 +14,7 @@ The sim lab is the working environment for the simulated fleet you created in th
 
 The control center comes up with the stack. Open `http://localhost:5175` in a browser. The UI is backed by the lab API on `:3002`. The navigation rail groups its pages into five areas:
 
-- **Environment.** The stack as it runs. **Overview** answers whether it came up. **Stack** holds the one-click operations for the stack itself: up, down, restart, reconcile and self-heal, seed the database, apply migrations, check schema drift, and the fleet verbs. `Stack nuke` wipes datastore data and is labeled accordingly. **Fleet** powers each VM on, off, or cycles it, through the simulated BMC first, with a `virsh` fallback that verifies and enforces the requested state; you can attach a live serial console over WebSocket, tail or download a console log, run a command on a booted node over SSH, reset a machine to clean inventory, or verify and heal the whole fleet. **Datastore** browses hub Postgres tables and rows, runs read-only SQL, scans the zone controller's Redis keys, queries Thanos metrics, and checks migration status — the data plane of a provision saga, inspectable while the saga runs. **Hub** reads the hub's own lifecycle jobs, webhook deliveries and device tokens. **Storage** lists what the zone controller serves to a booting machine. **Layers** loads an OS-layer release manifest and primes its cache.
+- **Environment.** The stack as it runs. **Overview** answers whether it came up. **Stack** holds the one-click operations for the stack itself: up, down, restart, reconcile and self-heal, seed the database, apply migrations, check schema drift, and the fleet verbs. `Stack nuke` wipes datastore data and is labeled accordingly. **Fleet** powers each VM on, off, or cycles it, through the simulated BMC first, with a `virsh` fallback that verifies and enforces the requested state; you can attach a live serial console over WebSocket, tail or download a console log, run a command on a booted node over SSH, reset a machine to clean inventory, or verify and heal the whole fleet. **Datastore** browses hub Postgres tables and rows, runs read-only SQL, scans the zone controller's Redis keys, queries Thanos metrics, and checks migration status — the data plane of a provision saga, inspectable while the saga runs. **Hub** reads the hub's own lifecycle jobs, webhook deliveries and device tokens. **Storage** lists what the zone controller serves to a booting machine. **Layers** loads an OS-layer release manifest and primes its cache. **UFM** shows the simulated InfiniBand fabric when it is on (see [Simulated UFM](#simulated-ufm) below).
 - **Testing.** **Scenarios** launches a run; **Results** reviews the finished ones.
 - **Configuration.** Five pages that shape the stack: a **Summary** of what you changed, **Stack knobs**, **Fleet nodes**, **Zones & topology**, and **Advanced**. See [the Fleet nodes page](#the-fleet-nodes-page) below.
 - **Apps.** Deep links to the hub and zone controller web UIs, once the stack is up.
@@ -29,29 +29,38 @@ The control center comes up with the stack. Open `http://localhost:5175` in a br
 
 ## Test scenarios
 
-The Scenarios page ships 15 scenarios that exercise {BRAND_NAME} end to end against the live stack. Each scenario is a test suite whose output streams live into the control center. When a run targets a specific node, the lab first resets that device to clean inventory so stale state cannot affect the run, and holds a one-test-per-node lock. A run launched as **Auto** skips both guards in VM mode, and the suite picks the first device already in inventory. In bare-metal mode, Auto pins the lone registered machine and both guards apply. With more than one machine registered, Auto is rejected. Pick the target explicitly. When a run finishes, the Results tab holds the per-case breakdown plus hub and zone controller log slices captured for exactly that run's window.
+The Scenarios page ships 16 scenarios that exercise {BRAND_NAME} end to end against the live stack. Each scenario is a test suite whose output streams live into the control center. When a run targets a specific node, the lab first resets that device to clean inventory so stale state cannot affect the run, and holds a one-test-per-node lock. A run launched as **Auto** skips both guards in VM mode, and the suite picks the first device already in inventory. In bare-metal mode, Auto pins the lone registered machine and both guards apply. With more than one machine registered, Auto is rejected. Pick the target explicitly. When a run finishes, the Results tab holds the per-case breakdown plus hub and zone controller log slices captured for exactly that run's window.
 
-| Scenario              | What it proves                                                                                           |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| Smoke (fast)          | Fast checks against the live stack, branched on fleet mode; non-destructive                              |
-| Zone Redis ACL (fast) | Per-zone Redis ACL: scoped credentials, rotation, revocation                                             |
-| Lifecycle: quick      | Provision → deprovision (end-rental) on one node                                                         |
-| Lifecycle: full       | Provision → reprovision → power-cycle → deprovision, with Redis/DB/IPMI timeline and serial log attached |
-| Rescue boot           | Boot into the live rescue OS, verify, exit back to the installed OS                                      |
-| Custom iPXE           | Validator negatives plus the stored custom-boot URL                                                      |
-| Cloud-init            | User-data verified section by section on the booted OS                                                   |
-| Layer Composition     | A chosen base + component [layer](/os-builds/customizations) stack, verified on the booted OS            |
-| Base OS Scan          | Every selected base OS provisioned and verified over SSH in turn                                         |
-| Disk layout           | Each selected layout provisioned and verified (`lsblk`, `findmnt`, LVM, RAID)                            |
-| Commissioning         | Full device commissioning through the qualify saga (in development)                                      |
-| Spoke: failover       | Kill the zone controller working a saga; a second replica picks up the job and reaches `PROVISIONED`     |
-| Spoke: restart-resume | Restart the zone controller mid-saga; it resumes from its Redis-persisted plan instead of starting over  |
-| VRRP: VIP failover    | The real VRRP reconciler binds, moves, and releases the VIP across a leader change                       |
-| Custom Sequence       | Your own plan, assembled from the modular steps below                                                    |
+| Scenario              | What it proves                                                                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Smoke (fast)          | Fast checks against the live stack, branched on fleet mode; non-destructive                                     |
+| Zone Redis ACL (fast) | Per-zone Redis ACL: scoped credentials, rotation, revocation                                                    |
+| Lifecycle: quick      | Provision → deprovision (end-rental) on one node                                                                |
+| Lifecycle: full       | Provision → reprovision → power-cycle → deprovision, with Redis/DB/IPMI timeline and serial log attached        |
+| Rescue boot           | Boot into the live rescue OS, verify, exit back to the installed OS                                             |
+| Custom iPXE           | Validator negatives plus the stored custom-boot URL                                                             |
+| Cloud-init            | User-data verified section by section on the booted OS                                                          |
+| Layer Composition     | A chosen base + component [layer](/os-builds/customizations) stack, verified on the booted OS                   |
+| Base OS Scan          | Every selected base OS provisioned and verified over SSH in turn                                                |
+| Disk layout           | Each selected layout provisioned and verified (`lsblk`, `findmnt`, LVM, RAID)                                   |
+| Commissioning         | Full device commissioning through the qualify saga (in development)                                             |
+| Spoke: failover       | Kill the zone controller working a saga; a second replica picks up the job and reaches `PROVISIONED`            |
+| Spoke: restart-resume | Restart the zone controller mid-saga; it resumes from its Redis-persisted plan instead of starting over         |
+| VRRP: VIP failover    | The real VRRP reconciler binds, moves, and releases the VIP across a leader change                              |
+| UFM partition         | A rental puts the node's InfiniBand GUIDs into its partition in the simulated UFM, and ending it takes them out |
+| Custom Sequence       | Your own plan, assembled from the modular steps below                                                           |
 
 The two zone controller scenarios require at least two replicas in one zone and fail fast otherwise. Together with the [VRRP](/network/gateways-vrrp-bgp-circuits) scenario, they demonstrate the [high-availability](/zones/high-availability) model on your laptop.
 
 **Custom Sequence** assembles a plan from the same steps the presets use: provision, reprovision, power-cycle, rescue activate/deactivate, the verify steps, and end-rental. You can clone a preset, reorder it, and run the whole sequence on one node in a single deploy.
+
+## Simulated UFM
+
+{BRAND_NAME} manages InfiniBand partitions through NVIDIA UFM in a zone that is typed InfiniBand with {BRAND_NAME} as its partition manager. The sim can show that without a UFM. Set `ufmSim.enable = true` in `devenv.local.nix`. `BROKKR_CFG_ufmSim__enable=true task up` also turns it on. The pin stays in `env.local.nix` only until the next `task up` or direnv load with the variable unset. For a setting that stays, use `devenv.local.nix`, `stack.local.nix` or the knob catalog. The stack then runs `ufm-sim`, an in-memory UFM served over https with a self-signed certificate, and turns on the ufm plugin on the hub and every bridge. The bridges trust that certificate, so TLS verification stays on. The seed types the primary sim zone InfiniBand and gives each VM an `mlx5_0` port with its own GUID.
+
+**Environment → UFM** lists each P_Key with its member GUIDs, their membership, and whether the key is at index 0, next to the UFM requests the bridges sent. Its fault buttons make writes or reads fail with a 5xx, or add latency, so you can watch the plugin retry and verify. A mode switch makes a repeated create of a P_Key succeed instead of answering 400.
+
+The **UFM partition** scenario provisions one node and checks that its GUIDs are full, index-0 members of the P_Key the hub allocated. It then ends the rental and checks that the GUIDs are gone, the membership is released, and the cluster is retired. The scenario is disabled while the simulated UFM is off. The simulated UFM serves from the ufm plugin, which the public repository does not ship; there `ufmSim.enable` is read-only, and the UFM page and the scenario say why.
 
 ## The Fleet nodes page
 
@@ -65,7 +74,7 @@ A save is not an apply. Saves land in your local `stack.local.nix` overlay and d
 
 To run the lab against real machines, register them on the Fleet nodes page. There is no mode switch: each plane follows its roster, so the bare-metal plane turns on once a machine is saved, and the VM plane stays on while any VM node is enabled. The bare-metal plane requires a Linux host. Select an uplink NIC, then register each machine by name, BMC IP, BMC MAC, and PXE MAC. An architecture and a Redfish system id are optional. BMC credentials are stored in a mode-0600 secrets file. They are never written to the fleet overlay.
 
-In bare-metal mode the control center's power buttons drive the real BMC over Redfish. The lab negotiates the BMC's allowable reset types: a power-cycle prefers the native PowerCycle, falls back to ForceRestart, and sequences ForceOff-then-On itself only when the BMC advertises neither. The machines network-boot against the same zone controller chain endpoint the VMs use. The smoke scenario re-targets its checks to the bare-metal preconditions (proxy-DHCP settings, the zone controller's DHCP sockets, iPXE assets, the chain endpoint). Scenarios that need the VM simulator (the zone controller failover pair and VRRP) are disabled with a stated reason.
+In bare-metal mode the control center's power buttons drive the real BMC over Redfish. The lab negotiates the BMC's allowable reset types: a power-cycle prefers the native PowerCycle, falls back to ForceRestart, and sequences ForceOff-then-On itself only when the BMC advertises neither. The machines network-boot against the same zone controller chain endpoint the VMs use. The smoke scenario re-targets its checks to the bare-metal preconditions (proxy-DHCP settings, the zone controller's DHCP sockets, iPXE assets, the chain endpoint). Scenarios that need the VM simulator (the zone controller failover pair, VRRP, and UFM partition) are disabled with a stated reason.
 
 Commission a machine into inventory with the wipe-confirmed loop. The loop commissions the device, polls the qualify saga to completion, acknowledges it, and verifies the result: an active server in inventory with collected CPU, memory, and storage specs, the same as its simulated siblings.
 

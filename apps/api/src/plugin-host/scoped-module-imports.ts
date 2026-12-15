@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common/constants';
 import { isRecord } from '@repo/utils';
 
-function isModuleClass(entry: unknown): entry is Type<unknown> {
+export function isModuleClass(entry: unknown): entry is Type<unknown> {
   return typeof entry === 'function';
 }
 
@@ -16,7 +16,7 @@ function isInjectionToken(value: unknown): value is InjectionToken {
   return typeof value === 'string' || typeof value === 'symbol' || typeof value === 'function';
 }
 
-function metadataList(key: string, target: object): unknown[] {
+export function metadataList(key: string, target: object): unknown[] {
   const value: unknown = Reflect.getMetadata(key, target);
   return Array.isArray(value) ? value : [];
 }
@@ -45,15 +45,21 @@ function scopedTokens(scoped: readonly DynamicModule[]): Set<InjectionToken> {
   return tokens;
 }
 
-function classDependencies(target: Type<unknown>): unknown[] {
-  const constructorParams = metadataList(SELF_DECLARED_DEPS_METADATA, target).map((dep) =>
-    isRecord(dep) ? dep.param : undefined,
-  );
-  const properties = metadataList(PROPERTY_DEPS_METADATA, target).map((dep) => (isRecord(dep) ? dep.type : undefined));
-  return [...metadataList(PARAMTYPES_METADATA, target), ...constructorParams, ...properties];
+// as Nest resolves them: an explicit @Inject replaces the design type at its index, so that type is not a dependency
+function constructorDependencies(target: Type<unknown>): unknown[] {
+  const params = [...metadataList(PARAMTYPES_METADATA, target)];
+  for (const dep of metadataList(SELF_DECLARED_DEPS_METADATA, target)) {
+    if (isRecord(dep) && typeof dep.index === 'number') params[dep.index] = dep.param;
+  }
+  return params;
 }
 
-function providerDependencies(provider: unknown): unknown[] {
+function classDependencies(target: Type<unknown>): unknown[] {
+  const properties = metadataList(PROPERTY_DEPS_METADATA, target).map((dep) => (isRecord(dep) ? dep.type : undefined));
+  return [...constructorDependencies(target), ...properties];
+}
+
+export function providerDependencies(provider: unknown): unknown[] {
   if (isModuleClass(provider)) return classDependencies(provider);
   if (!isRecord(provider)) return [];
   if (isModuleClass(provider.useClass)) return classDependencies(provider.useClass);

@@ -14,7 +14,7 @@ import { LoggerService } from 'src/logger/logger.service';
 import { MonitoringEventsService } from './monitoring-events.service';
 import { TelegrafConfigPublisherService } from './telegraf-config-publisher.service';
 
-// admin-api enqueues here after saving a zone's settings rows or changing a device's telemetry atom
+// A settings writer enqueues here after saving a zone's settings rows or changing a device's telemetry atom.
 @Injectable()
 @Processor(TELEGRAF_CONFIG_PUBLISH_QUEUE, { telemetry: getBullMqTelemetry('brokkr-hub') })
 export class TelegrafConfigPublishConsumer extends WorkerHost {

@@ -14,6 +14,7 @@ import { statusRoutes } from './contract/status';
 import { storageRoutes } from './contract/storage';
 import { sudoRoutes } from './contract/sudo';
 import { testRoutes } from './contract/test';
+import { ufmRoutes } from './contract/ufm';
 import { zonesRoutes } from './contract/zones';
 
 const c = initContract();
@@ -37,6 +38,7 @@ export const contract = c.router(
     ...storageRoutes,
     ...sudoRoutes,
     ...auditRoutes,
+    ...ufmRoutes,
   },
   { strictStatusCodes: true },
 );
@@ -67,6 +69,7 @@ export * from './schemas/status';
 export * from './schemas/storage';
 export * from './schemas/sudo';
 export * from './schemas/test';
+export * from './schemas/ufm';
 export * from './schemas/zones';
 export * from './streams';
 export * from './writable';

@@ -5,6 +5,18 @@ import type { DhcpAtomValue } from '../dhcp-atom-value.schema.js';
 import { parseDhcpOptionValue } from '../dhcp.config.js';
 import { makeAtom, makeIface, silentLogger } from './test-factories.js';
 
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no element at index ${index}`);
+  return item;
+}
+
+function firstSubnet(
+  result: ReturnType<typeof mapAtomsToEngine>,
+): ReturnType<typeof mapAtomsToEngine>['networks'][number]['subnets'][number] {
+  return at(at(result.networks, 0).subnets, 0);
+}
+
 describe('mapAtomsToEngine', () => {
   it('maps a single atom to the matching interface shared network', () => {
     const atoms = new Map([['prefix-1', makeAtom({ dnsServers: ['8.8.8.8'] })]]);
@@ -12,14 +24,14 @@ describe('mapAtomsToEngine', () => {
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
     expect(result.networks).toHaveLength(1);
-    expect(result.networks[0].interfaceKey).toBe('eth0');
-    expect(result.networks[0].subnets).toHaveLength(1);
-    expect(result.networks[0].subnets[0].subnetMask).toBe('255.255.255.0');
-    expect(result.networks[0].subnets[0].rangeStart).toBe('10.0.1.100');
-    expect(result.networks[0].subnets[0].rangeEnd).toBe('10.0.1.200');
-    expect(result.networks[0].subnets[0].routers).toEqual(['10.0.1.1']);
-    expect(result.networks[0].subnets[0].dnsServers).toEqual(['8.8.8.8']);
-    expect(result.networks[0].subnets[0].leaseTtlSeconds).toBe(3600);
+    expect(at(result.networks, 0).interfaceKey).toBe('eth0');
+    expect(at(result.networks, 0).subnets).toHaveLength(1);
+    expect(firstSubnet(result).subnetMask).toBe('255.255.255.0');
+    expect(firstSubnet(result).rangeStart).toBe('10.0.1.100');
+    expect(firstSubnet(result).rangeEnd).toBe('10.0.1.200');
+    expect(firstSubnet(result).routers).toEqual(['10.0.1.1']);
+    expect(firstSubnet(result).dnsServers).toEqual(['8.8.8.8']);
+    expect(firstSubnet(result).leaseTtlSeconds).toBe(3600);
     expect(result.relayed).toHaveLength(0);
   });
 
@@ -32,7 +44,7 @@ describe('mapAtomsToEngine', () => {
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
     expect(result.networks).toHaveLength(1);
-    expect(result.networks[0].subnets).toHaveLength(2);
+    expect(at(result.networks, 0).subnets).toHaveLength(2);
   });
 
   it('maps atoms to different interfaces based on CIDR match', () => {
@@ -56,8 +68,8 @@ describe('mapAtomsToEngine', () => {
     expect(eth1).toBeDefined();
     expect(eth0?.subnets).toHaveLength(1);
     expect(eth1?.subnets).toHaveLength(1);
-    expect(eth0?.subnets[0].serverId).toBe('10.0.1.5');
-    expect(eth1?.subnets[0].serverId).toBe('10.0.2.5');
+    expect(eth0?.subnets[0]?.serverId).toBe('10.0.1.5');
+    expect(eth1?.subnets[0]?.serverId).toBe('10.0.2.5');
   });
 
   it('maps an atom hosted on a br-brokkr data-plane bridge interface', () => {
@@ -66,9 +78,9 @@ describe('mapAtomsToEngine', () => {
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
     expect(result.networks).toHaveLength(1);
-    expect(result.networks[0].interfaceKey).toBe('br-brokkr');
-    expect(result.networks[0].subnets).toHaveLength(1);
-    expect(result.networks[0].subnets[0].serverId).toBe('10.0.1.5');
+    expect(at(result.networks, 0).interfaceKey).toBe('br-brokkr');
+    expect(at(result.networks, 0).subnets).toHaveLength(1);
+    expect(firstSubnet(result).serverId).toBe('10.0.1.5');
   });
 
   it('routes relay atoms with no matching interface to relayedSubnets', () => {
@@ -86,10 +98,10 @@ describe('mapAtomsToEngine', () => {
 
     expect(result.networks).toHaveLength(0);
     expect(result.relayed).toHaveLength(1);
-    expect(result.relayed[0].subnetMask).toBe('255.255.255.0');
-    expect(result.relayed[0].serverId).toBe('');
-    expect(result.relayed[0].relayAgentIp).toBe('192.168.0.1');
-    expect(result.relayed[0].excludeIps).toContain('192.168.0.1');
+    expect(at(result.relayed, 0).subnetMask).toBe('255.255.255.0');
+    expect(at(result.relayed, 0).serverId).toBe('');
+    expect(at(result.relayed, 0).relayAgentIp).toBe('192.168.0.1');
+    expect(at(result.relayed, 0).excludeIps).toContain('192.168.0.1');
   });
 
   it('excludes all local interface IPs within the subnet CIDR, not just the matched one', () => {
@@ -137,7 +149,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    expect(result.networks[0].subnets[0].reservations).toEqual([
+    expect(firstSubnet(result).reservations).toEqual([
       { mac: 'aa:bb:cc:dd:ee:01', ip: '10.0.1.50' },
       { mac: 'aa:bb:cc:dd:ee:02', ip: '10.0.1.51' },
     ]);
@@ -158,7 +170,9 @@ describe('mapAtomsToEngine', () => {
       ],
     ]);
     const result = mapAtomsToEngine(atoms, [makeIface()], silentLogger());
-    const [overridden, inherited] = result.networks[0].subnets[0].reservations;
+    const { reservations } = firstSubnet(result);
+    const overridden = at(reservations, 0);
+    const inherited = at(reservations, 1);
 
     expect(overridden.mac).toBe('aa:bb:cc:dd:ee:01');
     expect(overridden.bootfile).toMatch(/^ipxe-/);
@@ -179,7 +193,7 @@ describe('mapAtomsToEngine', () => {
       ],
     ]);
     const result = mapAtomsToEngine(atoms, [makeIface()], silentLogger());
-    const [reservation] = result.networks[0].subnets[0].reservations;
+    const reservation = at(firstSubnet(result).reservations, 0);
 
     expect(reservation.bootfile).toBe('custom-image.efi');
     expect(reservation.bootfileByArch?.size).toBe(0);
@@ -197,7 +211,7 @@ describe('mapAtomsToEngine', () => {
       ],
     ]);
     const result = mapAtomsToEngine(atoms, [makeIface()], silentLogger());
-    expect(result.networks[0].subnets[0].reservations[0].bootfile).toBeUndefined();
+    expect(at(firstSubnet(result).reservations, 0).bootfile).toBeUndefined();
   });
 
   it('ignores a per-device ipxeBuildTarget when the subnet does not do PXE (no nextServer)', () => {
@@ -211,7 +225,7 @@ describe('mapAtomsToEngine', () => {
       ],
     ]);
     const result = mapAtomsToEngine(atoms, [makeIface()], silentLogger());
-    expect(result.networks[0].subnets[0].reservations[0].bootfile).toBeUndefined();
+    expect(at(firstSubnet(result).reservations, 0).bootfile).toBeUndefined();
   });
 
   it('encodes dhcpOptions value via parseDhcpOptionValue', () => {
@@ -226,10 +240,18 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const opts = result.networks[0].subnets[0].dhcpOptions;
+    const opts = firstSubnet(result).dhcpOptions;
     expect(opts).toHaveLength(1);
-    expect(opts[0].code).toBe(6);
-    expect(opts[0].value).toEqual(Buffer.from([10, 0, 1, 1]));
+    expect(at(opts, 0).code).toBe(6);
+    expect(at(opts, 0).value).toEqual(Buffer.from([10, 0, 1, 1]));
+    expect(at(opts, 0).force).toBe(false);
+  });
+
+  it('carries the atom force flag onto the option', () => {
+    const atoms = new Map([['prefix-1', makeAtom({ dhcpOptions: [{ code: 150, value: '10.0.1.1', force: true }] })]]);
+    const result = mapAtomsToEngine(atoms, [makeIface()], silentLogger());
+
+    expect(at(firstSubnet(result).dhcpOptions, 0).force).toBe(true);
   });
 
   it('skips invalid dhcpOptions with a warning', () => {
@@ -245,7 +267,7 @@ describe('mapAtomsToEngine', () => {
     ]);
     const result = mapAtomsToEngine(atoms, ifaces, logger);
 
-    expect(result.networks[0].subnets[0].dhcpOptions).toHaveLength(0);
+    expect(firstSubnet(result).dhcpOptions).toHaveLength(0);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('encoding failed'));
   });
 
@@ -254,7 +276,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const sc = result.networks[0].subnets[0];
+    const sc = firstSubnet(result);
     expect(sc.tftpServer).toBe('10.0.1.254');
     expect(sc.bootfile).not.toBe('');
     expect(sc.bootfileByArch.size).toBeGreaterThan(0);
@@ -265,7 +287,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const sc = result.networks[0].subnets[0];
+    const sc = firstSubnet(result);
     expect(sc.bootfile).toBe('snp-amd64.efi');
     for (const bf of sc.bootfileByArch.values()) {
       expect(bf).toMatch(/^snp-/);
@@ -277,7 +299,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const sc = result.networks[0].subnets[0];
+    const sc = firstSubnet(result);
     expect(sc.tftpServer).toBe('');
     expect(sc.bootfile).toBe('');
     expect(sc.bootfileByArch.size).toBe(0);
@@ -288,7 +310,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface({ ip: '10.0.1.2' })];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const sc = result.networks[0].subnets[0];
+    const sc = firstSubnet(result);
     expect(sc.tftpServer).toBe('10.0.1.2');
     expect(sc.bootfile).toBe('ipxe-amd64.efi');
     expect(sc.bootfileByArch.size).toBeGreaterThan(0);
@@ -309,9 +331,9 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface({ ip: '10.0.1.5' })];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    expect(result.relayed[0].serverId).toBe('');
-    expect(result.relayed[0].tftpServer).toBe('');
-    expect(result.relayed[0].bootfile).toBe('');
+    expect(at(result.relayed, 0).serverId).toBe('');
+    expect(at(result.relayed, 0).tftpServer).toBe('');
+    expect(at(result.relayed, 0).bootfile).toBe('');
   });
 
   it('sets dnsSelf=true when atom dnsServers is empty', () => {
@@ -319,7 +341,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    expect(result.networks[0].subnets[0].dnsSelf).toBe(true);
+    expect(firstSubnet(result).dnsSelf).toBe(true);
   });
 
   it('sets dnsSelf=false when atom dnsServers is populated', () => {
@@ -327,7 +349,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    expect(result.networks[0].subnets[0].dnsSelf).toBe(false);
+    expect(firstSubnet(result).dnsSelf).toBe(false);
   });
 
   it('passes declineBackoffSeconds through to subnet configs', () => {
@@ -335,7 +357,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger(), 1200);
 
-    expect(result.networks[0].subnets[0].declineBackoffSeconds).toBe(1200);
+    expect(firstSubnet(result).declineBackoffSeconds).toBe(1200);
   });
 
   it('defaults declineBackoffSeconds to 600 when omitted', () => {
@@ -343,7 +365,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    expect(result.networks[0].subnets[0].declineBackoffSeconds).toBe(600);
+    expect(firstSubnet(result).declineBackoffSeconds).toBe(600);
   });
 
   it('handles an empty atom map', () => {
@@ -368,7 +390,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const sc = result.networks[0].subnets[0];
+    const sc = firstSubnet(result);
     expect(sc.proxyAllowedMacs).toBeInstanceOf(Set);
     expect(sc.proxyAllowedMacs).toEqual(new Set(['aa:bb:cc:dd:ee:01', 'aa:bb:cc:dd:ee:02']));
   });
@@ -378,7 +400,7 @@ describe('mapAtomsToEngine', () => {
     const ifaces = [makeIface()];
     const result = mapAtomsToEngine(atoms, ifaces, silentLogger());
 
-    const sc = result.networks[0].subnets[0];
+    const sc = firstSubnet(result);
     expect(sc.proxyAllowedMacs).toBeInstanceOf(Set);
     expect(sc.proxyAllowedMacs!.size).toBe(0);
   });

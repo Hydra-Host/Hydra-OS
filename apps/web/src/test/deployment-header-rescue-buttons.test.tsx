@@ -5,6 +5,7 @@ import { createMemoryHistory, createRootRoute, createRouter, Outlet, RouterProvi
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deploymentQueryKey } from '~/lib/query-keys';
 import type { PluginRegistry } from '~/plugin-host/registry';
 import { preloadRouteChunks } from '~/test/preload-route-chunks';
 
@@ -54,7 +55,7 @@ function fixture(status: string, rescueOs?: string) {
 
 async function renderHeader(deployment: ReturnType<typeof fixture>) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  queryClient.setQueryData(['deployment', 'dep-1'], { status: 200, body: deployment });
+  queryClient.setQueryData(deploymentQueryKey('dep-1'), { status: 200, body: deployment });
   const router = createRouter({
     routeTree,
     context: { queryClient },

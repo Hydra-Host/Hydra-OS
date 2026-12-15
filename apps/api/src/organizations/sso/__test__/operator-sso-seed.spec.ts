@@ -207,12 +207,12 @@ describe('operatorSsoMappingsFromEnv', () => {
     expect(operatorSsoMappingsFromEnv({ HYDRAOS_OPERATOR_ORG_ID: ORG_ID })).toBeNull();
   });
 
-  it.each([{ HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: mappings }, { HYDRAOS_OPERATOR_ORG_ID: ORG_ID, HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: 'not json' }])(
-    'gives null and does not throw on the invalid environment %j',
-    (env) => {
-      expect(operatorSsoMappingsFromEnv(env)).toBeNull();
-    },
-  );
+  it.each([
+    { HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: mappings },
+    { HYDRAOS_OPERATOR_ORG_ID: ORG_ID, HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: 'not json' },
+  ])('gives null and does not throw on the invalid environment %j', (env) => {
+    expect(operatorSsoMappingsFromEnv(env)).toBeNull();
+  });
 });
 
 describe('seedOperatorSso', () => {
@@ -580,6 +580,31 @@ describe('seedOperatorSso role mappings', () => {
     expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'idp-staff', 'role-member', LOCK_TX);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('no role with slug "ghost"'));
     expect(result).toMatchObject({ mappingsWritten: ['idp-staff'], mappingsSkipped: ['idp-ghosts'] });
+  });
+
+  it('creates no role for a mapped slug that is missing, and writes the mapping at a later run once an admin made the role', async () => {
+    const env = mappingsEnv({ 'hydraos.operator': 'operator', 'idp-staff-eng': 'staff-eng' });
+
+    const before = build({ existing: rowFixture(), roles: [roleFixture('operator')] });
+    const skipped = await seedOperatorSso(before.deps, env);
+    expect(before.roleMappings.upsert).toHaveBeenCalledTimes(1);
+    expect(before.roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'hydraos.operator', 'role-operator', LOCK_TX);
+    expect(before.logger.warn).toHaveBeenCalledWith(expect.stringContaining('no role with slug "staff-eng"'));
+    expect(skipped).toMatchObject({
+      mappingsWritten: ['hydraos.operator'],
+      mappingsSkipped: ['idp-staff-eng'],
+    });
+
+    const handMade = roleFixture('staff-eng', { id: 'role-org-staff-eng', organizationId: ORG_ID });
+    const after = build({
+      existing: rowFixture(),
+      roles: [roleFixture('operator'), handMade],
+      mappings: [{ externalValue: 'hydraos.operator', internalRoleId: 'role-operator' }],
+    });
+    const written = await seedOperatorSso(after.deps, env);
+    expect(after.roleMappings.upsert).toHaveBeenCalledTimes(1);
+    expect(after.roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'idp-staff-eng', 'role-org-staff-eng', LOCK_TX);
+    expect(written).toMatchObject({ mappingsWritten: ['idp-staff-eng'], mappingsSkipped: [] });
   });
 
   it('skips an owner-capable role with a warning', async () => {

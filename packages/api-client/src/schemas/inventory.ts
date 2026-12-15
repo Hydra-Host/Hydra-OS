@@ -236,13 +236,13 @@ export const ProvisionRequestSchema = z.object({
   ...customizationsField,
   ...teeField,
   contractType: SelectableContractTypeSchema.optional().describe(
-    'Contract type for the new deployment. Until commerce billing can price other terms, only RESERVED_ROLLING is accepted.',
+    'Contract type for the new deployment. Only RESERVED_ROLLING is accepted.',
   ),
   isInterruptible: z
     .boolean()
     .optional()
     .describe(
-      'Legacy interruptible flag. When contractType is omitted, true maps to INTERRUPTIBLE (rejected until commerce billing); false/omitted defaults to RESERVED_ROLLING.',
+      'Legacy interruptible flag. When contractType is omitted, true maps to INTERRUPTIBLE (rejected); false/omitted defaults to RESERVED_ROLLING.',
     ),
   projectId: z.string().optional().describe('Project to assign the deployment to'),
   ipxeUrl: IpxeBootUrlSchema.optional().nullable(),

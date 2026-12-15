@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   AuthOrganizationSchema,
   CreateInvitationRequestSchema,
@@ -137,7 +138,7 @@ describe('ownership request schemas', () => {
   it.each([
     [GrantOwnerAccessRequestSchema, { roleId: '' }],
     [RevokeOwnerAccessRequestSchema, { replacementRoleId: '' }],
-    ...Object.keys(transferRequest).map((field) => [
+    ...Object.keys(transferRequest).map((field): [typeof TransferOwnershipRequestSchema, typeof transferRequest] => [
       TransferOwnershipRequestSchema,
       { ...transferRequest, [field]: '' },
     ]),

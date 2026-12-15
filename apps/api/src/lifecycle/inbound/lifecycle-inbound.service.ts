@@ -34,6 +34,7 @@ import {
   jobDurationMs,
   type LifecycleFailureCause,
 } from 'src/lifecycle/lifecycle-outcome-events';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { ReservationRecord } from 'src/reservations/reservation.record';
 import { createDeviceLifecycleTransitionsCounter } from 'src/telemetry/domain-metrics';
@@ -82,6 +83,7 @@ export class LifecycleInboundService {
     private readonly prisma: PrismaClient,
     private readonly lifecycleService: LifecycleService,
     private readonly deviceTokensService: DeviceTokensService,
+    private readonly notifications: NotificationPublisherService,
     private readonly redisPubSub: RedisPubSubService,
     private readonly deviceRecordPublisher: DeviceRecordPublisher,
     @Logger(LifecycleInboundService.name) private readonly logger: LoggerService,
@@ -608,6 +610,8 @@ export class LifecycleInboundService {
         await endOpenRentalWithRevocation(this.deviceTokensService, record, {
           deviceId: job.data.deviceId,
           note: `Deployment ended by deprovision job ${job.data.id} (completion converge)`,
+          notifications: this.notifications,
+          warn: (message) => this.logger.warn(message),
         });
       } else {
         const reservationId = record.data.reservationId;

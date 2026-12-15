@@ -13,11 +13,12 @@ import {
   resolveRun,
   ScenarioManifestSchema,
   StepsDocSchema,
+  upgradeScenarioDoc,
 } from '@repo/local-lab-contract';
 
 export const BUILTIN_ROOT = fileURLToPath(new URL('../../../../local-lab/scenarios/', import.meta.url));
 
-const loadYaml = (text: string): unknown => yaml.load(text, { schema: yaml.CORE_SCHEMA });
+const loadYaml = (text: string): unknown => upgradeScenarioDoc(yaml.load(text, { schema: yaml.CORE_SCHEMA }));
 
 export function readBundleDocs(dir: string): BundleDocs {
   const read = (file: string) => readFileSync(join(dir, file), 'utf8');

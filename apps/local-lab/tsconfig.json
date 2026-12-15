@@ -2,13 +2,13 @@
   "$schema": "https://json.schemastore.org/tsconfig",
   "extends": "@repo/typescript-config/nestjs.json",
   "compilerOptions": {
-    "baseUrl": "./",
-    "outDir": "./dist",
+    "declaration": false,
+    "declarationMap": false,
     "strictNullChecks": true,
     // base.json enables noUncheckedIndexedAccess; off here until ~34 pre-existing index-access sites are hardened (follow-up)
     "noUncheckedIndexedAccess": false,
     "types": ["node", "vitest/globals"]
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "*.config.ts"],
   "exclude": ["node_modules", "dist"]
 }

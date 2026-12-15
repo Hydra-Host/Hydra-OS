@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { LIVE_OS_SLUGS, SCAN_FAILURE_REASON_LIST } from '@repo/utils';
 import { EMPTY_BOOT_HANDOFF } from '../boot-trail';
 import {
@@ -155,7 +156,7 @@ describe('CommissioningScanPollResponseSchema', () => {
   });
 
   it.each(['hostsTotal', 'knownDevices', 'subnets'])('rejects a complete result that omits %s', (field) => {
-    const full = {
+    const full: Record<string, unknown> = {
       devices: [],
       total: 0,
       hostsTotal: 0,
@@ -253,7 +254,7 @@ describe('CommissioningDeviceInputSchema', () => {
     expect(CommissioningDeviceInputSchema.safeParse(VALID_INPUT).success).toBe(true);
   });
 
-  it.each(['bmcMac', 'bmcIp', 'bmcUsername', 'bmcPassword'])('rejects when required field %s is omitted', (field) => {
+  it.each<keyof typeof VALID_INPUT>(['bmcMac', 'bmcIp', 'bmcUsername', 'bmcPassword'])('rejects when required field %s is omitted', (field) => {
     const { [field]: _omitted, ...rest } = VALID_INPUT;
     expect(CommissioningDeviceInputSchema.safeParse(rest).success).toBe(false);
   });

@@ -4,6 +4,7 @@ export {
   createPaginationConfig,
   defaultSortTerms,
   enumPill,
+  escapeLikePattern,
   isNoneSelector,
   paginateQuery,
   parseFiltersString,

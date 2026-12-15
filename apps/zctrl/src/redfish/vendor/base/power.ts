@@ -1,4 +1,5 @@
 import { RedfishBiosHandler } from './bios.js';
+import './register-brands.js';
 import { resolveVendorProfile } from './registry.js';
 
 export class RedfishPowerHandler extends RedfishBiosHandler {

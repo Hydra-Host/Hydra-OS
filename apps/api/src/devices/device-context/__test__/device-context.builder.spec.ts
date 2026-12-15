@@ -31,6 +31,7 @@ describe('DeviceContextBuilder.build', () => {
     vrf: { findMany: vi.fn() },
     tagAssignment: { findMany: vi.fn() },
     cableTermination: { findMany: vi.fn() },
+    networkFactRow: { findMany: vi.fn() },
     $queryRaw: vi.fn<(sql: Prisma.Sql) => Promise<unknown[]>>(),
   };
   let builder: DeviceContextBuilder;
@@ -42,6 +43,7 @@ describe('DeviceContextBuilder.build', () => {
       model.findMany.mockResolvedValue([]);
     }
     prisma.cableTermination.findMany.mockResolvedValue([]);
+    prisma.networkFactRow.findMany.mockResolvedValue([]);
     prisma.$queryRaw.mockResolvedValue([]);
     const module = await Test.createTestingModule({
       providers: [DeviceContextBuilder, { provide: PrismaClient, useValue: prisma }],
@@ -69,6 +71,17 @@ describe('DeviceContextBuilder.build', () => {
     expect(sqlText(l3)).toContain('p."organizationId" = ?');
     expect(sqlText(l3)).toContain('ip."organizationId" = ?');
     expect(l3.values).toEqual(['org-1', 'org-1']);
+  });
+
+  it('lists the interfaces a network report recorded, for the firewall overlay rule', async () => {
+    prisma.networkFactRow.findMany.mockResolvedValue([{ objectId: 'if-2' }]);
+
+    const ctx = await builder.build('device-1', { orgAgnosticPrefixes: true });
+
+    expect(ctx.networkFactInterfaceIds).toEqual(['if-2']);
+    expect(prisma.networkFactRow.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { deviceId: 'device-1', objectType: 'INTERFACE' } }),
+    );
   });
 
   it('still renders a zoneless device on the default path', async () => {

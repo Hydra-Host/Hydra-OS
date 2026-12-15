@@ -25,6 +25,7 @@ const config: NomadConfig = {
   namespace: 'default',
   timeoutMs: 5_000,
   tlsSkipVerify: false,
+  adminOrganizationId: '',
 };
 
 function nomadBinaryAvailable(): boolean {

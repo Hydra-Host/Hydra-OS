@@ -49,6 +49,8 @@ describe.skipIf(!connectionString)('backfill deployment default project migratio
     const namedProject = await project(withDefault, 'Named', false);
     const softDeletedDefault = await project(withSoftDeletedDefault, 'Retired Default', true, new Date());
 
+    let deploymentSeq = 0;
+
     const deployment = async (customerId: string, overrides: { endDate?: Date; projectId?: string } = {}) => {
       const server = await tx.server.create({
         data: { device: { create: { name: `${tag}-${Math.random()}` } } },
@@ -56,7 +58,7 @@ describe.skipIf(!connectionString)('backfill deployment default project migratio
       });
       const row = await tx.deployment.create({
         data: {
-          nickname: `${tag}-deployment`,
+          nickname: `${tag}-deployment-${++deploymentSeq}`,
           startDate: new Date(),
           type: 'SELF_SERVICE',
           serverId: server.id,
@@ -141,11 +143,11 @@ describe.skipIf(!connectionString)('backfill deployment default project migratio
 
     const created = activeProjectsOf(state, seeded.withoutDefault);
     expect(created).toEqual([expect.objectContaining({ name: 'Default Project', isDefault: true })]);
-    expect(projectOf(state, seeded.secondOrgOrphan)).toBe(created[0].id);
+    expect(projectOf(state, seeded.secondOrgOrphan)).toBe(created[0]?.id);
 
     const replacing = activeProjectsOf(state, seeded.withSoftDeletedDefault);
     expect(replacing).toEqual([expect.objectContaining({ name: 'Default Project', isDefault: true })]);
-    expect(projectOf(state, seeded.softDeletedOrgOrphan)).toBe(replacing[0].id);
+    expect(projectOf(state, seeded.softDeletedOrgOrphan)).toBe(replacing[0]?.id);
     expect(projectOf(state, seeded.softDeletedOrgOrphan)).not.toBe(seeded.softDeletedDefault);
   });
 

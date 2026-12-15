@@ -1,8 +1,8 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
-import { Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { Plus } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Control, FieldValues } from 'react-hook-form';
 import { FormProvider, useFieldArray, useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -11,7 +11,19 @@ import { z } from 'zod';
 type FormControl = Control<FieldValues>;
 
 import type { ResolvedAddress } from '@hydrahost/plugin-sdk';
-import { CreateZoneRequestSchema, ZoneAddressInputSchema, type ZoneRedisCredential } from '@repo/api-client';
+import {
+  CreateZoneRequestSchema,
+  ZoneAddressInputSchema,
+  type OrganizationContactOption,
+  type ZoneRedisCredential,
+} from '@repo/api-client';
+import { ZoneCreateContactCard } from '@repo/domain-ui/components/zone-create-contact-card';
+import {
+  blankZoneCreateContact,
+  refineZoneCreateContacts,
+  toZoneCreateContactBody,
+  zoneCreateContactFormSchema,
+} from '@repo/domain-ui/components/zone-create-contact-form';
 import { ZoneRedisCredentialDialog } from '@repo/domain-ui/components/zone-redis-credential-dialog';
 import { Button } from '@repo/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/card';
@@ -20,8 +32,6 @@ import { FormCheckbox } from '@repo/ui/form/form-checkbox';
 import { FormCountrySelect } from '@repo/ui/form/form-country-select';
 import { FormInput } from '@repo/ui/form/form-input';
 import { FormNumberInput } from '@repo/ui/form/form-number-input';
-import { FormPhoneInput } from '@repo/ui/form/form-phone-input';
-import { FormSelect } from '@repo/ui/form/form-select';
 import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
 import { FormTimezoneSelect } from '@repo/ui/form/form-timezone-select';
 import { AddressAutocomplete } from '~/components/address-autocomplete';
@@ -29,10 +39,11 @@ import { tsr } from '~/lib/api';
 
 const ZONES_KEY = ['zones'] as const;
 
-const formSchema = CreateZoneRequestSchema.extend({
+const formSchema = CreateZoneRequestSchema.omit({ contacts: true }).extend({
   useSeperateShippingAddress: z.boolean().default(false),
   primaryAddress: ZoneAddressInputSchema,
   shippingAddress: ZoneAddressInputSchema.optional(),
+  contacts: z.array(zoneCreateContactFormSchema).min(1, 'At least one contact is required'),
 });
 
 type FormData = z.infer<typeof formSchema>;
@@ -44,11 +55,6 @@ export const Route = createFileRoute('/_app/dcim/zones/create')({
   component: CreateZonePage,
 });
 
-const CONTACT_TYPE_OPTIONS = [
-  { label: 'Main', value: 'Main' },
-  { label: 'Technical', value: 'Technical' },
-];
-
 function CreateZonePage() {
   const navigate = useNavigate();
 
@@ -59,9 +65,17 @@ function CreateZonePage() {
   });
 
   const [redisCredential, setRedisCredential] = useState<ZoneRedisCredential | null>(null);
+  const directoryRef = useRef({ options: [] as OrganizationContactOption[], ready: false });
+  const schema = useMemo(
+    () =>
+      formSchema.superRefine((data, ctx) => {
+        refineZoneCreateContacts(data.contacts, directoryRef.current, ctx);
+      }),
+    [],
+  );
 
   const form = useForm<FormData>({
-    resolver: zodResolver(formSchema) as never,
+    resolver: zodResolver(schema) as never,
     defaultValues: {
       name: '',
       useSeperateShippingAddress: false,
@@ -76,16 +90,7 @@ function CreateZonePage() {
         longitude: undefined,
         timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       },
-      contacts: [
-        {
-          name: '',
-          title: '',
-          email: '',
-          phone: '',
-          contactType: 'Main' as const,
-          isShippingContact: true,
-        },
-      ],
+      contacts: [blankZoneCreateContact('Main', true)],
     },
   });
 
@@ -96,6 +101,20 @@ function CreateZonePage() {
 
   const control = form.control as unknown as FormControl;
   const useSeperateShippingAddress = form.watch('useSeperateShippingAddress');
+  const contactRows = form.watch('contacts');
+  const contactsQuery = tsr.getOrganizationContacts.useQuery({
+    queryKey: ['organization-contacts'],
+    queryData: {},
+  });
+  const contactsData = contactsQuery.data;
+  const contactOptions = useMemo(
+    () => (contactsData?.status === 200 ? contactsData.body.contacts : []),
+    [contactsData],
+  );
+  const directoryReady = !contactsQuery.isPending && !contactsQuery.isError;
+  useEffect(() => {
+    directoryRef.current = { options: contactOptions, ready: directoryReady };
+  }, [contactOptions, directoryReady]);
 
   const applyResolved = (prefix: 'primaryAddress' | 'shippingAddress', a: ResolvedAddress) => {
     const opts = { shouldValidate: true, shouldDirty: true };
@@ -116,7 +135,7 @@ function CreateZonePage() {
         name: data.name,
         primaryAddress: data.primaryAddress,
         shippingAddress: data.useSeperateShippingAddress ? data.shippingAddress : undefined,
-        contacts: data.contacts,
+        contacts: data.contacts.map((contact) => toZoneCreateContactBody(contact, directoryRef.current.options)),
       },
     });
 
@@ -270,23 +289,15 @@ function CreateZonePage() {
             <div className="space-y-1">
               <CardTitle>Contacts</CardTitle>
               <CardDescription>
-                At least one contact is required. One contact must be designated for shipping.
+                At least one contact is required. Type a new contact, or assign someone already in this organization.
+                Assigning copies them onto the zone and leaves the organization directory unchanged.
               </CardDescription>
             </div>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() =>
-                append({
-                  name: '',
-                  title: '',
-                  email: '',
-                  phone: '',
-                  contactType: 'Technical',
-                  isShippingContact: false,
-                })
-              }
+              onClick={() => append(blankZoneCreateContact('Technical', false))}
             >
               <Plus className="mr-2 h-4 w-4" />
               Add Contact
@@ -294,61 +305,22 @@ function CreateZonePage() {
           </CardHeader>
           <CardContent className="space-y-6">
             {fields.map((field, index) => (
-              <div key={field.id} className="space-y-4 rounded-lg border p-4">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-sm font-medium">Contact {index + 1}</h4>
-                  {fields.length > 1 && (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => remove(index)}>
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  )}
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <FormInput
-                    control={control}
-                    name={`contacts.${index}.name`}
-                    label="Full Name"
-                    placeholder="John Doe"
-                  />
-                  <FormInput
-                    control={control}
-                    name={`contacts.${index}.title`}
-                    label="Title"
-                    placeholder="Site Manager"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <FormInput
-                    control={control}
-                    name={`contacts.${index}.email`}
-                    label="Email"
-                    type="email"
-                    placeholder="john@example.com"
-                  />
-                  <FormPhoneInput
-                    control={control}
-                    name={`contacts.${index}.phone`}
-                    label="Phone"
-                    defaultCountry="US"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <FormSelect
-                    control={control}
-                    name={`contacts.${index}.contactType`}
-                    label="Contact Type"
-                    options={CONTACT_TYPE_OPTIONS}
-                  />
-                  <div className="flex items-end pb-2">
-                    <FormCheckbox
-                      control={control}
-                      name={`contacts.${index}.isShippingContact`}
-                      label="Shipping contact"
-                      description="Receives shipping-related communications"
-                    />
-                  </div>
-                </div>
-              </div>
+              <ZoneCreateContactCard
+                key={field.id}
+                control={control}
+                index={index}
+                options={contactOptions}
+                takenIds={contactRows.flatMap((contact, row) =>
+                  row !== index && contact.source === 'existing' && contact.existingContactId
+                    ? [contact.existingContactId]
+                    : [],
+                )}
+                canRemove={fields.length > 1}
+                onRemove={() => remove(index)}
+                contactsLoading={contactsQuery.isPending}
+                contactsError={contactsQuery.isError}
+                organizationSelected
+              />
             ))}
           </CardContent>
         </Card>

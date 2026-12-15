@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   DATA_PARTITION_OVERHEAD_BYTES,
   LEGACY_ROOT_OFFSET,

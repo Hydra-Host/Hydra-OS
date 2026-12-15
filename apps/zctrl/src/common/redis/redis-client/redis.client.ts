@@ -1,3 +1,4 @@
+import { sleep } from '@repo/utils';
 import { randomUUID } from 'node:crypto';
 import { getErrorMessage } from '../../error-utils';
 
@@ -5,6 +6,7 @@ import { AtRestEncryptor } from '@repo/crypto';
 import { z } from 'zod';
 
 import type { RedisDriver, RedisDriverFactory } from './redis-driver';
+
 import type { RedisConfig } from './redis.config';
 import { RedisConnectionError, RedisEncryptionError, RedisOperationError } from './redis.errors';
 
@@ -187,7 +189,7 @@ export class RedisClient {
       } catch (error) {
         this.logger.warn(`Redis startup check failed (attempt ${attempt}/${maxAttempts}): ${getErrorMessage(error)}`);
         if (attempt < maxAttempts) {
-          await new Promise((resolve) => setTimeout(resolve, backoff * attempt * 1000));
+          await sleep(backoff * attempt * 1000);
         }
       }
     }
@@ -451,7 +453,7 @@ export class RedisClient {
       } catch (error) {
         this.logger.debug(`Lock release poll failed for ${lockKey}: ${getErrorMessage(error)}`, jobId);
       }
-      await new Promise((resolve) => setTimeout(resolve, pollMs));
+      await sleep(pollMs);
     }
     this.logger.warn(`Timed out waiting for lock release: ${lockKey}`, jobId);
     return false;

@@ -6,8 +6,11 @@ transport core.
 
 ## What lives here (mechanism)
 
-- `config.ts` — the agent YAML config schema, including the per-device bearer
-  token model (`auth.token`) and `token_renew_interval_ms`.
+- `config.ts` — `loadConfig`: reads `agent.yaml`, parses it with `AgentConfig`
+  and checks that the CA bundle is readable. The `AgentConfig` schema, including
+  the per-device bearer token model (`auth.token`) and `token_renew_interval_ms`,
+  lives in `@repo/zctrl-agent-protocol`, shared with the zone controller that
+  renders the file. `config.ts` re-exports it.
 - `connection/` — transport pool (`createTransportPool` + TLS material
   loading), bearer-token client interceptor, `TokenRenewer` (sliding-TTL
   renewal via `RenewToken`), backoff, `deriveGrpcAddress`, `/etc/hosts`

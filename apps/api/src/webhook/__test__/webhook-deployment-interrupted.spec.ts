@@ -1,4 +1,3 @@
-import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { WebhookEventType } from '@repo/database';
@@ -36,9 +35,6 @@ describe('Webhook - DEPLOYMENT_INTERRUPTED Event', () => {
     releaseExpiredLocks: Mock;
     findManyForOrganization: Mock;
     updateManyPendingOrRetryingToFailed: Mock;
-  };
-  let mockHttpService: {
-    post: Mock;
   };
 
   const mockOrganizationId = mockDeploymentInterruptedWebhook.organizationId;
@@ -87,10 +83,6 @@ describe('Webhook - DEPLOYMENT_INTERRUPTED Event', () => {
       updateManyPendingOrRetryingToFailed: vi.fn(),
     };
 
-    mockHttpService = {
-      post: vi.fn(),
-    };
-
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WebhookService,
@@ -102,10 +94,6 @@ describe('Webhook - DEPLOYMENT_INTERRUPTED Event', () => {
         {
           provide: WebhookDeliveryRepository,
           useValue: mockDeliveryRepo,
-        },
-        {
-          provide: HttpService,
-          useValue: mockHttpService,
         },
         {
           provide: ConfigService,

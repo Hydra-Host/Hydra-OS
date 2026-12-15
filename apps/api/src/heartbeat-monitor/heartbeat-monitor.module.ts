@@ -2,7 +2,6 @@ import { BullModule, InjectQueue } from '@nestjs/bullmq';
 import { Module, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Queue } from 'bullmq';
-import { EmailModule } from 'src/email/email.module';
 import { PrismaModule } from 'src/prisma/prisma.module';
 import { ZctrlModule } from 'src/zctrl/zctrl.module';
 import { DeviceHealthCheckCron } from './device-health-check.cron';
@@ -39,7 +38,6 @@ const repeatableOpts = {
 @Module({
   imports: [
     PrismaModule,
-    EmailModule,
     ZctrlModule,
     BullModule.registerQueue({ name: DEVICE_HEALTH_CHECK_QUEUE }, { name: HEARTBEAT_MONITOR_QUEUE }),
   ],

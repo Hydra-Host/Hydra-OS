@@ -1,4 +1,5 @@
 // proves the manager env vars set its fallback for settings a zone leaves unset.
+import { simRedfishOrigin } from '@repo/monitoring-common';
 import { describe, expect, it } from 'vitest';
 
 import { loadTelegrafManagerConfig } from '../telegraf-manager.config';
@@ -78,5 +79,43 @@ describe('loadTelegrafManagerConfig tls', () => {
     expect(loadTelegrafManagerConfig({}).confGid).toBe(999);
     expect(loadTelegrafManagerConfig({ TELEGRAF_CONF_GID: '101' }).confGid).toBe(101);
     expect(() => loadTelegrafManagerConfig({ TELEGRAF_CONF_GID: '-1' })).toThrow();
+  });
+});
+
+describe('loadTelegrafManagerConfig simulator Redfish', () => {
+  it('reads the simulator env the way the zone controller does', () => {
+    expect(loadTelegrafManagerConfig({}).simRedfish).toEqual({ enabled: false, cidr: null, port: 8443 });
+    expect(
+      loadTelegrafManagerConfig({
+        LOCAL_SIMULATION_ENABLED: 'true',
+        SIM_BMC_CIDR: '192.168.105.0/24',
+        SIM_REDFISH_PORT: '18_443',
+      }).simRedfish,
+    ).toEqual({ enabled: true, cidr: '192.168.105.0/24', port: 18443 });
+  });
+
+  it('simulates every BMC when SIM_BMC_CIDR is unset, as the zone controller does', () => {
+    const sim = loadTelegrafManagerConfig({ LOCAL_SIMULATION_ENABLED: 'true' }).simRedfish;
+
+    expect(simRedfishOrigin('10.9.9.9', sim)).toBe('http://10.9.9.9:8443');
+  });
+
+  it('simulates nothing while local simulation is off', () => {
+    const sim = loadTelegrafManagerConfig({ SIM_BMC_CIDR: '192.168.105.0/24' }).simRedfish;
+
+    expect(simRedfishOrigin('192.168.105.9', sim)).toBeUndefined();
+  });
+
+  it('fails the boot on a port the zone controller would reject', () => {
+    expect(() => loadTelegrafManagerConfig({ SIM_REDFISH_PORT: '84x3' })).toThrow();
+    expect(() => loadTelegrafManagerConfig({ SIM_REDFISH_PORT: '84430' })).toThrow();
+    expect(() => loadTelegrafManagerConfig({ SIM_REDFISH_PORT: '0' })).toThrow();
+  });
+
+  it('treats an empty SIM_BMC_CIDR as unset rather than a cidr that matches nothing', () => {
+    const sim = loadTelegrafManagerConfig({ LOCAL_SIMULATION_ENABLED: 'true', SIM_BMC_CIDR: '' }).simRedfish;
+
+    expect(sim.cidr).toBeNull();
+    expect(simRedfishOrigin('10.9.9.9', sim)).toBe('http://10.9.9.9:8443');
   });
 });

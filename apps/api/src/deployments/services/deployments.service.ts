@@ -12,6 +12,7 @@ import { ensureError, getErrorMessage } from 'src/common/error-utils';
 import { BaremetalRecord } from 'src/devices/baremetal.record';
 import { loadCustomizationCatalog } from 'src/devices/device-customization-catalog';
 import { LifecycleService } from 'src/lifecycle/lifecycle.service';
+import { MaintenanceGateService } from 'src/lifecycle/maintenance-gate.service';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
@@ -50,6 +51,7 @@ export class DeploymentsService {
     private readonly cloudInitProcessor: CloudInitProcessor,
     private readonly provisionValidator: ProvisionValidatorService,
     private readonly cloudInitTemplatesService: CloudInitTemplatesService,
+    private readonly maintenanceGate: MaintenanceGateService,
     @Logger(DeploymentsService.name) private readonly logger: LoggerService,
   ) {}
 
@@ -283,6 +285,7 @@ export class DeploymentsService {
     if (!record) {
       throw new NotFoundException('Deployment not found');
     }
+    await this.maintenanceGate.assertDeviceNotUnderMaintenance(aggregate.server.device.id);
     return this.rescueModeService.activate({
       deviceId: aggregate.server.device.id,
       aggregate,
@@ -302,6 +305,7 @@ export class DeploymentsService {
     if (!record) {
       throw new NotFoundException('Deployment not found');
     }
+    await this.maintenanceGate.assertDeviceNotUnderMaintenance(aggregate.server.device.id);
     return this.rescueModeService.deactivate({
       deviceId: aggregate.server.device.id,
       aggregate,

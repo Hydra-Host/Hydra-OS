@@ -942,7 +942,7 @@ describe('ZonesService createZone deleted-organization guard', () => {
       timezone: 'America/Phoenix',
     },
     contacts: [],
-  } as never;
+  };
 
   function persistTx(deletedAt: Date | null) {
     return {
@@ -979,5 +979,99 @@ describe('ZonesService createZone deleted-organization guard', () => {
     expect(save).not.toHaveBeenCalled();
     expect(zoneRedisAcl.deleteUser).toHaveBeenCalledTimes(1);
     expect(eventBus.emit).not.toHaveBeenCalledWith('zone.created', expect.anything());
+  });
+
+  it('copies an organization contact onto the zone', async () => {
+    const contactId = '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f';
+    const create = vi.fn();
+    const findMany = vi.fn().mockResolvedValue([
+      { id: contactId, name: 'Jo', title: 'Ops', email: 'jo@acme.test', phone: '+12125551234' },
+    ]);
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt: null }]),
+      zoneAddress: { create: vi.fn() },
+      contact: { create, findMany },
+    };
+    vi.spyOn(ActiveRecordRegistry, 'transaction').mockImplementation(async (fn) => fn(tx as never));
+    vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
+    const { service } = makeService();
+
+    await service.createZone({
+      ...createDto,
+      contacts: [{ existingContactId: contactId, contactType: 'Technical', isShippingContact: true }],
+    });
+
+    expect(findMany).toHaveBeenCalledWith({
+      where: { id: { in: [contactId] }, organizationId: 'org-1', deletedAt: null },
+      select: { id: true, name: true, title: true, email: true, phone: true },
+    });
+    expect(create).toHaveBeenCalledWith({
+      data: {
+        zone: { connect: { id: expect.any(String) } },
+        name: 'Jo',
+        title: 'Ops',
+        email: 'jo@acme.test',
+        phone: '+12125551234',
+        contactType: 'Technical',
+        isShippingContact: true,
+      },
+    });
+  });
+
+  it('rejects an organization contact that is outside the zone organization', async () => {
+    const create = vi.fn();
+    const tx = {
+      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt: null }]),
+      zoneAddress: { create: vi.fn() },
+      contact: { create, findMany: vi.fn().mockResolvedValue([]) },
+    };
+    vi.spyOn(ActiveRecordRegistry, 'transaction').mockImplementation(async (fn) => fn(tx as never));
+    vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
+    const { service } = makeService();
+
+    await expect(
+      service.createZone({
+        ...createDto,
+        contacts: [
+          {
+            existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+            contactType: 'Main',
+            isShippingContact: false,
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('ZonesService.getZonesPaginated tie-break', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const zoneRow = (id: string) => ({
+    id,
+    uuidSuffix: null,
+    internalName: null,
+    name: 'phx-az1',
+    organizationId: 'org-1',
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-01T00:00:00.000Z'),
+    deletedAt: null,
+    addresses: [],
+    region: null,
+    _count: { contacts: 0, devices: 0, racks: 0 },
+  });
+
+  it.each([
+    ['insertion order', ['z-a', 'z-b']],
+    ['reversed order', ['z-b', 'z-a']],
+  ])('pages same-named zones by id when the source returns them in %s', async (_label, ids) => {
+    vi.spyOn(ZoneRecord, 'findAllActive').mockResolvedValue(ids.map((id) => ZoneRecord.fromRow(zoneRow(id))));
+    const { service } = makeService();
+
+    const first = await service.getZonesPaginated({ page: 1, pageSize: 1 });
+    const second = await service.getZonesPaginated({ page: 2, pageSize: 1 });
+
+    expect([...first.data, ...second.data].map((zone) => zone.id)).toEqual(['z-a', 'z-b']);
   });
 });

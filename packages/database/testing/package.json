@@ -1,0 +1,8 @@
+{
+  "//": "Subpath redirector so `@repo/database/testing` resolves under classic `node` moduleResolution (Nest apps), which ignores the package `exports` map. Points at the built CommonJS dist; types come from source.",
+  "name": "@repo/database-testing",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "../dist/testing.js",
+  "types": "../src/testing.ts"
+}

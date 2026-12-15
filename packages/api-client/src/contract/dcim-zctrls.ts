@@ -2,13 +2,14 @@ import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
 import {
   UpdateZoneControllerRequestSchema,
+  ZoneControllerEgressResponseSchema,
   ZoneControllerResponseSchema,
   ZoneControllersQuerySchema,
 } from '../schemas/dcim-zctrls';
 import { createPaginatedResponseSchema } from '../schemas/pagination';
 import { ErrorResponseSchema } from '../schemas/responses';
 import { type RouteMetadata } from './metadata';
-import { authedErrorResponses } from './responses';
+import { authedErrorResponses, authedRoleGatedErrorResponses } from './responses';
 
 const c = initContract();
 
@@ -27,6 +28,19 @@ export const dcimZctrlsRoutes = c.router({
     description:
       'Returns a paginated list of zone controllers registered to the current organization, filtered by zone, rack, device model, manufacturer, status, tags or rack placement. Zone controllers run the services that connect infrastructure to the platform.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
+  },
+
+  getZctrlEgress: {
+    method: 'GET',
+    path: '/zctrls/egress',
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      200: ZoneControllerEgressResponseSchema,
+    },
+    summary: 'Get the public egress networks of every zone controller',
+    description:
+      'Returns the public IPv4 networks that the zone controllers of every organization egress from: the NAT prefixes of their zones, the WAN addresses they report, and the public addresses on their interfaces. Requires the operator-scope zctrl-egress:read permission, which only the operator audience or an API key of the staff organization with the operator-scope grant holds.',
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
   getZctrlById: {

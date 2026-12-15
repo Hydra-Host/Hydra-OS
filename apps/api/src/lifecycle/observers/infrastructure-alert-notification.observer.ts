@@ -1,9 +1,15 @@
-import { HOST_PLUGIN_ID, PLUGIN_EVENT_BUS, type HydraOsEventMap, type PluginEventBus } from '@hydrahost/plugin-sdk';
+import {
+  HOST_PLUGIN_ID,
+  PLUGIN_EVENT_BUS,
+  type HydraOsEventMap,
+  type PluginEventBus,
+  type PluginNotificationPublishInput,
+} from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { findZoneSupplierRecipients } from '@repo/utils';
+import { findZoneSupplierRecipients, type ZoneSupplierAudience } from '@repo/utils';
 import { getErrorMessage } from 'src/common/error-utils';
 import 'src/events/hydraos-events.types';
-import { NotificationService } from 'src/notifications/notification.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 
 @Injectable()
@@ -13,7 +19,7 @@ export class InfrastructureAlertNotificationObserver implements OnModuleInit, On
 
   constructor(
     @Inject(PLUGIN_EVENT_BUS) private readonly eventBus: PluginEventBus,
-    private readonly notifications: NotificationService,
+    private readonly notifications: NotificationPublisherService,
     private readonly prisma: PrismaClient,
   ) {}
 
@@ -46,14 +52,23 @@ export class InfrastructureAlertNotificationObserver implements OnModuleInit, On
         return;
       }
 
+      const occurrence = event.lifecycleJobId ?? event.occurredAt.toISOString();
       await this.notifications.publish({
         type: 'device.failed',
-        idempotencyKey: `device-failed:${event.deviceId}:${deployment.id}`,
+        idempotencyKey: `device-failed:${event.deviceId}:${deployment.id}:${occurrence}`,
         userIds: [user.id],
         organizationId: deployment.customerOrganizationId,
         title: 'Device failed',
         body: `Device ${event.deviceName} reported a failure while deployed.`,
         href: `/deployments/${deployment.id}`,
+        details: [
+          { label: 'Device', value: event.deviceName },
+          ...(event.primaryIp ? [{ label: 'Primary IP', value: event.primaryIp }] : []),
+          { label: 'Deployment', value: deployment.id },
+          ...(deployment.operatingSystemName ? [{ label: 'OS', value: deployment.operatingSystemName }] : []),
+          ...(event.errorSummary ? [{ label: 'Error', value: event.errorSummary }] : []),
+        ],
+        alertSeverity: 'error',
         threadKey: `device:${event.deviceId}`,
         channels: { inApp: true, email: true },
       });
@@ -65,19 +80,28 @@ export class InfrastructureAlertNotificationObserver implements OnModuleInit, On
   private async handleZoneAlert(event: HydraOsEventMap['zone.alert']): Promise<void> {
     try {
       const recipients = await this.recipientsForZone(event.zoneId);
-      if (recipients.userIds.length === 0) return;
+      if (recipients.length === 0) return;
 
-      await this.notifications.publish({
+      const lastHeartbeat = `${event.lastHeartbeatAt.toISOString()} (${event.timeSinceHeartbeatSeconds}s ago)`;
+      const occurredAt = event.lastHeartbeatAt.toISOString();
+      await this.publishPerSupplier(recipients, (audience) => ({
         type: 'zone.alert',
-        idempotencyKey: `zone-alert:${event.zoneId}:${event.lastHeartbeatAt.toISOString()}`,
-        userIds: recipients.userIds,
-        organizationId: recipients.organizationId,
+        idempotencyKey: `zone-alert:${event.zoneId}:${occurredAt}:${audience.organizationId}`,
+        userIds: audience.userIds,
+        organizationId: audience.organizationId,
         title: 'Zone offline',
-        body: `Zone ${event.zoneName} is offline. Last heartbeat ${event.lastHeartbeatAt.toISOString()} (${event.timeSinceHeartbeatSeconds}s ago). ${event.deviceCount} devices, ${event.activeRentalsCount} active rentals.`,
+        body: `Zone ${event.zoneName} is offline. Last heartbeat ${lastHeartbeat}. ${event.deviceCount} devices, ${event.activeRentalsCount} active rentals.`,
         href: `/dcim/zones/${event.zoneId}`,
-        threadKey: `zone:${event.zoneId}`,
+        details: [
+          { label: 'Zone', value: event.zoneName },
+          { label: 'Last heartbeat', value: lastHeartbeat },
+          { label: 'Devices', value: String(event.deviceCount) },
+          { label: 'Active rentals', value: String(event.activeRentalsCount) },
+        ],
+        alertSeverity: 'error',
+        threadKey: `zone:${event.zoneId}:${audience.organizationId}`,
         channels: { inApp: true, email: true },
-      });
+      }));
     } catch (error) {
       this.logger.warn(`Failed to publish zone.alert notification: ${getErrorMessage(error)}`);
     }
@@ -91,19 +115,28 @@ export class InfrastructureAlertNotificationObserver implements OnModuleInit, On
       }
 
       const recipients = await this.recipientsForZone(event.zoneId);
-      if (recipients.userIds.length === 0) return;
+      if (recipients.length === 0) return;
 
-      await this.notifications.publish({
+      const lastSeen = `${event.lastSeenAt.toISOString()} (${event.timeSinceLastSeenSeconds}s ago)`;
+      const occurredAt = event.lastSeenAt.toISOString();
+      await this.publishPerSupplier(recipients, (audience) => ({
         type: 'bridge.alert',
-        idempotencyKey: `bridge-alert:${event.deviceId}:${event.lastSeenAt.toISOString()}`,
-        userIds: recipients.userIds,
-        organizationId: recipients.organizationId,
+        idempotencyKey: `bridge-alert:${event.deviceId}:${occurredAt}:${audience.organizationId}`,
+        userIds: audience.userIds,
+        organizationId: audience.organizationId,
         title: 'Zone controller offline',
-        body: `Zone controller ${event.instanceId} in zone ${event.zoneName} is offline. Last seen ${event.lastSeenAt.toISOString()} (${event.timeSinceLastSeenSeconds}s ago).`,
+        body: `Zone controller ${event.instanceId} in zone ${event.zoneName} is offline. Last seen ${lastSeen}.`,
         href: `/dcim/zones/${event.zoneId}`,
-        threadKey: `bridge:${event.deviceId}`,
+        details: [
+          { label: 'Zone controller', value: event.instanceId },
+          { label: 'Zone', value: event.zoneName },
+          { label: 'Last seen', value: lastSeen },
+          ...(event.bridgeVersion ? [{ label: 'Version', value: event.bridgeVersion }] : []),
+        ],
+        alertSeverity: 'error',
+        threadKey: `bridge:${event.deviceId}:${audience.organizationId}`,
         channels: { inApp: true, email: true },
-      });
+      }));
     } catch (error) {
       this.logger.warn(`Failed to publish bridge.alert notification: ${getErrorMessage(error)}`);
     }
@@ -112,22 +145,29 @@ export class InfrastructureAlertNotificationObserver implements OnModuleInit, On
   private async handleFabricFailed(event: HydraOsEventMap['deployment.fabric_failed']): Promise<void> {
     try {
       const recipients = await this.recipientsForZone(event.zoneId);
-      if (recipients.userIds.length === 0) return;
+      if (recipients.length === 0) return;
 
       const verb = event.operation === 'apply' ? 'join' : 'leave';
-      await this.notifications.publish({
+      const host = event.deviceId ?? 'unknown';
+      const partition = event.pkey ?? 'unknown';
+      await this.publishPerSupplier(recipients, (audience) => ({
         type: 'deployment.fabric_failed',
-        idempotencyKey: `fabric-failed:${event.deploymentId}:${event.planId}`,
-        userIds: recipients.userIds,
-        organizationId: recipients.organizationId,
+        idempotencyKey: `fabric-failed:${event.deploymentId}:${event.planId}:${audience.organizationId}`,
+        userIds: audience.userIds,
+        organizationId: audience.organizationId,
         title: 'InfiniBand partition update failed',
-        body:
-          `Host ${event.deviceId ?? 'unknown'} could not ${verb} InfiniBand partition ${event.pkey ?? 'unknown'} ` +
-          `for deployment ${event.deploymentId} (${event.errorCode}): ${event.message}`,
+        body: `Host ${host} could not ${verb} InfiniBand partition ${partition} for deployment ${event.deploymentId} (${event.errorCode}): ${event.message}`,
         href: `/dcim/zones/${event.zoneId}`,
-        threadKey: `fabric:${event.deploymentId}`,
+        details: [
+          { label: 'Host', value: host },
+          { label: 'Partition', value: partition },
+          { label: 'Deployment', value: event.deploymentId },
+          { label: 'Error code', value: event.errorCode },
+        ],
+        alertSeverity: 'error',
+        threadKey: `fabric:${event.deploymentId}:${audience.organizationId}`,
         channels: { inApp: true, email: true },
-      });
+      }));
     } catch (error) {
       this.logger.warn(`Failed to publish deployment.fabric_failed notification: ${getErrorMessage(error)}`);
     }
@@ -139,5 +179,25 @@ export class InfrastructureAlertNotificationObserver implements OnModuleInit, On
       (args) => this.prisma.device.findMany(args),
       (args) => this.prisma.member.findMany(args),
     );
+  }
+
+  private async publishPerSupplier(
+    audiences: ZoneSupplierAudience[],
+    inputFor: (audience: ZoneSupplierAudience) => PluginNotificationPublishInput,
+  ): Promise<void> {
+    const failures: unknown[] = [];
+    for (const audience of audiences) {
+      try {
+        await this.notifications.publish(inputFor(audience));
+      } catch (error) {
+        failures.push(error);
+        this.logger.warn(`Failed to publish to supplier org ${audience.organizationId}: ${getErrorMessage(error)}`);
+      }
+    }
+    // One org's failure must not drop the rest; a total failure still reaches the handler catch.
+    const failure = failures.at(-1);
+    if (audiences.length > 0 && failures.length === audiences.length && failure !== undefined) {
+      throw failure;
+    }
   }
 }

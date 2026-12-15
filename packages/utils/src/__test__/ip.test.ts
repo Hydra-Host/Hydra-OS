@@ -83,4 +83,16 @@ describe('parseCidrSpan', () => {
     expect(parseCidrSpan('2001:db8::/129')).toBeNull(); // v6 length out of range
     expect(parseCidrSpan('not-an-ip/24')).toBeNull();
   });
+
+  it('rejects a prefix with a leading zero', () => {
+    for (const cidr of ['192.0.2.0/08', '192.0.2.0/010', '192.0.2.0/024', '203.0.113.7/032', '2001:db8::/064']) {
+      expect(parseCidrSpan(cidr), cidr).toBeNull();
+    }
+  });
+
+  it('accepts canonical prefixes at the edges', () => {
+    for (const cidr of ['0.0.0.0/0', '10.0.0.0/8', '203.0.113.7/32', '2001:db8::/64', '2001:db8::1/128']) {
+      expect(parseCidrSpan(cidr), cidr).not.toBeNull();
+    }
+  });
 });

@@ -1,19 +1,18 @@
-export const FRESHNESS_WINDOW_MS = 300_000;
-export const SKEW_TOLERANCE_MS = 60_000;
-
-export const DIRECTION_HUB_TO_ZCTRL = 'hub_to_bridge';
-export const DIRECTION_ZCTRL_TO_HUB = 'bridge_to_hub';
-
-export const CURRENT_AAD_VERSION = 1;
-export const CURRENT_ENVELOPE_VERSION = 1;
-
-export const REASON_KEY_UNKNOWN = 'key_unknown';
-export const REASON_SEAL_FAILED = 'seal_failed';
-export const REASON_TAMPER = 'tamper';
-export const REASON_STALE = 'stale';
-export const REASON_FUTURE_SKEW = 'future_skew';
-export const REASON_ROUTING_MISMATCH = 'routing_mismatch';
-export const REASON_MALFORMED_ENVELOPE = 'malformed_envelope';
+export {
+  CURRENT_AAD_VERSION,
+  CURRENT_ENVELOPE_VERSION,
+  DIRECTION_HUB_TO_ZCTRL,
+  DIRECTION_ZCTRL_TO_HUB,
+  FRESHNESS_WINDOW_MS,
+  REASON_FUTURE_SKEW,
+  REASON_KEY_UNKNOWN,
+  REASON_MALFORMED_ENVELOPE,
+  REASON_ROUTING_MISMATCH,
+  REASON_SEAL_FAILED,
+  REASON_STALE,
+  REASON_TAMPER,
+  SKEW_TOLERANCE_MS,
+} from '@repo/crypto';
 
 export interface Envelope {
   envelope_v: number;

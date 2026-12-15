@@ -1,17 +1,33 @@
 import { collectPluginRoleGrants } from '@hydrahost/plugin-sdk';
 import pluginsConfig from '@hydrahost/plugins-config';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { isPublicMirror } from '../../../scripts/lib/public-paths.mjs';
+import { isPublicMirror, parseNegations, parsePathsManifest, published } from '../../../scripts/lib/public-paths.mjs';
 
 // The RBAC page's core and plugin permission tables and the core counts must match the code.
 const docs = join(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = join(docs, '../..');
 const PAGE = readFileSync(join(docs, 'content/organizations/rbac.mdx'), 'utf8');
 const CATALOG = readFileSync(join(docs, '../../packages/auth/src/rbac/main-app-permissions.ts'), 'utf8');
+
+const onPublicMirror = isPublicMirror(repoRoot);
+const isPublishedPath = (() => {
+  if (onPublicMirror) return () => true;
+  const raw = readFileSync(join(repoRoot, '.public-paths'), 'utf8');
+  const allow = parsePathsManifest(raw);
+  const deny = parseNegations(raw);
+  return (path) => published(path, allow, deny);
+})();
+
+const isDocumentedPlugin = (entry) => {
+  const pkgPath = `packages/plugins/${entry.plugin.id}/package.json`;
+  if (existsSync(join(repoRoot, pkgPath)) && isPublishedPath(pkgPath)) return true;
+  return Object.keys(entry.plugin.roleGrants ?? {}).length > 0;
+};
 
 const group = (pairs) => {
   const byResource = new Map();
@@ -22,7 +38,7 @@ const sorted = (byResource) =>
   Object.fromEntries([...byResource].map(([r, a]) => [r, [...a].sort()]).sort(([a], [b]) => a.localeCompare(b)));
 const parseTable = (table) =>
   group(
-    [...table.matchAll(/^\| `([a-z-]+)`\s*\| ([^|]+?)\s*\|/gm)].flatMap(([, resource, actions]) =>
+    [...table.matchAll(/^\| `([a-z.-]+)`\s*\| ([^|]+?)\s*\|/gm)].flatMap(([, resource, actions]) =>
       actions.split(',').map((a) => [resource, a.trim()]),
     ),
   );
@@ -33,11 +49,14 @@ const core = group(
     action,
   ]),
 );
-const plugins = group(
-  pluginsConfig.flatMap((entry) =>
-    (entry.plugin.permissions ?? []).map((permission) => [permission.resource, permission.action]),
-  ),
-);
+const declaredBy = (entries) =>
+  group(
+    entries.flatMap((entry) =>
+      (entry.plugin.permissions ?? []).map((permission) => [permission.resource, permission.action]),
+    ),
+  );
+const plugins = declaredBy(pluginsConfig.filter(isDocumentedPlugin));
+const registered = declaredBy(pluginsConfig);
 
 const pluginStart = PAGE.indexOf('Plugins add permissions');
 const coreTable = PAGE.slice(PAGE.indexOf('| Resource '), pluginStart);
@@ -52,19 +71,19 @@ test('the catalog counts match the code', () => {
   assert.ok(PAGE.includes(`The core catalog defines ${total} permissions across ${core.size} resources:`));
 });
 
-const onPublicMirror = isPublicMirror(join(docs, '../..'));
-
-test('the plugin permissions table lists every permission the registered plugins declare', () => {
+test('the plugin permissions table lists every permission the documented plugins declare', () => {
   assert.ok(plugins.size > 0);
   const listed = sorted(parseTable(pluginTable));
   const declared = sorted(plugins);
-  if (!onPublicMirror) {
-    assert.deepEqual(listed, declared);
-    return;
-  }
   for (const [resource, actions] of Object.entries(declared)) {
     const drift = `${resource}: table=${JSON.stringify(listed[resource])} registry=${JSON.stringify(actions)}`;
     assert.deepEqual(listed[resource], actions, drift);
+  }
+  if (onPublicMirror) return;
+  const known = sorted(registered);
+  for (const [resource, actions] of Object.entries(listed)) {
+    const drift = `${resource}: table=${JSON.stringify(actions)} registry=${JSON.stringify(known[resource])}`;
+    assert.deepEqual(actions, known[resource], drift);
   }
 });
 

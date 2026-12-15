@@ -184,9 +184,9 @@ def test_a_reseed_still_revives_an_archived_seeded_vlan_whose_vid_is_free(scratc
 def test_a_reseed_never_revives_a_vlan_the_active_overlay_removes(scratch_db, tmp_path, monkeypatch):
     overlay = tmp_path / "local-state" / ACTIVE_OVERLAY
     overlay.parent.mkdir(parents=True)
-    bundle = {"apiVersion": "brokkr.scenario/v1", "kind": "CompiledOverlay", "remove": ["vlan/reserved@zone-0"]}
+    bundle = {"apiVersion": "hydraos.scenario/v1", "kind": "CompiledOverlay", "remove": ["vlan/reserved@zone-0"]}
     layers = [{"name": "preset", "overlay": None}, {"name": "bundle", "overlay": bundle}]
-    overlay.write_text(json.dumps({"apiVersion": "brokkr.scenario/v1", "kind": "ActiveOverlay", "layers": layers}))
+    overlay.write_text(json.dumps({"apiVersion": "hydraos.scenario/v1", "kind": "ActiveOverlay", "layers": layers}))
     files = _generate(tmp_path, monkeypatch)
     assert _apply(scratch_db, files) == {}
     with psycopg.connect(scratch_db, autocommit=True) as conn:

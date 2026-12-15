@@ -92,7 +92,7 @@ export function DeviceDetailLayout<D extends RoleDevice>({
             <HeaderFact label="Serial" icon={Hash}>
               {device.serial}
             </HeaderFact>
-            <PrimaryIpFacts device={device} />
+            <PrimaryIpFacts device={device} webUiUrl={config.webUiUrl?.(device)} />
           </>
         }
         tags={<TagsEditor key={deviceId} objectType="DEVICE" objectId={deviceId} />}

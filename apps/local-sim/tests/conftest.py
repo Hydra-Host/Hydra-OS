@@ -15,7 +15,7 @@ _HOST_STUBS = {
     "LOCAL_ACCEL": "kvm",
 }
 
-_LEAKABLE_PREFIXES = ("BRIDGE_", "SIM_", "LOCAL_", "LOCA_", "HUB_")
+_LEAKABLE_PREFIXES = ("BRIDGE_", "SIM_", "LOCAL_", "LOCA_", "HUB_", "UFM_SIM_")
 _LEAKABLE_EXACT = ("CACHE_TTL_SECONDS",)
 
 _SETTINGS_CLASSES = (
@@ -27,6 +27,7 @@ _SETTINGS_CLASSES = (
     cfg.SimSettings,
     cfg.StoresSettings,
     cfg.RuntimeSettings,
+    cfg.UfmSimSettings,
 )
 
 

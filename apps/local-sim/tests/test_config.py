@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from local.config import Settings, get_settings
+import json
+from pathlib import Path
+
+import pytest
+from local.config import Settings, UfmSimSettings, get_settings
+from pydantic import ValidationError
 
 _VALID_ZONE_ID = "00000000-0000-0000-0000-aaaaaaaa0001"
 
@@ -159,3 +164,24 @@ def test_get_settings_is_cached():
     get_settings.cache_clear()
     c = get_settings()
     assert c is not a
+
+
+# The control center's vitest reads this same table, so the two parsers cannot drift apart.
+_ENABLED_TABLE = json.loads((Path(__file__).parent / "fixtures" / "ufm-sim-enabled-table.json").read_text())
+
+
+def test_the_enabled_table_has_both_outcomes_and_a_refusal():
+    assert {row["enabled"] for row in _ENABLED_TABLE} == {True, False, None}
+
+
+@pytest.mark.parametrize(("raw", "enabled"), [(row["raw"], row["enabled"]) for row in _ENABLED_TABLE])
+def test_ufm_sim_enabled_reads_the_table_the_control_center_reads(monkeypatch, raw, enabled):
+    if raw is None:
+        monkeypatch.delenv("UFM_SIM_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("UFM_SIM_ENABLED", raw)
+    if enabled is None:
+        with pytest.raises(ValidationError):
+            UfmSimSettings()
+    else:
+        assert UfmSimSettings().enabled is enabled

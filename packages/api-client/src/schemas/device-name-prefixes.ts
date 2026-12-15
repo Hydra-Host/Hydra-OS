@@ -33,7 +33,7 @@ export const DEVICE_NAME_PREFIXES = {
     'ns-spine-tan',
     'access-switch',
   ],
-  Router: ['softgate', 'router'],
+  Router: ['softgate', 'router', 'firewall'],
   PDU: ['pdu'],
   CDU: ['cdu'],
   RackBrush: ['brush-panel'],

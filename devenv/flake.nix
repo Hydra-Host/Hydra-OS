@@ -111,6 +111,10 @@
             # git-filter-repo, because the tools suite runs the publisher's real path filter on a
             # fixture repo, and without it that test skips itself in Publish Guards.
             git-filter-repo
+            # curl and dash, because the admin-api install suites run the bootstrap, the installer and the
+            # pasted command under a real dash with a real curl; the suites fail in CI when either is missing.
+            curl
+            dash
             bashInteractive
             coreutils
             gnused

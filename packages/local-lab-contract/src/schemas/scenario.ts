@@ -1,9 +1,20 @@
 import { z } from 'zod';
 
+import { isRecord } from '@repo/utils';
+
 import { LAB_CAPABILITIES } from '../capability';
 import { ResultStatusSchema, TestEventLevelSchema } from './test';
 
-export const SCENARIO_API_VERSION = 'brokkr.scenario/v1';
+export const SCENARIO_API_VERSION = 'hydraos.scenario/v1';
+const LEGACY_SCENARIO_API_VERSION = 'brokkr.scenario/v1';
+
+/** The legacy tag names the same format, so a legacy document only needs the current tag. */
+export function upgradeScenarioDoc(doc: unknown): unknown {
+  return isRecord(doc) && doc.apiVersion === LEGACY_SCENARIO_API_VERSION
+    ? { ...doc, apiVersion: SCENARIO_API_VERSION }
+    : doc;
+}
+
 export const BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
 export const BUNDLE_FILES = Object.freeze({
   manifest: 'scenario.yaml',

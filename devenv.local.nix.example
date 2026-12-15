@@ -118,6 +118,12 @@
   # and the VIP itself is created in IPAM and attached to a NIC through the hub UI, as in production.
   # vrrpSim.enable = true;
 
+  # Simulated UFM: a ufm-sim process (https, self-signed certificate under .devenv/state/ufm-sim)
+  # plus the ufm InfiniBand partition plugin on the hub and bridges, and a seed that types the
+  # primary sim zone INFINIBAND / BROKKR-managed. Opt-in. The control center shows it under UFM.
+  # Needs packages/plugins/ufm, which the public repository does not ship.
+  # ufmSim.enable = true;
+
   ## Polyrepo + assets #########################################################################
   # Where the hub checkout lives, when it is not this repo. Empty means this repo.
   # polyrepo.hub.path = "~/src/hub";

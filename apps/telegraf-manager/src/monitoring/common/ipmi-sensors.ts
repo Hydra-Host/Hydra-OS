@@ -138,7 +138,6 @@ export const IPMI_CHASSIS_MEASUREMENTS: readonly IpmiMeasurement[] = [
       field: 'value' as const,
     })),
   { name: 'bmc_chassis_power_status', tags: ['component', 'metric_type', 'value'], field: 'info' },
-  { name: 'last_power_event', tags: ['component'], field: 'value' },
   { name: 'bmc_collector_status', tags: ['component', 'metric_type', 'collector'], field: 'value' },
 ];
 
@@ -217,10 +216,6 @@ export function chassisExtraPoints(stdout: string): MeasurementPoints {
       info: power !== '' ? 1 : 0,
     });
   }
-  // unmatched by any template, so the exporter's fallback shipped it: 1 for any text, 0 when empty.
-  const lastEvent = fields['Last Power Event'];
-  if (lastEvent !== undefined)
-    pushPoint(points, 'last_power_event', { component: 'system', value: lastEvent !== '' ? 1 : 0 });
   pushPoint(points, 'bmc_collector_status', collectorPoint('Chassis Status'));
   return points;
 }

@@ -24,6 +24,9 @@ import {
   CreateOrganizationRequestSchema,
   InvitationIdParamsSchema,
   InvitationSchema,
+  OperatorOrganizationSchema,
+  OperatorOrganizationsQuerySchema,
+  OrganizationContactsResponseSchema,
   OrganizationWithRoleSchema,
   OrganizationSchema as PrismaOrganizationSchema,
   SetActiveResponseSchema,
@@ -100,6 +103,19 @@ export const organizationRoutes = c.router({
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
+  getOrganizationContacts: {
+    method: 'GET',
+    path: '/organizations/contacts',
+    responses: {
+      ...authedErrorResponses,
+      200: OrganizationContactsResponseSchema,
+    },
+    summary: 'List contacts for the current organization',
+    description:
+      'Returns the contacts that belong to the current organization, so a new zone can copy them on. Zone, manufacturer, facility, and colocation contacts are not included.',
+    metadata: { visibility: 'public' } satisfies RouteMetadata,
+  },
+
   updateOrganization: {
     method: 'PATCH',
     path: '/organizations',
@@ -129,6 +145,20 @@ export const organizationRoutes = c.router({
     summary: 'Set the active organization for the current user',
     description:
       "Switches the user's active organization to the specified one. The user must be a member of that organization.",
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
+
+  listOperatorOrganizations: {
+    method: 'GET',
+    path: '/operator/organizations',
+    query: OperatorOrganizationsQuerySchema,
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      200: z.array(OperatorOrganizationSchema),
+    },
+    summary: 'List organizations for the operator audience',
+    description:
+      'Returns the id and name of each live organization on the instance, ordered by name, for organization pickers on operator pages. Restricted to the operator audience; requires admin.organizations:read.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

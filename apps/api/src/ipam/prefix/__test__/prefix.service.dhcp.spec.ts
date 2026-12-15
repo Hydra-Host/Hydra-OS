@@ -216,14 +216,23 @@ describe('PrefixService DHCP config', () => {
       await expect(service.updateDhcpConfig('prefix-1', input)).rejects.toThrow(BadRequestException);
     });
 
-    it('rejects reserved option code 43 (vendor encap — zctrl PXE-manages it)', async () => {
+    it('accepts option 43 with force on an AUTHORITATIVE prefix', async () => {
       const input: UpdatePrefixDhcpConfig = {
         ...validInput,
+        dhcpOptions: [{ code: 43, value: 'aa:bb', force: true }],
+      };
+      await expect(service.updateDhcpConfig('prefix-1', input)).resolves.toBeDefined();
+    });
+
+    it('rejects option 43 on a PROXY prefix', async () => {
+      const input: UpdatePrefixDhcpConfig = {
+        ...validInput,
+        dhcpMode: 'PROXY',
         dhcpOptions: [{ code: 43, value: 'aa:bb' }],
       };
       const error = await service.updateDhcpConfig('prefix-1', input).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(BadRequestException);
-      expect(error).toMatchObject({ message: expect.stringMatching(/option 43/) });
+      expect(error).toMatchObject({ message: expect.stringMatching(/option 43 .*PROXY/) });
     });
 
     it('rejects reserved option code 60 (vendor class — zctrl PXE-manages it)', async () => {

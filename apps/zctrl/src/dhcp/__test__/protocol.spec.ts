@@ -10,6 +10,7 @@ import {
   OPT_LEASE_TIME,
   OPT_MAX_MSG_SIZE,
   OPT_OVERLOAD,
+  OPT_RELAY_AGENT_INFO,
   OPT_REQUESTED_IP,
   OPT_ROUTER,
   OPT_SERVER_ID,
@@ -277,6 +278,31 @@ describe('buildReply', () => {
     });
     const msg = reparseReply(reply);
     expect(msg.ciaddr).toBe('0.0.0.0');
+  });
+
+  it('echoes the relay agent information option unchanged and last, so the relay can deliver the reply', () => {
+    const relayInfo = Buffer.from([0x01, 0x04, 0x65, 0x74, 0x68, 0x31, 0x05, 0x04, 0x0a, 0x01, 0x9a, 0x01]);
+    const relayed = { ...request, options: new Map([...request.options, [OPT_RELAY_AGENT_INFO, relayInfo]]) };
+    const msg = reparseReply(
+      buildReply(relayed, {
+        messageType: DHCPOFFER,
+        yiaddr: '10.1.154.3',
+        serverId: '10.1.121.2',
+        options: [
+          { code: OPT_RELAY_AGENT_INFO, value: Buffer.from([0x01, 0x01, 0x00]) },
+          { code: OPT_ROUTER, value: encodeIp('10.1.154.1') },
+        ],
+      }),
+    );
+    expect(msg.options.get(OPT_RELAY_AGENT_INFO)).toEqual(relayInfo);
+    expect([...msg.options.keys()].at(-1)).toBe(OPT_RELAY_AGENT_INFO);
+  });
+
+  it('adds no relay agent information option to a reply for a request without one', () => {
+    const msg = reparseReply(
+      buildReply(request, { messageType: DHCPOFFER, yiaddr: '192.168.1.100', serverId: '192.168.1.1', options: [] }),
+    );
+    expect(msg.options.has(OPT_RELAY_AGENT_INFO)).toBe(false);
   });
 
   it('rejects a bootfile name that overflows the file field', () => {

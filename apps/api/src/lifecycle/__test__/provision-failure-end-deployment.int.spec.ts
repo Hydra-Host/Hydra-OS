@@ -22,6 +22,7 @@ import { ContextService } from 'src/common/context/context.service';
 import { ConfigAtomWriter, REDIS_CLIENT } from 'src/common/redis';
 import { DeviceSecretService } from 'src/device-secret/device-secret.service';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { HostPluginGateBus } from 'src/plugin-host/host-plugin-gate-bus';
 import { PrismaClient as InjectedPrismaClient } from 'src/prisma/prisma.client';
 import { ReservationsService } from 'src/reservations/reservations.service';
@@ -103,6 +104,7 @@ describe.skipIf(!connectionString)('LifecycleService failed-provision compensati
       providers: [
         LifecycleService,
         DeviceTokensService,
+        { provide: NotificationPublisherService, useValue: { clearHref: vi.fn().mockResolvedValue(undefined) } },
         { provide: InjectedPrismaClient, useValue: prisma },
         { provide: ConfigService, useValue: { getOrThrow: () => 'it-provision-failure-pepper', get: () => undefined } },
         { provide: ContextService, useValue: { deviceIdentity: undefined, identity: undefined } },

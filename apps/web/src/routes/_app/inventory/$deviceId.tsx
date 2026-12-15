@@ -203,7 +203,7 @@ function InventoryDevicePage() {
 
   const hasNoOs = osOptions.length === 0;
 
-  // Only Reserved Rolling is offered until commerce billing is ready. Interruptible-only listings
+  // Only Reserved Rolling is offered. Interruptible-only listings
   // and hosts occupied by an interruptible deployment cannot take that path — block the invalid CTA.
   const interruptibleOnly = device.listing.isInterruptibleOnly ?? false;
   const reservedRollingBlocked = interruptibleOnly || device.isInterruptibleDeployment;

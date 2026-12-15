@@ -1,23 +1,19 @@
-import { redfishTlsVerifyFrom } from '@repo/monitoring-common';
+import {
+  parseStrictPort,
+  redfishTlsVerifyFrom,
+  simRedfishConfigFrom,
+  simRedfishEnvShape,
+  strictPortEnvVar,
+} from '@repo/monitoring-common';
 import { z } from 'zod';
-
-// python int() parity, as zctrl-network/network.config.ts declared this variable before the move
-const STRICT_INT_PATTERN = /^\s*[+-]?\d+(?:_\d+)*\s*$/;
-
-const portVar = z.string().regex(STRICT_INT_PATTERN, 'invalid integer').optional();
-
-// the pattern admits PEP-515 underscores that parseInt would truncate at the first one
-const parsePort = (value: string | undefined, fallback: number): number =>
-  value === undefined ? fallback : Number.parseInt(value.replace(/_/g, ''), 10);
 
 const envSchema = z.object({
   BROKKR_ENV: z.string().optional(),
   HH_ENV: z.string().optional(),
   ENVIRONMENT: z.string().optional(),
-  LOCAL_SIMULATION_ENABLED: z.string().optional(),
-  NETWORK_REDFISH_PORT: portVar,
-  SIM_REDFISH_PORT: portVar,
-  SIM_BMC_CIDR: z.string().optional(),
+  // LOCAL_SIMULATION_ENABLED, SIM_BMC_CIDR and SIM_REDFISH_PORT, read the way telegraf-manager reads them
+  ...simRedfishEnvShape,
+  NETWORK_REDFISH_PORT: strictPortEnvVar,
   REDFISH_TLS_VERIFY: z.string().optional(),
 });
 
@@ -32,12 +28,13 @@ export interface RedfishConfig {
 
 export function buildRedfishConfig(env: NodeJS.ProcessEnv = process.env): RedfishConfig {
   const parsed = envSchema.parse(env);
+  const sim = simRedfishConfigFrom(parsed);
   return {
     hydraOsEnv: parsed.BROKKR_ENV ?? parsed.HH_ENV ?? parsed.ENVIRONMENT ?? '',
-    localSimulationEnabled: (parsed.LOCAL_SIMULATION_ENABLED ?? 'false').toLowerCase() === 'true',
-    realRedfishPort: parsePort(parsed.NETWORK_REDFISH_PORT, 443),
-    simRedfishPort: parsePort(parsed.SIM_REDFISH_PORT, 8443),
-    simBmcCidr: parsed.SIM_BMC_CIDR ?? null,
+    localSimulationEnabled: sim.enabled,
+    realRedfishPort: parseStrictPort(parsed.NETWORK_REDFISH_PORT, 443),
+    simRedfishPort: sim.port,
+    simBmcCidr: sim.cidr,
     tlsVerify: redfishTlsVerifyFrom(parsed.REDFISH_TLS_VERIFY),
   };
 }

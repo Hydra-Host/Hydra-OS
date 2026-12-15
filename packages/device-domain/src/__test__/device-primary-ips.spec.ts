@@ -1,10 +1,13 @@
 import type { Prisma } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  attachDevicePrimaryIps,
   describeReleasedSlots,
   primaryIpReassignError,
   releasePrimaryIpSlots,
   retireIpsOnInterfaces,
+  softDeleteDeviceInterfaces,
+  withoutPrimaryIpSlots,
 } from '../device-primary-ips';
 
 const DEVICE = { id: 'dev-1', primaryIp4Id: 'ip-4', primaryIp6Id: 'ip-6', oobIpId: 'ip-oob' };
@@ -64,6 +67,27 @@ describe('retireIpsOnInterfaces', () => {
   });
 });
 
+describe('softDeleteDeviceInterfaces', () => {
+  it('retires the IPs on the live interfaces of the device, then tombstones those interfaces', async () => {
+    const now = new Date('2026-11-30T00:00:00.000Z');
+    const tx = {
+      interface: { findMany: vi.fn().mockResolvedValue([{ id: 'if-1' }, { id: 'if-2' }]), updateMany: vi.fn() },
+      ipAddress: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn() },
+      $queryRaw: vi.fn(),
+    };
+
+    await softDeleteDeviceInterfaces(tx as never, 'dev-1', now);
+
+    const live = { deviceId: 'dev-1', deletedAt: null };
+    expect(tx.interface.findMany).toHaveBeenCalledWith({ where: live, select: { id: true } });
+    expect(tx.ipAddress.updateMany).toHaveBeenCalledWith({
+      where: { interfaceId: { in: ['if-1', 'if-2'] }, deletedAt: null },
+      data: { deletedAt: now },
+    });
+    expect(tx.interface.updateMany).toHaveBeenCalledWith({ where: live, data: { deletedAt: now } });
+  });
+});
+
 describe('describeReleasedSlots', () => {
   it('names the cleared devices, or nothing', () => {
     expect(describeReleasedSlots(['dev-1', 'dev-2'])).toBe(', primary IP slots cleared on devices dev-1, dev-2');
@@ -99,5 +123,51 @@ describe('primaryIpReassignError', () => {
   it('allows any move of an address that fills no slot, or has no interface', async () => {
     await expect(primaryIpReassignError(client(DEVICE) as never, 'ip-other', 'if-1', null)).resolves.toBeNull();
     await expect(primaryIpReassignError(client(null) as never, 'ip-4', null, 'if-1')).resolves.toBeNull();
+  });
+});
+
+describe('attachDevicePrimaryIps', () => {
+  const ip = (id: string, address: string, vrf: unknown = null) => ({ id, address, deletedAt: null, vrf });
+
+  it('reads every slot of every device in one query and fills each slot in the include shape', async () => {
+    const vrf = { id: 'vrf-1', name: 'tenant', zone: { id: 'zone-1', name: 'Andromeda' } };
+    const findMany = vi.fn().mockResolvedValue([ip('ip-4', '10.0.0.4', vrf), ip('ip-oob', '10.9.0.1')]);
+    const devices: Record<string, unknown>[] = [
+      { id: 'dev-1', primaryIp4Id: 'ip-4', primaryIp6Id: null, oobIpId: 'ip-oob' },
+      { id: 'dev-2', primaryIp4Id: 'ip-4', primaryIp6Id: null, oobIpId: null },
+    ];
+
+    await attachDevicePrimaryIps({ ipAddress: { findMany } } as never, devices);
+
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['ip-4', 'ip-oob'] } },
+      select: {
+        id: true,
+        address: true,
+        deletedAt: true,
+        vrf: { select: { id: true, name: true, zone: { select: { id: true, name: true } } } },
+      },
+    });
+    expect(devices[0]).toMatchObject({
+      primaryIp4: ip('ip-4', '10.0.0.4', vrf),
+      primaryIp6: null,
+      oobIp: ip('ip-oob', '10.9.0.1'),
+    });
+    expect(devices[1]).toMatchObject({ primaryIp4: ip('ip-4', '10.0.0.4', vrf), primaryIp6: null, oobIp: null });
+  });
+
+  it('skips the read when no slot is set, and still nulls every slot', async () => {
+    const findMany = vi.fn();
+    const devices: Record<string, unknown>[] = [{ id: 'dev-1', primaryIp4Id: null, primaryIp6Id: null, oobIpId: null }];
+
+    await attachDevicePrimaryIps({ ipAddress: { findMany } } as never, devices);
+
+    expect(findMany).not.toHaveBeenCalled();
+    expect(devices[0]).toMatchObject({ primaryIp4: null, primaryIp6: null, oobIp: null });
+  });
+
+  it('drops only the three slot relations from an include', () => {
+    expect(withoutPrimaryIpSlots({ primaryIp4: {}, primaryIp6: {}, oobIp: {}, zone: true })).toEqual({ zone: true });
   });
 });

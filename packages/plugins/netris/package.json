@@ -17,6 +17,11 @@
       "require": "./dist/cjs/backend/index.js",
       "import": "./dist/cjs/backend/index.js"
     },
+    "./contract": {
+      "types": "./contract.ts",
+      "require": "./dist/cjs/contract.js",
+      "import": "./dist/cjs/contract.js"
+    },
     "./config": {
       "types": "./config.d.ts"
     },
@@ -33,13 +38,14 @@
     "manifest.ts",
     "plugin.ts",
     "config.d.ts",
+    "contract.ts",
     "schemas.ts",
     "backend"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "dev": "tsc -p tsconfig.build.json --watch",
-    "typecheck": "tsc --noEmit -p tsconfig.build.json",
+    "build": "tsc6 -p tsconfig.build.json",
+    "dev": "tsc6 -p tsconfig.build.json --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.build.json --tsBuildInfoFile dist/tsconfig.typecheck.tsbuildinfo",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.config.int.ts",
     "lint": "eslint ."
@@ -52,17 +58,22 @@
   },
   "peerDependencies": {
     "@nestjs/common": ">=11",
-    "@repo/database": "workspace:*"
+    "@repo/database": "workspace:*",
+    "@ts-rest/core": ">=3.51",
+    "@ts-rest/nest": ">=3.51"
   },
   "devDependencies": {
     "@hydrahost/plugin-runtime": "workspace:*",
     "@nestjs/common": "^11.1.11",
     "@repo/database": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@ts-rest/core": "^3.51.0",
+    "@ts-rest/nest": "^3.51.0",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.15.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "pg": "^8.17.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.0"
   }
 }

@@ -6,8 +6,11 @@ import { PrismaClient as DatabaseClient } from '@repo/database';
 import { z } from 'zod';
 
 import { getErrorMessage } from '../common/error-utils';
+import { narrowSchemaDb } from './plugin-db-proxies';
 
 const DEFAULT_POOL_MAX = 2;
+// pg waits without limit for a free pooled client by default, so a stuck query would hang each later caller
+const POOL_ACQUIRE_TIMEOUT_MS = 10_000;
 
 const searchPathRows = z.array(z.object({ search_path: z.string() }));
 
@@ -15,6 +18,7 @@ interface PinnedClient {
   pluginId: string;
   schema: string;
   client: DatabaseClient;
+  narrow: PluginSchemaTransactionalDb;
 }
 
 /** One `search_path`-pinned client per plugin schema. The pin is a connection startup option, so a pooler in
@@ -27,16 +31,18 @@ export class PluginSchemaDbFactory implements OnApplicationBootstrap, OnApplicat
 
   clientFor(pluginId: string, schema: string): PluginSchemaTransactionalDb {
     const existing = this.clients.get(schema);
-    if (existing) return existing.client;
+    if (existing) return existing.narrow;
     const client = new DatabaseClient({
       adapter: new PrismaPg({
         connectionString: this.configService.getOrThrow<string>('DATABASE_URL'),
         options: `-c search_path=${schema}`,
         max: this.poolMax(),
+        connectionTimeoutMillis: POOL_ACQUIRE_TIMEOUT_MS,
       }),
     });
-    this.clients.set(schema, { pluginId, schema, client });
-    return client;
+    const narrow = narrowSchemaDb(pluginId, client);
+    this.clients.set(schema, { pluginId, schema, client, narrow });
+    return narrow;
   }
 
   async onApplicationBootstrap(): Promise<void> {

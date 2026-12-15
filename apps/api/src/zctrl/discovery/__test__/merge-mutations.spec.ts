@@ -129,6 +129,26 @@ describe('mergeMutations — resetLifecycle', () => {
   });
 });
 
+describe('mergeMutations — deviceModel', () => {
+  const supermicro = { manufacturer: 'Supermicro', model: 'SYS-222GS-NB3OT-ALC' };
+
+  it('keeps the device model when a later mutation omits it', () => {
+    const buffered: DeviceMutation = { deviceModel: supermicro };
+
+    mergeMutations(buffered, { warnings: ['x'] });
+
+    expect(buffered.deviceModel).toEqual(supermicro);
+  });
+
+  it('takes the device model of the later mutation', () => {
+    const buffered: DeviceMutation = { deviceModel: { manufacturer: 'Dell Inc.', model: 'PowerEdge R760' } };
+
+    mergeMutations(buffered, { deviceModel: supermicro });
+
+    expect(buffered.deviceModel).toEqual(supermicro);
+  });
+});
+
 describe('mergeMutations — natMappingsObserved', () => {
   it('stays set when a later chunk carries no public_ip, so the run still clears stale NAT links', () => {
     const buffered: DeviceMutation = {};

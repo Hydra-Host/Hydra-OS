@@ -68,6 +68,9 @@ former `python -m local.seed` SimSeeder) and runs **after the Hub is up, before
 - `53-unassigned-devices.py` — two static `PLANNED` / `role=NULL` devices
   (`unassigned-1` / `unassigned-2`) for admin Create Switch/Server pickers
   (`adminListDevices?role=unassigned`). Independent of fleet.yml.
+- `54-infiniband.py` — converges each VM's synthetic IB port and the zone typing on the
+  `ufmSim.enable` knob (`UFM_SIM_*` via `config.UfmSimSettings`): on, `ib0` retires and the
+  ufm zone is typed `INFINIBAND` / `BROKKR`; off, `mlx5_0` retires and that typing is cleared.
 - `55-dcim.py` — DCIM / Circuits / BGP / Tags / Device-Models test data hung off
   the seeded servers: a model on each `cpu-N`, one rack (`SIM-R1`) with every
   device + four peer infra devices (switch/PDU/console-server/patch-panel) racked

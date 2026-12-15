@@ -4,11 +4,13 @@ import type { AnyRoute, AnyRouter } from '@tanstack/react-router';
 
 import { holdsPermission, organizationPermissions, ORGANIZATIONS_QUERY } from '~/hooks/organizations-query';
 import { NO_AUDIENCE_FACTS, PLUGIN_HOST_CONTEXT_QUERY, viewerAudienceFacts } from '~/hooks/plugin-host-context-query';
+import { permissionOrganizationId } from '~/hooks/use-permission-organization-id';
 import { tsr } from '~/lib/api';
 
 import { compilePluginRoutes } from './compile-plugin-routes';
 import { contributionAllowed } from './contribution-permission';
 import { audienceAllows, type PluginAudience } from './plugin-audience';
+import { publicPathOfPlugin } from './public-routes';
 import type { PluginRegistry } from './registry';
 
 // setRoutes, buildRouteTree and resolvePathCache are public members of the router that its docs do not list. Its own
@@ -52,6 +54,7 @@ export function mountPluginRouteTables(options: PluginRouteMountOptions, registr
       getParentRoute: () => parent,
       canAccess,
       canEnter: () => canEnter(audience),
+      rootRedirect: publicPathOfPlugin(registry.publicRoutes, pluginId),
     });
     if ('problems' in compiled) {
       console.error(`[plugin-host] ${compiled.problems.join('; ')}; routes of plugin "${pluginId}" not mounted`);
@@ -82,16 +85,23 @@ function answerOrNone<T>(request: Promise<T>): Promise<T | undefined> {
   });
 }
 
-/** Reads the permissions of the active organization from the `['organizations']` query, and waits while it loads. */
+/** Reads the permissions of the organization that the hub acts as, else of the active one, from the
+ * `['organizations']` query, and waits while it loads. */
 export function pluginRouteAccess(
   queryClient: QueryClient,
   activeOrganizationId: () => string | undefined,
 ): (permission: PluginRequiredPermission) => Promise<boolean> {
-  const organizations = tsr.initQueryClient(queryClient).listOrganizations;
+  const client = tsr.initQueryClient(queryClient);
   return async (permission) => {
-    const organizationId = activeOrganizationId();
+    const [hostContext, response] = await Promise.all([
+      answerOrNone(client.getPluginHostContext.ensureQueryData({ ...PLUGIN_HOST_CONTEXT_QUERY, retry: false })),
+      answerOrNone(client.listOrganizations.ensureQueryData(ORGANIZATIONS_QUERY)),
+    ]);
+    const organizationId = permissionOrganizationId(
+      viewerAudienceFacts(hostContext?.status === 200 ? hostContext.body : undefined),
+      activeOrganizationId(),
+    );
     if (organizationId === undefined) return false;
-    const response = await answerOrNone(organizations.ensureQueryData(ORGANIZATIONS_QUERY));
     const held = organizationPermissions(response?.body, organizationId);
     return contributionAllowed(permission, (resource, action) => holdsPermission(held, resource, action), false);
   };

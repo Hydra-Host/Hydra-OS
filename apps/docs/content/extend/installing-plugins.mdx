@@ -1,6 +1,6 @@
 ---
 title: 'Installing plugins'
-description: Environment-variable enablement for built-in plugins, boot-time validation, and the guided uninstall script.
+description: The operator file with its presets, bindings and grants, environment overrides for built-in plugins, boot-time validation, and the guided uninstall script.
 section: extend
 order: 2
 slug: extend/installing-plugins
@@ -34,6 +34,7 @@ To replace the default, set the override variable to `true` or `false` and resta
 
 | Plugin                | Package                                 | Default         | Override                                     |
 | --------------------- | --------------------------------------- | --------------- | -------------------------------------------- |
+| `device-monitoring`   | `@hydrahost/plugin-device-monitoring`   | On              | `HYDRAOS_PLUGIN_DEVICE_MONITORING_ENABLED`   |
 | `hydra-connect`       | `@hydrahost/plugin-hydra-connect`       | On              | `HYDRAOS_PLUGIN_HYDRA_CONNECT_ENABLED`       |
 | `netbird-zone-access` | `@hydrahost/plugin-netbird-zone-access` | When configured | `HYDRAOS_PLUGIN_NETBIRD_ZONE_ACCESS_ENABLED` |
 | `netris`              | `@hydrahost/plugin-netris`              | Off             | `HYDRAOS_PLUGIN_NETRIS_ENABLED`              |
@@ -86,15 +87,15 @@ Install a community plugin into the operator root, not into `@hydrahost/plugins-
 # 1. create the root, and run it again after each upgrade
 pnpm plugins:root init
 # 2. add the package at an exact version
-pnpm --dir plugins add --save-exact @acme/hydraos-plugin-foo@1.2.0
-# 3. optional: set enabled or settings for it in the operator file
+pnpm --dir plugins add --save-exact @example/hydraos-plugin-foo@1.2.0
+# 3. set enabled, settings or grants for it in the operator file; a declared capability needs its grant
 # 4. build the hub image with the root as a build context
 docker buildx build --build-context operator-plugins=./plugins -f apps/api/Dockerfile .
 ```
 
 In internal builds, the admin image takes the same build context (`-f apps/admin-api/Dockerfile`). The open-source tree does not contain the admin image. An image built without the context has no operator root. Do not mount a volume on `/app/plugins`. The image build installs the root and compiles its frontends into the web app. A mounted directory hides that install, and the web app has no frontend for a package that only the mount holds.
 
-Every plugin shares the hub's one copy of the packages that carry identity or state: the plugin SDK, zod, the NestJS and ts-rest packages, rxjs, reflect-metadata, React, React DOM, and the TanStack router and query clients. `pnpm plugins:root init` writes an override that keeps each of them out of the root install. Run it again after an upgrade, because the list can grow. The build and the hub refuse a root that installs one of them, and the message names the package. A plugin that needs a `@nestjs/` or `@ts-rest/` package outside this list cannot run from the operator root, because the build and the hub refuse every copy of those two scopes in the root.
+Every plugin shares the hub's one copy of the packages that carry identity or state: the plugin SDK, zod, the NestJS and ts-rest packages, rxjs, reflect-metadata, React, React DOM, and the TanStack router and query clients. `pnpm plugins:root init` writes an override that keeps each of them out of the root install. Run it again after an upgrade, because the list can grow. The build and the hub refuse a root that installs one of them, and the message names the package. A plugin that needs a `@nestjs/` or `@ts-rest/` package outside this list cannot run from the operator root, because the build and the hub refuse every copy of those two scopes in the root. Five packages of the list are deprecated, and a later major release of the plugin SDK takes them off it: `@nestjs/axios`, `@nestjs/microservices`, `@nestjs/serve-static`, `@nestjs/swagger` and `@nestjs/throttler`. The hub no longer uses them, so do not import them in a new plugin.
 
 A plugin that ships a frontend is compiled into the web app, so rebuild after you add or remove one. Its frontend entry exports `<name>FrontendManifest`, by the same rule as an in-tree plugin. The development server serves only files inside the workspace, so keep a development root under the repo. The `defineConfig` types do not cover root plugins: use the `$schema` line of a `hydraos.config.json` to check their settings. A package name in both `@hydrahost/plugins-config` and the operator root fails startup.
 
@@ -109,22 +110,30 @@ The operator file has two tiers:
 import { defineConfig } from './packages/plugins-config/src/config.ts';
 
 export default defineConfig({
-  plugins: [{ package: '@example/plugin-foo', settings: {} }],
+  extends: ['@hydrahost/preset-recommended'],
+  plugins: [{ package: '@example/hydraos-plugin-foo', enabled: true, settings: {} }],
+  grants: { foo: ['csp:https://cdn.example.com'] },
 });
 ```
 
 ```json
 {
   "$schema": "/app/packages/plugins-config/dist/hydraos.config.schema.json",
+  "extends": ["@hydrahost/preset-recommended"],
   "plugins": [
     {
-      "package": "@example/plugin-foo",
+      "package": "@example/hydraos-plugin-foo",
       "enabled": true,
       "settings": {}
     }
-  ]
+  ],
+  "grants": {
+    "foo": ["csp:https://cdn.example.com"]
+  }
 }
 ```
+
+The repo root holds both forms as `hydraos.config.example.ts` and `hydraos.config.example.json`. Copy one and remove `.example` from its name. The hub does not read the example files. The `extends` line keeps the grants of the public plugins when `HYDRAOS_BASE_PRESET` is empty (see [Presets](#presets)). The `grants` line accepts the one item that the sample plugin `foo` declares (see [Grants](#grants)).
 
 `defineConfig` checks the settings of each installed plugin that exports a `./config` type. The `$schema` line checks the settings of each installed plugin that has a settings schema. For those plugins, a wrong type or an unknown setting is an error. Other packages accept any settings. The hub image holds the schema file at `/app/packages/plugins-config/dist/hydraos.config.schema.json`, so the path in the example works for a file that you mount into the container. In a checkout, `pnpm --filter @hydrahost/plugins-config build` writes the file to `packages/plugins-config/dist/`. The schema shows no default values, because the hub reads its defaults from its environment.
 
@@ -142,11 +151,11 @@ Unknown keys fail at the top level and in each entry. A misspelled `plugin` or `
 
 The package must have a `hydraos` key in its `package.json`. The `backend` field of the key names a subpath, and the default export of that subpath must be a plugin manifest whose `id` matches the key's `id`. When the key names a frontend entry, that entry must export `<name>FrontendManifest`. `<name>` is the camelCase form of the package name without its scope. A leading `plugin-` is dropped, so `@scope/plugin-foo` exports `fooFrontendManifest` and `@scope/acme-plugin-foo` exports `acmePluginFooFrontendManifest`.
 
-An enabled plugin that declares a config schema has `settings` parsed against it. A mismatch fails startup with the plugin id and the schema issues. `enabled: false` keeps the plugin unmounted and skips that parse. A package that the operator file or a preset lists fails startup when it is not installed or has no `hydraos` key, even when it is disabled. A package listed twice in one file, a duplicate id, or any other load error also fails startup. One case does not: a package whose state is already `false` before it loads. That is when the highest layer that sets its `enabled` sets `false`, or when no layer sets `enabled` and its key default is off. Such a package logs one warning that names it and registers as a disabled entry. A **When configured** default does not count. See `hydraos.config.example.json`.
+An enabled plugin that declares a config schema has `settings` parsed against it. A mismatch fails startup with the plugin id and the schema issues. `enabled: false` keeps the plugin unmounted and skips that parse. A package that the operator file or a preset lists fails startup when it is not installed or has no `hydraos` key, even when it is disabled. A package listed twice in one file, a duplicate id, or any other load error also fails startup. One case does not: a package whose state is already `false` before it loads. That is when the highest layer that sets its `enabled` sets `false`, or when no layer sets `enabled` and its key default is off. Such a package logs one warning that names it and registers as a disabled entry. A **When configured** default does not count.
 
 ### Supply the file on a deploy
 
-Each target under `fixtures/` can mount a `hydraos.config.json` and set `HYDRAOS_CONFIG` to it. Without a file, each deploy boots as before.
+Each target under `fixtures/` can mount a `hydraos.config.json` and set `HYDRAOS_CONFIG` to it. Without a file, each deploy boots as before. `hydraos.config.example.json` at the repo root is a start for that file.
 
 - **Docker Compose**: add the override file: `docker compose -f compose.yaml -f compose.hydraos-config.yaml up -d`. It mounts `./hydraos.config.json` read-only at `/etc/hydraos/hydraos.config.json`. `HYDRAOS_CONFIG_FILE` names another file. The hub does not start when the file is missing.
 - **Helm**: set `hydraosConfig` in your values to the content of the file, as a map. The chart renders it into a ConfigMap and mounts it at `/etc/hydraos/hydraos.config.json`.
@@ -353,7 +362,9 @@ The plugin runtime validates everything up front. A misconfigured plugin fails t
 
 ## Check plugin status
 
-`brokkr plugins doctor` prints why each plugin is on or off and where each of its settings comes from. It reads `GET /api/v1/plugins/status`, which only the instance operator can call, and it never prints a setting value. It needs `@hydrahost/brokkr-cli` 0.2.0 or later and a hub at 1.6.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
+`brokkr plugins doctor` prints why each plugin is on or off and where each of its settings comes from. It reads `GET /api/v1/plugins/status`, which only the instance operator and staff can call, and it never prints a setting value. It needs `@hydrahost/brokkr-cli` 0.2.0 or later and a hub at 1.6.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
+
+The hub web app shows the same status on its **Plugins** page (`/plugins`). The instance operator and staff find the link under **Support & Tools**. Other viewers see only the list of plugin pages.
 
 ```text
 $ brokkr plugins doctor
@@ -394,9 +405,37 @@ Notices
   info  plugin acme-scorer provides "acme-crm/lead-scorer/v1", and no enabled plugin or core contract defines it. The provision is inert
 ```
 
-`--json` prints the route body unchanged. The command exits 1 when the session is missing, when the caller is not the instance operator, when the hub has no status route, and when the hub does not answer. A hub that fails a boot check does not answer, so read its boot log for the fix.
+`--json` prints the route body unchanged. The command exits 1 when the session is missing, when the caller is neither the instance operator nor staff, when the hub has no status route, and when the hub does not answer. A hub that fails a boot check does not answer, so read its boot log for the fix.
 
 The contract table shows which plugin holds each contract binding and why. The GRANTS table lists each enabled plugin that declares or is granted capability items, with the granted items and the layer each one comes from. "Not bound" lists each enabled plugin that provides a one-provider contract and does not hold it. Its other contributions stay active. "Notices" prints the binding notes and warnings from boot, with warnings in yellow.
+
+### Read the plugins dashboard
+
+The **Plugins** page is a dashboard for the instance operator and staff. It reads the same status document as `brokkr plugins doctor`, and it is read-only. To change a plugin, edit the operator file or the environment variables, then restart the hub.
+
+The page has two panes:
+
+1. **The plugin list**, on the left. A text filter on the id and the package is at the top. The **Overview** entry is below it. The plugins follow in three groups: **Needs attention** (a plugin with an error or a warning), **Enabled** and **Disabled**. A number on a plugin is the count of its errors and warnings. A disabled plugin shows the reason of its state.
+2. **The subject**, on the right. It shows the overview or one plugin.
+
+**Overview.** Four tiles show the enabled plugins of the installed plugins, the items that need attention, the bound contracts of all contracts, and the plugin SDK version of the hub. The config layers are below the tiles, lowest layer first. The **Needs attention** list has the worst level first, and each item of a plugin has a button that selects that plugin. The **Contracts** and **Grants** tabs show the tables for all plugins.
+
+**One plugin.** Select a plugin in the list. The header shows the id, the state, the package with its version, and the reason of the state. The attention items of the plugin are below the header. Three tabs follow: **Overview** (the state, the source of each setting and the frontend contributions), **Contracts** and **Grants**. The address `/plugins?plugin=<id>` selects the same plugin. Select **Overview** in the list to go back.
+
+On a narrow window the page shows one pane at a time. Select **All plugins** above a plugin to see the list again. Drag the line between the panes to change the width of the list.
+
+The attention list has these kinds of item:
+
+| Kind             | Level           | Meaning                                                                                        |
+| ---------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| Load failed      | error           | The manifest of the plugin failed to load.                                                     |
+| Missing grant    | error           | The plugin declares a capability that no layer grants.                                         |
+| Not configured   | warning         | The plugin is off because required settings are missing. The item names the keys.              |
+| Ignored settings | warning         | A layer sets keys that the settings schema of the plugin does not read.                        |
+| Unbound provider | note            | The plugin provides a contract that another plugin holds. Its other contributions stay active. |
+| Notice           | warning or note | A binding warning or note from the boot log, with its code.                                    |
+
+A plugin that is off by default, or off in a layer, is not an attention item.
 
 ## Disable or uninstall
 
@@ -433,11 +472,6 @@ The script reads the plugin's Postgres schema and its enabled state from the bui
 </Warning>
 
 The script automates only the database side. It ends by printing the manual follow-up steps: remove the plugin's entry from the operator file if it has one, remove the package from the operator root with `pnpm --dir <root> remove` for a community plugin, or from the plugins-config dependencies with `pnpm --filter @hydrahost/plugins-config remove` for a plugin in this repository, then rebuild the registry, hub, and web app.
-
-<Note>
-  The printed steps also mention removing the plugin's `COPY` directives from the API Dockerfile. The current Dockerfile
-  copies the whole `packages/plugins` tree in one line, so there are no per-plugin lines to remove.
-</Note>
 
 ## Next steps
 

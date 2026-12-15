@@ -21,7 +21,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const { counterAdd, histogramRecord } = vi.hoisted(() => ({ counterAdd: vi.fn(), histogramRecord: vi.fn() }));
 vi.mock('@repo/telemetry', () => ({
@@ -68,6 +68,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        zctrlQueueServiceProvider(),
         {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),

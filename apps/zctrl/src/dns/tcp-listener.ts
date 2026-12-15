@@ -103,10 +103,12 @@ export function handleTcpConnection(conn: TcpConn, deps: TcpConnDeps): void {
     if (bufferedLength < TCP_LENGTH_PREFIX_BYTES) {
       return null;
     }
-    if (chunks[0].length < TCP_LENGTH_PREFIX_BYTES) {
-      chunks = [Buffer.concat(chunks)];
+    let head = chunks[0];
+    if (head === undefined || head.length < TCP_LENGTH_PREFIX_BYTES) {
+      head = Buffer.concat(chunks);
+      chunks = [head];
     }
-    return chunks[0].readUInt16BE(0);
+    return head.readUInt16BE(0);
   };
 
   conn.on('data', (chunk: Buffer) => {

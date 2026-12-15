@@ -1,8 +1,14 @@
 import { randomBytes } from 'node:crypto';
 
-import { getPluginConfigToken, PLUGIN_REQUEST_CONTEXT, PLUGIN_SEALED_SECRETS } from '@hydrahost/plugin-sdk';
+import {
+  getPluginConfigToken,
+  PLUGIN_REQUEST_CONTEXT,
+  PLUGIN_SEALED_SECRETS,
+  PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD,
+  type PluginZoneRedisCredential,
+} from '@hydrahost/plugin-sdk';
 import { createTestRequestContext } from '@hydrahost/plugin-sdk/testing';
-import { NotFoundException } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -34,6 +40,12 @@ const config = {
 
 const target = { subscriptionId: 1, databaseId: 2, planType: 'fixed' as const, publicEndpoint: undefined, tls: false };
 const boundToTarget = [{ subscriptionId: 1, databaseId: 2 }];
+
+function callOrder(fn: { mock: { invocationCallOrder: number[] } }): number {
+  const order = fn.mock.invocationCallOrder[0];
+  if (order === undefined) throw new Error('expected the mock to have been called');
+  return order;
+}
 
 function makeClient() {
   return {
@@ -77,7 +89,14 @@ function makeSecrets() {
   return {
     writeZoneSecret: vi.fn().mockResolvedValue({
       created: true,
-      version: { version: 1, purpose: 'REDISCLOUD_ZONE_ACL', kind: 'USER', createdAt: '', createdBy: '', invalidatedAt: null },
+      version: {
+        version: 1,
+        purpose: 'REDISCLOUD_ZONE_ACL',
+        kind: 'USER',
+        createdAt: '',
+        createdBy: '',
+        invalidatedAt: null,
+      },
     }),
   };
 }
@@ -99,7 +118,13 @@ function makeStatefulLedger() {
     findByZoneId: vi.fn(async (zoneId: string) => rows.get(zoneId) ?? null),
     listAll: vi.fn(async () => [...rows.values()]),
     upsertPending: vi.fn(
-      async (input: { zoneId: string; roleId: string; ruleId: string; wrappedPassword: string; wrappedEncKey: string }) => {
+      async (input: {
+        zoneId: string;
+        roleId: string;
+        ruleId: string;
+        wrappedPassword: string;
+        wrappedEncKey: string;
+      }) => {
         const current = rows.get(input.zoneId);
         if (current !== undefined && current.state !== 'torn_down') return false;
         rows.set(input.zoneId, { ...input, userId: null, state: 'pending' });
@@ -138,9 +163,11 @@ async function makeService(
   ctx: ReturnType<typeof makeCtx> = makeCtx(),
   secrets: ReturnType<typeof makeSecrets> = makeSecrets(),
   settings: object = config,
+  record?: object,
 ) {
   const moduleRef = await Test.createTestingModule({
     providers: [
+      ...(record === undefined ? [] : [{ provide: PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD, useValue: record }]),
       ZoneAclProvisionerService,
       { provide: RedisCloudApiClient, useValue: client },
       { provide: ZoneAclLedgerRepository, useValue: ledger },
@@ -202,9 +229,9 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     expect(client.resolveSubscription).toHaveBeenCalledExactlyOnceWith('sub');
     expect(client.resolveDatabase).toHaveBeenCalledExactlyOnceWith({ id: 1, planType: 'fixed' }, 'db');
 
-    const ruleOrder = client.createAclRule.mock.invocationCallOrder[0];
-    const roleOrder = client.createAclRole.mock.invocationCallOrder[0];
-    const userOrder = client.createAclUser.mock.invocationCallOrder[0];
+    const ruleOrder = callOrder(client.createAclRule);
+    const roleOrder = callOrder(client.createAclRole);
+    const userOrder = callOrder(client.createAclUser);
     expect(ruleOrder).toBeLessThan(roleOrder);
     expect(roleOrder).toBeLessThan(userOrder);
 
@@ -219,7 +246,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     );
 
     expect(ledger.upsertProvisioned).toHaveBeenCalledTimes(1);
-    const upsertArg = ledger.upsertProvisioned.mock.calls[0][0];
+    const upsertArg = ledger.upsertProvisioned.mock.calls[0]?.[0];
     expect(upsertArg).toMatchObject({ zoneId: 'z1', userId: '30', roleId: '20', ruleId: '10' });
     expect(unwrapSecret(KEK_HEX, 'z1', 'password', upsertArg.wrappedPassword)).toBe('PLAINTEXT_PASSWORD');
     expect(unwrapSecret(KEK_HEX, 'z1', 'encKey', upsertArg.wrappedEncKey)).toBe('PLAINTEXT_ENC_KEY');
@@ -235,17 +262,14 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     await service.provisionZone('z1');
 
     expect(ledger.upsertPending).toHaveBeenCalledTimes(1);
-    const pendingArg = ledger.upsertPending.mock.calls[0][0];
+    const pendingArg = ledger.upsertPending.mock.calls[0]?.[0];
+    if (!pendingArg) throw new Error('expected upsertPending to receive the pending row');
     expect(pendingArg).toMatchObject({ zoneId: 'z1', roleId: '20', ruleId: '10' });
     expect(unwrapSecret(KEK_HEX, 'z1', 'password', pendingArg.wrappedPassword)).toBe('PLAINTEXT_PASSWORD');
     expect(unwrapSecret(KEK_HEX, 'z1', 'encKey', pendingArg.wrappedEncKey)).toBe('PLAINTEXT_ENC_KEY');
-    expect(ledger.upsertPending.mock.invocationCallOrder[0]).toBeLessThan(
-      client.createAclUser.mock.invocationCallOrder[0],
-    );
-    expect(client.createAclUser.mock.invocationCallOrder[0]).toBeLessThan(
-      ledger.upsertProvisioned.mock.invocationCallOrder[0],
-    );
-    expect(ledger.upsertProvisioned.mock.calls[0][0]).toMatchObject({
+    expect(callOrder(ledger.upsertPending)).toBeLessThan(callOrder(client.createAclUser));
+    expect(callOrder(client.createAclUser)).toBeLessThan(callOrder(ledger.upsertProvisioned));
+    expect(ledger.upsertProvisioned.mock.calls[0]?.[0]).toMatchObject({
       wrappedPassword: pendingArg.wrappedPassword,
       wrappedEncKey: pendingArg.wrappedEncKey,
     });
@@ -309,7 +333,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
 
     await expect(service.provisionZone('z1')).resolves.toBe('created');
 
-    expect(ledger.upsertProvisioned.mock.calls[0][0]).toMatchObject({ zoneId: 'z1', userId: '30' });
+    expect(ledger.upsertProvisioned.mock.calls[0]?.[0]).toMatchObject({ zoneId: 'z1', userId: '30' });
   });
 
   it('resumes a partial ACL by reusing an existing rule and creating only the role and user', async () => {
@@ -322,7 +346,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     expect(client.createAclRule).not.toHaveBeenCalled();
     expect(client.createAclRole).toHaveBeenCalledTimes(1);
     expect(client.createAclUser).toHaveBeenCalledTimes(1);
-    expect(ledger.upsertProvisioned.mock.calls[0][0]).toMatchObject({ roleId: '20', ruleId: '11', userId: '30' });
+    expect(ledger.upsertProvisioned.mock.calls[0]?.[0]).toMatchObject({ roleId: '20', ruleId: '11', userId: '30' });
   });
 
   it('resumes a partial ACL that only lacks its user, reusing the existing rule and role', async () => {
@@ -330,14 +354,14 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const ledger = makeLedger();
     const service = await makeService(client, ledger);
 
-    await expect(
-      service.provisionZone('z1', { ruleId: 11, roleId: 21, roleDatabases: boundToTarget }),
-    ).resolves.toBe('created');
+    await expect(service.provisionZone('z1', { ruleId: 11, roleId: 21, roleDatabases: boundToTarget })).resolves.toBe(
+      'created',
+    );
 
     expect(client.createAclRule).not.toHaveBeenCalled();
     expect(client.createAclRole).not.toHaveBeenCalled();
     expect(client.createAclUser).toHaveBeenCalledTimes(1);
-    expect(ledger.upsertProvisioned.mock.calls[0][0]).toMatchObject({ roleId: '21', ruleId: '11', userId: '30' });
+    expect(ledger.upsertProvisioned.mock.calls[0]?.[0]).toMatchObject({ roleId: '21', ruleId: '11', userId: '30' });
   });
 
   it('adopts a complete existing ACL without rotating credentials and creates nothing', async () => {
@@ -518,9 +542,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     expect(client.createAclRole).not.toHaveBeenCalled();
     expect(client.createAclUser).not.toHaveBeenCalled();
     expect(ledger.upsertPending).not.toHaveBeenCalled();
-    expect(client.updateAclUser.mock.invocationCallOrder[0]).toBeLessThan(
-      ledger.upsertProvisioned.mock.invocationCallOrder[0],
-    );
+    expect(callOrder(client.updateAclUser)).toBeLessThan(callOrder(ledger.upsertProvisioned));
     expect(ledger.upsertProvisioned).toHaveBeenCalledExactlyOnceWith({
       zoneId: 'z1',
       userId: '31',
@@ -538,9 +560,9 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     ledger.findByZoneId.mockResolvedValue(row);
     const service = await makeService(client, ledger);
 
-    await expect(
-      service.provisionZone('z1', { roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
-    ).resolves.toBe('created');
+    await expect(service.provisionZone('z1', { roleId: 20, ruleId: 10, roleDatabases: boundToTarget })).resolves.toBe(
+      'created',
+    );
 
     expect(client.createAclUser).toHaveBeenCalledExactlyOnceWith(
       'brokkr-spoke-z1',
@@ -605,7 +627,9 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     await service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget });
 
     expect(spy).toHaveBeenCalledTimes(1);
-    for (const arg of spy.mock.calls[0]) {
+    const logged = spy.mock.calls[0];
+    if (!logged) throw new Error('expected one logged call');
+    for (const arg of logged) {
       expect(String(arg)).not.toContain('STORED_PASSWORD');
       expect(String(arg)).not.toContain('STORED_ENC_KEY');
       expect(String(arg)).not.toContain(KEK_HEX);
@@ -746,9 +770,9 @@ describe('ZoneAclProvisionerService.deactivateZone', () => {
     expect(client.deleteAclRule).toHaveBeenCalledWith(10);
     expect(ledger.markTornDown).toHaveBeenCalledWith('z1');
 
-    const userOrder = client.deleteAclUser.mock.invocationCallOrder[0];
-    const roleOrder = client.deleteAclRole.mock.invocationCallOrder[0];
-    const ruleOrder = client.deleteAclRule.mock.invocationCallOrder[0];
+    const userOrder = callOrder(client.deleteAclUser);
+    const roleOrder = callOrder(client.deleteAclRole);
+    const ruleOrder = callOrder(client.deleteAclRule);
     expect(userOrder).toBeLessThan(roleOrder);
     expect(roleOrder).toBeLessThan(ruleOrder);
   });
@@ -848,7 +872,7 @@ describe('ZoneAclProvisionerService.fetchCredential', () => {
     await service.fetchCredential('z1');
 
     expect(spy).toHaveBeenCalledTimes(1);
-    const line = String(spy.mock.calls[0][0]);
+    const line = String(spy.mock.calls[0]?.[0]);
     expect(line).toContain('z1');
     expect(line).toContain('op-1');
     expect(line).toContain('operator@example.com');
@@ -940,7 +964,14 @@ describe('ZoneAclProvisionerService.ensureZoneSecret', () => {
     const secrets = makeSecrets();
     secrets.writeZoneSecret.mockResolvedValue({
       created: false,
-      version: { version: 1, purpose: 'REDISCLOUD_ZONE_ACL', kind: 'USER', createdAt: '', createdBy: '', invalidatedAt: null },
+      version: {
+        version: 1,
+        purpose: 'REDISCLOUD_ZONE_ACL',
+        kind: 'USER',
+        createdAt: '',
+        createdBy: '',
+        invalidatedAt: null,
+      },
     });
     const service = await makeService(client, ledger, makeCtx(), secrets);
 
@@ -1030,9 +1061,9 @@ describe('ZoneAclProvisionerService in plan mode', () => {
     const ledger = makeLedger();
     const service = await makeService(client, ledger, makeCtx(), makeSecrets(), planConfig);
 
-    await expect(
-      service.provisionZone('z1', { userId: 30, roleDatabases: boundToTarget, roleId: 20 }),
-    ).rejects.toThrow('without its role');
+    await expect(service.provisionZone('z1', { userId: 30, roleDatabases: boundToTarget, roleId: 20 })).rejects.toThrow(
+      'without its role',
+    );
   });
 
   it('still fails a pending row that has no stored credential, as the apply run does', async () => {
@@ -1084,5 +1115,243 @@ describe('ZoneAclProvisionerService in plan mode', () => {
     await expect(service.ensureZoneSecret('z1', actor)).resolves.toBe('planned');
 
     expectNoWrites(client, ledger, secrets);
+  });
+});
+
+describe('ZoneAclProvisionerService with the host zone Redis credential record', () => {
+  const recordedTarget = { ...target, publicEndpoint: 'redis.test:6380', tls: true };
+
+  function makeRecordedClient() {
+    const client = makeClient();
+    client.resolveDatabase.mockResolvedValue({ databaseId: 2, publicEndpoint: 'redis.test:6380', tls: true });
+    return client;
+  }
+
+  function makeRecord(
+    initial: PluginZoneRedisCredential | null = null,
+    outcome?: 'stored' | 'exists' | 'no_record' | 'not_configured',
+  ) {
+    let stored = initial;
+    return {
+      get stored() {
+        return stored;
+      },
+      read: vi.fn(async () => stored),
+      writeIfEmpty: vi.fn(async (_zoneId: string, credential: PluginZoneRedisCredential) => {
+        if (outcome === 'no_record' || outcome === 'not_configured') return outcome;
+        if (stored !== null || outcome === 'exists') return 'exists' as const;
+        stored = credential;
+        return 'stored' as const;
+      }),
+    };
+  }
+
+  const recorded: PluginZoneRedisCredential = {
+    redisUrl: 'rediss://brokkr-spoke-z1:RECORDED_PASSWORD@redis.test:6380',
+    redisPrefix: 'z1',
+    redisEncryptionKey: 'RECORDED_ENC_KEY',
+  };
+
+  it('persists the credential in the record before it creates the user', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    const record = makeRecord();
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
+
+    await expect(service.provisionZone('z1')).resolves.toBe('created');
+
+    expect(record.writeIfEmpty).toHaveBeenCalledExactlyOnceWith('z1', {
+      redisUrl: 'rediss://brokkr-spoke-z1:PLAINTEXT_PASSWORD@redis.test:6380',
+      redisPrefix: 'z1',
+      redisEncryptionKey: 'PLAINTEXT_ENC_KEY',
+    });
+    expect(callOrder(record.writeIfEmpty)).toBeLessThan(callOrder(client.createAclUser));
+    expect(client.createAclUser).toHaveBeenCalledWith(
+      'brokkr-spoke-z1',
+      'brokkr-spoke-z1',
+      'PLAINTEXT_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+  });
+
+  it('creates no user and writes no ledger row when the record write fails', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    const record = makeRecord();
+    record.writeIfEmpty.mockRejectedValue(new Error('database unavailable'));
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
+
+    await expect(service.provisionZone('z1')).rejects.toThrow('database unavailable');
+
+    expect(client.createAclUser).not.toHaveBeenCalled();
+    expect(ledger.upsertPending).not.toHaveBeenCalled();
+  });
+
+  it('uses the credential the record already holds instead of minting a new one', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    const record = makeRecord(recorded);
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
+
+    await service.provisionZone('z1');
+
+    expect(record.writeIfEmpty).not.toHaveBeenCalled();
+    expect(client.createAclUser).toHaveBeenCalledWith(
+      'brokkr-spoke-z1',
+      'brokkr-spoke-z1',
+      'RECORDED_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+    const pending = ledger.upsertPending.mock.calls[0]?.[0];
+    if (!pending) throw new Error('expected upsertPending to receive the pending row');
+    expect(unwrapSecret(KEK_HEX, 'z1', 'password', pending.wrappedPassword)).toBe('RECORDED_PASSWORD');
+    expect(unwrapSecret(KEK_HEX, 'z1', 'encKey', pending.wrappedEncKey)).toBe('RECORDED_ENC_KEY');
+  });
+
+  it('uses the winner when a second writer stored a credential first', async () => {
+    const client = makeRecordedClient();
+    const record = makeRecord(null, 'exists');
+    record.read.mockResolvedValueOnce(null).mockResolvedValueOnce(recorded);
+    const service = await makeService(client, makeLedger(), makeCtx(), makeSecrets(), config, record);
+
+    await service.provisionZone('z1');
+
+    expect(client.createAclUser).toHaveBeenCalledWith(
+      'brokkr-spoke-z1',
+      'brokkr-spoke-z1',
+      'RECORDED_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+  });
+
+  it('keeps the ledger-only credential for a zone with no live record', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    const record = makeRecord(null, 'no_record');
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
+
+    await expect(service.provisionZone('z1')).resolves.toBe('created');
+
+    expect(client.createAclUser).toHaveBeenCalledWith(
+      'brokkr-spoke-z1',
+      'brokkr-spoke-z1',
+      'PLAINTEXT_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+    expect(ledger.upsertPending).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps today's ledger-only behaviour and warns when the host record is not configured", async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    const record = makeRecord(null, 'not_configured');
+    const warnSpy = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
+
+    await expect(service.provisionZone('z1')).resolves.toBe('created');
+
+    expect(client.createAclUser).toHaveBeenCalledWith(
+      'brokkr-spoke-z1',
+      'brokkr-spoke-z1',
+      'PLAINTEXT_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+    expect(ledger.upsertPending).toHaveBeenCalledTimes(1);
+    expect(ledger.upsertProvisioned).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('not configured on the host'));
+  });
+
+  it('resumes a pending row from the record, not from the ledger copy', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue(pendingRow());
+    const record = makeRecord(recorded);
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
+
+    await expect(
+      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+    ).resolves.toBe('created');
+
+    expect(client.updateAclUser).toHaveBeenCalledExactlyOnceWith(
+      31,
+      'brokkr-spoke-z1',
+      'RECORDED_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+    const finalized = ledger.upsertProvisioned.mock.calls[0]?.[0];
+    if (!finalized) throw new Error('expected upsertProvisioned to receive the finalized row');
+    expect(unwrapSecret(KEK_HEX, 'z1', 'password', finalized.wrappedPassword)).toBe('RECORDED_PASSWORD');
+    expect(unwrapSecret(KEK_HEX, 'z1', 'encKey', finalized.wrappedEncKey)).toBe('RECORDED_ENC_KEY');
+  });
+
+  it('resumes a pending row whose ledger copy is gone when the record holds the credential', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue({ ...pendingRow(), wrappedPassword: null, wrappedEncKey: null });
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, makeRecord(recorded));
+
+    await service.provisionZone('z1', { roleId: 20, ruleId: 10, roleDatabases: boundToTarget });
+
+    expect(client.createAclUser).toHaveBeenCalledWith(
+      'brokkr-spoke-z1',
+      'brokkr-spoke-z1',
+      'RECORDED_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+  });
+
+  it('falls back to the ledger copy when the record holds no credential', async () => {
+    const client = makeRecordedClient();
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue(pendingRow());
+    const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, makeRecord());
+
+    await service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget });
+
+    expect(client.updateAclUser).toHaveBeenCalledWith(
+      31,
+      'brokkr-spoke-z1',
+      'STORED_PASSWORD',
+      recordedTarget,
+      undefined,
+    );
+  });
+
+  it('writes nothing to the record in plan mode', async () => {
+    const record = makeRecord();
+    const service = await makeService(
+      makeRecordedClient(),
+      makeLedger(),
+      makeCtx(),
+      makeSecrets(),
+      { ...config, mode: 'plan' },
+      record,
+    );
+
+    await service.provisionZone('z1');
+
+    expect(record.writeIfEmpty).not.toHaveBeenCalled();
+  });
+
+  it('never logs the record credential', async () => {
+    const record = makeRecord(recorded);
+    const service = await makeService(makeRecordedClient(), makeLedger(), makeCtx(), makeSecrets(), config, record);
+    const spy = vi.spyOn(service['logger'], 'log');
+
+    await service.provisionZone('z1');
+
+    for (const call of spy.mock.calls) {
+      for (const arg of call) {
+        expect(String(arg)).not.toContain('RECORDED_PASSWORD');
+        expect(String(arg)).not.toContain('RECORDED_ENC_KEY');
+      }
+    }
   });
 });

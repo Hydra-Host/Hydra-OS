@@ -4,12 +4,19 @@ import { z } from 'zod';
 import { FAILURE_DETAIL_LEVELS } from '../failure-detail';
 
 import {
+  NETWORK_TRIAL_IN_FLIGHT_ERROR_CODE as EXPORTED_IN_FLIGHT_CODE,
+  NetworkTrialInFlightDetails as ExportedInFlightDetails,
+} from '../index';
+import {
+  applyFirewall,
   bootstrapHost,
+  collectNetworkFacts,
   collectNetworkPath,
   deliverNetbirdSetupKey,
   deliverNetworkConfig,
   deliverNomadCerts,
   deliverStaticSecrets,
+  deliverZctrlTls,
   deliverZoneFacts,
   inspectNetworkConfig,
   NETWORK_CONFIG_TRIAL_TIMEOUT_DEFAULT_S,
@@ -117,9 +124,47 @@ describe('setup delivery operation input constraints', () => {
     expect(deliverNomadCerts.input.safeParse({ ...NOMAD_CERTS_OK, ca_chain: ['not-pem'] }).success).toBe(false);
   });
 
+  it('accepts deliverNomadCerts with an optional server_ca_chain, and rejects a bad or empty one', () => {
+    expect(deliverNomadCerts.input.safeParse({ ...NOMAD_CERTS_OK, server_ca_chain: [CERT_PEM] }).success).toBe(true);
+    expect(deliverNomadCerts.input.safeParse({ ...NOMAD_CERTS_OK, server_ca_chain: ['not-pem'] }).success).toBe(false);
+    expect(deliverNomadCerts.input.safeParse({ ...NOMAD_CERTS_OK, server_ca_chain: [] }).success).toBe(false);
+  });
+
   it('rejects deliverNomadCerts with an empty chain or a non-datetime expiry', () => {
     expect(deliverNomadCerts.input.safeParse({ ...NOMAD_CERTS_OK, ca_chain: [] }).success).toBe(false);
     expect(deliverNomadCerts.input.safeParse({ ...NOMAD_CERTS_OK, expires_at: 'soon' }).success).toBe(false);
+  });
+});
+
+describe('setup.deliverZctrlTls', () => {
+  const CERT_PEM = '-----BEGIN CERTIFICATE-----\nleaf\n-----END CERTIFICATE-----\n';
+  const OK = {
+    certificate: CERT_PEM,
+    private_key: '-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n',
+    ca_chain: [CERT_PEM, CERT_PEM],
+    expires_at: '2027-02-01T00:00:00.000Z',
+  };
+
+  it('accepts a well-formed input and the applied output', () => {
+    expect(deliverZctrlTls.input.safeParse(OK).success).toBe(true);
+    expect(deliverZctrlTls.output.safeParse({ applied: true }).success).toBe(true);
+    expect(deliverZctrlTls.output.safeParse({ applied: false }).success).toBe(false);
+  });
+
+  it('rejects a leaf or chain entry that is not PEM, an empty chain, an empty key and a non-datetime expiry', () => {
+    expect(deliverZctrlTls.input.safeParse({ ...OK, certificate: 'not-pem' }).success).toBe(false);
+    expect(deliverZctrlTls.input.safeParse({ ...OK, ca_chain: ['not-pem'] }).success).toBe(false);
+    expect(deliverZctrlTls.input.safeParse({ ...OK, ca_chain: [] }).success).toBe(false);
+    expect(deliverZctrlTls.input.safeParse({ ...OK, private_key: '' }).success).toBe(false);
+    expect(deliverZctrlTls.input.safeParse({ ...OK, expires_at: 'soon' }).success).toBe(false);
+  });
+
+  it('is additive: it joins the operations map and leaves the Nomad certificate input as it was', () => {
+    // The map holds every setup operation (other jobs join it too), so this checks membership, not the whole list.
+    expect(Object.keys(operations)).toEqual(expect.arrayContaining(['deliverNomadCerts', 'deliverZctrlTls']));
+    expect(Object.keys(deliverNomadCerts.input.shape).sort()).toEqual(
+      ['certificate', 'private_key', 'ca_chain', 'server_ca_chain', 'expires_at', 'failure_detail_level'].sort(),
+    );
   });
 });
 
@@ -173,6 +218,15 @@ describe('setup.deliverNetworkConfig two-stage input', () => {
     expect(
       deliverNetworkConfig.output.safeParse({ applied: true, steps: [{ step: 'stage_b', status: 'failed' }] }).success,
     ).toBe(false);
+  });
+
+  it('carries applied as a real boolean: false for stage-only and reverted receipts', () => {
+    const stageOnly = { applied: false, steps: [{ step: 'stage_netplan', status: 'changed' }] };
+    const reverted = { applied: false, steps: [{ step: 'stage_b', status: 'reverted', detail: 'hub unreachable' }] };
+    expect(deliverNetworkConfig.output.parse(stageOnly).applied).toBe(false);
+    expect(deliverNetworkConfig.output.parse(reverted).applied).toBe(false);
+    expect(deliverNetworkConfig.output.safeParse({ applied: 'false', steps: [] }).success).toBe(false);
+    expect(deliverNetworkConfig.output.safeParse({ steps: [] }).success).toBe(false);
   });
 });
 
@@ -265,6 +319,172 @@ describe('setup.inspectNetworkConfig schemas', () => {
   });
 });
 
+describe('setup.collectNetworkFacts schemas', () => {
+  const physical = {
+    name: 'eno1',
+    mac: '02:00:00:00:00:01',
+    mtu: 1500,
+    oper_state: 'up',
+    kind: 'physical',
+    master: null,
+    addresses: [{ cidr: '192.0.2.10/24', family: 'ipv4', origin: 'static' }],
+  };
+
+  it('takes an empty input', () => {
+    expect(collectNetworkFacts.input.safeParse({}).success).toBe(true);
+  });
+
+  it('accepts interfaces with bond, vlan, null mac and both address families', () => {
+    const result = collectNetworkFacts.output.safeParse({
+      interfaces: [
+        physical,
+        { ...physical, name: 'dummy0', mac: null, kind: 'other' },
+        { ...physical, name: 'bond0', kind: 'bond', bond: { mode: '802.3ad', members: ['eno1', 'eno2'] } },
+        {
+          ...physical,
+          name: 'bond0.121',
+          kind: 'vlan',
+          vlan: { id: 121, parent: 'bond0' },
+          addresses: [{ cidr: '2001:db8::10/64', family: 'ipv6', origin: 'autoconf' }],
+        },
+      ],
+      default_routes: [{ gateway: '192.0.2.1', interface: 'eno1', family: 'ipv4', metric: 100, protocol: 'dhcp' }],
+    });
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a mac that is not lowercase colon notation', () => {
+    const wrap = (mac: unknown) =>
+      collectNetworkFacts.output.safeParse({ interfaces: [{ ...physical, mac }], default_routes: [] });
+    expect(wrap('02:00:00:00:00:01').success).toBe(true);
+    for (const mac of [
+      '02:00:00:00:00:AB',
+      '0.0.0.0',
+      '02-00-00-00-00-01',
+      '02:00:00:00:00',
+      '',
+      'zz:00:00:00:00:01',
+    ]) {
+      expect(wrap(mac).success, mac).toBe(false);
+    }
+  });
+
+  describe('address and reference fields', () => {
+    const route = { gateway: '192.0.2.1', interface: 'eno1', family: 'ipv4', metric: 100, protocol: 'dhcp' };
+    const wrapAddress = (cidr: string, family: 'ipv4' | 'ipv6') =>
+      collectNetworkFacts.output.safeParse({
+        interfaces: [{ ...physical, addresses: [{ cidr, family, origin: 'static' }] }],
+        default_routes: [],
+      });
+    const wrapRoute = (r: unknown) => collectNetworkFacts.output.safeParse({ interfaces: [], default_routes: [r] });
+    const wrapIface = (iface: unknown) =>
+      collectNetworkFacts.output.safeParse({ interfaces: [iface], default_routes: [] });
+    const familyOf = (cidr: string): 'ipv4' | 'ipv6' => (cidr.includes(':') ? 'ipv6' : 'ipv4');
+
+    it.each([
+      '2001:db8::10/64',
+      '2001:db8:121:0:5e:5300:fe00:a0/64',
+      '::1/128',
+      '2001:db8::/32',
+      '::ffff:192.0.2.9/96',
+      '192.0.2.10/24',
+      '192.0.2.10/32',
+    ])('accepts the cidr %s with its own family', (cidr) => {
+      expect(wrapAddress(cidr, familyOf(cidr)).success).toBe(true);
+    });
+
+    it.each(['192.0.2.10', '192.0.2.10/33', '2001:db8::10/129', '2001:db8::10/', 'not-a-cidr', ''])(
+      'rejects the cidr %j',
+      (cidr) => {
+        expect(wrapAddress(cidr, 'ipv4').success).toBe(false);
+        expect(wrapAddress(cidr, 'ipv6').success).toBe(false);
+      },
+    );
+
+    it.each(['192.0.2.10', '192.0.2.10/33', '2001:db8::10/129', 'not-a-cidr', ''])(
+      'reports exactly one issue for the invalid cidr %j',
+      (cidr) => {
+        for (const family of ['ipv4', 'ipv6'] as const) {
+          const result = wrapAddress(cidr, family);
+          expect(result.error?.issues).toHaveLength(1);
+          expect(result.error?.issues[0]?.path.join('.')).toBe('interfaces.0.addresses.0.cidr');
+        }
+      },
+    );
+
+    it.each([
+      ['192.0.2.10/24', 'ipv6'],
+      ['2001:db8::10/64', 'ipv4'],
+      ['::ffff:192.0.2.9/96', 'ipv4'],
+    ] as const)('rejects the cidr %s labelled %s', (cidr, family) => {
+      const result = wrapAddress(cidr, family);
+      expect(result.success).toBe(false);
+      expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain('interfaces.0.addresses.0.cidr');
+    });
+
+    it.each(['192.0.2.1', 'fe80::1', '2001:db8::1', '::'])('accepts the gateway %s', (gateway) => {
+      expect(wrapRoute({ ...route, gateway }).success).toBe(true);
+    });
+
+    it.each(['', 'gw', '192.0.2', '192.0.2.1/24'])('rejects the gateway %j', (gateway) => {
+      expect(wrapRoute({ ...route, gateway }).success).toBe(false);
+    });
+
+    it.each(['eth#1', 'a/b', 'a b', 'a-name-over-fifteen-bytes', ''])(
+      'rejects the interface name %j everywhere',
+      (name) => {
+        expect(wrapRoute({ ...route, interface: name }).success).toBe(false);
+        expect(wrapIface({ ...physical, master: name }).success).toBe(false);
+        expect(wrapIface({ ...physical, kind: 'bond', bond: { mode: '802.3ad', members: [name] } }).success).toBe(
+          false,
+        );
+        expect(wrapIface({ ...physical, kind: 'vlan', vlan: { id: 5, parent: name } }).success).toBe(false);
+      },
+    );
+
+    it('accepts a valid master, member and parent name', () => {
+      expect(wrapIface({ ...physical, master: 'bond0' }).success).toBe(true);
+      expect(wrapIface({ ...physical, kind: 'bond', bond: { mode: 'active-backup', members: ['eno1'] } }).success).toBe(
+        true,
+      );
+      expect(wrapIface({ ...physical, kind: 'vlan', vlan: { id: 5, parent: 'bond0' } }).success).toBe(true);
+    });
+  });
+
+  it('rejects an unknown kind, family or vlan id', () => {
+    const wrap = (iface: unknown) => collectNetworkFacts.output.safeParse({ interfaces: [iface], default_routes: [] });
+    expect(wrap({ ...physical, kind: 'wireguard' }).success).toBe(false);
+    expect(
+      wrap({ ...physical, addresses: [{ cidr: '192.0.2.10/24', family: 'inet', origin: 'static' }] }).success,
+    ).toBe(false);
+    expect(wrap({ ...physical, kind: 'vlan', vlan: { id: 0, parent: 'eno1' } }).success).toBe(false);
+  });
+
+  it('accepts every address origin and rejects an unknown one', () => {
+    const wrapAddress = (address: unknown) =>
+      collectNetworkFacts.output.safeParse({ interfaces: [{ ...physical, addresses: [address] }], default_routes: [] });
+    for (const origin of ['static', 'dhcp4', 'autoconf', 'unknown_dynamic', 'floating']) {
+      expect(wrapAddress({ cidr: '192.0.2.10/24', family: 'ipv4', origin }).success).toBe(true);
+    }
+    expect(wrapAddress({ cidr: '192.0.2.10/24', family: 'ipv4', origin: 'dhcp' }).success).toBe(false);
+  });
+
+  it('requires origin', () => {
+    const wrapAddress = (address: unknown) =>
+      collectNetworkFacts.output.safeParse({ interfaces: [{ ...physical, addresses: [address] }], default_routes: [] });
+    expect(wrapAddress({ cidr: '192.0.2.10/24', family: 'ipv4' }).success).toBe(false);
+    expect(wrapAddress({ cidr: '192.0.2.10/24', family: 'ipv4', dynamic: false }).success).toBe(false);
+  });
+
+  it('requires a non-empty route protocol string', () => {
+    const route = { gateway: '192.0.2.1', interface: 'eno1', family: 'ipv4', metric: 100 };
+    const wrap = (r: unknown) => collectNetworkFacts.output.safeParse({ interfaces: [], default_routes: [r] });
+    expect(wrap({ ...route, protocol: 'boot' }).success).toBe(true);
+    expect(wrap({ ...route, protocol: '' }).success).toBe(false);
+    expect(wrap(route).success).toBe(false);
+  });
+});
+
 // The hostname gate is the load-bearing constraint: the OS hostname feeds the Nomad
 // client name and metric/host identity, so hostile metadata must fail at parse time.
 describe('setup.bootstrapHost input constraints', () => {
@@ -305,6 +525,28 @@ describe('setup.bootstrapHost input constraints', () => {
       'bridge-a1b2c-3d4g5', // non-hex character
     ]) {
       expect(bootstrapHost.input.safeParse({ ...BOOTSTRAP_OK, hostname }).success, hostname).toBe(false);
+    }
+  });
+
+  it('accepts one SSH public key line as ssh_user_ca_public_key and rejects anything else', () => {
+    const key = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDlWb/VAu+Fv== ssh-user-ca-dev';
+    expect(bootstrapHost.input.safeParse({ ...BOOTSTRAP_OK, ssh_user_ca_public_key: key }).success).toBe(true);
+    for (const good of [
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAbc',
+      'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTY= ca',
+      'ecdsa-sha2-nistp384 AAAAE2VjZHNhLXNoYTItbmlzdHAzODQ= ca',
+      'ecdsa-sha2-nistp521 AAAAE2VjZHNhLXNoYTItbmlzdHA1MjE= ca',
+    ]) {
+      expect(bootstrapHost.input.safeParse({ ...BOOTSTRAP_OK, ssh_user_ca_public_key: good }).success, good).toBe(true);
+    }
+    for (const bad of [
+      '',
+      'not a key',
+      `${key}\nssh-rsa AAAAB3Nza second`,
+      '-----BEGIN OPENSSH PRIVATE KEY-----',
+      'cert-authority ssh-rsa AAAAB3Nza',
+    ]) {
+      expect(bootstrapHost.input.safeParse({ ...BOOTSTRAP_OK, ssh_user_ca_public_key: bad }).success, bad).toBe(false);
     }
   });
 
@@ -353,13 +595,35 @@ const SETUP_INPUT_SAMPLES: Record<string, { schema: z.ZodTypeAny; sample: Record
     schema: deliverNetbirdSetupKey.input,
     sample: { setup_key: 'k', management_url: 'https://nb.example.com' },
   },
+  applyFirewall: {
+    schema: applyFirewall.input,
+    sample: {
+      protected_interface: 'eth0',
+      incoming: [{ action: 'accept' }],
+      incoming_default: 'drop',
+      routed: [],
+      routed_default: 'drop',
+      nat_masquerade: [],
+      forwarding: { ipv4: false },
+    },
+  },
   collectNetworkPath: { schema: collectNetworkPath.input, sample: { hub_address: '10.0.0.1' } },
+  collectNetworkFacts: { schema: collectNetworkFacts.input, sample: {} },
   inspectNetworkConfig: { schema: inspectNetworkConfig.input, sample: {} },
   deliverNetworkConfig: {
     schema: deliverNetworkConfig.input,
     sample: { netplan_yaml: 'network: {}', hosts_entries: [] },
   },
   rotateSecret: { schema: rotateSecret.input, sample: { secret: 'user_password', new_value: 'v' } },
+  deliverZctrlTls: {
+    schema: deliverZctrlTls.input,
+    sample: {
+      certificate: '-----BEGIN CERTIFICATE-----\nleaf\n-----END CERTIFICATE-----\n',
+      private_key: '-----BEGIN PRIVATE KEY-----\nkey\n-----END PRIVATE KEY-----\n',
+      ca_chain: ['-----BEGIN CERTIFICATE-----\nca\n-----END CERTIFICATE-----\n'],
+      expires_at: '2027-02-01T00:00:00.000Z',
+    },
+  },
   bootstrapHost: {
     schema: bootstrapHost.input,
     sample: {
@@ -402,5 +666,19 @@ describe('setup inputs: failure_detail_level', () => {
     const old = deliverZoneFacts.input.omit({ failure_detail_level: true });
     const parsed = old.parse({ ...SETUP_INPUT_SAMPLES['deliverZoneFacts']!.sample, failure_detail_level: 'journal' });
     expect(parsed).not.toHaveProperty('failure_detail_level');
+  });
+});
+
+// The hub matches this string on a failure envelope, so changing it breaks older agents and hubs.
+describe('network trial in-flight failure code', () => {
+  it('is a stable literal exported from the package root', () => {
+    expect(EXPORTED_IN_FLIGHT_CODE).toBe('NETWORK_TRIAL_IN_FLIGHT');
+  });
+
+  it('declares the refusal details as a deadline string, exported from the package root', () => {
+    expect(ExportedInFlightDetails.parse({ deadline: '2026-01-01T00:00:00.000Z' })).toEqual({
+      deadline: '2026-01-01T00:00:00.000Z',
+    });
+    expect(ExportedInFlightDetails.safeParse({}).success).toBe(false);
   });
 });

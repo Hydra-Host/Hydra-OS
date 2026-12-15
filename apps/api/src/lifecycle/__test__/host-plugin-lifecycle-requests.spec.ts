@@ -1,9 +1,7 @@
-import { ConflictException } from '@nestjs/common';
 import { RequestSource } from '@repo/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { HostPluginLifecycleRequests } from '../host-plugin-lifecycle-requests';
 import type { LifecycleService } from '../lifecycle.service';
-import type { MaintenanceGateService } from '../maintenance-gate.service';
 
 const JOB = {
   data: { id: 'job-1', jobType: 'Provision', phase: 'DISPATCHED' },
@@ -29,17 +27,11 @@ describe('HostPluginLifecycleRequests', () => {
     requestPowerControl: vi.fn().mockResolvedValue(JOB),
   };
 
-  const maintenanceGate = { assertDeviceNotUnderMaintenance: vi.fn().mockResolvedValue(undefined) };
-
   let adapter: HostPluginLifecycleRequests;
 
   beforeEach(() => {
     vi.clearAllMocks();
-    maintenanceGate.assertDeviceNotUnderMaintenance.mockResolvedValue(undefined);
-    adapter = new HostPluginLifecycleRequests(
-      lifecycle as unknown as LifecycleService,
-      maintenanceGate as unknown as MaintenanceGateService,
-    );
+    adapter = new HostPluginLifecycleRequests(lifecycle as unknown as LifecycleService);
   });
 
   it('routes requestProvision through requestProvisionAsOperator (not requestProvision)', async () => {
@@ -83,6 +75,7 @@ describe('HostPluginLifecycleRequests', () => {
     expect(lifecycle.requestProvisionAsOperator).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: 'device-1', userId: 'user-1' }),
       { retriedFromJobId: 'job-old', retriedBy: 'operator-1', triggeredByEmail: 'op@hydrahost.test' },
+      { bypassMaintenanceGate: true },
     );
     const [engineRequest] = lifecycle.requestProvisionAsOperator.mock.calls[0];
     expect(engineRequest).not.toHaveProperty('retriedFromJobId');
@@ -116,6 +109,7 @@ describe('HostPluginLifecycleRequests', () => {
         retryReason: 'BMC hung',
         triggeredByEmail: 'op@hydrahost.test',
       },
+      { bypassMaintenanceGate: true },
     );
     const [engineRequest] = lifecycle.requestProvisionAsOperator.mock.calls[0];
     expect(engineRequest).not.toHaveProperty('retryReason');
@@ -141,6 +135,7 @@ describe('HostPluginLifecycleRequests', () => {
     expect(lifecycle.requestProvisionAsOperator).toHaveBeenCalledWith(
       expect.objectContaining({ deviceId: 'device-1', userId: 'user-1' }),
       { triggeredByEmail: 'op@hydrahost.test' },
+      { bypassMaintenanceGate: true },
     );
   });
 
@@ -225,32 +220,48 @@ describe('HostPluginLifecycleRequests', () => {
     expect(ref.jobId).toBe('job-1');
   });
 
-  describe('maintenance gate', () => {
-    beforeEach(() => {
-      maintenanceGate.assertDeviceNotUnderMaintenance.mockRejectedValue(
-        new ConflictException('This server is under maintenance'),
-      );
+  describe('operator surface under maintenance', () => {
+    const reprovisionInput = {
+      deviceId: 'device-1',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      deploymentName: 'box',
+      operatingSystemSlug: 'ubuntu-22.04',
+      sshKeyIds: ['11111111-1111-4111-8111-111111111111'],
+      diskLayouts: [DISK_LAYOUT],
+      cloudInit: null,
+      ipxeUrl: null,
+      customizations: null,
+      source: RequestSource.UI,
+    };
+    const powerInput = { deviceId: 'device-1', userId: 'user-1', organizationId: 'org-1', source: RequestSource.UI };
+
+    it.each([
+      [
+        'requestProvision',
+        () => adapter.requestProvision(reprovisionInput),
+        () => lifecycle.requestProvisionAsOperator,
+      ],
+      ['requestReprovision', () => adapter.requestReprovision(reprovisionInput), () => lifecycle.requestReprovision],
+      ['requestReboot', () => adapter.requestReboot(powerInput), () => lifecycle.requestReboot],
+      [
+        'requestPowerControl',
+        () => adapter.requestPowerControl({ ...powerInput, operation: 'off' }),
+        () => lifecycle.requestPowerControl,
+      ],
+    ])('%s asks the engine to skip the maintenance window refusal', async (_name, call, engine) => {
+      await call();
+
+      expect(engine()).toHaveBeenCalledOnce();
+      expect(engine().mock.calls[0].at(-1)).toEqual({ bypassMaintenanceGate: true });
     });
 
-    it('rejects an operator end-rental deprovision without reaching the engine', async () => {
-      await expect(
-        adapter.requestDeprovision({
-          deviceId: 'device-1',
-          userId: 'user-1',
-          organizationId: 'org-1',
-          source: RequestSource.UI,
-        }),
-      ).rejects.toBeInstanceOf(ConflictException);
-      expect(maintenanceGate.assertDeviceNotUnderMaintenance).toHaveBeenCalledWith('device-1');
-      expect(lifecycle.requestDeprovision).not.toHaveBeenCalled();
-    });
+    it('both deprovision paths reach the engine without a window check', async () => {
+      await adapter.requestDeprovision({ ...powerInput });
+      await adapter.requestLifecycleDeprovision({ deviceId: 'device-1', userId: 'user-1', source: RequestSource.UI });
 
-    it('rejects a lifecycle-only deprovision without reaching the engine', async () => {
-      await expect(
-        adapter.requestLifecycleDeprovision({ deviceId: 'device-1', userId: 'user-1', source: RequestSource.UI }),
-      ).rejects.toBeInstanceOf(ConflictException);
-      expect(maintenanceGate.assertDeviceNotUnderMaintenance).toHaveBeenCalledWith('device-1');
-      expect(lifecycle.requestDeprovisionWithoutDeployment).not.toHaveBeenCalled();
+      expect(lifecycle.requestDeprovision).toHaveBeenCalledOnce();
+      expect(lifecycle.requestDeprovisionWithoutDeployment).toHaveBeenCalledOnce();
     });
   });
 });

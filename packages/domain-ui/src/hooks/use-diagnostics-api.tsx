@@ -49,6 +49,7 @@ export interface DiagnosticsApi {
     health(deviceId: string): string;
     prefix(prefixId: string): string | null;
     zone(zoneId: string): string | null;
+    server(deviceId: string): string;
     zoneCommission(zoneId: string): string | null;
   };
 }
@@ -63,30 +64,6 @@ export function useDiagnosticsApi(): DiagnosticsApi {
   const api = useContext(DiagnosticsApiContext);
   if (api === null) throw new Error('useDiagnosticsApi must be used within a DiagnosticsApiProvider');
   return api;
-}
-
-function hasStatus<R extends { status: number }, S extends number>(
-  response: R,
-  status: S,
-): response is Extract<R, { status: S }> {
-  return response.status === status;
-}
-
-export function isOk<R extends { status: number }>(response: R): response is Extract<R, { status: 200 }> {
-  return hasStatus(response, 200);
-}
-
-// any other status is thrown whole, the same shape the tsr query hooks surface as their error
-export function bodyFor<R extends { status: number; body: unknown }, S extends number>(
-  response: R,
-  status: S,
-): Extract<R, { status: S }>['body'] {
-  if (!hasStatus(response, status)) throw response;
-  return response.body;
-}
-
-export function okBody<R extends { status: number; body: unknown }>(response: R): Extract<R, { status: 200 }>['body'] {
-  return bodyFor(response, 200);
 }
 
 const LIFECYCLE_JOBS = 'lifecycle-jobs';

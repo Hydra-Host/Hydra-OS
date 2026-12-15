@@ -11,7 +11,10 @@ import { SERVICE_USER_ORG_DISABLED_REASON, SERVICE_USER_PLATFORM_DISABLED_REASON
 import { PRISMA_CLIENT, RBAC_CONFIG, RbacResolverService, RbacService } from '@repo/auth/rbac';
 import { AuthType } from 'src/auth/identity-context';
 import { OperatorAudienceService } from 'src/common/authz/operator-audience';
-import { OPERATOR_AUTOMATION_USER_EMAIL } from 'src/common/bootstrap/seed-operator-automation-key';
+import {
+  EGRESS_READER_USER_EMAIL,
+  OPERATOR_AUTOMATION_USER_EMAIL,
+} from 'src/common/bootstrap/seed-operator-automation-key';
 import { ContextService } from 'src/common/context/context.service';
 import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogWrite } from 'src/event-log/event-log.types';
@@ -435,6 +438,7 @@ class FakeContext {
   organizationId = ORG_A;
   permissions: ReadonlySet<string> = new Set();
   requestId = 'req-1';
+  isOperatorAudience = false;
   intents: Intent[] = [];
 
   get requireIdentity(): { authType: AuthType } {
@@ -508,7 +512,7 @@ async function harness(actor: { slug: string; authType?: AuthType }) {
       RbacService,
       RbacResolverService,
       { provide: ContextService, useValue: context },
-      { provide: OperatorAudienceService, useValue: { isOperatorAudience: () => false } },
+      { provide: OperatorAudienceService, useValue: { resolvesOperatorScope: () => false } },
       { provide: PrismaClient, useValue: prisma },
       { provide: PRISMA_CLIENT, useValue: prisma },
       { provide: RBAC_CONFIG, useValue: { permissions: MAIN_APP_PERMISSIONS, systemRoles: MAIN_APP_SYSTEM_ROLES } },
@@ -735,6 +739,19 @@ describe('OrganizationServiceUsersService.disableServiceUser', () => {
     expect(store.users.get(id)?.banned ?? false).toBe(false);
   });
 
+  it.each([OPERATOR_AUTOMATION_USER_EMAIL, EGRESS_READER_USER_EMAIL])(
+    'answers 409 for the platform-managed service user %s and does not ban it',
+    async (email) => {
+      const { service, store, writes } = await harness({ slug: 'owner' });
+      Object.assign(requireUser(store, 'su-a'), { email });
+
+      await expect(service.disableServiceUser('su-a')).rejects.toBeInstanceOf(ConflictException);
+
+      expect(requireUser(store, 'su-a').banned).toBe(false);
+      expect(writes).toEqual([]);
+    },
+  );
+
   it('refuses API-key auth with 403', async () => {
     const { service, store } = await harness({ slug: 'admin', authType: AuthType.ApiKey });
 
@@ -931,17 +948,20 @@ describe('OrganizationServiceUsersService.removeServiceUser', () => {
     expect(requireUser(store, 'su-a-disabled')).toMatchObject({ banned: true, banReason: 'Service user removed' });
   });
 
-  it('answers 409 for the platform-managed automation service user and changes nothing', async () => {
-    const { service, store, writes } = await harness({ slug: 'owner' });
-    Object.assign(requireUser(store, 'su-a'), { email: OPERATOR_AUTOMATION_USER_EMAIL });
+  it.each([OPERATOR_AUTOMATION_USER_EMAIL, EGRESS_READER_USER_EMAIL])(
+    'answers 409 for the platform-managed service user %s and changes nothing',
+    async (email) => {
+      const { service, store, writes } = await harness({ slug: 'owner' });
+      Object.assign(requireUser(store, 'su-a'), { email });
 
-    await expect(service.removeServiceUser('su-a')).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.removeServiceUser('su-a')).rejects.toBeInstanceOf(ConflictException);
 
-    expect(store.members.find((member) => member.userId === 'su-a')?.deletedAt).toBeNull();
-    expect(requireUser(store, 'su-a').banned).toBe(false);
-    expect(store.apiKeys.has('key-su-a')).toBe(true);
-    expect(writes).toEqual([]);
-  });
+      expect(store.members.find((member) => member.userId === 'su-a')?.deletedAt).toBeNull();
+      expect(requireUser(store, 'su-a').banned).toBe(false);
+      expect(store.apiKeys.has('key-su-a')).toBe(true);
+      expect(writes).toEqual([]);
+    },
+  );
 
   it.each([
     ['another organization’s service user', 'su-b'],
@@ -993,7 +1013,12 @@ describe('OrganizationServiceUsersService.mintServiceUserApiKey', () => {
         durability: 'POST_COMMIT',
         actionKey: SERVICE_USER_EVENTS.keyMinted.actionKey,
         targetId: 'key-minted',
-        metadata: { serviceUserId: 'su-a', scope: 'explicit', grantedKeys: ['device:read'] },
+        metadata: {
+          serviceUserId: 'su-a',
+          scope: 'explicit',
+          grantedKeys: ['device:read'],
+          operatorScopeGranted: false,
+        },
       }),
     ]);
     expect(JSON.stringify(writes)).not.toContain(PLAINTEXT);

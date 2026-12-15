@@ -289,7 +289,10 @@ describe('GrpcServerService.onModuleInit', () => {
     await service.onModuleInit();
 
     expect(factory.startServer).not.toHaveBeenCalled();
-    expect(logInfoSpy).toHaveBeenCalledWith(expect.stringMatching(/disabled via GRPC_ENABLED=false/), expect.anything());
+    expect(logInfoSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/disabled via GRPC_ENABLED=false/),
+      expect.anything(),
+    );
     expect(getGrpcServerStatus()).toEqual({ bound: false, internalHost: '127.0.0.1', internalPort: 9082 });
   });
 });

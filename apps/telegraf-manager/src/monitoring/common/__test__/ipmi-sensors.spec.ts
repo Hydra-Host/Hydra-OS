@@ -139,19 +139,17 @@ describe('ipmiSensorPoints repeated sensor names', () => {
 });
 
 describe('chassisExtraPoints', () => {
-  it('reports power state as info and an empty last power event as no event', () => {
+  it('reports power state as info and ships no last power event', () => {
     const points = chassisExtraPoints(B300_CHASSIS_STATUS);
     expect(points.bmc_chassis_power_status).toEqual([{ component: 'bmc', metric_type: 'power', value: 'on', info: 1 }]);
-    expect(points.last_power_event).toEqual([{ component: 'system', value: 0 }]);
+    expect(points.last_power_event).toBeUndefined();
     expect(points.bmc_collector_status).toEqual([
       { component: 'bmc', metric_type: 'collector', collector: 'Chassis Status', value: 1 },
     ]);
   });
 
-  it('flags any recorded last power event', () => {
-    expect(chassisExtraPoints('Last Power Event     : command').last_power_event).toEqual([
-      { component: 'system', value: 1 },
-    ]);
+  it('ships no series for a recorded last power event', () => {
+    expect(chassisExtraPoints('Last Power Event     : command').last_power_event).toBeUndefined();
   });
 });
 
@@ -171,6 +169,24 @@ describe('fruPoints', () => {
       'FRU Device Description : Builtin FRU Device (ID 0)\n Product Name          : ThinkSystem SR680a V3           ',
     );
     expect(points.bmc_fru?.[0]?.value).toBe('ThinkSystem SR680a V3');
+  });
+});
+
+describe('ipmiSensorPoints simulator sensor list', () => {
+  it('fills system temperature and cpu utilization from the sim SDR names', () => {
+    const points = ipmiSensorPoints(
+      [
+        'System Temp,32.000,degrees C,ok,na,na,na,na,na,na',
+        'CPU Utilization,17.000,percent,ok,na,na,na,na,na,na',
+      ].join('\n'),
+    );
+
+    expect(points.bmc_system_temperature_celsius).toEqual([
+      { component: 'bmc', metric_type: 'temperature', zone: 'system', sensor: 'System Temp', value: 32 },
+    ]);
+    expect(points.bmc_utilization_percent).toEqual([
+      { component: 'bmc', metric_type: 'utilization', sensor: 'CPU Utilization', value: 17 },
+    ]);
   });
 });
 

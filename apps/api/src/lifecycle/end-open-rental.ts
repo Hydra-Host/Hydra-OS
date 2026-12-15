@@ -1,28 +1,46 @@
-import { DeviceTokenRevocationReason } from '@repo/database';
+import { DeviceTokenRevocationReason, type Prisma } from '@repo/database';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
+import type { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { ReservationRecord } from 'src/reservations/reservation.record';
+import { clearDeploymentNotificationLinks } from './clear-deployment-links';
 
-/**
- * Ends an open rental atomically: the deployment, its reservation, and the device's live
- * DEPLOYMENT_OS tokens all close in one transaction. Revoking the tokens is the security-critical
- * half — a deployment that ends while its tokens stay valid leaves the previous tenant holding
- * credentials for the device — so every caller that ends an open rental must go through here.
- * The reservation id is read from the deployment so the two can never name different rentals.
- */
+/** Ends the rental here so its DEPLOYMENT_OS tokens are revoked with it. Link clearing is best-effort. */
 export async function endOpenRentalWithRevocation(
   deviceTokensService: DeviceTokensService,
   deployment: DeploymentRecord,
-  args: { deviceId: string; note: string },
+  args: {
+    deviceId: string;
+    note: string;
+    notifications: Pick<NotificationPublisherService, 'clearHref'>;
+    warn: (message: string) => void;
+    endReservation?: boolean;
+  },
 ): Promise<void> {
-  await deviceTokensService.runWithDeploymentTokenRevocation(
-    { deviceId: args.deviceId, reason: DeviceTokenRevocationReason.DEPLOYMENT_ENDED, note: args.note },
-    async (tx) => {
-      deployment.endDeployment();
-      await deployment.save({ tx });
-      if (deployment.data.reservationId) {
-        await ReservationRecord.endActiveByIdUnscoped(deployment.data.reservationId, tx);
-      }
-    },
+  const endReservation = args.endReservation !== false;
+  const endRow = async (tx?: Prisma.TransactionClient): Promise<void> => {
+    deployment.endDeployment();
+    await deployment.save(tx ? { tx } : undefined);
+    if (endReservation && deployment.data.reservationId) {
+      await ReservationRecord.endActiveByIdUnscoped(deployment.data.reservationId, tx);
+    }
+  };
+
+  if (args.deviceId) {
+    await deviceTokensService.runWithDeploymentTokenRevocation(
+      { deviceId: args.deviceId, reason: DeviceTokenRevocationReason.DEPLOYMENT_ENDED, note: args.note },
+      (tx) => endRow(tx),
+    );
+  } else {
+    // A job with no device cannot name the tokens to revoke; still end the row.
+    args.warn(`Ending deployment ${deployment.data.id} without revoking tokens: no device id`);
+    await endRow();
+  }
+  const id = deployment.data.id;
+  if (!id) return;
+  await clearDeploymentNotificationLinks(
+    args.notifications,
+    { id, customerId: deployment.data.customerId ?? null },
+    args.warn,
   );
 }

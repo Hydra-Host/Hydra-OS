@@ -131,12 +131,26 @@ describe('LayersService.fetchManifest allowlist', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects a release index pointing at a non-allowlisted host without fetching it', async () => {
-    const evil = 'https://evil.example.com/manifest.json';
-    const fetchMock = vi.fn(async () => okJson({ url: evil }));
+  it('fetches the manifest from the index host when the index points at a non-allowlisted host', async () => {
+    const moved = 'https://assets.example.com/os-layers/releases/1.2.7?v=1';
+    const fetchMock = vi.fn(async (u: string) =>
+      u === moved ? okJson(MANIFEST) : okJson({ url: 'http://assets.prod.other.example/os-layers/releases/1.2.7?v=1' }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(
+      makeLayers('assets.example.com').fetchManifest('https://assets.example.com/os-layers/releases/latest'),
+    ).resolves.toEqual({ resolvedUrl: moved, doc: MANIFEST });
+    expect(fetchMock.mock.calls.map(([u]) => u)).toEqual([
+      'https://assets.example.com/os-layers/releases/latest',
+      moved,
+    ]);
+  });
+
+  it('rejects a release index pointer on an allowlisted host that is not https', async () => {
+    const fetchMock = vi.fn(async () => okJson({ url: 'http://assets.example.com/manifest.json' }));
     vi.stubGlobal('fetch', fetchMock);
     await expect(makeLayers('assets.example.com').fetchManifest('https://assets.example.com/index')).rejects.toThrow(
-      /evil\.example\.com/,
+      /must be https/,
     );
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

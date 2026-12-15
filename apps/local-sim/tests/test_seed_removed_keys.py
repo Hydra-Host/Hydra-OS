@@ -29,10 +29,12 @@ def state_root(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _remove(root: Path, *keys: str) -> None:
+def _remove(root: Path, *keys: str, api_version: str | None = None) -> None:
     path = root / ACTIVE_OVERLAY
     path.parent.mkdir(parents=True)
     doc = json.loads(_FIXTURE_OVERLAY.read_text())
+    if api_version is not None:
+        doc["apiVersion"] = api_version
     doc["layers"][0]["overlay"]["remove"] = []
     doc["layers"][1]["overlay"]["remove"] = list(keys)
     path.write_text(json.dumps(doc))
@@ -53,6 +55,18 @@ def test_a_removed_vlan_is_inserted_once_and_its_siblings_still_update(state_roo
     sql = _load("48-vlans-ip-ranges.py").generate()
     assert _statement(sql, "-- VLAN sim-zone-sim-data").endswith("ON CONFLICT DO NOTHING;")
     assert "DO UPDATE SET" in _statement(sql, "-- VLAN sim-zone-sim-management")
+
+
+def test_an_overlay_with_the_legacy_tag_still_applies(state_root):
+    _remove(state_root, "vlan/data@zone-0", api_version="brokkr.scenario/v1")
+    sql = _load("48-vlans-ip-ranges.py").generate()
+    assert _statement(sql, "-- VLAN sim-zone-sim-data").endswith("ON CONFLICT DO NOTHING;")
+
+
+def test_an_overlay_with_an_unknown_tag_is_refused(state_root):
+    _remove(state_root, "vlan/data@zone-0", api_version="hydraos.scenario/v2")
+    with pytest.raises(ValueError, match=r"not a hydraos\.scenario/v1 ActiveOverlay file"):
+        _load("48-vlans-ip-ranges.py").generate()
 
 
 def test_a_removed_ip_range_is_inserted_once(state_root):

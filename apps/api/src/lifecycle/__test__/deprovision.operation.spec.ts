@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { DeviceTokenRevocationReason } from '@repo/database';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { ReservationRecord } from 'src/reservations/reservation.record';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { ZctrlDeprovisionService } from 'src/zctrl/lifecycle/deprovision.service';
@@ -24,6 +25,8 @@ describe('DeprovisionOperation', () => {
       .mockImplementation(async (_args: unknown, action: (tx: unknown) => Promise<unknown>) => action({ tx: true })),
   };
   const deviceContext = { resolve: vi.fn() };
+  const notifications = { clearHref: vi.fn().mockResolvedValue(undefined) };
+  const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   const ipmiError = new BadRequestException('Device device-1 has no IPv4 IPMI address on its management interface');
 
   let operation: DeprovisionOperation;
@@ -39,6 +42,8 @@ describe('DeprovisionOperation', () => {
         { provide: ZctrlDeprovisionService, useValue: zctrlDeprovision },
         { provide: DeviceTokensService, useValue: deviceTokens },
         { provide: DeviceContextService, useValue: deviceContext },
+        { provide: NotificationPublisherService, useValue: notifications },
+        { provide: 'LoggerServiceDeprovisionOperation', useValue: logger },
       ],
     }).compile();
     operation = moduleRef.get(DeprovisionOperation);
@@ -82,7 +87,7 @@ describe('DeprovisionOperation', () => {
   describe('dispatch', () => {
     it('prepares and enqueues the zone-controller wipe, THEN ends the deployment', async () => {
       const record = {
-        data: { isLocked: false },
+        data: { isLocked: false, id: 'dep-1', customerId: 'org-1' },
         endDeployment: vi.fn().mockReturnThis(),
         save: vi.fn().mockResolvedValue(undefined),
       };
@@ -110,10 +115,37 @@ describe('DeprovisionOperation', () => {
         expect.any(Function),
       );
       expect(deviceTokens.revokeHydraOsLiveTokensForDevice).not.toHaveBeenCalled();
+      expect(notifications.clearHref).toHaveBeenCalledWith('org-1', '/deployments/dep-1');
 
       const enqueueOrder = zctrlDeprovision.deprovisionDevice.mock.invocationCallOrder[0];
       const endOrder = record.endDeployment.mock.invocationCallOrder[0];
+      const clearOrder = notifications.clearHref.mock.invocationCallOrder[0];
       expect(enqueueOrder).toBeLessThan(endOrder);
+      expect(endOrder).toBeLessThan(clearOrder);
+    });
+
+    it('warns and finishes dispatch when clearing notification links fails after the rental ends', async () => {
+      const record = {
+        data: { isLocked: false, id: 'dep-1', customerId: 'org-1' },
+        endDeployment: vi.fn().mockReturnThis(),
+        save: vi.fn().mockResolvedValue(undefined),
+      };
+      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(record);
+      notifications.clearHref.mockRejectedValueOnce(new Error('db down'));
+
+      await expect(
+        operation.dispatch({
+          deviceId: 'device-1',
+          organizationId: 'org-1',
+          deploymentId: 'dep-1',
+          jobId: 'job-1',
+        }),
+      ).resolves.toBeUndefined();
+
+      expect(record.endDeployment).toHaveBeenCalled();
+      expect(record.save).toHaveBeenCalled();
+      expect(notifications.clearHref).toHaveBeenCalledWith('org-1', '/deployments/dep-1');
+      expect(logger.warn).toHaveBeenCalledWith('Failed to clear deployment notification links for dep-1: db down');
     });
 
     it('ends the linked provision reservation after ending the deployment', async () => {
@@ -140,7 +172,7 @@ describe('DeprovisionOperation', () => {
 
     it('fails the dispatch (retryable) when the reservation end fails inside the transaction', async () => {
       const record = {
-        data: { isLocked: false, reservationId: 'res-1' },
+        data: { isLocked: false, reservationId: 'res-1', id: 'dep-1', customerId: 'org-1' },
         endDeployment: vi.fn().mockReturnThis(),
         save: vi.fn().mockResolvedValue(undefined),
       };
@@ -157,6 +189,7 @@ describe('DeprovisionOperation', () => {
           jobId: 'job-1',
         }),
       ).rejects.toThrow('db down');
+      expect(notifications.clearHref).not.toHaveBeenCalled();
     });
 
     it('skips reservation end when the deployment has no linked reservation', async () => {
@@ -202,6 +235,7 @@ describe('DeprovisionOperation', () => {
 
       expect(record.endDeployment).not.toHaveBeenCalled();
       expect(record.save).not.toHaveBeenCalled();
+      expect(notifications.clearHref).not.toHaveBeenCalled();
     });
 
     it('aborts the wipe when the deployment can no longer be loaded', async () => {
@@ -248,6 +282,7 @@ describe('DeprovisionOperation', () => {
       expect(zctrlDeprovision.deprovisionDevice).not.toHaveBeenCalled();
       expect(record.endDeployment).not.toHaveBeenCalled();
       expect(deviceTokens.runWithDeploymentTokenRevocation).not.toHaveBeenCalled();
+      expect(notifications.clearHref).not.toHaveBeenCalled();
     });
   });
 

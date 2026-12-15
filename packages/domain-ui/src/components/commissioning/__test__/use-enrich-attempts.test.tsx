@@ -85,6 +85,7 @@ function setup(listed: LifecycleJobSummary[], eventsByJob: Record<string, Lifecy
       health: (deviceId) => `/servers/${deviceId}/health`,
       prefix: () => null,
       zone: () => null,
+      server: () => '',
       zoneCommission: () => null,
     },
   };

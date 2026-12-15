@@ -78,8 +78,14 @@ export function encodeClasslessRoutes(tokens: string[]): Buffer {
     throw new DhcpParseError(`option 121 requires dest/prefix,gateway token pairs, got ${tokens.length} tokens`);
   }
   const chunks: Buffer[] = [];
-  for (let i = 0; i < tokens.length; i += 2) {
-    chunks.push(encodeRoute(tokens[i], tokens[i + 1]));
+  let destSpec: string | undefined;
+  for (const token of tokens) {
+    if (destSpec === undefined) {
+      destSpec = token;
+      continue;
+    }
+    chunks.push(encodeRoute(destSpec, token));
+    destSpec = undefined;
   }
   return Buffer.concat(chunks);
 }

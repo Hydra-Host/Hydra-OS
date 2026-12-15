@@ -25,6 +25,7 @@ import {
   OPT_LEASE_TIME,
   OPT_PARAM_REQ_LIST,
   OPT_REBINDING_TIME,
+  OPT_RELAY_AGENT_INFO,
   OPT_RENEWAL_TIME,
   OPT_REQUESTED_IP,
   OPT_ROUTER,
@@ -51,6 +52,7 @@ const ZERO_IP = '0.0.0.0';
 const PXE_VENDOR_PREFIX = 'PXEClient';
 
 const SUBOPT_PXE_DISCOVERY = 6;
+const SUBOPT_RELAY_LINK_SELECTION = 5;
 const PXE_DISCOVERY_CONTROL_NO_MENU = 8;
 const PXE_TLV_END = 0xff;
 
@@ -312,7 +314,7 @@ export class DhcpEngine {
   }
 
   handle(request: DhcpMessage, serverId: string, onPxePort = false, ingress?: IngressInfo | null): DhcpReply | null {
-    const messageTypeName = MESSAGE_TYPE_NAMES.get(request.messageType);
+    const messageTypeName = request.messageType !== null ? MESSAGE_TYPE_NAMES.get(request.messageType) : undefined;
     if (messageTypeName !== undefined) dhcpMessages.add(1, { type: messageTypeName });
     if (onPxePort) {
       if (this.isPxeRequest(request) && (request.messageType === DHCPREQUEST || request.messageType === DHCPINFORM)) {
@@ -359,10 +361,18 @@ export class DhcpEngine {
     }
   }
 
-  // Kea shared-network selection order: giaddr (relay) → ciaddr (renew) → requested-IP →
+  // Kea shared-network selection order: link selection, giaddr (relay) → ciaddr (renew) → requested-IP →
   // ingress-interface group allocation; null when nothing matches (drop).
   selectSubnet(request: DhcpMessage, ingress: IngressInfo | null): Subnet | null {
     if (request.giaddr !== ZERO_IP) {
+      // RFC 3527: a relay whose giaddr is not on the client's link names that link in sub-option 5
+      const relayInfo = request.options.get(OPT_RELAY_AGENT_INFO);
+      for (let i = 0; relayInfo !== undefined && i + 2 <= relayInfo.length; i += 2 + relayInfo[i + 1]) {
+        if (relayInfo[i] !== SUBOPT_RELAY_LINK_SELECTION || relayInfo[i + 1] !== 4 || i + 6 > relayInfo.length)
+          continue;
+        const linked = this.findSubnetByIp(decodeIpSafe(relayInfo.subarray(i + 2, i + 6)));
+        if (linked !== null) return linked;
+      }
       return (
         this.allSubnets.find((subnet) => subnet.config.relayAgentIp === request.giaddr) ??
         this.findSubnetByIp(request.giaddr, (subnet) => subnet.config.relayAgentIp === undefined)
@@ -717,7 +727,10 @@ export class DhcpEngine {
       return [];
     }
     const prl = request.options.get(OPT_PARAM_REQ_LIST);
+    // An operator 43 (e.g. Junos ZTP) would read as a PXE-discovery invitation to a PXE ROM.
+    const pxe = this.isPxeRequest(request);
     return subnet.config.dhcpOptions
+      .filter((spec) => !(pxe && spec.code === OPT_VENDOR_ENCAP))
       .filter((spec) => spec.force || prl === undefined || prl.includes(spec.code))
       .map((spec) => ({ code: spec.code, value: spec.value }));
   }

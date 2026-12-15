@@ -1,9 +1,9 @@
-import { HttpService } from '@nestjs/axios';
 import { Injectable } from '@nestjs/common';
 import { TeeCapability } from '@repo/database';
-import { isSandbox } from '@repo/utils';
-import { firstValueFrom } from 'rxjs';
+import { isRecord, isSandbox } from '@repo/utils';
+import { requestJson } from '@repo/utils/outbound-http';
 import { getErrorMessage } from 'src/common/error-utils';
+import { z } from 'zod';
 import {
   NVIDIA_ATTESTATION_TTL_MS,
   NVIDIA_ATTESTATION_URL,
@@ -23,6 +23,13 @@ import type { Composer } from './composer.types';
 
 const NVIDIA_CARD_PATTERN = /nvidia/i;
 
+const AttestationIdsSchema = z.array(z.string()).nullish();
+
+// Only an object can carry the list: any other 2xx body reads as "no ids".
+function attestationIdsOf(body: unknown): string[] {
+  return isRecord(body) ? (AttestationIdsSchema.parse(body.ids) ?? []) : [];
+}
+
 // ghw_cpu reports "GenuineIntel" and kernel_params reports "intel"; no other CPUID vendor id
 // carries the substring, so one test covers both sources.
 const INTEL_CPU_VENDOR_PATTERN = /intel/i;
@@ -40,8 +47,6 @@ export class TeeComposer implements Composer {
 
   private attestationIds: string[] = [];
   private attestationFetchedAt = 0;
-
-  constructor(private readonly httpService: HttpService) {}
 
   async compose(ctx: CollectorContext): Promise<DeviceMutation> {
     const lscpu = lscpuSchema.safeParse(ctx.rawBundle.lscpu);
@@ -159,8 +164,8 @@ export class TeeComposer implements Composer {
     }
     if (Date.now() - this.attestationFetchedAt < NVIDIA_ATTESTATION_TTL_MS) return;
     try {
-      const res = await firstValueFrom(this.httpService.get(NVIDIA_ATTESTATION_URL, { timeout: 15000 }));
-      this.attestationIds = (res.data as { ids?: string[] }).ids ?? [];
+      const { data } = await requestJson(NVIDIA_ATTESTATION_URL, { timeoutMs: 15000 });
+      this.attestationIds = attestationIdsOf(data);
       this.attestationFetchedAt = Date.now();
       ctx.logger.log(`NVIDIA attestation refreshed: ${this.attestationIds.length} IDs`);
     } catch (error) {

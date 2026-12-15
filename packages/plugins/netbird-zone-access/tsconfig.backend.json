@@ -6,13 +6,11 @@
     "composite": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "tsBuildInfoFile": "./dist/cjs/tsconfig.backend.tsbuildinfo",
-    "module": "commonjs",
-    "moduleResolution": "node",
     // Re-enable over nestjs.json's relaxation: zod inference collapses every
     // object property to optional without it, which breaks the contract types
     // consumed by required-prop component APIs (e.g. FormSelect options).
     "strictNullChecks": true
   },
   "include": ["manifest.ts", "plugin.ts", "contract.ts", "schemas.ts", "ledger-kinds.ts", "backend/**/*.ts"],
-  "exclude": ["node_modules", "dist", "database"]
+  "exclude": ["node_modules", "dist", "database", "backend/**/__test__/**"]
 }

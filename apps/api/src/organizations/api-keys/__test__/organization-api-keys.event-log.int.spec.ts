@@ -95,7 +95,7 @@ describe.skipIf(!connectionString)('api key event capture (integration, live DB)
       prisma,
       authClient as never,
       rbacResolver as never,
-      { isOperatorAudience: () => false } as never,
+      { resolvesOperatorScope: () => false } as never,
       eventLog,
       logger as never,
     );
@@ -288,7 +288,7 @@ describe.skipIf(!connectionString)('api key event capture (integration, live DB)
         outcome: 'SUCCEEDED',
         targetLabel: 'ci',
       });
-      expect(rows[0].metadata).toEqual({ scope: 'inherit' });
+      expect(rows[0].metadata).toEqual({ scope: 'inherit', operatorScopeGranted: false });
       const scoped = await prisma.apiKey.findUniqueOrThrow({ where: { id: key.id } });
       expect(scoped.organizationId).toBe(organizationId);
     });
@@ -302,7 +302,11 @@ describe.skipIf(!connectionString)('api key event capture (integration, live DB)
       );
 
       const [row] = await eventsFor(key.id);
-      expect(row.metadata).toEqual({ scope: 'explicit', grantedKeys: ['device:read'] });
+      expect(row.metadata).toEqual({
+        scope: 'explicit',
+        grantedKeys: ['device:read'],
+        operatorScopeGranted: false,
+      });
     });
 
     it('keeps the key and lets tier 2 record when the post-commit insert fails', async () => {
@@ -382,7 +386,7 @@ describe.skipIf(!connectionString)('api key event capture (integration, live DB)
         outcome: 'SUCCEEDED',
         targetLabel: 'deploy-bot',
       });
-      expect(rows[0].metadata).toEqual({ scope: 'inherit' });
+      expect(rows[0].metadata).toEqual({ scope: 'inherit', operatorScopeGranted: false });
     });
   });
 

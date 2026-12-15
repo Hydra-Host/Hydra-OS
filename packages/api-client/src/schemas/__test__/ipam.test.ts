@@ -706,7 +706,7 @@ describe('PrefixTreeQuerySchema', () => {
     const result = PrefixTreeQuerySchema.safeParse({});
 
     expect(result.success).toBe(false);
-    expect(result.error?.issues[0].message).toBe('Pass vrfId, zoneId or rootId');
+    expect(result.error?.issues[0]?.message).toBe('Pass vrfId, zoneId or rootId');
   });
 
   it('defaults the depth to 3 and coerces a string depth', () => {

@@ -1,4 +1,5 @@
 // ram params are written verbatim to the installed grub cmdline, so anything outside the allowlist must be rejected.
+import { describe, expect, it } from 'vitest';
 import { isRamParams } from '..';
 
 describe('isRamParams', () => {

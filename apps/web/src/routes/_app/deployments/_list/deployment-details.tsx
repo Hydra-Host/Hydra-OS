@@ -2,7 +2,7 @@ import { createFileRoute, Link } from '@tanstack/react-router';
 import { ExternalLink, Info, MapPin, MoveUpRight, Power } from 'lucide-react';
 import { z } from 'zod';
 
-import type { Deployment } from '@repo/api-client';
+import { type Deployment, deploymentProvisionFact } from '@repo/api-client';
 import { DeviceStatusBadge } from '@repo/domain-ui/components/device-status-badge';
 import { Avatar, AvatarFallback } from '@repo/ui/components/avatar';
 import { Badge } from '@repo/ui/components/badge';
@@ -16,7 +16,9 @@ import { useDetailSheet } from '@repo/ui/hooks/use-detail-sheet';
 import { cn } from '@repo/ui/utils';
 import { formatSize } from '@repo/utils';
 import { tsr } from '~/lib/api';
+import { formatProvisionInstant, formatProvisionTitle } from '~/lib/deployment-provision';
 import { formatLegacyOsSlug } from '~/lib/format-os';
+import { deploymentQueryKey } from '~/lib/query-keys';
 
 const searchSchema = z.object({
   deploymentId: z.string(),
@@ -33,7 +35,7 @@ function DeploymentDetailsSheet() {
   const { open, closeSheet } = useDetailSheet({ to: '/deployments', searchKey: 'deploymentId' });
 
   const { data, isPending } = tsr.getDeploymentById.useQuery({
-    queryKey: ['deployment', deploymentId],
+    queryKey: deploymentQueryKey(deploymentId),
     queryData: { params: { id: deploymentId } },
   });
 
@@ -86,6 +88,7 @@ function DeploymentDetailContent({ deployment, projectId }: { deployment: Deploy
     return 'username';
   })();
 
+  const provisioned = deploymentProvisionFact(deployment);
   const hasNetworking = deployment.networking?.ipv4 || deployment.networking?.ipv6;
   const sshCommand = hasNetworking
     ? `ssh ${username}@${deployment.networking?.ipv4 || deployment.networking?.ipv6}`
@@ -130,6 +133,16 @@ function DeploymentDetailContent({ deployment, projectId }: { deployment: Deploy
           />
           <StatItem label="RAM" value={formatSize(deployment.specs?.memory?.total, 'GB', 2) || '-'} />
           <StatItem label="Storage" value={formatSize(deployment.specs?.storage?.total, 'GB', 2) || '-'} />
+          <StatItem
+            label={provisioned.label}
+            value={
+              provisioned.at ? (
+                <span title={formatProvisionTitle(provisioned.at)}>{formatProvisionInstant(provisioned.at)}</span>
+              ) : (
+                '-'
+              )
+            }
+          />
         </div>
 
         <Separator className="bg-border-dim" />

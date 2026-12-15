@@ -1,0 +1,931 @@
+# What EmailService.send.reservationInvite hands to the transport, one section per input case.
+# View: a line break follows every ">" in html and every \n; \\ \n \r \t \u{hex} are escapes;
+# \{filler*N} is N repeats of the preview filler; \{end} closes a value. The sha256 is over UTF-16LE.
+
+=== 1. ordinary values
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3595 units, sha256 f65b9755e23053939faaf795bc67772fb4520002cbfe6af4f22404046a5dbf87
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+1/1/25<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 2. html metacharacters in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["<a&b>"c'@example.com"]
+from: ""R&D" <r&d@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3733 units, sha256 24b64e0378b12d4b0b287b341a7c215a4b26529b6c28dec9a81b2c697e28f735
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 3. unicode and emoji in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["zoë@exämple.com"]
+from: "Zoë <zoë@exämple.com>"
+subject: "You have been sent a device reservation!"
+html: 3659 units, sha256 eb3bb8c9fc9ad5bf4e3c8054a8eb5a689513e10bdda0d1d5df5d0ce7926b10ab
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 4. long strings without spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com"]
+from: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com"
+subject: "You have been sent a device reservation!"
+html: 4599 units, sha256 d391749f34fd6079149514d612eacf2c43aefcc0f970068a1cea59040839f0ed
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 5. long strings with spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 4758 units, sha256 61404e47fc6ea60004a2e2c229e8ee3463b9420271fc86e17550ce8539f9da3a
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 6. newlines, tabs and runs of spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: [" ada @example.com\n"]
+from: "  two  spaces\tand a tab\nsecond line\r\nthird line\n\n\nafter blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  "
+subject: "You have been sent a device reservation!"
+html: 3689 units, sha256 b082e5abfdee971b029c9e4875f1a0b3c83915a8587b4f1eb11279bd393e8d84
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  <!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 7. empty strings and no recipients
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: []
+from: ""
+subject: "You have been sent a device reservation!"
+html: 3581 units, sha256 590594613ed7baad8e7872bab460e355af8efbda2aed87b9a08c73d552e900af
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 8. control characters and lone surrogates
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3648 units, sha256 9762cc767de0ce17647f772529eca0057d9e70b1617ed3c9d76403863abe8710
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 9. web base url with padding and a trailing slash
+brand: (default)
+config: BASE_URL="https://api.example.com/" WEB_BASE_URL="  https://web.example.com/hub/  "
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3599 units, sha256 d368a6a8ecc78f9af754c573cd96eff2153fa4d92b2357681603582d97508d8f
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+1/1/25<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://web.example.com/hub/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 10. base url with a query string, quotes and a fragment
+brand: (default)
+config: BASE_URL="https://app.example.com/hub?tenant=a&next="b"#frag%20'c'"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3652 units, sha256 1a0f4a0e7bf1fadd94dfa1869384b522063aca95f8623786f49b4b53e0b8d89e
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+1/1/25<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/hub?tenant=a&amp;next=&quot;b&quot;#frag%20&#x27;c&#x27;/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 11. javascript base url
+brand: (default)
+config: BASE_URL="javascript:alert(1)//"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3661 units, sha256 9fc8d17297d89cd80b683d6e450ddd29062d557bc3a6e00d4544572e4d4f240c
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on Hydra OS.<div>
+\{filler*98}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+1/1/25<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="javascript:throw new Error(&#x27;React has blocked a javascript: URL as a security precaution.&#x27;)" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 12. hostile brand
+brand: "R&D <Labs>  "Q"\tO'Neil 🚀"
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: from, html, subject, to
+to: ["ada@example.com", "grace@example.com"]
+from: "Reservations <reservations@example.com>"
+subject: "You have been sent a device reservation!"
+html: 3686 units, sha256 46f141515d3ec8ba71c125659f4a5a595077ebbed7a0272222c10f17261f0dc7
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Accept your reservation — R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+You have been sent a device reservation on R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀.<div>
+\{filler*81}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Accept your reservation</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+You have been sent a device reservation on <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This reservation invitation is valid until <!-- -->
+1/1/25<!-- -->
+.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/deployments" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Reservation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this reservation, please reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀 Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)

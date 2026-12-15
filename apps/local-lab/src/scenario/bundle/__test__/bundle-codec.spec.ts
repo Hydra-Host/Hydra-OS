@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -9,12 +9,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertApiVersion,
   BundleError,
+  computeBundleIndex,
   contentDigest,
   deriveRequires,
   packBundle,
   readBundle,
   unpackBundle,
   writeBundle,
+  writeBundleIndex,
 } from '../bundle-codec';
 import { writeMinimalBundle } from './bundle-fixture';
 
@@ -67,7 +69,9 @@ describe('bundle codec', () => {
     const dir = join(tmp(), 'out');
     writeBundle(dir, {
       ...src,
-      baseline: { fleet: { apiVersion: 'brokkr.scenario/v1', kind: 'Fleet', nodes: [{ name: 'cpu-1' }, { name: 'cpu-2' }] } },
+      baseline: {
+        fleet: { apiVersion: 'hydraos.scenario/v1', kind: 'Fleet', nodes: [{ name: 'cpu-1' }, { name: 'cpu-2' }] },
+      },
       assets: { 'note.txt': Buffer.from('hi') },
     });
     const back = readBundle(dir);
@@ -98,7 +102,7 @@ describe('bundle codec', () => {
     const [a, b] = ['a'.repeat(64), 'b'.repeat(64)];
     const files = { 'assets/a.txt': a, 'assets/A.txt': b, 'assets/10.txt': a, 'assets/1.txt': b };
     const jq = `{"assets/1.txt":"${b}","assets/10.txt":"${a}","assets/A.txt":"${b}","assets/a.txt":"${a}"}`;
-    expect(contentDigest({ apiVersion: 'brokkr.scenario/v1', files })).toBe(
+    expect(contentDigest({ apiVersion: 'hydraos.scenario/v1', files })).toBe(
       createHash('sha256').update(jq).digest('hex'),
     );
   });
@@ -147,29 +151,51 @@ describe('bundle codec', () => {
   it('refuses a file that changed after the index was written', () => {
     const dir = join(tmp(), 'unit');
     writeMinimalBundle(dir);
-    writeFileSync(join(dir, 'steps.yaml'), 'apiVersion: brokkr.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n');
+    writeFileSync(join(dir, 'steps.yaml'), 'apiVersion: hydraos.scenario/v1\nkind: Steps\nsteps:\n  - step: assert\n');
     expect(() => readBundle(dir)).toThrow(BundleError);
   });
 
   it.each([
     ['scenario.yaml', 'Scenario'],
     ['steps.yaml', 'Steps'],
-  ])('refuses a brokkr.scenario/v2 %s with a bundle error that names the version this lab accepts', (file, kind) => {
+  ])('refuses a hydraos.scenario/v2 %s with a bundle error that names the version this lab accepts', (file, kind) => {
     const dir = join(tmp(), 'unit');
     writeMinimalBundle(dir);
-    const raw = readFileSync(join(dir, file), 'utf8').replace('brokkr.scenario/v1', 'brokkr.scenario/v2');
+    const raw = readFileSync(join(dir, file), 'utf8').replace('hydraos.scenario/v1', 'hydraos.scenario/v2');
     writeMinimalBundle(dir, { [file]: raw });
     expect(() => readBundle(dir)).toThrow(BundleError);
     expect(() => readBundle(dir)).toThrow(
-      `unsupported apiVersion brokkr.scenario/v2 for ${kind}; this lab accepts brokkr.scenario/v1`,
+      `unsupported apiVersion hydraos.scenario/v2 for ${kind}; this lab accepts hydraos.scenario/v1`,
     );
   });
 
   it('accepts a document of this version and names a missing apiVersion', () => {
-    expect(() => assertApiVersion({ apiVersion: 'brokkr.scenario/v1', kind: 'Scenario' }, 'Scenario')).not.toThrow();
+    expect(() => assertApiVersion({ apiVersion: 'hydraos.scenario/v1', kind: 'Scenario' }, 'Scenario')).not.toThrow();
     expect(() => assertApiVersion('not a mapping', 'ActiveOverlay')).toThrow(
-      'unsupported apiVersion undefined for ActiveOverlay; this lab accepts brokkr.scenario/v1',
+      'unsupported apiVersion undefined for ActiveOverlay; this lab accepts hydraos.scenario/v1',
     );
+  });
+
+  it('reads a brokkr.scenario/v1 bundle and writes it back as hydraos.scenario/v1', () => {
+    const docs = ['scenario.yaml', 'steps.yaml', 'baseline/stack.yaml'];
+    const dir = writeMinimalBundleDir();
+    const manifest = readFileSync(join(dir, 'scenario.yaml'), 'utf8');
+    writeFileSync(join(dir, 'scenario.yaml'), `${manifest}\nbaseline: { layers: [knobs] }\n`);
+    mkdirSync(join(dir, 'baseline'));
+    writeFileSync(join(dir, 'baseline/stack.yaml'), 'apiVersion: hydraos.scenario/v1\nkind: StackKnobs\nset: {}\n');
+    writeBundleIndex(dir);
+    for (const file of docs)
+      writeFileSync(join(dir, file), readFileSync(join(dir, file), 'utf8').replace('hydraos.scenario/v1', 'brokkr.scenario/v1'));
+    writeFileSync(join(dir, 'bundle.index.json'), JSON.stringify({ ...computeBundleIndex(dir), apiVersion: 'brokkr.scenario/v1' }));
+
+    const out = join(tmp(), 'out');
+    writeBundle(out, readBundle(dir));
+
+    for (const file of [...docs, 'bundle.index.json']) {
+      const text = readFileSync(join(out, file), 'utf8');
+      expect(text).toContain('hydraos.scenario/v1');
+      expect(text).not.toContain('brokkr.scenario/v1');
+    }
   });
 
   it.each([
@@ -202,7 +228,7 @@ describe('bundle codec', () => {
   ])('refuses %s', (_title, lists, error) => {
     const dir = join(tmp(), 'unit');
     writeMinimalBundle(dir, {
-      'steps.yaml': ['apiVersion: brokkr.scenario/v1', 'kind: Steps', ...lists].join('\n'),
+      'steps.yaml': ['apiVersion: hydraos.scenario/v1', 'kind: Steps', ...lists].join('\n'),
     });
     expect(() => readBundle(dir)).toThrow(BundleError);
     expect(() => readBundle(dir)).toThrow(error);

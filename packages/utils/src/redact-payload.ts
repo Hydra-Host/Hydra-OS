@@ -1,8 +1,10 @@
 import { isRecord } from './type-guards';
 
+export const SECRET_KEYWORDS =
+  'secret|token|password|passwd|private|credential|api[_-]?key|authorization|passphrase|user[_-]?data|cloud[_-]?init|pub[_-]?keys?';
+
 // `pass$` stays anchored so a `passthrough` flag keeps its diagnostic value
-export const SECRET_KEY_RE =
-  /(secret|token|password|passwd|private|credential|api[_-]?key|authorization|passphrase|user[_-]?data|cloud[_-]?init|pub[_-]?keys?|pass$|_keys?$)/i;
+export const SECRET_KEY_RE = new RegExp(`(${SECRET_KEYWORDS}|pass$|_keys?$)`, 'i');
 
 export const REDACTED = '***';
 export const DEFAULT_PAYLOAD_BYTE_CAP = 16 * 1024;

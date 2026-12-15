@@ -21,8 +21,12 @@ import {
   NomadStopResultSchema,
   NomadSubmitResultSchema,
   NomadValidateResultSchema,
+  NomadVarDeleteRequestSchema,
+  NomadVarDeleteResultSchema,
   NomadVarExistsRequestSchema,
   NomadVarExistsResultSchema,
+  NomadVarMergeRequestSchema,
+  NomadVarMergeResultSchema,
   NomadVarUpsertRequestSchema,
   NomadVarUpsertResultSchema,
 } from './schemas';
@@ -144,10 +148,27 @@ export const contractFragment = c.router(
       path: '/plugins/nomad/var-upsert',
       body: NomadVarUpsertRequestSchema,
       responses: { 200: NomadVarUpsertResultSchema },
-      summary: 'Idempotently upsert one Nomad Variable',
+      summary: 'Idempotently replace one Nomad Variable',
       description:
         'Reads the variable, writes only when the stored Items differ, and verifies the write by ' +
-        'read-back equality. The response reports status only — variable values never appear in it. ' +
+        'read-back equality. The write replaces the stored Items wholesale and is not check-and-set, so ' +
+        'it drops a key another writer added; use var-merge for a variable with more than one writer. ' +
+        'The response reports status only — variable values never appear in it. ' +
+        'Instance-operator only, and requires the nomad:manage permission.',
+      metadata: { visibility: 'internal' as const },
+    },
+    nomadVarMerge: {
+      method: 'POST',
+      path: '/plugins/nomad/var-merge',
+      body: NomadVarMergeRequestSchema,
+      responses: { 200: NomadVarMergeResultSchema },
+      summary: 'Merge keys into one Nomad Variable, keeping every other key',
+      description:
+        'Reads the variable and sets only the given keys, writing with check-and-set on the ModifyIndex ' +
+        '(create-only when absent). A conflict re-reads and retries a bounded number of times, then reports ' +
+        'an error. The 15 s deadline also aborts a read or a write still in flight. With keepExisting only absent keys are set, and a stored key whose value differs from the ' +
+        'requested one is left as stored and named in driftedKeys. The stored Items are read inside the plugin ' +
+        'and never returned: the response carries status and key names (changedKeys, driftedKeys) only. ' +
         'Instance-operator only, and requires the nomad:manage permission.',
       metadata: { visibility: 'internal' as const },
     },
@@ -161,6 +182,19 @@ export const contractFragment = c.router(
         'Lists variable metadata under each requested path (GET /v1/vars?prefix=) and reports which paths ' +
         'exist exactly. Variable Items are never read, so the response can never carry values. ' +
         'Instance-operator only, and requires the nomad:inspect permission.',
+      metadata: { visibility: 'internal' as const },
+    },
+    nomadVarDelete: {
+      method: 'POST',
+      path: '/plugins/nomad/var-delete',
+      body: NomadVarDeleteRequestSchema,
+      responses: { 200: NomadVarDeleteResultSchema },
+      summary: 'Delete one Nomad Variable by its exact path',
+      description:
+        'DELETE /v1/var/{path} for one Variable. The path is exact: it never removes a prefix or a folder, and ' +
+        'a path with a "." or ".." segment is refused. The response says deleted (it existed), absent (it did ' +
+        'not) or error; the stored Items are read inside the plugin to tell the first two apart and never ' +
+        'returned. Instance-operator only, and requires the nomad:manage permission.',
       metadata: { visibility: 'internal' as const },
     },
     nomadStop: {
@@ -204,8 +238,14 @@ export {
   NomadStopResultSchema,
   NomadSubmitResultSchema,
   NomadValidateResultSchema,
+  NomadVarDeleteRequestSchema,
+  NomadVarDeleteResultSchema,
   NomadVarExistsRequestSchema,
   NomadVarExistsResultSchema,
+  NomadVarMergeRequestSchema,
+  NomadVarMergeResultSchema,
   NomadVarUpsertRequestSchema,
   NomadVarUpsertResultSchema,
+  VAR_DELETE_DEADLINE_MS,
+  VAR_MERGE_DEADLINE_MS,
 } from './schemas';

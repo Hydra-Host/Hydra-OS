@@ -415,7 +415,7 @@ export const STATIC_LABELS: Readonly<Record<string, Readonly<Record<string, stri
   switch_power_watts: { component: 'switch', metric_type: 'power' },
   switch_psu_model_info: { component: 'switch', metric_type: 'psu' },
   switch_psu_serial_info: { component: 'switch', metric_type: 'psu' },
-  switch_sensor_status_info: { component: 'switch', metric_type: 'status' },
+  switch_sensor_status: { component: 'switch', metric_type: 'status' },
   switch_system_contact_info: { component: 'switch', metric_type: 'identity' },
   switch_system_description_info: { component: 'switch', metric_type: 'identity' },
   switch_system_location_info: { component: 'switch', metric_type: 'identity' },

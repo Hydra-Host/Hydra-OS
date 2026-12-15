@@ -1,3 +1,7 @@
+import { stripHostMask } from '@repo/utils';
+
+export { hostHttpsUrl, stripHostMask } from '@repo/utils';
+
 export function isValidIpv4(ip: string): boolean {
   const parts = ip.split('.');
   if (parts.length !== 4) return false;
@@ -6,17 +10,6 @@ export function isValidIpv4(ip: string): boolean {
     const num = parseInt(part, 10);
     return num >= 0 && num <= 255;
   });
-}
-
-export function stripHostMask(address: string): string {
-  const slash = address.indexOf('/');
-  return slash === -1 ? address : address.slice(0, slash);
-}
-
-// IPv6 hosts must be bracketed in a URL authority.
-export function hostHttpsUrl(address: string): string {
-  const host = stripHostMask(address);
-  return `https://${host.includes(':') ? `[${host}]` : host}`;
 }
 
 function ipv4ToNumber(ip: string): number | null {

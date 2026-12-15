@@ -11,18 +11,13 @@ import {
   type DnsConfigAtomValue,
   type DnsPrefixOverrideAtomValue,
 } from './dns-atom-value.schema';
+import type { DnsConfigSource, DnsPrefixOverrideReadResult, DnsZoneConfigReadResult } from './dns-config-source.port';
 
-export type DnsZoneConfigReadResult =
-  | { ok: true; config: DnsConfigAtomValue; reason?: undefined }
-  | { ok: false; config?: undefined; reason: 'missing' | 'error' };
-
-export type DnsPrefixOverrideReadResult =
-  | { ok: true; overrides: Map<string, DnsPrefixOverrideAtomValue> }
-  | { ok: false };
+export type { DnsPrefixOverrideReadResult, DnsZoneConfigReadResult };
 
 const PREFIX_ID_PATTERN = /^prefix:([^:]+):config:dns$/;
 
-export class DnsConfigReaderService {
+export class DnsConfigReaderService implements DnsConfigSource {
   private readonly prefixOverrides: GatedScan<Map<string, DnsPrefixOverrideAtomValue>>;
 
   constructor(
@@ -71,10 +66,12 @@ export class DnsConfigReaderService {
 
     const overrides = new Map<string, DnsPrefixOverrideAtomValue>();
 
-    let values: Array<DnsPrefixOverrideAtomValue | null>;
+    let entries: Array<{ key: string; value: DnsPrefixOverrideAtomValue | null }>;
     try {
-      values = await Promise.all(
-        keys.map((key) => readAtom(this.redis, key, DnsPrefixOverrideAtomValueSchema, { jobId })),
+      entries = await Promise.all(
+        keys.map((key) =>
+          readAtom(this.redis, key, DnsPrefixOverrideAtomValueSchema, { jobId }).then((value) => ({ key, value })),
+        ),
       );
     } catch (error) {
       void this.logger.warning(
@@ -84,16 +81,15 @@ export class DnsConfigReaderService {
       return null;
     }
 
-    for (let i = 0; i < keys.length; i++) {
-      const value = values[i];
+    for (const { key, value } of entries) {
       if (value === null) continue;
 
-      const match = PREFIX_ID_PATTERN.exec(keys[i]);
-      if (!match) {
-        void this.logger.warning(`DNS prefix override atom key does not match expected pattern: ${keys[i]}`, { jobId });
+      const prefixId = PREFIX_ID_PATTERN.exec(key)?.[1];
+      if (prefixId === undefined) {
+        void this.logger.warning(`DNS prefix override atom key does not match expected pattern: ${key}`, { jobId });
         continue;
       }
-      overrides.set(match[1], value);
+      overrides.set(prefixId, value);
     }
 
     return overrides;

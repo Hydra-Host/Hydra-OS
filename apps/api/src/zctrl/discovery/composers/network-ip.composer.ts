@@ -18,6 +18,7 @@ type IpIface = z.infer<typeof ipInterfaceSchema>;
 @Injectable()
 export class NetworkIpComposer implements Composer {
   readonly name = 'network-ip';
+  readonly vpcSkip = true;
 
   async compose(ctx: CollectorContext): Promise<DeviceMutation> {
     const ipA = ipASchema.safeParse(ctx.rawBundle.ip_a);

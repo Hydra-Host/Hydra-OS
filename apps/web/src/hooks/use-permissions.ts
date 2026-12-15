@@ -1,8 +1,7 @@
 import { useMemo } from 'react';
 
-import { useSession } from '@repo/auth/client';
 import { holdsPermission, organizationPermissions, ORGANIZATIONS_QUERY } from '~/hooks/organizations-query';
-import { activeOrganizationIdOf } from '~/hooks/use-active-organization-id';
+import { usePermissionOrganizationId } from '~/hooks/use-permission-organization-id';
 import { tsr } from '~/lib/api';
 
 export interface ActionGate {
@@ -17,17 +16,16 @@ export function usePermissions(): {
   gate: (resource: string, action: string) => ActionGate;
   isLoading: boolean;
 } {
-  const { data: session, isPending: isSessionPending } = useSession();
-  const activeOrgId = activeOrganizationIdOf(session);
+  const { organizationId, isPending: isOrganizationIdPending } = usePermissionOrganizationId();
 
   const { data: organizationsData, isPending: isOrganizationsPending } =
     tsr.listOrganizations.useQuery(ORGANIZATIONS_QUERY);
 
   const organizationsPage = organizationsData?.body;
-  const isLoading = isSessionPending || isOrganizationsPending;
+  const isLoading = isOrganizationIdPending || isOrganizationsPending;
 
   return useMemo(() => {
-    const permissions = organizationPermissions(organizationsPage, activeOrgId);
+    const permissions = organizationPermissions(organizationsPage, organizationId);
     const can = (resource: string, action: string) => holdsPermission(permissions, resource, action);
     return {
       permissions,
@@ -38,5 +36,5 @@ export function usePermissions(): {
       }),
       isLoading,
     };
-  }, [organizationsPage, activeOrgId, isLoading]);
+  }, [organizationsPage, organizationId, isLoading]);
 }

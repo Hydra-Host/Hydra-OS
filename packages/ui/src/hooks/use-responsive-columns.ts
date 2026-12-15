@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type { VisibilityState } from '@tanstack/react-table';
 
@@ -35,16 +35,18 @@ function useBreakpoint(): Breakpoint {
 
 export function useResponsiveColumns(config: Record<string, Breakpoint>, expanded = false): VisibilityState {
   const breakpoint = useBreakpoint();
-  const breakpointIndex = BREAKPOINT_ORDER.indexOf(breakpoint);
 
-  const visibility: VisibilityState = {};
-  for (const [columnId, minBreakpoint] of Object.entries(config)) {
-    if (expanded) {
-      visibility[columnId] = true;
-    } else {
-      const minIndex = BREAKPOINT_ORDER.indexOf(minBreakpoint);
-      visibility[columnId] = breakpointIndex >= minIndex;
+  return useMemo(() => {
+    const breakpointIndex = BREAKPOINT_ORDER.indexOf(breakpoint);
+    const visibility: VisibilityState = {};
+    for (const [columnId, minBreakpoint] of Object.entries(config)) {
+      if (expanded) {
+        visibility[columnId] = true;
+      } else {
+        const minIndex = BREAKPOINT_ORDER.indexOf(minBreakpoint);
+        visibility[columnId] = breakpointIndex >= minIndex;
+      }
     }
-  }
-  return visibility;
+    return visibility;
+  }, [breakpoint, config, expanded]);
 }

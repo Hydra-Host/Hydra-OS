@@ -2,7 +2,7 @@
 import { unwrapErrorMessage } from '@repo/utils';
 import { MutationCache, QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { LastRun, Run, Status, ZoneAclCredential, ZoneRow } from '../../schemas';
 
@@ -15,7 +15,7 @@ const credentialFetch = vi.fn();
 const toastError = vi.fn();
 
 // ts-rest v5 throws every non-2xx response, declared or not, instead of resolving it.
-function fakeMutationHook(mockFn: ReturnType<typeof vi.fn>) {
+function fakeMutationHook(mockFn: Mock) {
   return (options: object = {}) =>
     useMutation({
       ...options,
@@ -123,6 +123,7 @@ const LAST_RUN: LastRun = {
     createdZoneIds: ['a'],
     adoptedZoneIds: ['b'],
     deactivatedZoneIds: [],
+    mode: 'apply',
     errors: [{ zoneId: ZONE_ERRORED.zoneId, message: ZONE_ERRORED.lastError! }],
   },
 };

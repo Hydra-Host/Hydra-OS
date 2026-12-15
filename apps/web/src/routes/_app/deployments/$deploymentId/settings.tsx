@@ -22,7 +22,7 @@ import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
 import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 import { tsr } from '~/lib/api';
 import { isLocalSimulationEnabled } from '~/lib/env';
-import { DEPLOYMENT_PROJECTS_KEY } from '~/lib/query-keys';
+import { DEPLOYMENT_PROJECTS_KEY, deploymentQueryKey } from '~/lib/query-keys';
 
 const parentRoute = getRouteApi('/_app/deployments/$deploymentId');
 
@@ -60,7 +60,7 @@ function DeploymentSettings() {
       params: { id: String(deployment.id) },
       body: { name: data.name },
     });
-    queryClient.removeQueries({ queryKey: ['deployment', String(deployment.id)] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(String(deployment.id)) });
     queryClient.removeQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
     await router.invalidate();
   };
@@ -76,7 +76,7 @@ function DeploymentSettings() {
       params: { id: String(deployment.id) },
       body: {},
     });
-    queryClient.removeQueries({ queryKey: ['deployment', String(deployment.id)] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(String(deployment.id)) });
     await router.invalidate();
   };
 
@@ -91,6 +91,7 @@ function DeploymentSettings() {
     !isLocalSimulationEnabled();
 
   const handleEndRental = async () => {
+    const deploymentKey = deploymentQueryKey(String(deployment.id));
     try {
       await deprovision({
         params: { id: String(deployment.id) },
@@ -99,6 +100,8 @@ function DeploymentSettings() {
       // Surfaced by the global mutation error toast (see main.tsx).
       return;
     }
+    await queryClient.cancelQueries({ queryKey: deploymentKey });
+    queryClient.removeQueries({ queryKey: deploymentKey });
     queryClient.removeQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
     navigate({ to: '/deployments' });
   };

@@ -19,7 +19,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const ZONE = '22222222-2222-2222-2222-222222222222';
 
@@ -41,6 +41,7 @@ describe('ZctrlResultsConsumer — malformed payloads (D2a)', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        zctrlQueueServiceProvider(),
         {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),

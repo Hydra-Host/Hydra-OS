@@ -23,7 +23,8 @@
     "@repo/typescript-config": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.2",
-    "vitest": "^4.0.17"
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^4.0.17",
+    "@typescript/native": "npm:typescript@^7.0.2"
   }
 }

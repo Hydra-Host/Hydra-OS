@@ -1,16 +1,8 @@
 import { getErrorMessage } from '../common/error-utils';
+import type { BackgroundService, BlockingTask } from '../core/lifecycle.port.js';
 import { STARTUP_LOGGER, type StartupLogger } from './startup-deps.types.js';
 
-export interface BlockingTask {
-  name: string;
-  run(jobId: string): Promise<void>;
-}
-
-export interface BackgroundService {
-  name: string;
-  start(jobId: string): Promise<void> | void;
-  stop(jobId: string): Promise<void> | void;
-}
+export type { BackgroundService, BlockingTask };
 
 interface StartedEntry {
   service: BackgroundService;

@@ -1,6 +1,6 @@
 import type { Prisma } from '@repo/database';
 
-// Same keys as admin-api, so both apps serialize on one lock set.
+// Same keys as the other writer, so both serialize on one lock set.
 // Lock order: colocation before zone. Nothing takes a zone lock first, so the pair cannot deadlock.
 
 export function lockFacilityChildWrites(tx: Prisma.TransactionClient, facilityId: string): Promise<void> {

@@ -1,7 +1,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AuthClient } from '@repo/auth';
-import { permissionKey } from '@repo/auth/rbac';
+import { permissionKey, tenantScopeCatalog } from '@repo/auth/rbac';
 import { OrganizationMembershipRole } from '@repo/database';
 import type { Server } from 'http';
 import request, { type Response } from 'supertest';
@@ -28,7 +28,9 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
   let ownerRoleId: string;
   let adminRoleId: string;
   let memberRoleId: string;
-  const allPermissionKeys = MAIN_APP_PERMISSIONS.map(({ resource, action }) => permissionKey(resource, action));
+  const allPermissionKeys = tenantScopeCatalog(MAIN_APP_PERMISSIONS).map(({ resource, action }) =>
+    permissionKey(resource, action),
+  );
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -390,12 +392,13 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     const ownerMember = await prisma.member.findFirstOrThrow({
       where: { userId: owner.user.id, organizationId: owner.org.id },
     });
+    // Must stay outside MAIN_APP_PERMISSIONS (including plugin-merged operator keys) so the role is hidden.
     const adminPermission = await prisma.permission.upsert({
-      where: { resource_action: { resource: 'admin.organizations', action: 'manage-members' } },
+      where: { resource_action: { resource: 'admin.servers', action: 'create' } },
       update: {},
       create: {
-        resource: 'admin.organizations',
-        action: 'manage-members',
+        resource: 'admin.servers',
+        action: 'create',
         description: 'Private admin test permission',
       },
     });

@@ -160,7 +160,13 @@ export class DeviceSensorsService {
         this.governor.run(
           deviceId,
           'redfish',
-          this.runProbe(probe, spec.url, deviceId, (body) => this.scrapePlan.extractPoints(body, spec)),
+          this.runProbe(
+            probe,
+            spec.url,
+            deviceId,
+            (body) => this.scrapePlan.extractPoints(body, spec),
+            spec.simThermal === true,
+          ),
         ),
       ),
       ...selection.redfishTasks.map((task) =>
@@ -347,9 +353,8 @@ export class DeviceSensorsService {
     };
   }
 
-  // the readings redfish owns that ipmi supplies for this device: all of them with redfish off for the zone,
-  // otherwise the ones redfish left out of several sensors scrapes in a row, so one slow scrape does not
-  // flip a series between the two sources' sensor names
+  // the redfish-owned readings ipmi supplies: all with redfish off for the zone, else those redfish left out of
+  // several scrapes in a row, so one slow scrape does not flip a series between the two sources' names
   private ipmiFill(deviceId: string): ReadonlySet<string> {
     if (this.sourceDisabled('redfish')) return REDFISH_OWNED;
     const misses = this.redfishMisses.get(deviceId);
@@ -379,12 +384,13 @@ export class DeviceSensorsService {
     url: string,
     deviceId: string,
     parse: (body: Record<string, unknown>) => MeasurementPoints,
+    simThermal = false,
   ): () => Promise<MeasurementPoints> {
     return async () => {
       const controller = new AbortController();
       let body: Record<string, unknown> | null;
       const get = (path: string) =>
-        probe.get('', path, { username: '', password: '', jobId: deviceId, signal: controller.signal });
+        probe.get('', path, { username: '', password: '', jobId: deviceId, signal: controller.signal, simThermal });
       try {
         body = await withTimeout(
           (async () => {

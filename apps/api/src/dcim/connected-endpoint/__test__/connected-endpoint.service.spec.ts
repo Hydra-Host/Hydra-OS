@@ -20,7 +20,6 @@ const prisma = {
 const farDelegates = [
   [CableTerminationType.CONSOLE_PORT, prisma.consolePort],
   [CableTerminationType.POWER_PORT, prisma.powerPort],
-  [CableTerminationType.POWER_OUTLET, prisma.powerOutlet],
   [CableTerminationType.REAR_PORT, prisma.rearPort],
 ] as const;
 
@@ -194,6 +193,67 @@ describe('ConnectedEndpointService', () => {
       port: { id: 'far-1', name: 'P1', type: farType },
       device: { id: 'd-2', name: 'far-01', role: null },
       circuit: null,
+    });
+  });
+
+  describe('power port to a PDU outlet', () => {
+    const ip = { id: 'ip-1', address: '10.4.0.17/16' };
+    const pduDevice = { id: 'pdu-1', name: 'sim-pdu-1', role: 'PDU' };
+
+    beforeEach(() => {
+      prisma.cableTermination.findMany.mockResolvedValue(
+        ['1', '2', '3', '4', '5'].map((n) => ({
+          terminationType: CableTerminationType.POWER_PORT,
+          terminationId: `psu-${n}`,
+          cable: cable(`c${n}`, [
+            [CableTerminationType.POWER_PORT, `psu-${n}`],
+            [CableTerminationType.POWER_OUTLET, `o-${n}`],
+          ]),
+        })),
+      );
+      prisma.powerOutlet.findMany.mockResolvedValue([
+        { id: 'o-1', name: 'Outlet-1', device: { ...pduDevice, pdu: { switchable: true }, primaryIp4: ip } },
+        { id: 'o-2', name: 'Outlet-2', device: { ...pduDevice, pdu: { switchable: false }, primaryIp4: ip } },
+        { id: 'o-3', name: 'Outlet-3', device: { ...pduDevice, pdu: { switchable: null }, primaryIp4: ip } },
+        { id: 'o-4', name: 'Outlet-4', device: { ...pduDevice, pdu: { switchable: true }, primaryIp4: null } },
+        {
+          id: 'o-5',
+          name: 'Outlet-5',
+          device: { id: 'cdu-1', name: 'cdu-01', role: 'CDU', pdu: null, primaryIp4: ip },
+        },
+      ]);
+    });
+
+    it('carries the switchable flag and primary IPv4 of the far PDU, from the one outlet query', async () => {
+      const connectionOf = await service.forPorts(CableTerminationType.POWER_PORT, [
+        'psu-1',
+        'psu-2',
+        'psu-3',
+        'psu-4',
+      ]);
+
+      expect(prisma.powerOutlet.findMany).toHaveBeenCalledTimes(1);
+      expect(connectionOf('psu-1').connectedEndpoint).toEqual({
+        cable: { id: 'c1', label: 'C-c1', status: CableStatus.CONNECTED },
+        port: { id: 'o-1', name: 'Outlet-1', type: CableTerminationType.POWER_OUTLET },
+        device: pduDevice,
+        circuit: null,
+        pdu: { switchable: true, primaryIp4: ip },
+      });
+      expect(connectionOf('psu-2').connectedEndpoint?.pdu).toEqual({ switchable: false, primaryIp4: ip });
+      expect(connectionOf('psu-3').connectedEndpoint?.pdu).toEqual({ switchable: null, primaryIp4: ip });
+      expect(connectionOf('psu-4').connectedEndpoint?.pdu).toEqual({ switchable: true, primaryIp4: null });
+    });
+
+    it('leaves the PDU off an outlet on a device that is not a PDU', async () => {
+      const connection = await service.forPort(CableTerminationType.POWER_PORT, 'psu-5');
+
+      expect(connection.connectedEndpoint).toEqual({
+        cable: { id: 'c5', label: 'C-c5', status: CableStatus.CONNECTED },
+        port: { id: 'o-5', name: 'Outlet-5', type: CableTerminationType.POWER_OUTLET },
+        device: { id: 'cdu-1', name: 'cdu-01', role: 'CDU' },
+        circuit: null,
+      });
     });
   });
 

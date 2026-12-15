@@ -81,6 +81,8 @@ declare module '@hydrahost/plugin-sdk' {
       deviceId: string;
       deploymentName: string;
       delayMs: number;
+      /** Keys the buyer's queued-notification idempotency. */
+      incomingJobId: string;
     };
 
     'provision.started': {

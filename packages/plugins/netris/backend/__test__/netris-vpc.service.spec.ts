@@ -62,10 +62,11 @@ describe('NetrisVpcService create (ensureVpc)', () => {
   let insertCalls: { sql: string; params: unknown[] }[];
   let txClusterUpdate: ReturnType<typeof vi.fn>;
 
-  function makeService() {
+  function makeService(mappedSiteId: number | null = 1) {
     insertCalls = [];
     txClusterUpdate = vi.fn().mockResolvedValue({});
     const tx = {
+      $queryRawUnsafe: vi.fn(async () => (mappedSiteId === null ? [] : [{ netrisId: mappedSiteId }])),
       $executeRawUnsafe: vi.fn(async (sql: string, ...params: unknown[]) => {
         insertCalls.push({ sql, params });
         return 1;
@@ -202,6 +203,22 @@ describe('NetrisVpcService create (ensureVpc)', () => {
     expect(netris.deleteTenant).not.toHaveBeenCalled();
     expect(netris.deleteVpc).not.toHaveBeenCalled();
     expect(netris.deleteVnet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['moved to another site', 2],
+    ['dropped', null],
+  ])('rolls back and writes no VPC row when the site mapping was %s while the VPC was created', async (_label, mapped) => {
+    const { service, netris } = makeService(mapped);
+
+    await expect(service.ensureVpc(CLUSTER_ID, ORGANIZATION_ID, ZONE_ID)).rejects.toThrow(
+      `Zone ${ZONE_ID} was remapped from Netris site 1`,
+    );
+
+    expect(insertCalls.map(({ sql }) => sql)).toEqual(['SELECT pg_advisory_xact_lock(hashtext($1))']);
+    expect(insertCalls[0]?.params).toEqual([`netris-zone-site:${ZONE_ID}`]);
+    expect(txClusterUpdate).not.toHaveBeenCalled();
+    expect(netris.deleteTenant).toHaveBeenCalledWith(11);
   });
 
   it('rolls the tenant back when a Netris create fails mid-flow', async () => {

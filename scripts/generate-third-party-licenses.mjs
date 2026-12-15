@@ -67,6 +67,10 @@ export function licenseAllowed(expr) {
 
 const RESOLVED = {
   graphmatch: { license: 'MIT', note: "MIT per the package's bundled `license` file (Copyright Fabio Spampinato)." },
+  khroma: {
+    license: 'MIT',
+    note: 'Declares no license field; the bundled `license` file is verbatim MIT (Copyright Fabio Spampinato, Andrew Maney). Reached through mermaid, which forge-registry-web renders diagrams with.',
+  },
   '@mapbox/jsonlint-lines-primitives': {
     license: 'MIT',
     note: 'Ships no explicit license; fork of zaach/jsonlint (same author, Zach Carter) which is MIT. Confirm at publish.',

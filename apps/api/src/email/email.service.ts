@@ -1,23 +1,17 @@
+import type { PluginNotificationAlertSeverity, PluginNotificationDetail } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, type OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { render, toPlainText } from '@react-email/components';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
 import { EMAIL_SENDER, type EmailMessage, type EmailSender } from './email-sender';
-import { DeviceProvisioningErrorEmail } from './templates/DeviceProvisioningErrorEmail';
-import { EmailVerificationEmail } from './templates/EmailVerificationEmail';
-import { ExistingAccountSignUpEmail } from './templates/ExistingAccountSignUpEmail';
-import { ForgotPasswordEmailEmail } from './templates/ForgotPasswordEmail';
-import { InAppNotificationEmail } from './templates/InAppNotificationEmail';
-import { InterruptibleInitiatedEmail } from './templates/InterruptibleInitiatedEmail';
-import { InterruptionCompleteEmail } from './templates/InterruptionCompleteEmail';
-import { InterruptionQueuedEmail } from './templates/InterruptionQueuedEmail';
-import { InvitationEmail } from './templates/InvitationEmail';
-import { MagicPasswordLinkEmail } from './templates/MagicPasswordLinkEmail';
-import { ProvisioningStartedEmail } from './templates/ProvisioningStartedEmail';
-import { ReservationInvitationEmail } from './templates/ReservationInvitationEmail';
-import { SignUpCodeEmail } from './templates/SignUpCodeEmail';
+import { emailVerificationEmail } from './templates/email-verification-email';
+import { existingAccountSignUpEmail } from './templates/existing-account-sign-up-email';
+import { forgotPasswordEmail } from './templates/forgot-password-email';
+import { inAppNotificationEmail } from './templates/in-app-notification-email';
+import { invitationEmail } from './templates/invitation-email';
+import { reservationInvitationEmail } from './templates/reservation-invitation-email';
+import { signUpCodeEmail } from './templates/sign-up-code-email';
 
 @Injectable()
 export class EmailService implements OnApplicationBootstrap {
@@ -96,15 +90,13 @@ export class EmailService implements OnApplicationBootstrap {
       await this.sendEmail({
         to: email,
         subject: 'Join your team!',
-        html: await render(
-          InvitationEmail({
-            baseUrl: this.baseUrl,
-            invitationId,
-            email,
-            inviterName,
-            organizationName,
-          }),
-        ),
+        html: invitationEmail({
+          baseUrl: this.baseUrl,
+          invitationId,
+          email,
+          inviterName,
+          organizationName,
+        }),
       });
     },
 
@@ -121,12 +113,10 @@ export class EmailService implements OnApplicationBootstrap {
         to: emails,
         from,
         subject: 'You have been sent a device reservation!',
-        html: await render(
-          ReservationInvitationEmail({
-            baseUrl: this.baseUrl,
-            reservationEndDate,
-          }),
-        ),
+        html: reservationInvitationEmail({
+          baseUrl: this.baseUrl,
+          reservationEndDate,
+        }),
       });
     },
 
@@ -144,13 +134,11 @@ export class EmailService implements OnApplicationBootstrap {
       await this.sendEmail({
         to: email,
         subject: 'Email Verification',
-        html: await render(
-          EmailVerificationEmail({
-            code,
-            firstName,
-            expirationDate,
-          }),
-        ),
+        html: emailVerificationEmail({
+          code,
+          firstName,
+          expirationDate,
+        }),
       });
     },
 
@@ -158,31 +146,7 @@ export class EmailService implements OnApplicationBootstrap {
       await this.sendEmail({
         to: email,
         subject: 'Your sign-up code',
-        html: await render(SignUpCodeEmail({ code, expirationDate })),
-      });
-    },
-
-    magicLink: async ({
-      email,
-      expirationInMinutes,
-      firstName,
-      magicLinkUrl,
-    }: {
-      email: string;
-      expirationInMinutes: string;
-      firstName: string;
-      magicLinkUrl: string;
-    }) => {
-      await this.sendEmail({
-        to: email,
-        subject: 'Your magic link is here!',
-        html: await render(
-          MagicPasswordLinkEmail({
-            firstName,
-            magicLinkUrl,
-            expirationInMinutes,
-          }),
-        ),
+        html: signUpCodeEmail({ code, expirationDate }),
       });
     },
 
@@ -190,12 +154,10 @@ export class EmailService implements OnApplicationBootstrap {
       await this.sendEmail({
         to: email,
         subject: 'Reset your password',
-        html: await render(
-          ForgotPasswordEmailEmail({
-            firstName,
-            url,
-          }),
-        ),
+        html: forgotPasswordEmail({
+          firstName,
+          url,
+        }),
       });
     },
 
@@ -203,108 +165,7 @@ export class EmailService implements OnApplicationBootstrap {
       await this.sendEmail({
         to: email,
         subject: 'You already have an account',
-        html: await render(ExistingAccountSignUpEmail({ baseUrl: this.baseUrl, firstName })),
-      });
-    },
-
-    deviceError: async ({
-      email,
-      deviceName,
-      userName,
-    }: {
-      email: string;
-      deviceName: string;
-      userName: string;
-      ticketUrl?: string;
-    }) => {
-      await this.sendEmail({
-        to: email,
-        subject: 'Device Provisioning Error',
-        html: await render(
-          DeviceProvisioningErrorEmail({
-            deviceName,
-            userName,
-          }),
-        ),
-      });
-    },
-
-    interruptionNotice: async ({
-      emails,
-      deploymentName,
-      delayInMs,
-    }: {
-      emails: string | string[];
-      deploymentName: string;
-      delayInMs: number;
-    }) => {
-      await this.sendEmail({
-        to: emails,
-        subject: 'Deployment Interruption Notice',
-        html: await render(
-          InterruptibleInitiatedEmail({
-            deploymentName,
-            delayInMs,
-          }),
-        ),
-      });
-    },
-
-    interruptionComplete: async ({ email, deploymentName }: { email: string; deploymentName: string }) => {
-      await this.sendEmail({
-        to: email,
-        subject: 'Deployment Interruption Complete',
-        html: await render(
-          InterruptionCompleteEmail({
-            deploymentName,
-          }),
-        ),
-      });
-    },
-
-    interruptionQueued: async ({
-      email,
-      deploymentName,
-      deviceId,
-      delayInMs,
-    }: {
-      email: string;
-      deploymentName: string;
-      deviceId: string;
-      delayInMs: number;
-    }) => {
-      await this.sendEmail({
-        to: email,
-        subject: 'Interruption Request Queued',
-        html: await render(
-          InterruptionQueuedEmail({
-            deploymentName,
-            deviceId,
-            delayInMs,
-          }),
-        ),
-      });
-    },
-
-    provisioningStarted: async ({
-      email,
-      deploymentName,
-      deploymentId,
-    }: {
-      email: string;
-      deploymentName: string;
-      deploymentId: string;
-    }) => {
-      await this.sendEmail({
-        to: email,
-        subject: 'Provisioning Started',
-        html: await render(
-          ProvisioningStartedEmail({
-            deploymentName,
-            deploymentId,
-            baseUrl: this.baseUrl,
-          }),
-        ),
+        html: existingAccountSignUpEmail({ baseUrl: this.baseUrl, firstName }),
       });
     },
 
@@ -312,34 +173,35 @@ export class EmailService implements OnApplicationBootstrap {
       email,
       title,
       body,
-      type,
+      alertSeverity,
       organizationName,
+      details,
       href,
     }: {
       email: string;
       title: string;
       body: string;
-      type?: string;
+      alertSeverity?: PluginNotificationAlertSeverity;
       organizationName?: string;
+      details?: readonly PluginNotificationDetail[];
       href?: string;
     }) => {
       const linkUrl = href && this.baseUrl ? `${this.baseUrl}${href.startsWith('/') ? href : `/${href}`}` : undefined;
       const preferencesUrl = this.baseUrl ? `${this.baseUrl}/account/notifications` : undefined;
-      const html = await render(
-        InAppNotificationEmail({
-          title,
-          body,
-          type,
-          organizationName,
-          linkUrl,
-          preferencesUrl,
-        }),
-      );
+      const { html, text } = inAppNotificationEmail({
+        title,
+        body,
+        alertSeverity,
+        organizationName,
+        details,
+        linkUrl,
+        preferencesUrl,
+      });
       await this.sendEmail({
         to: email,
         subject: title,
         html,
-        text: toPlainText(html),
+        text,
       });
     },
   };

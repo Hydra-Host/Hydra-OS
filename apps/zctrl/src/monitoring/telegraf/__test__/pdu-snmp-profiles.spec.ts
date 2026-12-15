@@ -124,10 +124,28 @@ describe('eaton classification', () => {
 
 describe('APC profile', () => {
   it('registered with expected tables', () => {
-    const names = new Set(PDU_PROFILES['apc'].tables.map((t) => t.name));
-    for (const expected of ['pdu_inlet', 'pdu_phase', 'pdu_outlet', 'pdu_branch', 'pdu_sensor']) {
-      expect(names.has(expected)).toBe(true);
+    const names = PDU_PROFILES['apc'].tables.map((t) => t.name);
+    expect(names).toEqual(['pdu_inlet', 'pdu_phase', 'pdu_branch', 'pdu_sensor']);
+  });
+
+  it('reads phase and bank rows from rPDU2 with the module and number that name the row', () => {
+    for (const [table, noun, base] of [
+      ['pdu_phase', 'Phase', '1.3.6.1.4.1.318.1.1.26.6.3.1'],
+      ['pdu_branch', 'Bank', '1.3.6.1.4.1.318.1.1.26.8.3.1'],
+    ] as const) {
+      const spec = PDU_PROFILES['apc'].tables.find((t) => t.name === table);
+      expect(spec?.unit_row).toBe(noun);
+      expect(field('apc', table, 'module')).toMatchObject({ oid: `${base}.2`, is_tag: true });
+      expect(field('apc', table, 'number')).toMatchObject({ oid: `${base}.3`, is_tag: true });
+      expect(field('apc', table, 'current_max_amps')).toMatchObject({ conversion: 'float(1)' });
     }
+    expect(
+      PDU_PROFILES['apc'].tables.flatMap((t) =>
+        t.fields.filter((f) => f.drop_when_negative === true).map((f) => f.name),
+      ),
+    ).toEqual(['voltage_volts', 'power_watts', 'power_va', 'power_factor_percent']);
+    expect(field('apc', 'pdu_phase', 'current_max_amps').oid).toBe('1.3.6.1.4.1.318.1.1.26.6.3.1.10');
+    expect(field('apc', 'pdu_branch', 'current_max_amps').oid).toBe('1.3.6.1.4.1.318.1.1.26.8.3.1.6');
   });
 
   it('phase current divides by 10', () => {

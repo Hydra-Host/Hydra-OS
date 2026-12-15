@@ -141,6 +141,7 @@ declare module '@hydrahost/plugin-sdk' {
       deviceId: string;
       deploymentName: string;
       delayMs: number;
+      incomingJobId: string;
     };
     'provision.started': {
       jobId: string;

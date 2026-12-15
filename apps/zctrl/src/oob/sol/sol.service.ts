@@ -1,10 +1,32 @@
-import { performance } from 'node:perf_hooks';
-
 import { Injectable } from '@nestjs/common';
 
 import { getErrorMessage } from '../../common/error-utils';
 import { validateIp, validateUsername } from '../ipmi/validation.js';
 
+import {
+  coerceOptionalString,
+  coercePort,
+  coerceStringList,
+  coerceTimeout,
+  coerceTimeoutStrict,
+} from './sol-config-coerce.js';
+import { FLUSH_BATCH_SIZE, FLUSH_INTERVAL, localIsoTimestamp, roundTo3, SOL_LOG_TTL, solLogKey } from './sol-log.js';
+import { createConsoleRedactor } from './sol-redaction';
+import type {
+  DeactivateSessionParams,
+  MonitorSessionParams,
+  ProbeForTokensParams,
+  ScanStreamParams,
+  SOLServiceDeps,
+} from './sol-service.types.js';
+import {
+  codePointLength,
+  countChar,
+  decodeUtf8Ignore,
+  detectSolKeyword,
+  processControlChars,
+  sliceCodePointsTail,
+} from './sol-text.js';
 import type {
   IPMIDevice,
   SolCache,
@@ -16,243 +38,9 @@ import type {
   SolStreamFactory,
 } from './sol.types';
 
-export const SOL_LOG_TTL = 86400;
-
-const FLUSH_INTERVAL = 5;
-const FLUSH_BATCH_SIZE = 50;
-
-const ESC = String.fromCharCode(0x1b);
-const ANSI_RE = new RegExp(`${ESC}(?:[@-Z\\\\-_]|\\[[0-?]*[ -/]*[@-~])`, 'g');
-const STRAY_CSI = `${ESC}[01;01`;
-const NUL = '\0';
-const BACKSPACE = '\b';
-
-export function solLogKey(planId: string): string {
-  return `sol:logs:${planId}`;
-}
-
-export function decodeUtf8Ignore(buf: Buffer): string {
-  let out = '';
-  let i = 0;
-  const n = buf.length;
-  while (i < n) {
-    const b0 = buf[i] as number;
-    if (b0 < 0x80) {
-      out += String.fromCharCode(b0);
-      i += 1;
-      continue;
-    }
-    let seqLen = 0;
-    let codepoint = 0;
-    let minCp = 0;
-    if ((b0 & 0xe0) === 0xc0) {
-      seqLen = 2;
-      codepoint = b0 & 0x1f;
-      minCp = 0x80;
-    } else if ((b0 & 0xf0) === 0xe0) {
-      seqLen = 3;
-      codepoint = b0 & 0x0f;
-      minCp = 0x800;
-    } else if ((b0 & 0xf8) === 0xf0) {
-      seqLen = 4;
-      codepoint = b0 & 0x07;
-      minCp = 0x10000;
-    } else {
-      i += 1;
-      continue;
-    }
-    if (i + seqLen > n) {
-      i += 1;
-      continue;
-    }
-    let valid = true;
-    for (let k = 1; k < seqLen; k += 1) {
-      const bk = buf[i + k] as number;
-      if ((bk & 0xc0) !== 0x80) {
-        valid = false;
-        break;
-      }
-      codepoint = (codepoint << 6) | (bk & 0x3f);
-    }
-    if (!valid || codepoint < minCp || codepoint > 0x10ffff || (codepoint >= 0xd800 && codepoint <= 0xdfff)) {
-      i += 1;
-      continue;
-    }
-    if (codepoint <= 0xffff) {
-      out += String.fromCharCode(codepoint);
-    } else {
-      const offset = codepoint - 0x10000;
-      const hi = 0xd800 + (offset >> 10);
-      const lo = 0xdc00 + (offset & 0x3ff);
-      out += String.fromCharCode(hi, lo);
-    }
-    i += seqLen;
-  }
-  return out;
-}
-
-export function processBackspaces(text: string): string {
-  const result: string[] = [];
-  for (const char of text) {
-    if (char === BACKSPACE) {
-      if (result.length > 0) {
-        result.pop();
-      }
-    } else {
-      result.push(char);
-    }
-  }
-  return result.join('');
-}
-
-export function processControlChars(text: string): string {
-  let out = processBackspaces(text);
-  out = out.replace(ANSI_RE, '');
-  out = out.split(STRAY_CSI).join('');
-  out = out.split(NUL).join('');
-  return out;
-}
-
-export function detectSolKeyword(
-  buffer: string,
-  passStrings: readonly string[],
-  failStrings: readonly string[],
-): 'pass' | 'fail' | null {
-  if (passStrings.some((kw) => buffer.includes(kw))) {
-    return 'pass';
-  }
-  if (failStrings.some((kw) => buffer.includes(kw))) {
-    return 'fail';
-  }
-  return null;
-}
-
-export function localIsoTimestamp(date?: Date): string {
-  const pad = (n: number, width: number): string => String(n).padStart(width, '0');
-
-  let d: Date;
-  let micros: number;
-  if (date === undefined) {
-    const nowMs = performance.timeOrigin + performance.now();
-    const floorMs = Math.floor(nowMs);
-    d = new Date(floorMs);
-    const subMs = nowMs - floorMs;
-    micros = d.getMilliseconds() * 1000 + Math.floor(subMs * 1000);
-  } else {
-    d = date;
-    micros = date.getMilliseconds() * 1000;
-  }
-
-  const year = d.getFullYear();
-  const month = pad(d.getMonth() + 1, 2);
-  const day = pad(d.getDate(), 2);
-  const hour = pad(d.getHours(), 2);
-  const minute = pad(d.getMinutes(), 2);
-  const second = pad(d.getSeconds(), 2);
-  const base = `${year}-${month}-${day}T${hour}:${minute}:${second}`;
-  if (micros === 0) {
-    return base;
-  }
-  return `${base}.${pad(micros, 6)}`;
-}
-
-function coercePort(value: unknown, fallback = 623): number {
-  if (value === undefined) return fallback;
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
-  if (typeof value === 'boolean') return value ? 1 : 0;
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (/^[+-]?\d+$/.test(trimmed)) {
-      return Math.trunc(Number(trimmed));
-    }
-    throw new TypeError(`invalid literal for int() with base 10: '${value}'`);
-  }
-  throw new TypeError(
-    `int() argument must be a string, a bytes-like object or a real number, not '${value === null ? 'NoneType' : typeof value}'`,
-  );
-}
-
-function coerceTimeout(value: unknown, fallback = 300): number {
-  if (value === undefined) return fallback;
-  if (value === null) return Number.POSITIVE_INFINITY;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const n = Number(value);
-    if (Number.isFinite(n)) return n;
-  }
-  return fallback;
-}
-
-function coerceTimeoutStrict(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && value.trim() !== '') {
-    const n = Number(value);
-    if (Number.isFinite(n)) return n;
-  }
-  throw new TypeError(`probeForTokens: timeout must be a finite number or numeric string; received ${typeof value}`);
-}
-
-function coerceStringList(value: unknown, fallback: string[]): string[] {
-  if (value === null || value === undefined) return fallback;
-  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string');
-  if (typeof value === 'string') {
-    return Array.from(value);
-  }
-  throw new TypeError(`'${value === null ? 'NoneType' : typeof value}' object is not iterable`);
-}
-
-function coerceOptionalString(value: unknown): string | null {
-  if (typeof value === 'string') return value;
-  return null;
-}
-
-export interface SOLServiceDeps {
-  cache: SolCache;
-  getCipher: SolCipherFn;
-  solDeactivateFn: SolDeactivateFn;
-  pingFn: SolPingFn;
-  streamFactory: SolStreamFactory;
-  logger: SolLogger;
-  nowFn?: () => number;
-}
-
-export interface ScanStreamParams {
-  tokens: readonly string[];
-  stream: AsyncIterable<Buffer>;
-  timeout: number;
-  signal?: AbortSignal;
-}
-
-export interface ProbeForTokensParams {
-  ipAddress: string;
-  username: string;
-  password: string;
-  tokens: string[];
-  timeout: number | string;
-  port?: unknown;
-  deviceId?: unknown;
-  signal?: AbortSignal;
-}
-
-export interface DeactivateSessionParams {
-  ipAddress: string;
-  username: string;
-  password: string;
-  port?: unknown;
-  deviceId?: unknown;
-}
-
-export interface MonitorSessionParams {
-  planId: string;
-  ipAddress: string;
-  username: string;
-  password: string;
-  port?: unknown;
-  timeout?: unknown;
-  passStrings?: unknown;
-  failStrings?: unknown;
-  deviceId?: unknown;
-}
+export { localIsoTimestamp, SOL_LOG_TTL, solLogKey } from './sol-log.js';
+export { decodeUtf8Ignore, detectSolKeyword, processBackspaces, processControlChars } from './sol-text.js';
+export type { DeactivateSessionParams, MonitorSessionParams, ProbeForTokensParams, ScanStreamParams, SOLServiceDeps };
 
 @Injectable()
 export class SOLService {
@@ -483,6 +271,7 @@ export class SOLService {
     });
 
     let detected: boolean | null = null;
+    const redactor = createConsoleRedactor();
     const stream: SolStream = this.streamFactory(device);
 
     try {
@@ -515,15 +304,16 @@ export class SOLService {
             const processed = processControlChars(line);
 
             if (processed.trim() !== '') {
+              const message = redactor.redact(processed.trim());
               if (!processed.includes('[SOL Session operational.  Use ~? for help]')) {
                 pendingEntries.push({
                   timestamp: localIsoTimestamp(),
-                  message: processed.trim(),
+                  message,
                 });
                 totalLogCount += 1;
               }
 
-              await this.logger.info(processed.trim(), {
+              await this.logger.info(message, {
                 jobId: this.jobId,
                 appClassName: 'sol-logs',
               });
@@ -565,7 +355,7 @@ export class SOLService {
         if (processed.trim() !== '') {
           pendingEntries.push({
             timestamp: localIsoTimestamp(),
-            message: processed.trim(),
+            message: redactor.redact(processed.trim()),
           });
           totalLogCount += 1;
         }
@@ -604,33 +394,4 @@ export class SOLService {
 
 export async function createSolService(jobId: string, deps: SOLServiceDeps): Promise<SOLService> {
   return new SOLService(jobId, deps);
-}
-
-function countChar(s: string, ch: string): number {
-  let count = 0;
-  let idx = s.indexOf(ch);
-  while (idx !== -1) {
-    count += 1;
-    idx = s.indexOf(ch, idx + 1);
-  }
-  return count;
-}
-
-function roundTo3(value: number): number {
-  return Number(value.toFixed(3));
-}
-
-function codePointLength(s: string): number {
-  let n = 0;
-
-  for (const _ of s) n += 1;
-  return n;
-}
-
-function sliceCodePointsTail(s: string, n: number): string {
-  if (n <= 0) return '';
-  const points: string[] = [];
-  for (const ch of s) points.push(ch);
-  if (points.length <= n) return s;
-  return points.slice(points.length - n).join('');
 }

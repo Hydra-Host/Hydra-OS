@@ -1,11 +1,11 @@
-import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
+import { PLUGIN_EVENT_BUS, type PluginEventBus, type PluginNotificationDetail } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Deployment, DeploymentLifecycleActionType, DeviceRole, JobType } from '@repo/database';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
-import { NotificationService } from 'src/notifications/notification.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import type { TransitionCause } from '../device-status-effects/transition-cause';
 import { StatusTransitionType } from '../device-status-effects/transitions';
 import { DeviceNotificationsRepository } from './device-notifications.repository';
@@ -19,7 +19,7 @@ export class DeviceNotificationsService {
   private readonly hydraHostEnv: string;
 
   constructor(
-    private readonly notifications: NotificationService,
+    private readonly notifications: NotificationPublisherService,
     private readonly deviceNotificationsRepo: DeviceNotificationsRepository,
     private readonly configService: ConfigService,
     @Inject(PLUGIN_EVENT_BUS)
@@ -45,9 +45,9 @@ export class DeviceNotificationsService {
 
     switch (statusTransition) {
       case StatusTransitionType.InventorySuccess:
-        return this.sendDeviceInInventoryEmail(deviceId, context);
+        return this.sendDeviceInInventoryNotification(deviceId, context);
       case StatusTransitionType.ProvisionSuccess:
-        return this.sendDeviceProvisionSuccessEmail(deviceId);
+        return this.sendDeviceProvisionSuccessNotification(deviceId);
       case StatusTransitionType.FailedStatus:
         return this.handleDeviceFailure(deviceId, context);
       default:
@@ -55,7 +55,10 @@ export class DeviceNotificationsService {
     }
   }
 
-  async sendDeviceInInventoryEmail(deviceId: string, context: TransitionContext = { cause: null, occurredAt: null }) {
+  async sendDeviceInInventoryNotification(
+    deviceId: string,
+    context: TransitionContext = { cause: null, occurredAt: null },
+  ) {
     const deviceAndSupplier = await this.deviceNotificationsRepo.getDeviceWithSupplierAndDeployment(deviceId);
 
     const supplier = deviceAndSupplier?.device.supplier;
@@ -73,10 +76,16 @@ export class DeviceNotificationsService {
       idempotencyKey: this.inventoryIdempotencyKey(deviceAndSupplier.deviceId, context),
       title: 'Device in inventory',
       body: `${deviceName} (${primaryIp}) is in inventory for ${supplier.name}.`,
+      href: `/dcim/servers/${deviceAndSupplier.deviceId}/settings`,
+      details: [
+        { label: 'Device', value: deviceName },
+        { label: 'Primary IP', value: primaryIp },
+        { label: 'Supplier', value: supplier.name },
+      ],
     });
   }
 
-  async sendDeviceProvisionSuccessEmail(deviceId: string) {
+  async sendDeviceProvisionSuccessNotification(deviceId: string) {
     const deviceAndSupplier = await this.deviceNotificationsRepo.getDeviceWithSupplierAndDeployment(deviceId);
 
     const supplier = deviceAndSupplier?.device.supplier;
@@ -99,6 +108,13 @@ export class DeviceNotificationsService {
       idempotencyKey: `supplier-provisioned:${deviceAndSupplier.deviceId}:${deployment.id}`,
       title: 'Device provisioned',
       body: `${deviceName} (${primaryIp}) finished provisioning for ${supplier.name}. Reservation: ${reservationType}.`,
+      href: '/dcim/servers',
+      details: [
+        { label: 'Device', value: deviceName },
+        { label: 'Primary IP', value: primaryIp },
+        { label: 'Supplier', value: supplier.name },
+        { label: 'Reservation', value: reservationType },
+      ],
     });
   }
 
@@ -203,7 +219,14 @@ export class DeviceNotificationsService {
 
   private async notifySupplierMembers(
     deviceAndSupplier: DeviceWithSupplierAndDeployment,
-    input: { type: string; idempotencyKey: string; title: string; body: string },
+    input: {
+      type: string;
+      idempotencyKey: string;
+      title: string;
+      body: string;
+      href: string;
+      details: readonly PluginNotificationDetail[];
+    },
   ): Promise<void> {
     const supplier = deviceAndSupplier.device.supplier;
     const userIds = [...new Set(supplier.members.map((membership) => membership.user.id).filter(Boolean))];

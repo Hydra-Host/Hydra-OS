@@ -27,6 +27,7 @@ import {
   normalizeMac,
   parseArpAnOutput,
   parseIpNeighbourJson,
+  parseNmapArpXml,
   parseNmapGreppableOutput,
   tryParseCidr,
   type RunResultLike,
@@ -169,6 +170,22 @@ const ARP_AN_OUTPUT = [
   '',
 ].join('\n');
 
+const NMAP_ARP_XML = [
+  '<?xml version="1.0" encoding="UTF-8"?>',
+  '<nmaprun scanner="nmap" args="nmap -sn -n -PR -oX -">',
+  '<host><status state="up" reason="arp-response"/>',
+  '<address addr="10.0.0.5" addrtype="ipv4"/>',
+  '<address addr="AA:BB:CC:DD:EE:05" addrtype="mac" vendor="Acme"/>',
+  '<hostnames/></host>',
+  '<host><status state="up" reason="arp-response"/>',
+  '<address addr="10.0.0.7" addrtype="ipv4"/>',
+  '<address addr="aa:bb:cc:dd:ee:07" addrtype="mac"/>',
+  '<hostnames/></host>',
+  '<runstats><finished/></runstats>',
+  '</nmaprun>',
+  '',
+].join('\n');
+
 function fakeRunResult(stdout: string, exitCode = 0, stderr = ''): RunResultLike {
   return { stdout, stderr, exitCode };
 }
@@ -234,6 +251,26 @@ describe('parseArpAnOutput', () => {
 
   it('filters out hosts not in the set', () => {
     expect(parseArpAnOutput(ARP_AN_OUTPUT, new Set(['10.0.0.9']))).toEqual({ '10.0.0.9': 'aa:bb:cc:dd:ee:09' });
+  });
+});
+
+describe('parseNmapArpXml', () => {
+  const hosts = new Set(['10.0.0.5', '10.0.0.7']);
+
+  it('extracts and normalizes MACs from nmap XML, scoped to discovered hosts', () => {
+    expect(parseNmapArpXml(NMAP_ARP_XML, hosts)).toEqual({
+      '10.0.0.5': 'aa:bb:cc:dd:ee:05',
+      '10.0.0.7': 'aa:bb:cc:dd:ee:07',
+    });
+  });
+
+  it('ignores hosts not in the discovered set', () => {
+    expect(parseNmapArpXml(NMAP_ARP_XML, new Set(['10.0.0.7']))).toEqual({ '10.0.0.7': 'aa:bb:cc:dd:ee:07' });
+  });
+
+  it('returns empty when there are no host blocks (greppable or empty input)', () => {
+    expect(parseNmapArpXml(NMAP_MULTI_HOST_OUTPUT, hosts)).toEqual({});
+    expect(parseNmapArpXml('', hosts)).toEqual({});
   });
 });
 
@@ -570,8 +607,53 @@ describe('scanNetworks', () => {
     expect(nmapCmd).toContain('-n');
   });
 
+  it('privileged: resolves MACs via an nmap ARP scan, not the kernel neighbour table', async () => {
+    const commands: string[][] = [];
+    const runner: Runner = async (cmd) => {
+      commands.push([...cmd]);
+      if (cmd[0] === 'nmap' && cmd.includes('-PR')) return fakeRunResult(NMAP_ARP_XML);
+      if (cmd[0] === 'nmap') return fakeRunResult(NMAP_MULTI_HOST_OUTPUT);
+      return fakeRunResult('[]');
+    };
+    const svc = buildService({
+      runner,
+      localIpsProvider: () => new Set(['10.0.0.2']),
+      gatewayIpProvider: async () => null,
+      config: { ...TEST_CONFIG, nmapPrivileged: true },
+    });
+    const output = await svc.scanNetworks(['10.0.0.0/23']);
+    const arpScan = commands.find((c) => c[0] === 'nmap' && c.includes('-PR'));
+    expect(arpScan).toBeDefined();
+    expect(arpScan).toContain('-oX');
+    expect(commands.some((c) => c[0] === 'ip' && c[2] === 'neighbour')).toBe(false);
+    expect(output['10.0.0.0/23']?.results['10.0.0.5']?.mac).toBe('aa:bb:cc:dd:ee:05');
+  });
+
+  it('unprivileged: resolves MACs from the kernel neighbour table, not an nmap ARP scan', async () => {
+    const commands: string[][] = [];
+    const runner: Runner = async (cmd) => {
+      commands.push([...cmd]);
+      if (cmd[0] === 'nmap') return fakeRunResult(NMAP_MULTI_HOST_OUTPUT);
+      if (cmd[0] === 'ip' && cmd[1] === '-j' && cmd[2] === 'neighbour') return fakeRunResult(IP_NEIGHBOUR_JSON);
+      if (cmd[0] === 'arp') return fakeRunResult(ARP_AN_OUTPUT);
+      return fakeRunResult('[]');
+    };
+    const svc = buildService({
+      runner,
+      localIpsProvider: () => new Set(['10.0.0.2']),
+      gatewayIpProvider: async () => null,
+      config: { ...TEST_CONFIG, nmapPrivileged: false },
+    });
+    const output = await svc.scanNetworks(['10.0.0.0/23']);
+    const usedKernelCache = commands.some((c) => (c[0] === 'ip' && c[2] === 'neighbour') || c[0] === 'arp');
+    expect(usedKernelCache).toBe(true);
+    expect(commands.some((c) => c[0] === 'nmap' && c.includes('-PR'))).toBe(false);
+    expect(output['10.0.0.0/23']?.results['10.0.0.5']?.mac).toBe('aa:bb:cc:dd:ee:05');
+  });
+
   it('happy path: discovers hosts, filters local IPs, resolves MACs, probes IPMI+Redfish in parallel', async () => {
     const runner: Runner = async (cmd, _t) => {
+      if (cmd[0] === 'nmap' && cmd.includes('-PR')) return fakeRunResult(NMAP_ARP_XML);
       if (cmd[0] === 'nmap') return fakeRunResult(NMAP_MULTI_HOST_OUTPUT);
       if (cmd[0] === 'ip' && cmd[1] === '-j' && cmd[2] === 'neighbour') return fakeRunResult(IP_NEIGHBOUR_JSON);
       if (cmd[0] === 'ip' && cmd[1] === '-j' && cmd[2] === 'route') return fakeRunResult('[]');
@@ -700,6 +782,7 @@ describe('scanNetworks', () => {
 
   it('MAC resolution command failure → empty MACs, hosts still appear in results', async () => {
     const runner: Runner = async (cmd) => {
+      if (cmd[0] === 'nmap' && cmd.includes('-PR')) return fakeRunResult('', 1, 'permission denied');
       if (cmd[0] === 'nmap') return fakeRunResult(NMAP_SINGLE_HOST_OUTPUT);
       if (cmd[0] === 'ip' || cmd[0] === 'arp') return fakeRunResult('', 1, 'permission denied');
       throw new Error('unexpected');

@@ -28,6 +28,7 @@ Grouped the way the nav rail groups them. `SECTIONS` in `src/components/app-side
 |                   | `/storage`         | Artifacts the bridge serves, with verify / resync / wipe                |
 |                   | `/fleet`           | Per-VM power and serial console                                         |
 |                   | `/layers`          | The OS-layer release manifest, its graph, and the layer cache           |
+|                   | `/ufm`             | Simulated UFM: partitions and members, request log, fault toggles       |
 | **Testing**       | `/testing`         | Scenarios — pick one and launch a run                                   |
 |                   | `/results`         | Finished runs: step tree, timings, attachments                          |
 | **Configuration** | `/config`          | Summary — what this stack changed, and where each override came from    |

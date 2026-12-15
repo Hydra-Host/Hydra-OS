@@ -5,7 +5,7 @@ import {
   gpuvalRunVerdict,
   operations,
   type GpuvalProfile,
-  type OperationInput,
+  type OperationDispatchInput,
   type OperationName,
   type OperationOutput,
 } from '@repo/zctrl-agent-protocol';
@@ -22,7 +22,7 @@ export interface GpuValidationServiceLogger {
 export type GpuValidationDispatchFn = <N extends OperationName>(
   deviceId: string,
   operation: N,
-  input: OperationInput<N>,
+  input: OperationDispatchInput<N>,
   options?: { jobId?: string; timeoutS?: number },
 ) => Promise<OperationOutput<N>>;
 
@@ -104,6 +104,8 @@ export class GpuValidationService {
     private readonly results: GpuValidationResultProducer,
     private readonly logger: GpuValidationServiceLogger,
     private readonly hf: HfCacheConfig = readHfCacheConfig(),
+    // the zone's deploy-time pin; it wins over the release the hub sends
+    private readonly zoneRunnerTag: string | null = process.env.GPUVAL_RUNNER_TAG?.trim() || null,
   ) {}
 
   async checkGpus(deviceId: string): Promise<Record<string, unknown>> {
@@ -202,7 +204,7 @@ export class GpuValidationService {
       return { error: INVALID_HF_ENDPOINT };
     }
     const timeoutS = runBudgetS(args.profile, args.tests);
-    const runnerImage = `${args.imagePrefix}gpuval-runner:${args.runnerTag}`;
+    const runnerImage = `${args.imagePrefix}gpuval-runner:${this.zoneRunnerTag ?? args.runnerTag}`;
     await this.logger.info(
       `Running gpuval ${args.profile}${args.tests ? ` (${args.tests.join(', ')})` : ''} with ${runnerImage} on device ${args.deviceId}`,
       { jobId: this.jobId },

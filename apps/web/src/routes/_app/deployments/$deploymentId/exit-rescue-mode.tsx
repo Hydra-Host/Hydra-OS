@@ -13,6 +13,7 @@ import {
 } from '@repo/ui/components/alert-dialog';
 import { Button } from '@repo/ui/components/button';
 import { tsr } from '~/lib/api';
+import { deploymentQueryKey } from '~/lib/query-keys';
 
 const parentRoute = getRouteApi('/_app/deployments/$deploymentId');
 
@@ -43,7 +44,7 @@ function ExitRescueModeDialog() {
       params: { id: deploymentId },
       body: {},
     });
-    queryClient.removeQueries({ queryKey: ['deployment', deploymentId] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(deploymentId) });
     await router.invalidate();
     onClose();
   };

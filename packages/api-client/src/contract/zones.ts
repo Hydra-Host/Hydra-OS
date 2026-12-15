@@ -48,7 +48,8 @@ export const zonesRoutes = c.router({
       400: ErrorResponseSchema,
     },
     summary: 'Create a new zone',
-    description: 'Creates a new zone with addresses and contacts.',
+    description:
+      'Creates a new zone with addresses and contacts. A contact is typed on the form, or copied from a contact that already belongs to the organization. The organization directory row is left in place.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

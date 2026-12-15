@@ -21,6 +21,10 @@ function buildService() {
       findFirst: vi.fn().mockResolvedValue(tagRow),
       findMany: vi.fn().mockResolvedValue([tagRow]),
       count: vi.fn().mockResolvedValue(1),
+      findUnique: vi.fn().mockResolvedValue(tagRow),
+      create: vi.fn().mockResolvedValue(tagRow),
+      update: vi.fn().mockResolvedValue(tagRow),
+      delete: vi.fn().mockResolvedValue(tagRow),
     },
     tagAssignment: {
       createMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -188,7 +192,9 @@ describe('TagService counts', () => {
     const findMany = ctx.prisma.tag.findMany.mock.calls[0][0];
     expect(findMany.where.OR).toEqual([{ organizationId: ORG }, { organizationId: null }]);
     expect(findMany.where.id).toBeUndefined();
-    expect(findMany).toEqual(expect.objectContaining({ take: 50, skip: 0, orderBy: [{ name: 'desc' }] }));
+    expect(findMany).toEqual(
+      expect.objectContaining({ take: 50, skip: 0, orderBy: [{ name: 'desc' }, { id: 'asc' }] }),
+    );
     const counts: Prisma.Sql = ctx.prisma.$queryRaw.mock.calls[0][0];
     expect(counts.text).toContain('FROM "TagAssignment" ta');
     expect(counts.text).toContain('FROM "Device" WHERE "supplierId" =');
@@ -469,5 +475,47 @@ describe('TagService changelog', () => {
     expect(ctx.error).toHaveBeenCalledWith(
       `Tag changelog failed for ${TagObjectType.PREFIX} ${PREFIX_ID}: read timed out`,
     );
+  });
+});
+
+describe('TagService tag changelog', () => {
+  it('records a create row with the new tag', async () => {
+    const ctx = buildService();
+    ctx.prisma.tag.findFirst.mockResolvedValue(null);
+
+    await ctx.service.create({ name: 'Cabling Red', color: 'ff0000' });
+
+    expect(ctx.changelog.record).toHaveBeenCalledTimes(1);
+    expect(ctx.changelog.record).toHaveBeenCalledWith('Tag', TAG_ID, null, tagRow);
+  });
+
+  it('records an update row with the tag before and after the change', async () => {
+    const ctx = buildService();
+    const updated = { ...tagRow, color: '00ff00' };
+    ctx.prisma.tag.update.mockResolvedValue(updated);
+
+    await expect(ctx.service.update(TAG_ID, { color: '00ff00' })).resolves.toEqual(updated);
+
+    expect(ctx.changelog.record).toHaveBeenCalledTimes(1);
+    expect(ctx.changelog.record).toHaveBeenCalledWith('Tag', TAG_ID, tagRow, updated);
+  });
+
+  it('records a delete row with the removed tag', async () => {
+    const ctx = buildService();
+
+    await ctx.service.delete(TAG_ID);
+
+    expect(ctx.changelog.record).toHaveBeenCalledTimes(1);
+    expect(ctx.changelog.record).toHaveBeenCalledWith('Tag', TAG_ID, tagRow, null);
+  });
+
+  it('records nothing when the update is rejected for a global tag', async () => {
+    const ctx = buildService();
+    ctx.prisma.tag.findUnique.mockResolvedValue({ ...tagRow, organizationId: null });
+
+    await expect(ctx.service.update(TAG_ID, { color: '00ff00' })).rejects.toThrow(NotFoundException);
+
+    expect(ctx.prisma.tag.update).not.toHaveBeenCalled();
+    expect(ctx.changelog.record).not.toHaveBeenCalled();
   });
 });

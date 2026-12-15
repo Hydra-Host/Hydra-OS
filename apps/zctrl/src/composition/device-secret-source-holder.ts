@@ -4,7 +4,7 @@ export class DeviceSecretSourceNotBoundError extends Error {
   constructor() {
     super(
       'device secret source holder not populated; AppModule must call setDeviceSecretSource ' +
-        'via an OnApplicationBootstrap hook before any DeviceCredentialResolver or telegraf ' +
+        'via an OnModuleInit hook before any DeviceCredentialResolver or telegraf ' +
         'cred consumer fires.',
     );
     this.name = 'DeviceSecretSourceNotBoundError';

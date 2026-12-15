@@ -1,4 +1,4 @@
-import { MIB_PER_GIB } from '@repo/utils';
+import { isRecord, MIB_PER_GIB } from '@repo/utils';
 import { describe, expect, it } from 'vitest';
 import {
   buildPaginatedResponse,
@@ -261,6 +261,120 @@ describe('paginateQuery: sorting', () => {
   it('uses extended nulls-last syntax for sortable entries flagged nullsLast', async () => {
     const a = await args({ sort: 'price:desc' });
     expect(a.orderBy).toEqual([{ price: { sort: 'desc', nulls: 'last' } }, { name: 'asc' }, { id: 'asc' }]);
+  });
+});
+
+const tieBreakConfig: PaginationConfig = {
+  searchableFields: ['name'],
+  sortableFields: { name: 'name', id: 'id', zoneId: 'zone.id' },
+  defaultSort: [{ field: 'name', direction: 'asc' }],
+  defaultPageSize: 10,
+};
+
+type TiedRow = { id: string; name: string };
+
+function flatOrderTerms(orderBy: unknown): { field: string; descending: boolean }[] {
+  if (!Array.isArray(orderBy)) throw new Error(`unsupported orderBy: ${JSON.stringify(orderBy)}`);
+  const terms: { field: string; descending: boolean }[] = [];
+  for (const entry of orderBy) {
+    if (!isRecord(entry)) throw new Error(`unsupported orderBy entry: ${JSON.stringify(entry)}`);
+    for (const [field, direction] of Object.entries(entry)) {
+      if (direction !== 'asc' && direction !== 'desc') {
+        throw new Error(`unsupported orderBy entry: ${JSON.stringify(entry)}`);
+      }
+      terms.push({ field, descending: direction === 'desc' });
+    }
+  }
+  return terms;
+}
+
+function unstablySortedDelegate(rows: TiedRow[]) {
+  let callCount = 0;
+  const fieldValue = (row: TiedRow, field: string) => (field === 'id' ? row.id : row.name);
+  return {
+    findMany: (findManyArgs: Record<string, unknown>) => {
+      const terms = flatOrderTerms(findManyArgs.orderBy);
+      const arrival = callCount++ === 0 ? [...rows] : [...rows].reverse();
+      const sorted = arrival.sort((left, right) => {
+        for (const { field, descending } of terms) {
+          const l = fieldValue(left, field);
+          const r = fieldValue(right, field);
+          if (l !== r) return (l < r ? -1 : 1) * (descending ? -1 : 1);
+        }
+        return 0;
+      });
+      const skip = typeof findManyArgs.skip === 'number' ? findManyArgs.skip : 0;
+      const take = typeof findManyArgs.take === 'number' ? findManyArgs.take : sorted.length;
+      return Promise.resolve(sorted.slice(skip, skip + take));
+    },
+    count: () => Promise.resolve(rows.length),
+  };
+}
+
+describe('flatOrderTerms', () => {
+  it('reads flat column terms', () => {
+    expect(flatOrderTerms([{ name: 'desc' }, { id: 'asc' }])).toEqual([
+      { field: 'name', descending: true },
+      { field: 'id', descending: false },
+    ]);
+  });
+
+  it.each([
+    ['a nested relation term', [{ zone: { id: 'asc' } }]],
+    ['a nulls-last term', [{ price: { sort: 'desc', nulls: 'last' } }]],
+  ])('refuses %s instead of mis-reading it', (_label, orderBy) => {
+    expect(() => flatOrderTerms(orderBy)).toThrow('unsupported orderBy entry');
+  });
+});
+
+describe('paginateQuery: unique tiebreak', () => {
+  it('ends a non-unique default sort with an id tiebreaker', async () => {
+    const a = await args({}, tieBreakConfig);
+    expect(a.orderBy).toEqual([{ name: 'asc' }, { id: 'asc' }]);
+  });
+
+  it('ends a non-unique user sort with an id tiebreaker', async () => {
+    const a = await args({ sort: 'name:desc' }, tieBreakConfig);
+    expect(a.orderBy).toEqual([{ name: 'desc' }, { id: 'asc' }]);
+  });
+
+  it('adds no second id term when the user sort already orders by id', async () => {
+    const a = await args({ sort: 'id:desc' }, tieBreakConfig);
+    expect(a.orderBy).toEqual([{ id: 'desc' }, { name: 'asc' }]);
+  });
+
+  it("keeps a default sort's own id direction instead of appending asc", async () => {
+    const a = await args(
+      {},
+      {
+        ...tieBreakConfig,
+        defaultSort: [
+          { field: 'name', direction: 'asc' },
+          { field: 'id', direction: 'desc' },
+        ],
+      },
+    );
+    expect(a.orderBy).toEqual([{ name: 'asc' }, { id: 'desc' }]);
+  });
+
+  it('treats a nested relation id as non-unique and still appends the tiebreaker', async () => {
+    const a = await args({ sort: 'zoneId:asc' }, tieBreakConfig);
+    expect(a.orderBy).toEqual([{ zone: { id: 'asc' } }, { name: 'asc' }, { id: 'asc' }]);
+  });
+
+  it('walks every tied row exactly once when the backing order between pages changes', async () => {
+    const rows: TiedRow[] = [
+      { id: 'a', name: 'gpu-001' },
+      { id: 'b', name: 'gpu-001' },
+      { id: 'c', name: 'gpu-001' },
+      { id: 'd', name: 'gpu-001' },
+    ];
+    const delegate = unstablySortedDelegate(rows);
+
+    const first = await paginateQuery<TiedRow>(delegate, { page: 1, pageSize: 2 }, tieBreakConfig);
+    const second = await paginateQuery<TiedRow>(delegate, { page: 2, pageSize: 2 }, tieBreakConfig);
+
+    expect([...first.data, ...second.data].map((row) => row.id)).toEqual(['a', 'b', 'c', 'd']);
   });
 });
 

@@ -1,0 +1,22 @@
+{
+  "extends": "@repo/typescript-config/nestjs.json",
+  "compilerOptions": {
+    "outDir": "./dist/cjs",
+    "rootDir": ".",
+    "composite": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "tsBuildInfoFile": "./dist/cjs/tsconfig.backend.tsbuildinfo",
+    "strictNullChecks": true,
+    "noImplicitAny": true
+  },
+  "include": [
+    "aliases.ts",
+    "lender-access.ts",
+    "manifest.ts",
+    "plugin.ts",
+    "contract/**/*.ts",
+    "schemas/**/*.ts",
+    "backend/**/*.ts"
+  ],
+  "exclude": ["node_modules", "dist", "**/__test__/**"]
+}

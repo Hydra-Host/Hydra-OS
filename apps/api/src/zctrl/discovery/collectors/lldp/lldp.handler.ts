@@ -15,6 +15,7 @@ interface ParsedNeighbor {
 @Injectable()
 export class LldpHandler implements CollectorHandler<LldpInput> {
   readonly name = 'lldp' as const;
+  readonly vpcSkip = true;
   readonly schema = lldpSchema;
 
   async handle(input: LldpInput, ctx?: CollectorContext): Promise<DeviceMutation> {

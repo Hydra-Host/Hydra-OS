@@ -7,6 +7,7 @@ import {
   DetectPrefixOverlapRequest,
   DhcpLease,
   DhcpReservation,
+  firstDhcpOptionRefusal,
   IpAddress,
   IpamPrefix,
   MAX_DHCP_DNS_SERVERS,
@@ -17,8 +18,6 @@ import {
   PrefixListQuery,
   PrefixUtilization,
   PrefixVrrpBinding,
-  RESERVED_DHCP_OPTION_CODES,
-  RESERVED_DHCP_OPTIONS,
   UpdatePrefixDhcpConfig,
   UpdatePrefixRequest,
   ValidatePrefixGatewayRequest,
@@ -455,7 +454,7 @@ export class PrefixService {
 
   async updateDhcpConfig(prefixId: string, input: UpdatePrefixDhcpConfig): Promise<PrefixDhcpConfig> {
     this.contextService.requirePermission('ipam', 'update');
-    this.validateDhcpOptions(input.dhcpOptions);
+    this.validateDhcpOptions(input.dhcpOptions, input.dhcpMode);
 
     const prefix = await this.prefixRepository.restore(prefixId);
 
@@ -554,13 +553,12 @@ export class PrefixService {
   }
 
   // Uniqueness is schema-enforced (UpdatePrefixDhcpConfigSchema.refine).
-  private validateDhcpOptions(options: UpdatePrefixDhcpConfig['dhcpOptions']): void {
-    for (const option of options) {
-      if (RESERVED_DHCP_OPTION_CODES.has(option.code)) {
-        const msg = RESERVED_DHCP_OPTIONS[option.code] ?? 'reserved';
-        throw new BadRequestException(`DHCP option ${option.code} is ${msg}`);
-      }
-    }
+  private validateDhcpOptions(
+    options: UpdatePrefixDhcpConfig['dhcpOptions'],
+    dhcpMode: UpdatePrefixDhcpConfig['dhcpMode'],
+  ): void {
+    const refusal = firstDhcpOptionRefusal(options, dhcpMode);
+    if (refusal !== null) throw new BadRequestException(refusal);
   }
 
   async getPrefixTree(query: PrefixTreeQuery) {

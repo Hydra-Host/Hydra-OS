@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@repo/database';
-import { vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { RbacService } from '../rbac/rbac.service';
 import type { RbacConfig } from '../rbac/types';
@@ -10,17 +10,23 @@ const asPrisma = (mock: object) => mock as unknown as PrismaClient;
 
 const baseCatalog: RbacConfig = {
   permissions: [
-    { resource: 'device', action: 'read', description: '' },
-    { resource: 'device', action: 'write', description: '' },
+    { resource: 'device', action: 'read', description: '', audit: 'read-only' },
+    { resource: 'device', action: 'write', description: '', audit: 'mutating' },
   ],
   systemRoles: [],
 };
 const composedCatalog: RbacConfig = {
-  permissions: [...baseCatalog.permissions, { resource: 'ext.servers', action: 'read', description: '' }],
+  permissions: [
+    ...baseCatalog.permissions,
+    { resource: 'ext.servers', action: 'read', description: '', audit: 'read-only' },
+  ],
   systemRoles: [],
 };
 const ownerCatalog: RbacConfig = {
-  permissions: [...baseCatalog.permissions, { resource: 'organization', action: 'manage-owners', description: '' }],
+  permissions: [
+    ...baseCatalog.permissions,
+    { resource: 'organization', action: 'manage-owners', description: '', audit: 'mutating' },
+  ],
   systemRoles: [],
 };
 

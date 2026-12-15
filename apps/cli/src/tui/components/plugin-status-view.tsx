@@ -1,7 +1,7 @@
-import type { PluginStatus } from '@repo/api-client';
+import { grantRowsWithItems, layerChain, statusSummary, type PluginStatus } from '@repo/api-client';
 import { Box, Text } from 'ink';
 import React from 'react';
-import { contractColumns, grantColumns, layerChain, notBoundLines, pluginColumns } from '../../core/plugins/columns.js';
+import { contractColumns, grantColumns, notBoundLines, pluginColumns } from '../../core/plugins/columns.js';
 import { StaticTable } from './static-table.js';
 
 const LABEL_WIDTH = 16;
@@ -11,16 +11,15 @@ function headerLine(label: string, value: string): string {
 }
 
 export function PluginStatusView({ status, hubUrl }: { status: PluginStatus; hubUrl: string }) {
-  const enabled = status.plugins.filter((row) => row.enabled).length;
+  const { installed, enabled } = statusSummary(status);
   const notBound = notBoundLines(status.bindings);
-  // a hub before 1.7.0 serves the route without grants
-  const grants = (status.grants ?? []).filter((row) => row.declared.length > 0 || row.granted.length > 0);
+  const grants = grantRowsWithItems(status.grants);
 
   return (
     <Box flexDirection="column">
       <Text>{headerLine('Hub', `${hubUrl}   SDK ${status.sdkVersion}`)}</Text>
       <Text>{headerLine('Config layers', layerChain(status.configLayers))}</Text>
-      <Text>{headerLine('Plugins', `${status.plugins.length} installed, ${enabled} enabled`)}</Text>
+      <Text>{headerLine('Plugins', `${installed} installed, ${enabled} enabled`)}</Text>
       <Box marginTop={1}>
         <StaticTable columns={pluginColumns(status.configLayers)} rows={status.plugins} />
       </Box>

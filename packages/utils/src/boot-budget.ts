@@ -1,7 +1,7 @@
 // the per-step deadlines are the only authored numbers; every other bound derives from them so the
 // client, the hub and the zone controller plan can never disagree about how long an enrich attempt may run
 export const BOOT_STEP_BUDGET_MS = {
-  wait_for_dhcp_offer: 180_000,
+  wait_for_dhcp_offer: 300_000,
   wait_for_ipxe_chain: 240_000,
   wait_for_live_contact: 240_000,
 } as const;

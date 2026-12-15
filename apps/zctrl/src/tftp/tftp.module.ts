@@ -5,7 +5,7 @@ import { NIL_JOB_ID } from '../constants.js';
 import { logError, logInfo, logWarning } from '../logger/logger.service.js';
 
 import { buildTftpServerDeps } from '../composition/tftp-server-factory.js';
-import type { TftpServerLike } from '../startup/startup-services.js';
+import type { TftpServerLike } from './tftp-server.port.js';
 
 // startServer blocks for the daemon's lifetime — never await it during bootstrap.
 @Module({})

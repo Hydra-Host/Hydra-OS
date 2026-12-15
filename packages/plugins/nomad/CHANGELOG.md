@@ -6,6 +6,32 @@ All notable changes to `@hydrahost/plugin-nomad` are documented in this file.
 
 ### Added
 
+- `GET /plugins/nomad/job` sets `notFound: true` on an error result when Nomad answered 404 for the job, and
+  `false` for any other read failure. A caller no longer has to match the error text. An older plugin omits the field.
+- `var-delete` route (`nomad:manage`, internal): deletes one Nomad Variable by path and namespace. The
+  result is `deleted`, `absent` or `error`. A caller can remove a Variable that a zone no longer needs. The
+  plugin's Nomad token needs `destroy` on the paths it deletes.
+- `var-delete` now enforces an 8 s deadline (`VAR_DELETE_DEADLINE_MS`) on its Nomad requests. The read and the
+  delete each carry an abort signal for the time that is left, so a slow Nomad cannot hold a delete past it. A
+  delete aborted by the deadline reports that the Variable may or may not have been deleted.
+- `var-merge` now enforces its 15 s deadline on the Nomad requests, not only between attempts. The read and
+  the write each carry an abort signal for the time that is left, and the deadline is checked again between
+  them, so a slow Nomad cannot hold a merge past the deadline. A write aborted by the deadline reports that it
+  may or may not have been applied.
+- The `var-merge` result has `driftedKeys`: with `keepExisting`, the names of requested keys that were
+  already stored with a different value and were left as stored. A caller can tell a stale value from an
+  equal one without ever receiving a value. Always empty without `keepExisting`, and a result from a hub
+  that predates the field still parses (it defaults to none).
+- `POST /plugins/nomad/var-merge` (`nomad:manage`) sets the keys you send on one Nomad
+  Variable and keeps every other key. It writes with check-and-set on the `ModifyIndex`
+  it read (`cas=0`, create-only, when the Variable is absent). On a conflict it re-reads
+  and retries (5 attempts, no new attempt after 15 s), so a concurrent writer's key is
+  not lost. `keepExisting` sets only absent keys, so a generated value is never rotated.
+  The response carries the status and the names of the changed keys, never a value.
+  `POST /plugins/nomad/var-upsert` is unchanged: it still replaces the Items wholesale,
+  without check-and-set, and its description now says so.
+- The var routes refuse a `.` or `..` path segment, which a URL client would normalize onto
+  another Variable (for example `acl/token/self`).
 - The plugin declares `nomad:inspect`, `nomad:run` and `nomad:manage`, granted to the Operator
   system role. Every route except `GET /plugins/nomad/health` now requires one of them on top of
   the operator-organization guard: `inspect` for validate, plan, status, logs, allocs, job and
@@ -131,3 +157,8 @@ All notable changes to `@hydrahost/plugin-nomad` are documented in this file.
   Stop passing both variables. A redeploy removes both groups from an existing `bridge-services`
   job. The cluster no longer needs `privileged` Docker tasks, the `net_raw`, `net_admin` and
   `net_bind_service` capabilities, or free host ports 53 and 11111 for this job.
+
+### Fixed
+
+- `var-merge` with `keepExisting` tests for a stored key with `Object.hasOwn`. A requested key named like an
+  `Object.prototype` member (`toString`, `constructor`) was taken for a stored key and never written.

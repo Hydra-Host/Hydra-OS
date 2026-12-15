@@ -839,4 +839,82 @@ describe('NetplanService', () => {
       });
     });
   });
+
+  // -------------------------------------------------------------------------
+  // resolveForDevice — the explicit no-plan signal for zone controller delivery
+  // -------------------------------------------------------------------------
+
+  describe('resolveForDevice (noPlan)', () => {
+    const OVERRIDE = 'network:\n  bonds:\n    bond0:\n      interfaces: [eth0]\n';
+    const ZCTRL_PLAN = [
+      'network:',
+      '  ethernets:',
+      '    eno1:',
+      '      match:',
+      '        macaddress: aa:bb:cc:00:00:01',
+      '      dhcp4: true',
+      '      optional: true',
+      '  renderer: networkd',
+      '  version: 2',
+    ].join('\n');
+
+    it('flags a zone controller with no interfaces and no override, keeping the catch-all yaml for the read-only view', async () => {
+      mockBuild.mockResolvedValue(buildContext({ role: DeviceRole.Bridge, interfaces: [] }));
+
+      const result = await service.resolveForDevice('device-1', 'live');
+
+      expect(result.noPlan).toBe(true);
+      expect(result.yaml).toContain('all-interfaces');
+    });
+
+    it('flags a zone controller whose interfaces are all disabled', async () => {
+      mockBuild.mockResolvedValue(
+        buildContext({
+          role: DeviceRole.Bridge,
+          interfaces: [{ name: 'eno1', macAddress: 'aa:bb:cc:00:00:01', enabled: false }],
+        }),
+      );
+
+      await expect(service.resolveForDevice('device-1', 'live')).resolves.toMatchObject({ noPlan: true });
+    });
+
+    it('renders a zone controller with inventory unchanged and does not flag it', async () => {
+      mockBuild.mockResolvedValue(
+        buildContext({ role: DeviceRole.Bridge, interfaces: [{ name: 'eno1', macAddress: 'aa:bb:cc:00:00:01' }] }),
+      );
+
+      await expect(service.resolveForDevice('device-1', 'live')).resolves.toEqual({
+        yaml: ZCTRL_PLAN,
+        noPlan: false,
+      });
+      await expect(service.renderForDevice('device-1', 'live')).resolves.toBe(ZCTRL_PLAN);
+    });
+
+    it('returns an operator override verbatim and does not flag it, even with no interfaces', async () => {
+      mockBuild.mockResolvedValue(buildContext({ role: DeviceRole.Bridge, netplanOverride: OVERRIDE, interfaces: [] }));
+
+      await expect(service.resolveForDevice('device-1', 'live')).resolves.toEqual({ yaml: OVERRIDE, noPlan: false });
+    });
+
+    it('still flags an override-bearing zone controller when the override is ignored for the compare view', async () => {
+      mockBuild.mockResolvedValue(buildContext({ role: DeviceRole.Bridge, netplanOverride: OVERRIDE, interfaces: [] }));
+
+      await expect(service.resolveForDevice('device-1', 'live', true)).resolves.toMatchObject({ noPlan: true });
+    });
+
+    it('keeps the catch-all for a server with no interfaces and does not flag it', async () => {
+      mockBuild.mockResolvedValue(buildContext({ role: DeviceRole.Server, interfaces: [] }));
+
+      const result = await service.resolveForDevice('device-1', 'live');
+
+      expect(result.noPlan).toBe(false);
+      expect(result.yaml).toContain('all-interfaces');
+    });
+
+    it('keeps renderForDevice returning the catch-all string for a no-plan zone controller', async () => {
+      mockBuild.mockResolvedValue(buildContext({ role: DeviceRole.Bridge, interfaces: [] }));
+
+      await expect(service.renderForDevice('device-1', 'live')).resolves.toContain('all-interfaces');
+    });
+  });
 });

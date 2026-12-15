@@ -2,7 +2,7 @@ import { getErrorMessage } from '../common/error-utils';
 import type {
   HydraOsLiveReadinessServiceFactoryLike,
   StepLoggerLike,
-} from '../oob/steps/power-management-service.types';
+} from '../oob/power/power-management-service.types';
 import type { PlanReader } from '../saga-framework/plan-manager-holder';
 import type { LifecyclePlan } from '../saga-framework/plan.types';
 import { PlanCancelled } from '../saga-framework/saga-runner.service';

@@ -26,7 +26,7 @@ import { tsr } from '~/lib/api';
 import { COMPANY_NAME } from '~/lib/branding';
 import { HubDeploymentDiagnosticsProvider } from '~/lib/diagnostics-api';
 import { formatLegacyOsSlug } from '~/lib/format-os';
-import { LIFECYCLE_JOBS_KEY } from '~/lib/query-keys';
+import { LIFECYCLE_JOBS_KEY, deploymentQueryKey } from '~/lib/query-keys';
 import { PluginSlot } from '~/plugin-host/plugin-slot';
 
 const parentRoute = getRouteApi('/_app/deployments/$deploymentId');
@@ -391,14 +391,14 @@ function PendingLifecycleRequests({ deployment }: { deployment: Deployment }) {
 
   const handleApprove = async (requestId: string) => {
     await approve({ params: { id: deployment.id, requestId }, body: {} });
-    queryClient.removeQueries({ queryKey: ['deployment', deployment.id] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(deployment.id) });
     void queryClient.invalidateQueries({ queryKey: LIFECYCLE_JOBS_KEY });
     await router.invalidate();
   };
 
   const handleReject = async (requestId: string) => {
     await reject({ params: { id: deployment.id, requestId }, body: {} });
-    queryClient.removeQueries({ queryKey: ['deployment', deployment.id] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(deployment.id) });
     void queryClient.invalidateQueries({ queryKey: LIFECYCLE_JOBS_KEY });
     await router.invalidate();
   };

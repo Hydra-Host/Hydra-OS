@@ -8,9 +8,10 @@ import {
   ZoneNetworkType,
 } from '@repo/database';
 import { intToIpv4, ipInCidr, networkBase } from '@repo/utils';
+import { OVERLAY_IFACE_NAME } from '../../../common/netbird-overlay';
 import type { DeviceContext, PrefixWithRelations } from '../../device-context/device-context.types';
 import { dedupeByMac, preferConfigured } from '../netplan-builders';
-import { extractMask, isIpv4, stripMask, zoneNameservers, type AdditionalRoute } from '../netplan-planner';
+import { extractMask, isIpv4, ownHostIps, stripMask, zoneNameservers, type AdditionalRoute } from '../netplan-planner';
 import type { NetplanPhase } from '../netplan.service';
 import { deriveVpcLifecycle, type VpcLifecycle } from './vpc-lifecycle';
 import {
@@ -88,7 +89,7 @@ interface Group {
 
 const BASE_METRIC = 100;
 const L3_ROUTE_METRIC = 200;
-const EXCLUDED_NAMES = new Set(['wt0', 'ipmi']);
+const EXCLUDED_NAMES = new Set([OVERLAY_IFACE_NAME, 'ipmi']);
 // tech debt: no data relation carries this route yet, so it stays hardcoded
 const ZCTRL_PRIMARY_ROUTE = { to: '10.0.0.0/12', via: '10.2.0.1' };
 // above the VLAN ID range, so a non-VLAN endpoint's table can't collide with a VLAN's
@@ -102,6 +103,7 @@ const caseInsensitiveOrder = (a: string, b: string) => {
   const [x, y] = [a.toLowerCase(), b.toLowerCase()];
   return x < y ? -1 : x > y ? 1 : 0;
 };
+// callers detect the fallback by identity (`=== WILDCARD_DHCP`), so every fallback path must return this object, not a copy
 export const WILDCARD_DHCP: NetplanNetwork = {
   version: 2,
   ethernets: { 'all-interfaces': { match: { name: '*' }, dhcp4: true, optional: true } },
@@ -130,10 +132,8 @@ interface Bond {
 
 type VlanGroup = Group & { id: number; link: string; mtu: number | null };
 
-/**
- * The one policy-path netplan. Every branch keys off a DB fact: zone network and east-west type,
- * interface tags, prefix VLAN / bondParameters / gateways, cabling, server lifecycle, and role.
- */
+// The one policy-path netplan. Every branch keys off a DB fact: zone network and east-west type,
+// interface tags, prefix VLAN / bondParameters / gateways, cabling, server lifecycle, and role.
 export function planNetplan(ctx: DeviceContext, phase: NetplanPhase): NetplanNetwork {
   const isZctrl = ctx.device.role === DeviceRole.Bridge;
   // a zone controller runs one netplan, so the discovery-phase rules never apply to it
@@ -213,11 +213,7 @@ function planAddresses(facts: Facts) {
   const l3Routes = isZctrl ? ctx.ipam.l3RouteIps : [];
   const ipsByInterface = new Map<string, IpPlan[]>();
   // a default route via any address the device holds, on any interface, points the device at itself
-  const ownHosts = new Set(
-    ctx.device.interfaces.flatMap((iface) =>
-      iface.ipAddresses.filter((ip) => isIpv4(ip.address)).map((ip) => stripMask(ip.address)),
-    ),
-  );
+  const ownHosts = ownHostIps(ctx, { ipv4Only: true, skipDeprecated: false });
   let northSouthBondable = false;
   const eastWest = new Map<string, string[]>();
   for (const iface of interfaces) {
@@ -484,9 +480,8 @@ function emitNetwork(
         ethernets[iface.name] = { ...match, dhcp4: true, optional: true };
       }
     } else if (!isZctrl && iface.macAddress && !(roceZone && tagged(iface, 'east-west'))) {
-      // a NIC the plan doesn't otherwise use still gets a block: in a VPC zone an enabled NIC with no address
-      // DHCPs; anything else comes up unaddressed, and boot waits only on enabled, connected ones.
-      // a RoCE east-west link this render leaves out stays out entirely
+      // a NIC the plan doesn't otherwise use still gets a block: in a VPC zone an enabled one with no address DHCPs,
+      // anything else comes up unaddressed. A RoCE east-west link this render leaves out stays out entirely.
       ethernets[iface.name] =
         isVpc && iface.enabled && iface.ipAddresses.length === 0
           ? { ...match, dhcp4: true, ...(iface.mtu != null ? { mtu: iface.mtu } : {}), optional: false }
@@ -610,8 +605,8 @@ function roleMetric(
   );
 }
 
-// the most specific prefix in the IP's own VRF, preferring one whose gateway sits in that VRF
-function resolvePrefix(
+/** The most specific prefix in the IP's own VRF, preferring one whose gateway sits there; pinned by the pick fixture. */
+export function resolvePrefix(
   ctx: DeviceContext,
   address: string,
   vrfId: string | null,

@@ -6,331 +6,50 @@ import {
   DATA_PARTITION_OFFSET,
   GPT_SECONDARY_HEADER_BYTES,
   GPT_TAIL_SLACK_BYTES,
-  LEGACY_BIOS_OFFSET,
-  LEGACY_BIOS_SIZE,
-  LEGACY_BOOT_OFFSET,
-  LEGACY_BOOT_SIZE,
-  LEGACY_ROOT_OFFSET,
-  UEFI_EFI_OFFSET,
-  UEFI_EFI_SIZE,
-  UEFI_ROOT_OFFSET,
   isEncryptRestrictedMountpoint,
   perDiskBytesForUsable,
 } from '@repo/utils';
 
 import { getLogger } from '../logger/logger.service';
 
+import { computeLegacyPartitionGeometry, computeUefiPartitionGeometry } from './curtin-geometry.js';
+import {
+  coerceDiskSize,
+  coerceRequestedSize,
+  mountpointLabel,
+  NESTED_RAID_LEVELS,
+  normalizeMdName,
+  RAID_MIN_MEMBERS,
+  requireKey,
+  splitIntoInnerGroups,
+} from './curtin-helpers.js';
+import { DiskGroup, StorageConfig, StorageCounters } from './curtin-storage-config.js';
+import { StorageConfigError, StorageLayoutError } from './curtin.errors.js';
+import type {
+  CurtinServiceOptions,
+  CurtinStorageEntry,
+  DiskConfigEntry,
+  DmCryptEntry,
+  EncryptedVolume,
+  FormatConfigEntry,
+  LvmPartitionEntry,
+  LvmVolgroupEntry,
+  MountConfigEntry,
+  PartitionConfigEntry,
+  RaidConfigEntry,
+} from './curtin.types.js';
+
+export { computeLegacyPartitionGeometry, computeUefiPartitionGeometry } from './curtin-geometry.js';
+export { normalizeMdName, splitIntoInnerGroups } from './curtin-helpers.js';
+export { DiskGroup, StorageConfig, StorageCounters } from './curtin-storage-config.js';
+export type { DiskGroupInit, StorageConfigInit } from './curtin-storage-config.js';
+export { CurtinServiceError, StorageConfigError, StorageLayoutError } from './curtin.errors.js';
+export type { CurtinServiceOptions, CurtinStorageEntry, EncryptedVolume } from './curtin.types.js';
+
 const logDebug = (msg: string, ctx?: { jobId?: string }): void => void getLogger().debug(msg, ctx);
 const logInfo = (msg: string, ctx?: { jobId?: string }): void => void getLogger().info(msg, ctx);
 const logWarning = (msg: string, ctx?: { jobId?: string }): void => void getLogger().warning(msg, ctx);
 const logError = (msg: string, ctx?: { jobId?: string }): void => void getLogger().error(msg, ctx);
-
-export class CurtinServiceError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'CurtinServiceError';
-  }
-}
-
-export class StorageConfigError extends CurtinServiceError {
-  constructor(message: string) {
-    super(message);
-    this.name = 'StorageConfigError';
-  }
-}
-
-export class StorageLayoutError extends CurtinServiceError {
-  constructor(message: string) {
-    super(message);
-    this.name = 'StorageLayoutError';
-  }
-}
-
-export function computeUefiPartitionGeometry(diskSize: number): Record<string, number>;
-export function computeUefiPartitionGeometry(diskSize: bigint): Record<string, bigint>;
-export function computeUefiPartitionGeometry(
-  diskSize: number | bigint,
-): Record<string, number> | Record<string, bigint> {
-  if (typeof diskSize === 'bigint') {
-    const rootSize =
-      diskSize - BigInt(UEFI_ROOT_OFFSET) - BigInt(GPT_SECONDARY_HEADER_BYTES) - BigInt(GPT_TAIL_SLACK_BYTES);
-    return {
-      efi_offset: BigInt(UEFI_EFI_OFFSET),
-      efi_size: BigInt(UEFI_EFI_SIZE),
-      root_offset: BigInt(UEFI_ROOT_OFFSET),
-      root_size: rootSize,
-    };
-  }
-  const rootSize = diskSize - UEFI_ROOT_OFFSET - GPT_SECONDARY_HEADER_BYTES - GPT_TAIL_SLACK_BYTES;
-  return {
-    efi_offset: UEFI_EFI_OFFSET,
-    efi_size: UEFI_EFI_SIZE,
-    root_offset: UEFI_ROOT_OFFSET,
-    root_size: rootSize,
-  };
-}
-
-export function computeLegacyPartitionGeometry(diskSize: number): Record<string, number>;
-export function computeLegacyPartitionGeometry(diskSize: bigint): Record<string, bigint>;
-export function computeLegacyPartitionGeometry(
-  diskSize: number | bigint,
-): Record<string, number> | Record<string, bigint> {
-  if (typeof diskSize === 'bigint') {
-    const rootSize =
-      diskSize -
-      BigInt(LEGACY_BOOT_SIZE) -
-      BigInt(LEGACY_BOOT_OFFSET) -
-      BigInt(GPT_SECONDARY_HEADER_BYTES) -
-      BigInt(GPT_TAIL_SLACK_BYTES);
-    return {
-      bios_offset: BigInt(LEGACY_BIOS_OFFSET),
-      bios_size: BigInt(LEGACY_BIOS_SIZE),
-      boot_offset: BigInt(LEGACY_BOOT_OFFSET),
-      boot_size: BigInt(LEGACY_BOOT_SIZE),
-      root_offset: BigInt(LEGACY_ROOT_OFFSET),
-      root_size: rootSize,
-    };
-  }
-  const rootSize = diskSize - LEGACY_BOOT_SIZE - LEGACY_BOOT_OFFSET - GPT_SECONDARY_HEADER_BYTES - GPT_TAIL_SLACK_BYTES;
-  return {
-    bios_offset: LEGACY_BIOS_OFFSET,
-    bios_size: LEGACY_BIOS_SIZE,
-    boot_offset: LEGACY_BOOT_OFFSET,
-    boot_size: LEGACY_BOOT_SIZE,
-    root_offset: LEGACY_ROOT_OFFSET,
-    root_size: rootSize,
-  };
-}
-
-export interface DiskGroupInit {
-  disks: string[];
-  config: string;
-  format: string;
-  mountpoint: string;
-  diskSize?: number | string | null;
-  size?: number | null;
-  wipe?: boolean | null;
-  encrypt?: boolean | null;
-}
-
-export class DiskGroup {
-  disks: string[];
-  config: string;
-  format: string;
-  mountpoint: string;
-  diskSize: number | string | null;
-  size: number | null;
-  wipe: boolean;
-  encrypt: boolean;
-
-  constructor(init: DiskGroupInit) {
-    this.disks = init.disks;
-    this.config = init.config;
-    this.format = init.format;
-    this.mountpoint = init.mountpoint;
-    this.diskSize = init.diskSize ?? null;
-    this.size = init.size ?? null;
-    const rawWipe = init.wipe === undefined ? true : init.wipe;
-    const rawEncrypt = init.encrypt === undefined ? false : init.encrypt;
-
-    if (this.disks.length === 0) {
-      throw new StorageConfigError('Disk group must have at least one disk');
-    }
-    if (!this.config) {
-      throw new StorageConfigError('Disk group must have a configuration type');
-    }
-    if (!this.format) {
-      throw new StorageConfigError('Disk group must have a filesystem format');
-    }
-    if (!this.mountpoint) {
-      throw new StorageConfigError('Disk group must have a mountpoint');
-    }
-    if (!!rawEncrypt && !rawWipe) {
-      throw new StorageConfigError('Cannot encrypt a preserved disk group — encryption requires wipe=True');
-    }
-    if (this.size !== null && (!Number.isInteger(this.size) || this.size <= 0)) {
-      throw new StorageConfigError('Disk group size must be a positive integer number of bytes');
-    }
-    if (this.size !== null && !!rawEncrypt) {
-      throw new StorageConfigError('Cannot set a size on an encrypted disk group');
-    }
-    if (this.size !== null && !rawWipe) {
-      throw new StorageConfigError('Cannot set a size on a preserved disk group');
-    }
-    this.wipe = !!rawWipe;
-    this.encrypt = !!rawEncrypt;
-  }
-}
-
-export interface StorageConfigInit {
-  targetDir: string;
-  diskGroups: DiskGroup[];
-  jobId?: string;
-  uefi?: boolean;
-}
-
-export class StorageConfig {
-  targetDir: string;
-  diskGroups: DiskGroup[];
-  jobId: string;
-  uefi: boolean;
-
-  constructor(init: StorageConfigInit) {
-    this.targetDir = init.targetDir;
-    this.diskGroups = init.diskGroups;
-    this.jobId = init.jobId ?? '';
-    this.uefi = init.uefi ?? false;
-
-    if (!this.targetDir) {
-      throw new StorageConfigError('target_dir is required');
-    }
-    if (this.diskGroups.length === 0) {
-      throw new StorageConfigError('At least one disk group is required');
-    }
-
-    const rootGroups = this.diskGroups.filter((g) => g.mountpoint === '/');
-    if (rootGroups.length !== 1) {
-      throw new StorageConfigError(
-        `Exactly one disk group must have mountpoint '/' (got ${rootGroups.length}). ` +
-          'Without an OS disk, curtin builds only data volumes — no EFI/root partition is created and grub-install will fail.',
-      );
-    }
-  }
-}
-
-export class StorageCounters {
-  partition = 0;
-  format = 0;
-  mount = 0;
-  raid = 0;
-  lvm = 0;
-  lvmPartition = 0;
-  dmCrypt = 0;
-}
-
-interface DiskConfigEntry {
-  grub_device: boolean;
-  id: string;
-  path: string;
-  preserve: boolean;
-  type: string;
-  ptable?: string;
-}
-
-interface PartitionConfigEntry {
-  device: string;
-  id: string;
-  number: number;
-  offset: number;
-  size: number;
-  type: string;
-  preserve: boolean;
-  wipe?: string;
-  flag?: string;
-  grub_device?: boolean;
-}
-
-interface FormatConfigEntry {
-  fstype: string;
-  id: string;
-  preserve: boolean;
-  type: string;
-  volume: string;
-  extra_options?: string[];
-}
-
-interface MountConfigEntry {
-  device: string;
-  id: string;
-  path: string;
-  type: string;
-  options?: string;
-}
-
-interface RaidConfigEntry {
-  devices: string[];
-  id: string;
-  name: string;
-  raidlevel: string;
-  type: string;
-  preserve: boolean;
-  wipe?: string;
-}
-
-interface LvmVolgroupEntry {
-  devices: string[];
-  id: string;
-  name: string;
-  type: string;
-  preserve: boolean;
-  wipe?: string;
-}
-
-interface LvmPartitionEntry {
-  id: string;
-  name: string;
-  type: string;
-  volgroup: string;
-  preserve: boolean;
-  wipe?: string;
-}
-
-interface DmCryptEntry {
-  id: string;
-  type: string;
-  dm_name: string;
-  volume: string;
-  key: string;
-  preserve: boolean;
-}
-
-export type CurtinStorageEntry =
-  | DiskConfigEntry
-  | PartitionConfigEntry
-  | FormatConfigEntry
-  | MountConfigEntry
-  | RaidConfigEntry
-  | LvmVolgroupEntry
-  | LvmPartitionEntry
-  | DmCryptEntry;
-
-export interface EncryptedVolume {
-  device: string;
-  mapper: string;
-  mountpoint: string;
-  fs_type: string;
-  label: string;
-}
-
-export interface CurtinServiceOptions {
-  vgNames?: ReadonlySet<unknown> | null;
-  mdNames?: ReadonlySet<unknown> | null;
-  luksKeyFactory?: (() => string) | null;
-}
-
-const NESTED_RAID_LEVELS: Record<string, { inner: string; outer: string }> = {
-  raid50: { inner: 'raid5', outer: 'raid0' },
-  raid60: { inner: 'raid6', outer: 'raid0' },
-};
-
-const RAID_MIN_MEMBERS: Record<string, number> = {
-  raid0: 2,
-  raid1: 2,
-  raid5: 3,
-  raid6: 4,
-  raid10: 4,
-};
-
-export function splitIntoInnerGroups(partitionIds: string[]): string[][] {
-  const half = Math.ceil(partitionIds.length / 2);
-  return [partitionIds.slice(0, half), partitionIds.slice(half)];
-}
-
-export function normalizeMdName(name: unknown): string | null {
-  if (typeof name !== 'string') return null;
-  const m = /(?:^|\/)(md\d+)\b/.exec(name.trim());
-  return m ? m[1]! : null;
-}
 
 export class CurtinService {
   config: StorageConfig;
@@ -934,38 +653,6 @@ export class CurtinService {
       },
     };
   }
-}
-
-function mountpointLabel(mountpoint: string): string {
-  return mountpoint.replace(/^\/+|\/+$/g, '').replace(/\//g, '-') || 'data';
-}
-
-function coerceDiskSize(value: unknown): number {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.trunc(value);
-  if (typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed === '' || !/^[+-]?\d+(_\d+)*$/.test(trimmed)) {
-      throw new TypeError(`invalid integer: '${value}'`);
-    }
-    return parseInt(trimmed.replace(/_/g, ''), 10);
-  }
-  if (typeof value === 'boolean') return value ? 1 : 0;
-  throw new TypeError(`expected a string or number for disk size, got ${value === null ? 'null' : typeof value}`);
-}
-
-function coerceRequestedSize(value: unknown): number | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'number' && Number.isInteger(value)) return value;
-  throw new TypeError(
-    `expected an integer number of bytes for size, got ${typeof value === 'number' ? value : typeof value}`,
-  );
-}
-
-function requireKey(group: Record<string, unknown>, key: string): unknown {
-  if (!(key in group)) {
-    throw new StorageConfigError(`'${key}'`);
-  }
-  return group[key];
 }
 
 export interface CreateCurtinServiceOptions {

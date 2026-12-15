@@ -20,6 +20,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer } from '../zctrl-results.consumer';
+import { zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440042';
 
@@ -90,6 +91,7 @@ describe('ZctrlResultsConsumer — sanitization report persistence', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        zctrlQueueServiceProvider(),
         {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),

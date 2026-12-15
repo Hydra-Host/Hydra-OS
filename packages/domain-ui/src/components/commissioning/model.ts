@@ -35,6 +35,7 @@ export const PROGRESS_POLL_INTERVAL_MS = 1e4;
 // how long past its published deadline a subnet may stay unreported before the page calls the scan stuck; absorbs ordinary zone-controller-to-client clock skew
 export const SCAN_STUCK_GRACE_MS = 30_000;
 const COMMISSIONING_TERMINAL_PHASE = 'deprovision';
+const CYCLE_PHASES: readonly string[] = ['commission', 'provision', 'deprovision'];
 
 export type CommissioningStatus = 'InProgress' | 'Stalled' | 'Done' | 'Failed' | 'NoServer';
 
@@ -244,6 +245,15 @@ export function sameBmc(a: BmcAddress, b: BmcAddress): boolean {
   const ip = identityKey(null, a.bmcIp);
   return ip !== '' && ip === identityKey(null, b.bmcIp);
 }
+// the commissioning row a scanned bmc became; the oldest one when its mac names one and its ip another
+export function matchedProgressItem(
+  bmc: BmcAddress,
+  items: CommissioningProgressItem[],
+): CommissioningProgressItem | undefined {
+  return items
+    .filter((item) => sameBmc(bmc, item))
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0];
+}
 // the bmc ip keys a scanned row: every scan row has one, and enrichment can fill in the bmc mac, which must not move the key
 export function deviceKey(d: ScannedDevice): string {
   return d.bmcIp || d.bmcMac;
@@ -444,7 +454,15 @@ const SETUP_STEPS: PhaseStepItem[] = [
 export function buildPhases(item: CommissioningProgressItem, status: CommissioningStatus): Phase[] {
   const realStepMap = new Map((item.sagaSteps ?? []).map((s) => [`${s.name}:${s.phase}`, s]));
   const done = status === 'Done';
+  const stepsIn = (phase: string) => (item.sagaSteps ?? []).filter((s) => s.phase === phase);
+  // a phase's saga plan can expire from Redis while a later phase still runs; a completed later step proves it finished
+  const agedOutButFinished = (phase: string): boolean =>
+    stepsIn(phase).length === 0 &&
+    CYCLE_PHASES.slice(CYCLE_PHASES.indexOf(phase) + 1).some((later) =>
+      stepsIn(later).some((s) => s.status === 'complete'),
+    );
   const sagaItems = (phase: string): PhaseStepItem[] => {
+    const complete = done || agedOutButFinished(phase);
     const catalog = DEFAULT_SAGA_STEPS.filter((s) => s.phase === phase);
     const known = new Set(catalog.map((s) => s.name));
     // a step the zone controller ran that the catalog does not list still shows, after the listed ones of its phase
@@ -454,7 +472,7 @@ export function buildPhases(item: CommissioningProgressItem, status: Commissioni
       return {
         name: s.name,
         label: s.operation,
-        status: done ? 'complete' : (real?.status ?? 'pending'),
+        status: complete ? 'complete' : (real?.status ?? 'pending'),
         startedAt: real?.startedAt ?? null,
         completedAt: real?.completedAt ?? null,
         error: real?.error ?? null,
@@ -463,12 +481,10 @@ export function buildPhases(item: CommissioningProgressItem, status: Commissioni
     });
   };
   const progressFor = (phase: string): Array<{ status: string }> =>
-    done
-      ? [{ status: 'complete' }]
-      : (item.sagaSteps ?? []).filter((s) => s.phase === phase).map((s) => ({ status: s.status }));
+    done || agedOutButFinished(phase) ? [{ status: 'complete' }] : stepsIn(phase).map((s) => ({ status: s.status }));
   return [
     { key: 'setup', title: 'Setup', items: SETUP_STEPS, progressSteps: SETUP_STEPS },
-    ...['commission', 'provision', 'deprovision'].map((phase) => ({
+    ...CYCLE_PHASES.map((phase) => ({
       key: phase,
       title: PHASE_TITLES[phase] ?? phase,
       items: sagaItems(phase),

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { SCAN_FAILURE_REASON_LIST, SCAN_FAILURE_REASONS, scanFailureSpec } from '..';
 
 describe('SCAN_FAILURE_REASONS', () => {

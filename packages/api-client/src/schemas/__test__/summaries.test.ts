@@ -30,7 +30,7 @@ describe('name summaries', () => {
 
   it.each(Object.entries(nameSummarySchemas))('%s is exported from the package index', (key, schema) => {
     const exportsByName: Record<string, unknown> = { ...apiClient };
-    expect(exportsByName[`${key[0].toUpperCase()}${key.slice(1)}SummarySchema`]).toBe(schema);
+    expect(exportsByName[`${key.charAt(0).toUpperCase()}${key.slice(1)}SummarySchema`]).toBe(schema);
   });
 });
 

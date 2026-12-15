@@ -1,4 +1,5 @@
 import { createPrismaClient } from '@repo/database';
+import type { BetterAuthOptions } from 'better-auth';
 import { APIError } from 'better-auth/api';
 import { describe, expect, it, vi } from 'vitest';
 import { createAuthClient } from '../index';
@@ -55,8 +56,8 @@ describe('sso foundation', () => {
   });
 
   it('does not disable local email verification for account linking (pre-registration takeover defense)', () => {
-    const auth = buildAuth(vi.fn());
-    expect(auth.options.account?.accountLinking?.requireLocalEmailVerified).not.toBe(false);
+    const account: BetterAuthOptions['account'] = buildAuth(vi.fn()).options.account;
+    expect(account?.accountLinking?.requireLocalEmailVerified).not.toBe(false);
   });
 
   it('rate limits /sign-in/sso to 5 requests per 60 seconds', () => {
@@ -70,8 +71,8 @@ describe('sso foundation', () => {
       const auth = buildAuth(findUnique);
       const before = auth.options.databaseHooks?.session?.create?.before;
       expect(before).toBeDefined();
-      await expect(before?.(sessionFixture)).rejects.toBeInstanceOf(APIError);
-      await expect(before?.(sessionFixture)).rejects.toMatchObject({ status: 'FORBIDDEN' });
+      await expect(before?.(sessionFixture, null)).rejects.toBeInstanceOf(APIError);
+      await expect(before?.(sessionFixture, null)).rejects.toMatchObject({ status: 'FORBIDDEN' });
       expect(findUnique).toHaveBeenCalledWith({
         where: { id: sessionFixture.userId },
         select: { banned: true, banExpires: true },
@@ -83,7 +84,7 @@ describe('sso foundation', () => {
       const auth = buildAuth(findUnique);
       const before = auth.options.databaseHooks?.session?.create?.before;
       expect(before).toBeDefined();
-      await expect(before?.(sessionFixture)).resolves.toEqual({
+      await expect(before?.(sessionFixture, null)).resolves.toEqual({
         data: { ...sessionFixture, activeOrganizationId: null, ssoProviderId: null, staffHost: false },
       });
     });

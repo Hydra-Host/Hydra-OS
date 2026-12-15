@@ -40,7 +40,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "swagger-ui-dist": "5.17.14",
-    "tar": "7.5.22",
+    "tar": "^8.0.2",
     "undici": "^8.5.0",
     "ws": "^8.21.0",
     "zod": "^3.24.0"
@@ -58,9 +58,10 @@
     "@types/node": "^22.19.3",
     "@types/pg": "^8.20.0",
     "@types/ws": "^8.18.1",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^4.0.17",
     "eslint": "^9.31.0",
-    "typescript": "5.5.4",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.0.17"
   }

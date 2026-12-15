@@ -4,92 +4,36 @@ import { deviceLanChannel } from '../../common/redis/redis-keys';
 import { getLogger } from '../../logger/logger.service';
 import { getIpmiConfig } from '../ipmi/ipmi.config.js';
 import { validateIp, validateUsername } from '../ipmi/validation.js';
+import { discoverChannel } from './sol-channel-discovery';
+import { resultError } from './sol-ipmi-output';
+import { SolPrerequisiteError } from './sol-prerequisite.error';
+import type {
+  EnsureSolEnabledParams,
+  EnsureSolEnabledResult,
+  SolCommandContext,
+  SolProvisioningCache,
+  SolProvisioningCipherFn,
+  SolProvisioningDeps,
+  SolProvisioningHandlers,
+  SolProvisioningLogger,
+  SolProvisioningTransportFn,
+} from './sol-provisioning.types';
+import { findUserId, privilegeMeets, readUserPrivilege } from './sol-user-access';
 
 import type { IPMIDevice, IPMIResult } from '@repo/ipmi';
 
+export type {
+  EnsureSolEnabledParams,
+  EnsureSolEnabledResult,
+  SolProvisioningCache,
+  SolProvisioningCipherFn,
+  SolProvisioningDeps,
+  SolProvisioningHandlers,
+  SolProvisioningLogger,
+  SolProvisioningTransportFn,
+} from './sol-provisioning.types';
+export { privilegeMeets, SolPrerequisiteError };
 export type { IPMIDevice, IPMIResult };
-
-export interface SolProvisioningCache {
-  get(key: string, jobId?: string): Promise<string | null>;
-  set(key: string, value: string, ttl?: number | null, jobId?: string): Promise<unknown>;
-  delete(key: string, jobId?: string): Promise<number>;
-}
-
-export type SolProvisioningCipherFn = (device: IPMIDevice, deviceId?: string | null) => Promise<string | null>;
-
-export type SolProvisioningTransportFn = (
-  command: readonly string[],
-  password: string,
-  timeout: number,
-  opts: { cipherUsed?: string | null; jobId?: string },
-) => Promise<IPMIResult>;
-
-export interface SolProvisioningHandlers {
-  solInfo(device: IPMIDevice, channel: number, opts: { timeout?: number }): Promise<IPMIResult>;
-  solSetEnabled(device: IPMIDevice, enabled: boolean, channel: number, opts: { timeout?: number }): Promise<IPMIResult>;
-  solPayloadStatus(
-    device: IPMIDevice,
-    channel: number,
-    userId: number,
-    opts: { timeout?: number },
-  ): Promise<IPMIResult>;
-  solPayloadEnable(
-    device: IPMIDevice,
-    channel: number,
-    userId: number,
-    opts: { timeout?: number },
-  ): Promise<IPMIResult>;
-}
-
-export interface SolProvisioningLogger {
-  info(message: string, context?: { jobId?: string }): void | Promise<void>;
-  warning(message: string, context?: { jobId?: string }): void | Promise<void>;
-  debug(message: string, context?: { jobId?: string }): void | Promise<void>;
-}
-
-export interface SolProvisioningDeps {
-  cache: SolProvisioningCache;
-  getCipher: SolProvisioningCipherFn;
-  transport: SolProvisioningTransportFn;
-  handlers: SolProvisioningHandlers;
-  buildBaseCommand: (device: IPMIDevice) => readonly string[];
-  logger?: SolProvisioningLogger;
-}
-
-export interface EnsureSolEnabledParams {
-  // Null must NOT be coerced to '' — that collapses the LAN-channel cache key across BMCs; null skips caching.
-  deviceId: string | null;
-  bmcIp: string;
-  username: string;
-  password: string;
-  port?: unknown;
-}
-
-export interface EnsureSolEnabledResult {
-  channel: number;
-  user_id: number;
-  privilege: string;
-  channel_sol_was_enabled: boolean;
-  user_payload_was_enabled: boolean;
-  actions: string[];
-}
-
-const PRIVILEGE_ORDER: Record<string, number> = { USER: 2, OPERATOR: 3, ADMINISTRATOR: 4 };
-
-const FALLBACK_CHANNELS: readonly number[] = [1, 2, 3, 6, 7, 8, 0];
-
-export function privilegeMeets(userPriv: string, requiredPriv: string): boolean {
-  const userRank = PRIVILEGE_ORDER[userPriv.toUpperCase()] ?? 0;
-  const requiredRank = PRIVILEGE_ORDER[requiredPriv.toUpperCase()] ?? 0;
-  return userRank >= requiredRank;
-}
-
-export class SolPrerequisiteError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'SolPrerequisiteError';
-  }
-}
 
 interface SolInfoState {
   enabled: boolean;
@@ -101,45 +45,6 @@ const FORWARDING_LOGGER: SolProvisioningLogger = {
   warning: (msg, ctx) => void getLogger().warning(msg, ctx),
   debug: (msg, ctx) => void getLogger().debug(msg, ctx),
 };
-
-function resultError(result: IPMIResult): string {
-  if (result.stderr) return result.stderr;
-  if (result.timedOut) return 'Command timed out';
-  if (result.ok) return '';
-  return `Command failed (rc=${result.returncode === null ? null : String(result.returncode)})`;
-}
-
-function coerceIntStrict(value: string, original: string): number {
-  const trimmed = value.trim();
-  if (!/^[+-]?\d+$/.test(trimmed)) {
-    throw new Error(`invalid integer: '${original}'`);
-  }
-  return Number.parseInt(trimmed, 10);
-}
-
-function splitOnFirstWhitespace(line: string, maxSplit: number): string[] {
-  const parts: string[] = [];
-  let rest = line;
-  for (let i = 0; i < maxSplit; i += 1) {
-    const match = /\s+/.exec(rest);
-    if (match === null || match.index === undefined) {
-      break;
-    }
-    parts.push(rest.slice(0, match.index));
-    rest = rest.slice(match.index + match[0].length);
-  }
-  parts.push(rest);
-  return parts;
-}
-
-// eslint-disable-next-line no-control-regex -- deliberate: splitting on Unicode line terminators including \x1c-\x1e
-const LINE_TERM_RE = new RegExp('\\r\\n|[\\n\\r\\v\\f\\x1c\\x1d\\x1e\\x85\\u2028\\u2029]');
-function splitLines(value: string): string[] {
-  if (value === '') return [];
-  const parts = value.split(LINE_TERM_RE);
-  if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop();
-  return parts;
-}
 
 @Injectable()
 export class SolProvisioningService {
@@ -153,6 +58,7 @@ export class SolProvisioningService {
   private readonly handlers: SolProvisioningHandlers;
   private readonly buildBaseCommand: (device: IPMIDevice) => readonly string[];
   private readonly logger: SolProvisioningLogger;
+  private readonly commands: SolCommandContext;
 
   constructor(jobId: string, deps: SolProvisioningDeps) {
     this.jobId = jobId;
@@ -163,6 +69,11 @@ export class SolProvisioningService {
     this.handlers = deps.handlers;
     this.buildBaseCommand = deps.buildBaseCommand;
     this.logger = deps.logger ?? FORWARDING_LOGGER;
+    this.commands = {
+      jobId,
+      logger: this.logger,
+      runRaw: (device, extraArgv) => this.runRaw(device, extraArgv),
+    };
   }
 
   async ensureSolEnabled(params: EnsureSolEnabledParams): Promise<EnsureSolEnabledResult> {
@@ -207,7 +118,13 @@ export class SolProvisioningService {
   private async run(device: IPMIDevice, deviceId: string | null, username: string): Promise<EnsureSolEnabledResult> {
     const actions: string[] = [];
 
-    const channel = await this.discoverChannel(device, deviceId);
+    const channel = await discoverChannel(
+      this.commands,
+      this.cache,
+      SolProvisioningService.CACHE_TTL_SECONDS,
+      device,
+      deviceId,
+    );
     await this.logger.info(`LAN channel for ${device.ip}: ${channel}`, { jobId: this.jobId });
 
     const solInfo = await this.readSolInfo(device, channel);
@@ -220,7 +137,7 @@ export class SolProvisioningService {
       await this.logger.info('Channel SOL already enabled, skipping', { jobId: this.jobId });
     }
 
-    const userId = await this.findUserId(device, channel, username);
+    const userId = await findUserId(this.commands, device, channel, username);
     await this.logger.info(`IPMI user '${username}' has user ID ${userId}`, { jobId: this.jobId });
 
     const payloadStatus = await this.readUserPayloadStatus(device, channel, userId);
@@ -239,7 +156,7 @@ export class SolProvisioningService {
       await this.logger.info('User SOL payload already enabled, skipping', { jobId: this.jobId });
     }
 
-    const userPriv = await this.readUserPrivilege(device, channel, userId);
+    const userPriv = await readUserPrivilege(this.commands, device, channel, userId);
     const solMinPriv = solInfo.privilegeLevel;
     if (!privilegeMeets(userPriv, solMinPriv)) {
       throw new SolPrerequisiteError(
@@ -275,139 +192,6 @@ export class SolProvisioningService {
       cipherUsed: device.cipher,
       jobId: this.jobId,
     });
-  }
-
-  private async discoverChannel(device: IPMIDevice, deviceId: string | null): Promise<number> {
-    if (deviceId) {
-      const cached = await this.cache.get(deviceLanChannel(deviceId), this.jobId);
-      if (cached !== null) {
-        await this.logger.debug(`Cached LAN channel for device ${deviceId}: ${cached}`, {
-          jobId: this.jobId,
-        });
-        return coerceIntStrict(cached, cached);
-      }
-    }
-
-    let channel = await this.channelInfoThis(device);
-    if (channel !== null) {
-      if (deviceId) {
-        await this.cache.set(
-          deviceLanChannel(deviceId),
-          String(channel),
-          SolProvisioningService.CACHE_TTL_SECONDS,
-          this.jobId,
-        );
-      }
-      return channel;
-    }
-
-    await this.logger.warning('channel info 0x0e failed; falling back to lan print iteration', { jobId: this.jobId });
-    channel = await this.channelByLanPrint(device);
-    if (channel !== null) {
-      if (deviceId) {
-        await this.cache.set(
-          deviceLanChannel(deviceId),
-          String(channel),
-          SolProvisioningService.CACHE_TTL_SECONDS,
-          this.jobId,
-        );
-      }
-      return channel;
-    }
-
-    throw new SolPrerequisiteError(
-      `Unable to discover LAN channel for ${device.ip}. Both 'channel info 0x0e' and 'lan print' iteration failed.`,
-    );
-  }
-
-  private async channelInfoThis(device: IPMIDevice): Promise<number | null> {
-    const result = await this.runRaw(device, ['channel', 'info', '0x0e']);
-    await this.logger.debug(`channel info 0x0e result: ok=${result.ok} stdout=${JSON.stringify(result.stdout)}`, {
-      jobId: this.jobId,
-    });
-
-    if (!result.ok) {
-      return null;
-    }
-
-    const match = /^Channel 0x([0-9a-fA-F]+) info:/m.exec(result.stdout);
-    if (match !== null && match[1] !== undefined) {
-      return Number.parseInt(match[1], 16);
-    }
-    return null;
-  }
-
-  private async channelByLanPrint(device: IPMIDevice): Promise<number | null> {
-    for (const ch of FALLBACK_CHANNELS) {
-      const result = await this.runRaw(device, ['lan', 'print', String(ch)]);
-      if (!result.ok) {
-        continue;
-      }
-
-      for (const line of splitLines(result.stdout)) {
-        if (line.trim().startsWith('IP Address') && line.includes(':')) {
-          const colonIdx = line.indexOf(':');
-          const ipValue = line.slice(colonIdx + 1).trim();
-          if (ipValue === device.ip) {
-            await this.logger.debug(`lan print matched channel ${ch} to ${device.ip}`, {
-              jobId: this.jobId,
-            });
-            return ch;
-          }
-        }
-      }
-    }
-    return null;
-  }
-
-  private async findUserId(device: IPMIDevice, channel: number, username: string): Promise<number> {
-    const result = await this.runRaw(device, ['user', 'list', String(channel)]);
-    if (!result.ok) {
-      throw new SolPrerequisiteError(`Failed to list users on channel ${channel}: ${resultError(result)}`);
-    }
-
-    await this.logger.debug(`user list output:\n${result.stdout}`, { jobId: this.jobId });
-
-    const matches: number[] = [];
-    for (const rawLine of splitLines(result.stdout)) {
-      const line = rawLine.trim();
-      if (line === '' || line.startsWith('ID')) {
-        continue;
-      }
-      const parts = splitOnFirstWhitespace(line, 2);
-      if (parts.length < 2) {
-        continue;
-      }
-      const first = parts[0];
-      const second = parts[1];
-      if (first === undefined || second === undefined) {
-        continue;
-      }
-      if (!/^[+-]?\d+$/.test(first)) {
-        continue;
-      }
-      const uid = Number.parseInt(first, 10);
-      if (['true', 'false', 'on', 'off'].includes(second.toLowerCase())) {
-        continue;
-      }
-      if (second === username) {
-        matches.push(uid);
-      }
-    }
-
-    if (matches.length === 0) {
-      throw new SolPrerequisiteError(`User '${username}' not found in user list on channel ${channel}`);
-    }
-    if (matches.length > 1) {
-      throw new SolPrerequisiteError(
-        `Multiple user IDs matched '${username}' on channel ${channel}: ${JSON.stringify(matches)}`,
-      );
-    }
-    const uid = matches[0];
-    if (uid === undefined) {
-      throw new SolPrerequisiteError(`User '${username}' not found in user list on channel ${channel}`);
-    }
-    return uid;
   }
 
   private async readSolInfo(device: IPMIDevice, channel: number): Promise<SolInfoState> {
@@ -487,24 +271,5 @@ export class SolProvisioningService {
     await this.logger.info(`Enabled SOL payload for user ${userId} on channel ${channel}`, {
       jobId: this.jobId,
     });
-  }
-
-  private async readUserPrivilege(device: IPMIDevice, channel: number, userId: number): Promise<string> {
-    const result = await this.runRaw(device, ['channel', 'getaccess', String(channel), String(userId)]);
-    if (!result.ok) {
-      throw new SolPrerequisiteError(
-        `Failed to read user access for user ${userId} on channel ${channel}: ${resultError(result)}`,
-      );
-    }
-
-    await this.logger.debug(`channel getaccess output:\n${result.stdout}`, { jobId: this.jobId });
-
-    const match = /^Privilege Level\s*:\s*(\w+)\s*$/m.exec(result.stdout);
-    if (match === null || match[1] === undefined) {
-      throw new SolPrerequisiteError(
-        `Could not parse privilege level from channel getaccess output for user ${userId} on channel ${channel}`,
-      );
-    }
-    return match[1].toUpperCase();
   }
 }

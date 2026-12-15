@@ -1,9 +1,9 @@
-import { GpuVendor } from '@repo/database';
+import { GpuVendor, Prisma } from '@repo/database';
 import { formatMacAddress } from '@repo/database/extensions/mac-address';
 import type { LoggerService } from 'src/logger/logger.service';
 import type { PrismaClient } from 'src/prisma/prisma.client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { applyMutations } from '../apply-mutations';
+import { applyMutations, GPU_COLUMN_TYPES } from '../apply-mutations';
 import type { DeviceMutation } from '../collectors/collector.types';
 import { interfaceNameResolver } from '../collectors/interface-name';
 import { mergeMutations } from '../merge-mutations';
@@ -56,6 +56,7 @@ const makeHarness = ({
   const storageDriveUpsert = vi.fn();
   const storageDriveDeleteMany = vi.fn().mockResolvedValue({ count: drivesRemoved });
   const gpuUpsert = vi.fn();
+  const executeRaw = vi.fn().mockResolvedValue(0);
   const gpuDeleteMany = vi.fn().mockResolvedValue({ count: gpusRemoved });
   const nvlinkDeleteMany = vi.fn().mockResolvedValue({ count: edgesRemoved });
 
@@ -103,6 +104,7 @@ const makeHarness = ({
 
   const tx = {
     $queryRaw: queryRaw,
+    $executeRaw: executeRaw,
     device: {
       update: vi.fn(),
       findUnique: vi.fn().mockResolvedValue({ supplierId: 'org-1', zoneId: 'zone-1', zone }),
@@ -126,6 +128,11 @@ const makeHarness = ({
     storageDriveDeleteMany,
     gpuUpsert,
     gpuDeleteMany,
+    executeRaw,
+    gpuStatements: () =>
+      executeRaw.mock.calls
+        .map((call) => Prisma.sql(call[0] as TemplateStringsArray, ...(call.slice(1) as Prisma.Sql[])))
+        .filter((sql) => sql.sql.includes('INSERT INTO "Gpu"')),
     nvlinkDeleteMany,
     interfaceCreate,
     interfaceUpdate,
@@ -536,5 +543,138 @@ describe('applyMutations — one row per NIC', () => {
 
     expect(harness.queryRaw).toHaveBeenCalled();
     expect(harness.queryRaw.mock.calls.some(([query]) => query.values.includes('zone-1'))).toBe(true);
+  });
+});
+
+describe('applyMutations — batched Gpu upsert', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('writes every reported card in one INSERT … ON CONFLICT, not an upsert per GPU', async () => {
+    const harness = makeHarness();
+    const gpus = Array.from({ length: 8 }, (_, index) => ({
+      index,
+      model: 'NVIDIA H100',
+      vendor: GpuVendor.NVIDIA,
+      serial: `S${index}`,
+    }));
+
+    const result = await applyMutations(harness.prisma, DEVICE_ID, { upserts: { gpus } }, silentLogger);
+
+    expect(harness.gpuUpsert).not.toHaveBeenCalled();
+    const statements = harness.gpuStatements();
+    expect(statements).toHaveLength(1);
+    const text = statements[0].sql.replace(/\s+/g, ' ');
+    expect(text).toContain(
+      'INSERT INTO "Gpu" ("id", "deviceId", "index", "model", "serial", "vendor", "createdAt", "updatedAt")',
+    );
+    expect(text).toContain(
+      'ON CONFLICT ("deviceId", "index") DO UPDATE SET "index" = EXCLUDED."index", "model" = EXCLUDED."model", "serial" = EXCLUDED."serial", "vendor" = EXCLUDED."vendor", "updatedAt" = EXCLUDED."updatedAt"',
+    );
+    expect(text).toContain('AS "GpuVendor"');
+    for (let index = 0; index < 8; index++) expect(statements[0].values).toContain(`S${index}`);
+    expect(result.upsertCounts.gpus).toBe(8);
+  });
+
+  it('folds repeats of an index in report order and leaves fields no report carried out of the write', async () => {
+    const harness = makeHarness();
+
+    await applyMutations(
+      harness.prisma,
+      DEVICE_ID,
+      {
+        upserts: {
+          gpus: [
+            { index: 0, model: 'old', vendor: GpuVendor.NVIDIA, uuid: 'GPU-1', serial: undefined },
+            { index: 0, model: 'NVIDIA H100', vendor: GpuVendor.NVIDIA, driverVersion: '550.54', serial: null },
+          ],
+        },
+      },
+      silentLogger,
+    );
+
+    const [statement] = harness.gpuStatements();
+    const text = statement.sql.replace(/\s+/g, ' ');
+    expect(text).toContain(
+      '("id", "deviceId", "driverVersion", "index", "model", "serial", "uuid", "vendor", "createdAt", "updatedAt")',
+    );
+    expect(text).not.toContain('"vbiosVersion"');
+    expect(statement.values).toContain('NVIDIA H100');
+    expect(statement.values).not.toContain('old');
+    expect(statement.values).toContain('GPU-1');
+    expect(statement.values).toContain('550.54');
+    expect(statement.values).toContain(null);
+  });
+
+  it('writes one statement per distinct field set so a missing field is never nulled on another card', async () => {
+    const harness = makeHarness();
+
+    await applyMutations(
+      harness.prisma,
+      DEVICE_ID,
+      {
+        upserts: {
+          gpus: [
+            { index: 0, model: 'NVIDIA H100', vendor: GpuVendor.NVIDIA, uuid: 'GPU-0' },
+            { index: 1, model: 'NVIDIA H100', vendor: GpuVendor.NVIDIA },
+          ],
+        },
+      },
+      silentLogger,
+    );
+
+    const statements = harness.gpuStatements();
+    expect(statements).toHaveLength(2);
+    expect(statements.filter((sql) => sql.sql.includes('"uuid"'))).toHaveLength(1);
+  });
+});
+
+describe('applyMutations — batched Gpu upsert binds device-reported data', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const hostile = {
+    model: `'); DROP TABLE "Gpu"; --`,
+    serial: `back\\slash \\'; "quoted" ''doubled''`,
+    uuid: `$1; SELECT pg_sleep(10)\n-- next line`,
+  };
+
+  it('sends hostile strings only as bound values, never as SQL text', async () => {
+    const harness = makeHarness();
+
+    await applyMutations(
+      harness.prisma,
+      DEVICE_ID,
+      { upserts: { gpus: [{ index: 0, vendor: GpuVendor.NVIDIA, ...hostile }] } },
+      silentLogger,
+    );
+
+    const [statement] = harness.gpuStatements();
+    for (const value of Object.values(hostile)) {
+      expect(statement.values).toContain(value);
+      expect(statement.sql).not.toContain(value);
+      for (const fragment of statement.strings) expect(fragment).not.toContain(value);
+    }
+    const allowed = new Set(['Gpu', 'id', 'deviceId', 'createdAt', 'updatedAt', ...Object.keys(GPU_COLUMN_TYPES)]);
+    allowed.add('GpuVendor');
+    allowed.add('GpuCcMode');
+    const identifiers = [...statement.sql.matchAll(/"([^"]*)"/g)].map((match) => match[1]);
+    expect(identifiers.filter((identifier) => !allowed.has(identifier))).toEqual([]);
+  });
+
+  it.each([
+    ['a quoted identifier', 'index"; DROP TABLE "Gpu"; --'],
+    ['__proto__', '__proto__'],
+  ])('rejects %s as a field name before any SQL is built', async (_label, key) => {
+    const harness = makeHarness();
+    const gpu = { index: 0, model: 'NVIDIA H100', vendor: GpuVendor.NVIDIA, [key]: 'x' };
+    expect(Object.keys(gpu)).toContain(key);
+
+    await expect(
+      applyMutations(harness.prisma, DEVICE_ID, { upserts: { gpus: [gpu] } } as DeviceMutation, silentLogger),
+    ).rejects.toThrow(`carries unknown field ${key}`);
+    expect(harness.gpuStatements()).toHaveLength(0);
   });
 });

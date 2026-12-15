@@ -6,16 +6,24 @@ import {
   ZoneNetworkType,
 } from '@repo/database';
 import { formatMacAddress } from '@repo/database/extensions/mac-address';
-import { guidStorageForms, guidsEqual, normalizeGuid, sleep } from '@repo/utils';
+import { deviceModelSlug } from '@repo/device-domain';
+import { guidStorageForms, guidsEqual, normalizeGuid, sleep, slugify } from '@repo/utils';
 import { randomUUID } from 'node:crypto';
 import { getErrorMessage } from 'src/common/error-utils';
-import { ensureIpAddress, isValidInetString } from 'src/common/ipam/ensure-ip-address';
-import { ensureNatMapping } from 'src/common/ipam/ensure-nat-mapping';
+import { ensureIpAddress } from 'src/common/ipam/ensure-ip-address';
+import { clearStaleNatMappings, ensureNatMapping } from 'src/common/ipam/ensure-nat-mapping';
 import { isPoolTimeout, isTransactionConflict } from 'src/common/transaction-retry';
 import { deviceOwningOrganizationId } from 'src/common/zone-ownership';
 import type { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import type { DeviceMutation, InterfaceUpsert, MutationUpserts, PciDeviceUpsert } from './collectors/collector.types';
+import type {
+  CollectorNameV2,
+  DeviceMutation,
+  GpuUpsert,
+  InterfaceUpsert,
+  MutationUpserts,
+  PciDeviceUpsert,
+} from './collectors/collector.types';
 import type { InterfaceNameResolver } from './collectors/interface-name';
 import { LIFECYCLE_RESET_FROM } from './composers/lifecycle.composer';
 
@@ -36,8 +44,10 @@ export interface InterfaceMacClash {
 const PCI_CHUNK = 500;
 
 export interface ApplyMutationIssue {
-  code: 'GUID_CHANGED' | 'GUID_MOVED' | 'NAME_HELD';
-  severity: 'WARN';
+  code: 'GUID_CHANGED' | 'GUID_MOVED' | 'NAME_HELD' | 'MANUFACTURER_CREATED' | 'DEVICE_MODEL_CREATED';
+  severity: 'WARN' | 'INFO';
+  // the collector the issue stems from; absent on the interface issues, which are ib_data's
+  collector?: CollectorNameV2;
   detail: string;
 }
 
@@ -115,6 +125,76 @@ async function runMutation(
     });
   }
 
+  if (mutation.deviceModel) {
+    const device = await tx.device.findUnique({ where: { id: deviceId }, select: { deviceModelId: true } });
+    const manufacturerName = mutation.deviceModel.manufacturer.trim();
+    const modelName = mutation.deviceModel.model.trim();
+    const manufacturerSlug = slugify(manufacturerName);
+    if (device && !device.deviceModelId && manufacturerSlug) {
+      // catalog slugs do not all follow slugify, so a slug miss falls back to the trimmed lower-case name
+      const findManufacturer = () => tx.$queryRaw<{ id: string; name: string }[]>`
+        SELECT id, name
+        FROM "Manufacturer"
+        WHERE slug = ${manufacturerSlug}
+        OR lower(trim(name)) = ${manufacturerName.toLowerCase()}
+        ORDER BY (slug = ${manufacturerSlug}) DESC NULLS LAST
+        LIMIT 1
+      `;
+      let [manufacturer] = await findManufacturer();
+      if (!manufacturer) {
+        // skipDuplicates: a concurrent commit that adds the row first empties this insert instead of failing it
+        [manufacturer] = await tx.manufacturer.createManyAndReturn({
+          data: [{ name: manufacturerName, slug: manufacturerSlug }],
+          skipDuplicates: true,
+          select: { id: true, name: true },
+        });
+        if (manufacturer) {
+          issues.push({
+            code: 'MANUFACTURER_CREATED',
+            severity: 'INFO',
+            collector: 'ghw_product',
+            detail: `Device ${deviceId} added manufacturer "${manufacturerName}" (${manufacturerSlug}) to the catalog`,
+          });
+        } else {
+          [manufacturer] = await findManufacturer();
+        }
+      }
+      if (!manufacturer) throw new Error(`Manufacturer "${manufacturerName}" is neither in the catalog nor insertable`);
+      // the catalog derives a model slug from its own manufacturer name, not the SMBIOS one
+      const modelSlug = deviceModelSlug(manufacturer.name, modelName);
+      const manufacturerId = manufacturer.id;
+      const findModel = () => tx.$queryRaw<{ id: string }[]>`
+        SELECT id
+        FROM "DeviceModel"
+        WHERE slug = ${modelSlug}
+        OR ("manufacturerId" = ${manufacturerId} AND lower(trim(model)) = ${modelName.toLowerCase()})
+        ORDER BY (slug = ${modelSlug}) DESC NULLS LAST
+        LIMIT 1
+      `;
+      let [model] = await findModel();
+      if (!model) {
+        [model] = await tx.deviceModel.createManyAndReturn({
+          data: [{ manufacturerId, model: modelName, slug: modelSlug }],
+          skipDuplicates: true,
+          select: { id: true },
+        });
+        if (model) {
+          issues.push({
+            code: 'DEVICE_MODEL_CREATED',
+            severity: 'INFO',
+            collector: 'ghw_product',
+            detail: `Device ${deviceId} added device model "${manufacturer.name} ${modelName}" (${modelSlug}) to the catalog`,
+          });
+        } else {
+          [model] = await findModel();
+        }
+      }
+      if (!model) throw new Error(`Device model "${modelSlug}" is neither in the catalog nor insertable`);
+      await tx.device.update({ where: { id: deviceId }, data: { deviceModelId: model.id } });
+      upsertCounts['deviceModel:linked'] = 1;
+    }
+  }
+
   if (mutation.serverUpdate && Object.keys(mutation.serverUpdate).length > 0) {
     const { count } = await tx.server.updateMany({ where: { deviceId }, data: mutation.serverUpdate });
     if (count === 0) upsertCounts['serverUpdate:skipped'] = 1;
@@ -171,13 +251,7 @@ async function upsertChildren(
   }
 
   if (upserts.gpus?.length) {
-    for (const gpu of upserts.gpus) {
-      await tx.gpu.upsert({
-        where: { deviceId_index: { deviceId, index: gpu.index } },
-        create: { deviceId, ...gpu },
-        update: gpu,
-      });
-    }
+    await upsertGpus(tx, deviceId, upserts.gpus);
     counts.gpus = upserts.gpus.length;
 
     // Sweep GPUs this scan didn't report. Empty nvidia reports (CC-mode / no driver)
@@ -386,16 +460,11 @@ async function upsertChildren(
   }
 
   if (upserts.natMappingsObserved) {
-    const keep = (upserts.natMappings ?? []).map((m) => m.outsideAddress).filter(isValidInetString);
-    const cleared = await tx.$executeRaw`
-      UPDATE "IpAddress" o SET "natInsideId" = NULL, "updatedAt" = now()
-      WHERE o."natInsideId" IN (
-          SELECT ip.id FROM "IpAddress" ip JOIN "Interface" i ON i.id = ip."interfaceId" WHERE i."deviceId" = ${deviceId}
-        )
-        AND o."interfaceId" IS NULL
-        AND o."deletedAt" IS NULL
-        AND host(o.address) <> ALL(SELECT host(a::inet) FROM unnest(${keep}::text[]) AS a)
-    `;
+    const cleared = await clearStaleNatMappings(
+      tx,
+      deviceId,
+      (upserts.natMappings ?? []).map((m) => m.outsideAddress),
+    );
     if (cleared) counts['natMappings:cleared'] = cleared;
   }
 
@@ -481,6 +550,79 @@ async function findMacOwner(
     select: { id: true, name: true, type: true, guid: true, linkType: true },
   });
   return row ? { ...row, macAddress } : null;
+}
+
+// Typed on every GpuUpsert key, so a new field fails the build instead of skipping the batched upsert.
+export const GPU_COLUMN_TYPES: Record<keyof GpuUpsert, string> = {
+  index: 'integer',
+  model: 'text',
+  vendor: '"GpuVendor"',
+  uuid: 'text',
+  vbiosVersion: 'text',
+  serial: 'text',
+  pciBusId: 'text',
+  memoryTotalMb: 'integer',
+  eccEnabled: 'boolean',
+  pcieLinkGen: 'integer',
+  pcieLinkWidth: 'integer',
+  powerLimitW: 'numeric',
+  powerLimitMaxW: 'numeric',
+  driverVersion: 'text',
+  computeCapability: 'text',
+  architecture: 'text',
+  migMode: 'boolean',
+  migProfile: 'text',
+  ccMode: '"GpuCcMode"',
+};
+
+function isGpuColumn(key: string): key is keyof GpuUpsert {
+  return Object.hasOwn(GPU_COLUMN_TYPES, key);
+}
+
+/** Batched Gpu upsert: one INSERT … ON CONFLICT per distinct field set (one per scan in practice), not one per card. */
+async function upsertGpus(tx: Prisma.TransactionClient, deviceId: string, gpus: GpuUpsert[]): Promise<void> {
+  // ON CONFLICT can't touch a row twice, so fold repeats of an index the way sequential upserts applied them:
+  // each report's defined fields in order, the later winning. Undefined fields stay untouched, as with Prisma.
+  const byIndex = new Map<number, Partial<Record<keyof GpuUpsert, unknown>>>();
+  for (const gpu of gpus) {
+    const folded = { ...byIndex.get(gpu.index) };
+    for (const [key, value] of Object.entries(gpu)) {
+      if (value === undefined) continue;
+      if (!isGpuColumn(key)) throw new Error(`Gpu upsert for device ${deviceId} carries unknown field ${key}`);
+      folded[key] = value;
+    }
+    byIndex.set(gpu.index, folded);
+  }
+
+  const bySet = new Map<string, { columns: (keyof GpuUpsert)[]; rows: Partial<Record<keyof GpuUpsert, unknown>>[] }>();
+  for (const row of byIndex.values()) {
+    const columns = (Object.keys(row) as (keyof GpuUpsert)[]).sort();
+    const key = columns.join(',');
+    const group = bySet.get(key) ?? { columns, rows: [] };
+    group.rows.push(row);
+    bySet.set(key, group);
+  }
+
+  const now = new Date();
+  for (const { columns, rows } of bySet.values()) {
+    const values = rows.map(
+      (row) =>
+        Prisma.sql`(${randomUUID()}, ${deviceId}, ${Prisma.join(
+          columns.map(
+            (column) => Prisma.sql`CAST(${row[column] ?? null}::text AS ${Prisma.raw(GPU_COLUMN_TYPES[column])})`,
+          ),
+        )}, ${now}, ${now})`,
+    );
+    const columnList = Prisma.raw(columns.map((column) => `"${column}"`).join(', '));
+    const updates = Prisma.raw(
+      [...columns, 'updatedAt'].map((column) => `"${column}" = EXCLUDED."${column}"`).join(', '),
+    );
+    await tx.$executeRaw`
+      INSERT INTO "Gpu" ("id", "deviceId", ${columnList}, "createdAt", "updatedAt")
+      VALUES ${Prisma.join(values)}
+      ON CONFLICT ("deviceId", "index") DO UPDATE SET ${updates}
+    `;
+  }
 }
 
 /** Batched PciDevice upsert via raw SQL. Write every EXCLUDED column; prune stale `updatedAt` only when `rows` is the whole bus. */

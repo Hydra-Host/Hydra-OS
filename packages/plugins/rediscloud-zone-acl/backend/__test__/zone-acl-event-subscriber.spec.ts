@@ -99,7 +99,7 @@ describe('ZoneAclEventSubscriber', () => {
     await expect(handlerFor('zone.deactivated')({ id: 'z1' })).resolves.toBeUndefined();
 
     expect(errorSpy).toHaveBeenCalledTimes(2);
-    expect(errorSpy.mock.calls[0][0]).toContain('rediscloud unreachable');
+    expect(errorSpy.mock.calls[0]?.[0]).toContain('rediscloud unreachable');
   });
 
   it('invokes every unsubscribe on destroy and clears its registry', async () => {

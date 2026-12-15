@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@repo/database';
+import { Prisma, ZoneNetworkType } from '@repo/database';
 import { DeviceTelemetrySync } from '@repo/lifecycle';
 import { randomUUID } from 'node:crypto';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -45,7 +45,10 @@ export class DiscoveryOrchestratorService {
 
     const device = await this.prisma.device.findUnique({
       where: { id: deviceId },
-      include: { server: true, zone: { select: { eastWestNetworkType: true, defaultEgressType: true } } },
+      include: {
+        server: true,
+        zone: { select: { networkType: true, eastWestNetworkType: true, defaultEgressType: true } },
+      },
     });
     if (!device) {
       this.logger.warn(`Discovery received for unknown device id=${deviceId}; no Device row yet — skipping`, jobId);
@@ -119,6 +122,20 @@ export class DiscoveryOrchestratorService {
         continue;
       }
 
+      // a vpc zone seeds its interfaces, discovery must not rewrite them
+      if (zone?.networkType === ZoneNetworkType.VPC && handler.vpcSkip) {
+        collectorsSkipped.push(collector);
+        await this.recorder.record({
+          runId,
+          deviceId: device.id,
+          phase: 'HANDLER',
+          collector,
+          code: 'VPC_ZONE',
+          severity: 'INFO',
+        });
+        continue;
+      }
+
       const parsed = handler.schema.safeParse(raw);
       if (!parsed.success) {
         collectorsSkipped.push(collector);
@@ -187,6 +204,19 @@ export class DiscoveryOrchestratorService {
 
     const composersApplied: string[] = [];
     for (const composer of this.composerRegistry.all()) {
+      // same for the addresses and the ipmi interface of a vpc zone
+      if (zone?.networkType === ZoneNetworkType.VPC && composer.vpcSkip) {
+        await this.recorder.record({
+          runId,
+          deviceId: device.id,
+          phase: 'COMPOSER',
+          composer: composer.name,
+          code: 'VPC_ZONE',
+          severity: 'INFO',
+        });
+        continue;
+      }
+
       try {
         const mutation = await composer.compose(ctx, buffered);
         mergeMutations(buffered, mutation, resolveInterfaceName);
@@ -248,7 +278,7 @@ export class DiscoveryOrchestratorService {
           runId,
           deviceId: device.id,
           phase: 'COMMIT',
-          collector: 'ib_data',
+          collector: issue.collector ?? 'ib_data',
           code: issue.code,
           severity: issue.severity,
           detail: issue.detail,

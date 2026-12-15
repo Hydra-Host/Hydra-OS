@@ -1,4 +1,4 @@
-import type { Table as TableType } from '@tanstack/react-table';
+import type { Row, Table as TableType } from '@tanstack/react-table';
 import type { MutableRefObject, ReactNode } from 'react';
 
 import type { PaginationMeta } from '@repo/api-client';
@@ -26,6 +26,7 @@ interface ServerDataTableProps<TData> {
   renderTableActions?: (table: TableType<TData>) => ReactNode;
   onRowClick?: (row: TData) => void;
   onRowSelectionChange?: (count: number) => void;
+  enableRowSelection?: (row: Row<TData>) => boolean;
   tableInstanceRef?: MutableRefObject<TableType<TData> | null>;
   className?: string;
 }
@@ -44,6 +45,7 @@ export function ServerDataTable<TData>({
   renderTableActions,
   onRowClick,
   onRowSelectionChange,
+  enableRowSelection,
   tableInstanceRef,
   className,
 }: ServerDataTableProps<TData>) {
@@ -71,14 +73,16 @@ export function ServerDataTable<TData>({
           />
         )}
         {toolbar}
-        <ColumnPicker
-          className="ml-auto"
-          columns={table.columnOptions}
-          visibleIds={table.visibleColumnIds}
-          onToggle={table.setColumnVisible}
-          onReset={table.resetColumns}
-          isDefault={table.isDefaultColumns}
-        />
+        {table.columnOptions.length > 0 && (
+          <ColumnPicker
+            className="ml-auto"
+            columns={table.columnOptions}
+            visibleIds={table.visibleColumnIds}
+            onToggle={table.setColumnVisible}
+            onReset={table.resetColumns}
+            isDefault={table.isDefaultColumns}
+          />
+        )}
       </TableToolbar>
 
       <div className="relative min-h-0 min-w-0 grow overflow-auto">
@@ -105,6 +109,7 @@ export function ServerDataTable<TData>({
             onRowClick={onRowClick}
             activeRowId={table.panelId}
             onRowSelectionChange={onRowSelectionChange}
+            enableRowSelection={enableRowSelection}
             tableInstanceRef={tableInstanceRef}
             overflow="visible"
           />

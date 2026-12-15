@@ -1,4 +1,3 @@
-
 import { describe, expect, it } from 'vitest';
 
 import { MAX_TCP_MESSAGE_BYTES, deframe, frameMessage } from '../tcp-framing.js';
@@ -18,7 +17,7 @@ describe('frameMessage', () => {
 
     const { messages, remainder } = deframe(framed);
     expect(messages).toHaveLength(1);
-    expect(messages[0].equals(payload)).toBe(true);
+    expect(messages[0]?.equals(payload)).toBe(true);
     expect(remainder).toHaveLength(0);
   });
 
@@ -54,7 +53,7 @@ describe('deframe', () => {
     const payload = Buffer.from([0xde, 0xad, 0xbe, 0xef]);
     const { messages, remainder } = deframe(manualFrame(payload));
     expect(messages).toHaveLength(1);
-    expect(messages[0].equals(payload)).toBe(true);
+    expect(messages[0]?.equals(payload)).toBe(true);
     expect(remainder).toHaveLength(0);
   });
 
@@ -63,8 +62,8 @@ describe('deframe', () => {
     const b = Buffer.from('second-message');
     const { messages, remainder } = deframe(Buffer.concat([manualFrame(a), manualFrame(b)]));
     expect(messages).toHaveLength(2);
-    expect(messages[0].equals(a)).toBe(true);
-    expect(messages[1].equals(b)).toBe(true);
+    expect(messages[0]?.equals(a)).toBe(true);
+    expect(messages[1]?.equals(b)).toBe(true);
     expect(remainder).toHaveLength(0);
   });
 
@@ -73,7 +72,7 @@ describe('deframe', () => {
     const partial = Buffer.concat([Buffer.from([0x00, 0x09]), Buffer.from('abc')]);
     const { messages, remainder } = deframe(Buffer.concat([manualFrame(complete), partial]));
     expect(messages).toHaveLength(1);
-    expect(messages[0].equals(complete)).toBe(true);
+    expect(messages[0]?.equals(complete)).toBe(true);
     expect(remainder.equals(partial)).toBe(true);
   });
 
@@ -105,7 +104,7 @@ describe('deframe', () => {
     }
 
     expect(collected).toHaveLength(1);
-    expect(collected[0].equals(payload)).toBe(true);
+    expect(collected[0]?.equals(payload)).toBe(true);
     expect(accumulator).toHaveLength(0);
   });
 
@@ -114,7 +113,7 @@ describe('deframe', () => {
     const stray = Buffer.from([0x42]);
     const { messages, remainder } = deframe(Buffer.concat([manualFrame(payload), stray]));
     expect(messages).toHaveLength(1);
-    expect(messages[0].equals(payload)).toBe(true);
+    expect(messages[0]?.equals(payload)).toBe(true);
     expect(remainder.equals(stray)).toBe(true);
   });
 });

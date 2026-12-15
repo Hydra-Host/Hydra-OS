@@ -26,7 +26,9 @@ export const SecretResponse = (): MethodDecorator =>
     Header('Cache-Control', 'private, no-store, no-cache, must-revalidate'),
   );
 
-export { PLUGIN_OPERATOR_ADMIN_ORG, PluginOperatorGuard } from './operator-guard';
+export { PLUGIN_OPERATOR_ADMIN_ORG, PluginOperatorGuard, requireOperatorPermission } from './operator-guard';
+// not in the testing entry: that entry must load without the optional nest peer
+export { createManagedTestRequestContext } from './managed-test-request-context';
 
 const RATE_LIMIT_POLICY = Symbol.for('@hydrahost/plugin-sdk/RATE_LIMIT_POLICY');
 

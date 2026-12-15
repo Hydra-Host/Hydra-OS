@@ -1,11 +1,8 @@
-import { HttpService } from '@nestjs/axios';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeliveryStatus, WebhookEventType } from '@repo/database';
-import { AxiosResponse } from 'axios';
 import { createHmac } from 'node:crypto';
-import { of, throwError } from 'rxjs';
 import { createLoggerProvidersForTest } from 'src/common/logger-test-utils';
 import { Mock, vi } from 'vitest';
 import {
@@ -18,9 +15,12 @@ import {
 } from '../../prisma/fixtures';
 import { WebhookDeliveryRepository } from '../webhook-delivery.repository';
 import { WebhookDeliveryService } from '../webhook-delivery.service';
+import { postWebhook, type WebhookPostResponse } from '../webhook-post';
 import { WebhookRepository } from '../webhook.repository';
 import { WebhookService } from '../webhook.service';
-import { WebhookConfig, WebhookEventDTO, assertSafeDeliveryUrl } from '../webhook.types';
+import { PinnedIpHttpsAgent, WebhookConfig, WebhookEventDTO, assertSafeDeliveryUrl } from '../webhook.types';
+
+vi.mock('../webhook-post');
 
 vi.mock('../webhook.types', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../webhook.types')>();
@@ -32,9 +32,6 @@ vi.mock('../webhook.types', async (importOriginal) => {
 
 describe('WebhookDeliveryService', () => {
   let service: WebhookDeliveryService;
-  let mockHttpService: {
-    post: Mock;
-  };
   let mockWebhookService: {
     resetFailureCount: Mock;
     incrementFailureCount: Mock;
@@ -68,9 +65,7 @@ describe('WebhookDeliveryService', () => {
 
     vi.mocked(assertSafeDeliveryUrl).mockResolvedValue({ address: '93.184.216.34', family: 4 });
 
-    mockHttpService = {
-      post: vi.fn(),
-    };
+    vi.mocked(postWebhook).mockReset();
     mockWebhookService = {
       resetFailureCount: vi.fn(),
       incrementFailureCount: vi.fn(),
@@ -96,10 +91,6 @@ describe('WebhookDeliveryService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WebhookDeliveryService,
-        {
-          provide: HttpService,
-          useValue: mockHttpService,
-        },
         {
           provide: WebhookService,
           useValue: mockWebhookService,
@@ -142,13 +133,7 @@ describe('WebhookDeliveryService', () => {
 
   describe('attemptDelivery', () => {
     it('should successfully deliver webhook', async () => {
-      const successResponse: AxiosResponse = {
-        data: { success: true },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config: {} as any,
-      };
+      const successResponse: WebhookPostResponse = { data: { success: true }, status: 200, statusText: 'OK' };
 
       mockDeliveryRepo.findById.mockResolvedValue({
         ...mockPendingWebhookDelivery,
@@ -156,50 +141,44 @@ describe('WebhookDeliveryService', () => {
       });
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
       mockDeliveryRepo.updateToSuccess.mockResolvedValue(successResponse);
-      mockHttpService.post.mockReturnValue(of(successResponse));
+      vi.mocked(postWebhook).mockResolvedValue(successResponse);
 
       await service.attemptDelivery('delivery-123');
 
       expect(mockDeliveryRepo.incrementAttempts).toHaveBeenCalledWith('delivery-123');
-      expect(mockHttpService.post).toHaveBeenCalledWith(
-        mockWebhook.endpoint,
-        mockPendingWebhookDelivery.payload,
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            'Content-Type': 'application/json',
-            'X-Webhook-Signature': expect.any(String),
-            'X-Webhook-Event': WebhookEventType.DEVICE_LISTING_CREATED,
-            'X-Webhook-Delivery': mockPendingWebhookDelivery.id,
-          }),
-          timeout: WebhookConfig.TIMEOUT,
+      expect(postWebhook).toHaveBeenCalledWith(mockWebhook.endpoint, {
+        headers: expect.objectContaining({
+          'Content-Type': 'application/json',
+          'X-Webhook-Signature': expect.any(String),
+          'X-Webhook-Event': WebhookEventType.DEVICE_LISTING_CREATED,
+          'X-Webhook-Delivery': mockPendingWebhookDelivery.id,
         }),
-      );
+        body: JSON.stringify(mockPendingWebhookDelivery.payload),
+        timeoutMs: WebhookConfig.TIMEOUT,
+        maxResponseBytes: WebhookConfig.MAX_PAYLOAD_BYTES,
+        httpsAgent: expect.any(PinnedIpHttpsAgent),
+      });
       expect(mockDeliveryRepo.updateToSuccess).toHaveBeenCalledWith('delivery-123', successResponse);
       expect(mockWebhookService.resetFailureCount).toHaveBeenCalledWith(mockWebhook.id);
     });
 
     it('signs the payload the way the create dialog tells customers to verify it', async () => {
-      const successResponse: AxiosResponse = {
-        data: { success: true },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config: {} as any,
-      };
+      const successResponse: WebhookPostResponse = { data: { success: true }, status: 200, statusText: 'OK' };
       mockDeliveryRepo.findById.mockResolvedValue({
         ...mockPendingWebhookDelivery,
         webhook: mockWebhook,
       });
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
-      mockHttpService.post.mockReturnValue(of(successResponse));
+      vi.mocked(postWebhook).mockResolvedValue(successResponse);
 
       await service.attemptDelivery('delivery-123');
 
-      const [, , options] = mockHttpService.post.mock.calls[0];
+      const [, request] = vi.mocked(postWebhook).mock.calls[0];
       const expected = createHmac('sha256', mockWebhook.secret)
         .update(JSON.stringify(mockPendingWebhookDelivery.payload), 'utf8')
         .digest('hex');
-      expect(options?.headers).toMatchObject({ 'X-Webhook-Signature': `sha256=${expected}` });
+      expect(request.headers).toMatchObject({ 'X-Webhook-Signature': `sha256=${expected}` });
+      expect(request.body).toBe(JSON.stringify(mockPendingWebhookDelivery.payload));
     });
 
     it('records the delivery without a request in sandbox mode', async () => {
@@ -213,7 +192,7 @@ describe('WebhookDeliveryService', () => {
       await service.attemptDelivery('delivery-123');
 
       vi.unstubAllEnvs();
-      expect(mockHttpService.post).not.toHaveBeenCalled();
+      expect(postWebhook).not.toHaveBeenCalled();
       expect(mockDeliveryRepo.updateToSuccess).toHaveBeenCalledWith(
         'delivery-123',
         expect.objectContaining({ status: 202 }),
@@ -233,7 +212,7 @@ describe('WebhookDeliveryService', () => {
       await service.attemptDelivery('delivery-123');
 
       vi.unstubAllEnvs();
-      expect(mockHttpService.post).not.toHaveBeenCalled();
+      expect(postWebhook).not.toHaveBeenCalled();
       expect(mockDeliveryRepo.updateToSuccess).toHaveBeenCalledWith(
         'delivery-123',
         expect.objectContaining({ status: 202 }),
@@ -241,12 +220,10 @@ describe('WebhookDeliveryService', () => {
     });
 
     it('should handle HTTP error response', async () => {
-      const errorResponse: AxiosResponse = {
+      const errorResponse: WebhookPostResponse = {
         data: { error: 'Bad Request' },
         status: 400,
         statusText: 'Bad Request',
-        headers: {},
-        config: {} as any,
       };
 
       mockDeliveryRepo.findById.mockResolvedValue({
@@ -254,7 +231,7 @@ describe('WebhookDeliveryService', () => {
         webhook: mockWebhook,
       });
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
-      mockHttpService.post.mockReturnValue(of(errorResponse));
+      vi.mocked(postWebhook).mockResolvedValue(errorResponse);
       mockDeliveryRepo.update.mockResolvedValue(mockFailedWebhookDelivery);
 
       await service.attemptDelivery('delivery-123');
@@ -278,7 +255,7 @@ describe('WebhookDeliveryService', () => {
         webhook: mockWebhook,
       });
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
-      mockHttpService.post.mockReturnValue(throwError(() => networkError));
+      vi.mocked(postWebhook).mockRejectedValue(networkError);
       mockDeliveryRepo.update.mockResolvedValue(mockFailedWebhookDelivery);
 
       await service.attemptDelivery('delivery-123');
@@ -300,7 +277,7 @@ describe('WebhookDeliveryService', () => {
         webhook: mockWebhook,
       });
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
-      mockHttpService.post.mockReturnValue(throwError(() => timeoutError));
+      vi.mocked(postWebhook).mockRejectedValue(timeoutError);
       mockDeliveryRepo.update.mockResolvedValue(mockFailedWebhookDelivery);
 
       await service.attemptDelivery('delivery-123');
@@ -325,7 +302,7 @@ describe('WebhookDeliveryService', () => {
 
       await service.attemptDelivery('delivery-123');
 
-      expect(mockHttpService.post).not.toHaveBeenCalled();
+      expect(postWebhook).not.toHaveBeenCalled();
       expect(mockDeliveryRepo.updateToFailed).toHaveBeenCalledWith(
         'delivery-123',
         expect.stringContaining('exceeds limit'),
@@ -341,7 +318,7 @@ describe('WebhookDeliveryService', () => {
       await service.attemptDelivery('delivery-123');
 
       expect(mockDeliveryRepo.updateToFailed).toHaveBeenCalledWith('delivery-123', 'Webhook is inactive');
-      expect(mockHttpService.post).not.toHaveBeenCalled();
+      expect(postWebhook).not.toHaveBeenCalled();
     });
 
     it('should mark as failed after max retries', async () => {
@@ -354,7 +331,7 @@ describe('WebhookDeliveryService', () => {
 
       mockDeliveryRepo.findById.mockResolvedValue(maxRetriesDelivery);
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
-      mockHttpService.post.mockReturnValue(throwError(() => networkError));
+      vi.mocked(postWebhook).mockRejectedValue(networkError);
       mockDeliveryRepo.update.mockResolvedValue(mockFailedWebhookDelivery);
 
       await service.attemptDelivery('delivery-123');
@@ -406,24 +383,17 @@ describe('WebhookDeliveryService', () => {
         processingLockExpires: null,
       };
 
-      const successResponse: AxiosResponse = {
-        data: { success: true },
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        config: {} as any,
-      };
+      const successResponse: WebhookPostResponse = { data: { success: true }, status: 200, statusText: 'OK' };
 
       mockDeliveryRepo.findById.mockResolvedValue(deploymentInterruptedDelivery);
       mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
       mockDeliveryRepo.updateToSuccess.mockResolvedValue(successResponse);
-      mockHttpService.post.mockReturnValue(of(successResponse));
+      vi.mocked(postWebhook).mockResolvedValue(successResponse);
 
       await service.attemptDelivery('delivery-deployment-interrupted');
 
-      expect(mockHttpService.post).toHaveBeenCalledWith(
+      expect(postWebhook).toHaveBeenCalledWith(
         mockWebhook.endpoint,
-        deploymentInterruptedDelivery.payload,
         expect.objectContaining({
           headers: expect.objectContaining({
             'X-Webhook-Event': WebhookEventType.DEPLOYMENT_INTERRUPTED,
@@ -432,8 +402,8 @@ describe('WebhookDeliveryService', () => {
         }),
       );
 
-      const callArgs = mockHttpService.post.mock.calls[0];
-      expect(callArgs[1]).toEqual({
+      const [, request] = vi.mocked(postWebhook).mock.calls[0];
+      expect(JSON.parse(request.body)).toEqual({
         eventType: WebhookEventType.DEPLOYMENT_INTERRUPTED,
         data: expect.objectContaining({
           id: 'deployment-123',

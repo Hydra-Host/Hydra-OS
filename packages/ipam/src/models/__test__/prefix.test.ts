@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import { Prefix, PrefixStatus } from '../prefix';
 
 describe('Prefix.getFirstAvailableIp last-address handling', () => {

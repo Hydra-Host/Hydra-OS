@@ -28,7 +28,7 @@ import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestrati
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { RESULT_JOB_NAME } from '../../types/queue.types';
 import { ZctrlResultsConsumer } from '../zctrl-results.consumer';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const corpus = loadZctrlWireVectors(
   'results-inbox-payloads-v1',
@@ -54,6 +54,7 @@ async function makeConsumer(store: Map<string, string>, auditRecord: ReturnType<
     providers: [
       { provide: ZctrlResultsConsumer, useClass: TestableConsumer },
       { provide: JobLogWriterService, useValue: { write: vi.fn() } },
+      zctrlQueueServiceProvider(),
       { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },
       { provide: SealedEnvelopeService, useValue: { isZoneEnrolled: vi.fn(async () => true), openZctrlToHub } },
       {

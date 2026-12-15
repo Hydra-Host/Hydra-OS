@@ -2,7 +2,7 @@ import { Prisma } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
 import { normalizeCidrText } from '../normalize-cidr';
 
-// One source for the accepted-CIDR grammar: apps/api and apps/admin-api both delegate here.
+// One source for the accepted-CIDR grammar: every host that accepts a CIDR delegates here.
 const refusedCast = new Prisma.PrismaClientKnownRequestError('raw query failed', {
   code: 'P2010',
   clientVersion: 'test',

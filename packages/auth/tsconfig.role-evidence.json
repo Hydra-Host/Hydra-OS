@@ -3,7 +3,7 @@
   "extends": "@repo/typescript-config/base.json",
   "compilerOptions": {
     "module": "commonjs",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "outDir": "dist/role-evidence",
     "rootDir": "src",
     "declaration": true,

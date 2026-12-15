@@ -17,6 +17,7 @@ describe('UsersService.updateUser', () => {
       findFirst: vi.fn(),
       update: vi.fn(),
     },
+    $transaction: vi.fn((fn: (tx: unknown) => unknown) => fn(mockPrisma)),
   };
 
   beforeEach(async () => {
@@ -38,26 +39,48 @@ describe('UsersService.updateUser', () => {
   });
 
   it('updates name fields and composes the display name', async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ firstName: 'A', lastName: 'B' });
-    mockPrisma.user.update.mockResolvedValue({ id: 'u1' });
+    mockPrisma.user.findUnique.mockResolvedValue({ kind: UserKind.Human });
+    mockPrisma.user.update.mockResolvedValue({ id: 'u1', firstName: 'New', lastName: 'B' });
 
     await service.updateUser('u1', { firstName: 'New' });
 
-    const data = mockPrisma.user.update.mock.calls[0][0].data;
-    expect(data).toMatchObject({ firstName: 'New', name: 'New B' });
+    expect(mockPrisma.user.update.mock.calls.map(([args]) => args.data)).toEqual([
+      { firstName: 'New' },
+      { name: 'New B' },
+    ]);
+  });
+
+  it('builds the display name from the stored names, not from the names read before the write', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ kind: UserKind.Human });
+    mockPrisma.user.update.mockResolvedValue({ id: 'u1', firstName: 'New', lastName: 'Changed' });
+
+    await service.updateUser('u1', { firstName: 'New' });
+
+    expect(mockPrisma.user.update.mock.calls[1][0].data).toEqual({ name: 'New Changed' });
+  });
+
+  it('keeps the display name when no name field is sent', async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ kind: UserKind.Human });
+    mockPrisma.user.update.mockResolvedValue({ id: 'u1', firstName: null, lastName: null });
+
+    await service.updateUser('u1', {});
+
+    expect(mockPrisma.user.update).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.user.update.mock.calls[0][0].data).toEqual({});
   });
 
   it('never writes email/emailVerified, even if an email field is passed', async () => {
-    mockPrisma.user.findUnique.mockResolvedValue({ firstName: 'A', lastName: 'B' });
-    mockPrisma.user.update.mockResolvedValue({ id: 'u1' });
+    mockPrisma.user.findUnique.mockResolvedValue({ kind: UserKind.Human });
+    mockPrisma.user.update.mockResolvedValue({ id: 'u1', firstName: 'New', lastName: 'B' });
 
     const input = { firstName: 'New', email: 'evil@example.com' };
     await service.updateUser('u1', input);
 
     expect(mockPrisma.user.findFirst).not.toHaveBeenCalled();
-    const data = mockPrisma.user.update.mock.calls[0][0].data;
-    expect(data).not.toHaveProperty('email');
-    expect(data).not.toHaveProperty('emailVerified');
+    for (const [{ data }] of mockPrisma.user.update.mock.calls) {
+      expect(data).not.toHaveProperty('email');
+      expect(data).not.toHaveProperty('emailVerified');
+    }
   });
 
   it('refuses to rename a service user', async () => {

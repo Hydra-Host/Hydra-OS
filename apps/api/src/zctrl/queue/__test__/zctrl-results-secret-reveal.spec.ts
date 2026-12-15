@@ -26,7 +26,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 describe('ZctrlResultsConsumer — secret.revealed audit', () => {
   let consumer: TestableConsumer;
@@ -49,6 +49,7 @@ describe('ZctrlResultsConsumer — secret.revealed audit', () => {
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        zctrlQueueServiceProvider(),
         {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),

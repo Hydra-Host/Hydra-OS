@@ -5,6 +5,7 @@ import {
   OPT_MAX_MSG_SIZE,
   OPT_MESSAGE_TYPE,
   OPT_OVERLOAD,
+  OPT_RELAY_AGENT_INFO,
   OPT_SERVER_ID,
   encodeIp,
   encodeOptions,
@@ -77,9 +78,9 @@ export function formatMac(bytes: Buffer): string {
 export function macToBytes(mac: string): Buffer {
   const parts = mac.split(/[:-]/);
   const buf = Buffer.alloc(parts.length);
-  for (let i = 0; i < parts.length; i++) {
-    const value = Number.parseInt(parts[i], 16);
-    if (!Number.isInteger(value) || value < 0 || value > 255 || !/^[0-9a-fA-F]{1,2}$/.test(parts[i])) {
+  for (const [i, part] of parts.entries()) {
+    const value = Number.parseInt(part, 16);
+    if (!Number.isInteger(value) || value < 0 || value > 255 || !/^[0-9a-fA-F]{1,2}$/.test(part)) {
       throw new DhcpParseError(`invalid MAC address: ${mac}`);
     }
     buf[i] = value;
@@ -95,12 +96,12 @@ export function parsePacket(packet: Buffer): DhcpMessage {
   if (cookie !== MAGIC_COOKIE) {
     throw new DhcpParseError(`bad magic cookie 0x${cookie.toString(16)}`);
   }
-  const op = packet[OP_OFFSET];
+  const op = packet.readUInt8(OP_OFFSET);
   if (op !== BOOTREQUEST) {
     throw new DhcpParseError(`op ${op} is not BOOTREQUEST`);
   }
-  const htype = packet[HTYPE_OFFSET];
-  const hlen = packet[HLEN_OFFSET];
+  const htype = packet.readUInt8(HTYPE_OFFSET);
+  const hlen = packet.readUInt8(HLEN_OFFSET);
   if (hlen > CHADDR_FIELD_LEN) {
     throw new DhcpParseError(`hlen ${hlen} exceeds ${CHADDR_FIELD_LEN}-byte chaddr field`);
   }
@@ -111,13 +112,13 @@ export function parsePacket(packet: Buffer): DhcpMessage {
   const flags = packet.readUInt16BE(FLAGS_OFFSET);
   const options = parseOptionsWithOverload(packet);
   const messageTypeOpt = options.get(OPT_MESSAGE_TYPE);
-  const messageType = messageTypeOpt && messageTypeOpt.length >= 1 ? messageTypeOpt[0] : null;
+  const messageType = messageTypeOpt && messageTypeOpt.length >= 1 ? messageTypeOpt.readUInt8(0) : null;
 
   return {
     op,
     htype,
     hlen,
-    hops: packet[HOPS_OFFSET],
+    hops: packet.readUInt8(HOPS_OFFSET),
     xid: packet.readUInt32BE(XID_OFFSET),
     secs: packet.readUInt16BE(SECS_OFFSET),
     flags,
@@ -138,7 +139,7 @@ function parseOptionsWithOverload(packet: Buffer): Map<number, Buffer> {
   if (!overload || overload.length < 1) {
     return main;
   }
-  const bits = overload[0];
+  const bits = overload.readUInt8(0);
   if (bits & OVERLOAD_FILE) {
     mergeMissing(main, safeParse(packet, FILE_OFFSET, FILE_OFFSET + FILE_FIELD_LEN));
   }
@@ -207,10 +208,17 @@ export function buildReply(request: DhcpMessage, params: DhcpReplyParams): Buffe
 
   header.writeUInt32BE(MAGIC_COOKIE, COOKIE_OFFSET);
 
+  // RFC 3046 s2.2: a relay that added option 82 needs it back, unchanged and last, to deliver the reply
+  const relayInfo = request.options.get(OPT_RELAY_AGENT_INFO);
   const options: DhcpOption[] = [
     { code: OPT_MESSAGE_TYPE, value: Buffer.from([params.messageType]) },
     { code: OPT_SERVER_ID, value: encodeIp(params.serverId) },
-    ...params.options,
+    ...(relayInfo
+      ? [
+          ...params.options.filter((opt) => opt.code !== OPT_RELAY_AGENT_INFO),
+          { code: OPT_RELAY_AGENT_INFO, value: relayInfo },
+        ]
+      : params.options),
   ];
   let optionBytes = encodeOptions(options);
 
@@ -243,12 +251,13 @@ function mainSplitIndex(options: DhcpOption[], mainBudget: number): number {
   const reserved = mainBudget - OVERLOAD_OPTION_LEN - 1;
   let used = 0;
   let i = 0;
-  for (; i < options.length; i++) {
-    const next = used + tlvLength(options[i]);
+  for (const option of options) {
+    const next = used + tlvLength(option);
     if (next > reserved) {
       break;
     }
     used = next;
+    i++;
   }
   return i;
 }
@@ -290,7 +299,7 @@ function spillIntoOverloadFields(
   const filePrefix = largestPrefixFitting(spilled, FILE_FIELD_LEN);
   const file = packField(spilled.slice(0, filePrefix), FILE_FIELD_LEN);
   const sname = packField(spilled.slice(filePrefix), SNAME_FIELD_LEN);
-  if (!sname) {
+  if (!file || !sname) {
     throw new DhcpParseError('overload overflow: options exceed file and sname capacity');
   }
 
@@ -307,12 +316,13 @@ function spillIntoOverloadFields(
 function largestPrefixFitting(options: DhcpOption[], fieldLen: number): number {
   let used = 1;
   let i = 0;
-  for (; i < options.length; i++) {
-    const next = used + tlvLength(options[i]);
+  for (const option of options) {
+    const next = used + tlvLength(option);
     if (next > fieldLen) {
       break;
     }
     used = next;
+    i++;
   }
   return i;
 }

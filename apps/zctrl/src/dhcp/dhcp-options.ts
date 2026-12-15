@@ -28,6 +28,7 @@ export const OPT_TFTP_SERVER = 66;
 export const OPT_BOOTFILE = 67;
 export const OPT_USER_CLASS = 77;
 export const OPT_FQDN = 81;
+export const OPT_RELAY_AGENT_INFO = 82;
 export const OPT_CLIENT_ARCH = 93;
 export const OPT_END = 255;
 
@@ -56,6 +57,10 @@ export function parseOptions(buf: Buffer, start: number, end: number = buf.lengt
   let offset = start;
   while (offset < end) {
     const code = buf[offset];
+    // Reachable only when the caller's end bound lies past the buffer.
+    if (code === undefined) {
+      throw new DhcpParseError(`truncated option header at offset ${offset}`);
+    }
     if (code === OPT_PAD) {
       offset += 1;
       continue;
@@ -67,6 +72,9 @@ export function parseOptions(buf: Buffer, start: number, end: number = buf.lengt
       throw new DhcpParseError(`truncated option header for code ${code} at offset ${offset}`);
     }
     const len = buf[offset + 1];
+    if (len === undefined) {
+      throw new DhcpParseError(`truncated option header for code ${code} at offset ${offset}`);
+    }
     const valueStart = offset + 2;
     const valueEnd = valueStart + len;
     if (valueEnd > end) {
@@ -81,7 +89,8 @@ export function parseOptions(buf: Buffer, start: number, end: number = buf.lengt
   const out = new Map<number, Buffer>();
   for (const [code, parts] of fragments) {
     // Buffer.from / Buffer.concat both copy, detaching the value from the packet buffer.
-    out.set(code, parts.length === 1 ? Buffer.from(parts[0]) : Buffer.concat(parts));
+    const [first] = parts;
+    out.set(code, parts.length === 1 && first !== undefined ? Buffer.from(first) : Buffer.concat(parts));
   }
   return out;
 }
@@ -110,9 +119,9 @@ export function encodeIp(ip: string): Buffer {
     throw new DhcpParseError(`invalid IPv4 address: ${ip}`);
   }
   const buf = Buffer.alloc(IPV4_BYTES);
-  for (let i = 0; i < IPV4_BYTES; i++) {
-    const value = Number.parseInt(octets[i], 10);
-    if (!Number.isInteger(value) || value < 0 || value > 255 || String(value) !== octets[i]) {
+  for (const [i, octet] of octets.entries()) {
+    const value = Number.parseInt(octet, 10);
+    if (!Number.isInteger(value) || value < 0 || value > 255 || String(value) !== octet) {
       throw new DhcpParseError(`invalid IPv4 address: ${ip}`);
     }
     buf[i] = value;

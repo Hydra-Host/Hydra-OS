@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { useCallback, useEffect, useMemo } from 'react';
 
 import { useStoredUrls } from '../hooks/use-stored-urls';
@@ -19,6 +19,8 @@ export interface NavLeaf {
   popup?: boolean;
   /** List pages shown as tabs on each other's page; the sidebar lists only the leaf, which opens the first. */
   tabs?: NavTab[];
+  /** Shown at the row's end: a count, a status dot. */
+  badge?: ReactNode;
 }
 
 export interface NavSection {

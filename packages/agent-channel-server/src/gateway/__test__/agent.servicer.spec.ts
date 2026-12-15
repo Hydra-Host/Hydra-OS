@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 
+import { PROTOCOL_VERSION } from '@repo/zctrl-agent-protocol';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import type { AuthSubject, BootstrapSubject, DeviceSubject, DiscoverySubject, ZctrlSubject } from '../../auth-subject';
@@ -7,7 +8,7 @@ import { NIL_DEVICE_ID } from '../../constants';
 import { ConnectionRegistry } from '../../registry/connection-registry.service';
 import { buildEndpoints } from '../../topology/endpoints';
 import type { ZctrlSnapshot } from '../../topology/topology-types';
-import { AgentServicer, SUPPORTED_PROTOCOL_VERSION, classifyCollectorPartial } from '../agent.servicer';
+import { AgentServicer, classifyCollectorPartial } from '../agent.servicer';
 import {
   BundleArtifact,
   GrpcStatusCode,
@@ -234,7 +235,7 @@ function zctrl(id: string): ZctrlSubject {
 
 function regReq(args: Partial<AgentRegistrationRequest> = {}): AgentRegistrationRequest {
   return {
-    protocolVersion: args.protocolVersion ?? SUPPORTED_PROTOCOL_VERSION,
+    protocolVersion: args.protocolVersion ?? PROTOCOL_VERSION,
     deviceId: args.deviceId ?? 'dev-1',
     agentVersion: args.agentVersion ?? '1.0.0',
     readiness: args.readiness ?? Readiness.READINESS_READY,
@@ -287,15 +288,15 @@ describe('AgentServicer.OpenSession — protocol-version gate', () => {
   it('rejects an unsupported protocolVersion with FAILED_PRECONDITION before any auth checks', async () => {
     const { servicer } = buildServicer();
     const { context, abort } = abortContext();
-    const stream = servicer.OpenSession(regReq({ protocolVersion: SUPPORTED_PROTOCOL_VERSION + 1 }), context);
+    const stream = servicer.OpenSession(regReq({ protocolVersion: PROTOCOL_VERSION + 1 }), context);
     await expect(drainSession(stream)).rejects.toBeInstanceOf(AbortError);
     expect(abort).toHaveBeenCalledOnce();
     expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.FAILED_PRECONDITION);
-    expect(abort.mock.calls[0][1]).toContain(String(SUPPORTED_PROTOCOL_VERSION + 1));
-    expect(abort.mock.calls[0][1]).toContain(`the zone controller speaks ${SUPPORTED_PROTOCOL_VERSION}`);
+    expect(abort.mock.calls[0][1]).toContain(String(PROTOCOL_VERSION + 1));
+    expect(abort.mock.calls[0][1]).toContain(`the zone controller speaks ${PROTOCOL_VERSION}`);
   });
 
-  it('proceeds to SessionAccepted when protocolVersion matches SUPPORTED_PROTOCOL_VERSION', async () => {
+  it('proceeds to SessionAccepted when protocolVersion matches PROTOCOL_VERSION', async () => {
     const registry = new ConnectionRegistry();
     const { servicer, authContext } = buildServicer({
       registry: registry as unknown as AgentServicerDeps['registry'],
@@ -304,7 +305,7 @@ describe('AgentServicer.OpenSession — protocol-version gate', () => {
     const { context, abort } = abortContext();
 
     const iterator = servicer
-      .OpenSession(regReq({ protocolVersion: SUPPORTED_PROTOCOL_VERSION }), context)
+      .OpenSession(regReq({ protocolVersion: PROTOCOL_VERSION }), context)
       [Symbol.asyncIterator]();
     expect(await iterator.next()).toEqual({ value: { sessionAccepted: {} }, done: false });
     expect(abort).not.toHaveBeenCalled();
@@ -583,13 +584,13 @@ describe('AgentServicer.OpenSession — session lifecycle', () => {
     });
     const { context, abort } = abortContext();
     const stream = servicer.OpenSession(
-      { ...regReq({ deviceId: 'dev-bad' }), protocolVersion: SUPPORTED_PROTOCOL_VERSION + 1 },
+      { ...regReq({ deviceId: 'dev-bad' }), protocolVersion: PROTOCOL_VERSION + 1 },
       context,
     );
     await expect(drainSession(stream)).rejects.toBeInstanceOf(AbortError);
     expect(abort).toHaveBeenCalledOnce();
     expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.FAILED_PRECONDITION);
-    expect(abort.mock.calls[0][1]).toContain(`unsupported protocol_version ${SUPPORTED_PROTOCOL_VERSION + 1};`);
+    expect(abort.mock.calls[0][1]).toContain(`unsupported protocol_version ${PROTOCOL_VERSION + 1};`);
     expect(registry.isConnected('dev-bad')).toBe(false);
     expect(slideDeviceTtl).not.toHaveBeenCalled();
   });
@@ -716,6 +717,33 @@ describe('AgentServicer.OpenSession — zone controller subjects and the session
       expect('netbirdConnected' in event).toBe('netbirdConnected' in sent);
       await iterator.return?.();
     }
+  });
+
+  it('accepts a registration that carries the firewall status fields and does not forward them', async () => {
+    const registry = new ConnectionRegistry();
+    const onSessionLive = vi.fn(async (_event: SessionLiveEvent) => undefined);
+    const { servicer, authContext } = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      onSessionLive,
+    });
+    authContext.subject = zctrl(ZCTRL_ID);
+    const { context } = abortContext();
+    const request = {
+      ...regReq({ deviceId: ZCTRL_ID }),
+      firewallState: 3,
+      firewallFailure: 2,
+      firewallRulesetDigest: 'a'.repeat(64),
+    };
+
+    const iterator = servicer.OpenSession(request, context)[Symbol.asyncIterator]();
+    await iterator.next();
+    await flushFireAndForget();
+    expect(onSessionLive).toHaveBeenCalledExactlyOnceWith({
+      deviceId: ZCTRL_ID,
+      subjectKind: 'bridge',
+      agentVersion: '1.0.0',
+    });
+    await iterator.return?.();
   });
 
   it('rejects a zone controller registering as a device_id other than its UUID', async () => {

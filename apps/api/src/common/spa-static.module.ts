@@ -1,8 +1,22 @@
-import { DynamicModule, MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { ServeStaticModule } from '@nestjs/serve-static';
-import type { NextFunction, Request, Response } from 'express';
+import {
+  DynamicModule,
+  HttpException,
+  Inject,
+  MiddlewareConsumer,
+  Module,
+  NestModule,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
+import { hasErrnoCode } from '@repo/utils';
+import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import { statSync } from 'fs';
 import type { ServerResponse } from 'http';
 import { join } from 'path';
+import { getErrorMessage } from './error-utils';
+
+const SPA_DIST_PATH = Symbol('SPA_DIST_PATH');
 
 const HASHED_ASSET_CACHE = 'public, max-age=31536000, immutable';
 // index.html names the build's hashed entry, so browsers and proxies must revalidate it on every load.
@@ -22,40 +36,71 @@ function noStoreUntilServed(_req: Request, res: Response, next: NextFunction): v
   next();
 }
 
+function isApiOrAssetPath(req: Request): boolean {
+  const query = req.originalUrl.indexOf('?');
+  const pathname = query >= 0 ? req.originalUrl.slice(0, query) : req.originalUrl;
+  return /^\/(?:api|assets)(?:\/|$)/i.test(pathname);
+}
+
+function mountSpa(app: Express, distPath: string): void {
+  const indexFile = join(distPath, 'index.html');
+
+  // A miss under /assets is a real 404: index.html in its place fails the module load as text/html.
+  app.use(
+    '/assets',
+    express.static(join(distPath, 'assets'), {
+      fallthrough: false,
+      index: false,
+      redirect: false,
+      setHeaders: cacheControl(HASHED_ASSET_CACHE),
+    }),
+  );
+  app.use(express.static(distPath, { fallthrough: true, setHeaders: cacheControl(REVALIDATE_CACHE) }));
+
+  app.get('{*any}', (req: Request, res: Response, next: NextFunction) => {
+    if (isApiOrAssetPath(req)) return next();
+    // A build with no index.html throws here, and the error handler below answers that as a 404.
+    statSync(indexFile);
+    res.setHeader('Cache-Control', REVALIDATE_CACHE);
+    res.sendFile(indexFile, (error) => {
+      if (!error) return;
+      const notFound = new NotFoundException(error.message);
+      res.status(notFound.getStatus()).send(notFound.getResponse());
+    });
+  });
+
+  // An error that reaches Express on an API or asset path is answered as the 404 of that path, never as index.html.
+  app.use((error: unknown, req: Request, _res: Response, next: NextFunction) => {
+    if (isApiOrAssetPath(req)) return next(new NotFoundException(`Cannot ${req.method} ${req.originalUrl}`));
+    if (error instanceof HttpException) return next(error);
+    const message = getErrorMessage(error);
+    if (message.includes('ENOENT')) return next(new NotFoundException(message));
+    if (hasErrnoCode(error) && error.code === 'ENOENT') return next(new NotFoundException(`ENOENT: ${message}`));
+    next(error);
+  });
+}
+
 /** Serves a Vite SPA build: hashed /assets/* as immutable, everything else revalidated, client routes as index.html. */
 @Module({})
-export class SpaStaticModule implements NestModule {
+export class SpaStaticModule implements NestModule, OnModuleInit {
   static forRoot(distPath: string): DynamicModule {
     return {
       module: SpaStaticModule,
-      imports: [
-        ServeStaticModule.forRoot(
-          {
-            rootPath: join(distPath, 'assets'),
-            serveRoot: '/assets',
-            // A miss under /assets is a real 404: index.html in its place fails the module load as text/html.
-            exclude: ['/assets/{*path}'],
-            serveStaticOptions: {
-              fallthrough: false,
-              index: false,
-              redirect: false,
-              setHeaders: cacheControl(HASHED_ASSET_CACHE),
-            },
-          },
-          {
-            rootPath: distPath,
-            exclude: ['/api/{*path}', '/assets/{*path}'],
-            serveStaticOptions: {
-              fallthrough: true,
-              setHeaders: cacheControl(REVALIDATE_CACHE),
-            },
-          },
-        ),
-      ],
+      providers: [{ provide: SPA_DIST_PATH, useValue: distPath }],
     };
   }
 
+  constructor(
+    @Inject(SPA_DIST_PATH) private readonly distPath: string,
+    private readonly httpAdapterHost: HttpAdapterHost,
+  ) {}
+
   configure(consumer: MiddlewareConsumer) {
     consumer.apply(noStoreUntilServed).forRoutes('assets/{*path}');
+  }
+
+  // Module init runs after Nest maps the controllers and before it adds its 404 handler: the SPA takes what no route owns.
+  onModuleInit() {
+    mountSpa(this.httpAdapterHost.httpAdapter.getInstance<Express>(), this.distPath);
   }
 }

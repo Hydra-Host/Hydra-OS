@@ -22,6 +22,9 @@ IMG_NS="${SIM_IMAGE_NS:-${CI_REGISTRY_IMAGE:-}}"
 ZONE="${SIM_ZONE_ID:-00000000-0000-0000-0000-111111111111}"
 # Local-sim device-secret key; stable per run. Override for a real deployment.
 AT_REST="${BRIDGE_AT_REST_KEY:-I1GOxiD9hSt9QvHUdylUSXKW/WHM6PF2dUCovWeSTXg=}"
+# One metrics-write basic-auth pair (per-run password): the hub proxy checks it, the bridge telegraf sends it.
+METRICS_USER="${METRICS_WRITE_USER:-metrics}"
+METRICS_PASS="${METRICS_WRITE_PASSWORD:-$(openssl rand -hex 16)}"
 # Hub zone-crypto private key (base64). Keying the hub unlocks POST /enroll so the bridge
 # self-enrolls its zone (S1 auth-DH) and BMC creds can seal — provision mode only. Committed
 # NON-SECRET local-dev constant (see devenv/modules/zone-crypto.nix hubPrivateKey).
@@ -375,6 +378,11 @@ main() {
   printf 'BASE_URL=http://%s:%s\n' "${DATA_GW}" "${HUB_HOST_PORT}" >>"${HUB_DIR}/.env"
   # Hydra Connect off: each run has a fresh database and would register one more sim instance.
   printf 'HYDRA_CONNECT_ENABLED=false\n' >>"${HUB_DIR}/.env"
+  # .env.example ships no metrics-write password; the bridge's telegraf writes with the same pair.
+  {
+    printf 'METRICS_WRITE_USER=%s\n' "${METRICS_USER}"
+    printf 'METRICS_WRITE_PASSWORD=%s\n' "${METRICS_PASS}"
+  } >>"${HUB_DIR}/.env"
   # Compose-level vars (not app config): this slot's published host ports + the
   # project name that keeps its containers/volumes/networks distinct per slot.
   {
@@ -485,6 +493,8 @@ REDIS_URL=redis://127.0.0.1:${REDIS_HOST_PORT}
 BROKKR_ZONE_ID=${ZONE}
 BRIDGE_SYNC_ENABLED=false
 BRIDGE_AT_REST_KEY=${AT_REST}
+METRICS_REMOTE_WRITE_USERNAME=${METRICS_USER}
+METRICS_REMOTE_WRITE_PASSWORD=${METRICS_PASS}
 BRIDGE_URL=http://${DATA_GW}:${BRIDGE_PORT}
 EOF
   {

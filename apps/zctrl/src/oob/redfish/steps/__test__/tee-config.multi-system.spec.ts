@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { verifyTee } from '../../../../lifecycle-deploy/redfish-operations';
 import { hgxAmiMultiSystemBlob, serveBlob } from '../../../../redfish/__test__/hgx-ami-multi-system.testutil';
 import type { RedfishDevice } from '../../../../redfish/vendor/base/base';
 import { RedfishTeeHandler } from '../../../../redfish/vendor/base/tee';
@@ -9,6 +8,7 @@ import {
   clearActiveZoneCryptoSnapshot,
   setActiveZoneCryptoSnapshot,
 } from '../../../../zone-crypto/zone-crypto.service';
+import { verifyTee } from '../../../redfish-operations';
 import { ZONE_CRYPTO_SNAPSHOT, sealedBmcPayload } from '../../../steps/__test__/sealed-bmc.testutil';
 import { TeeConfigStep } from '../tee-config.step';
 

@@ -247,6 +247,15 @@ export class ZctrlQueueService implements OnModuleDestroy {
     return envelope;
   }
 
+  // The hub's only brokkr.queue.jobs instrument; other queue sources (the results inbox) feed it through these.
+  addQueueJobsCallback(callback: ObservableGaugeCallback): void {
+    this.queueJobs.addCallback(callback);
+  }
+
+  removeQueueJobsCallback(callback: ObservableGaugeCallback): void {
+    this.queueJobs.removeCallback(callback);
+  }
+
   async onModuleDestroy() {
     this.queueJobs.removeCallback(this.observeQueueJobs);
     await Promise.all(

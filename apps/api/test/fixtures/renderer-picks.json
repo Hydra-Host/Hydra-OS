@@ -1,0 +1,667 @@
+{
+  "note": "Inventories and the prefix and gateway the netplan renderer may pick for an address. Read by the renderer spec in apps/api and by the facts writer's database spec, so the two cannot drift apart. 'expected.prefixes' are keys of every prefix the renderer may take (a tie lists all); 'expected.hops' are the hops of every gateway it may take on them. zone: 'same' = the device's zone, 'other' = another zone, null = no zone. All addresses are documentation or private ranges.",
+  "vrfs": [
+    "vrf-a",
+    "vrf-b"
+  ],
+  "cases": [
+    {
+      "name": "most-specific-prefix",
+      "note": "Both prefixes carry a gateway: the longer mask wins.",
+      "prefixes": [
+        {
+          "key": "wide",
+          "cidr": "192.0.2.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "192.0.2.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        },
+        {
+          "key": "narrow",
+          "cidr": "192.0.2.0/25",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "192.0.2.126",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "192.0.2.10/25",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "narrow"
+        ],
+        "hops": [
+          "192.0.2.126"
+        ]
+      }
+    },
+    {
+      "name": "most-specific-without-gateways",
+      "note": "No prefix has a gateway: the longer mask wins and no hop is rendered.",
+      "prefixes": [
+        {
+          "key": "wide",
+          "cidr": "192.0.2.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": []
+        },
+        {
+          "key": "narrow",
+          "cidr": "192.0.2.0/25",
+          "vrf": null,
+          "zone": "same",
+          "gateways": []
+        }
+      ],
+      "address": {
+        "cidr": "192.0.2.10/25",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "narrow"
+        ],
+        "hops": []
+      }
+    },
+    {
+      "name": "gatewayed-prefix-over-more-specific",
+      "note": "A prefix with a gateway beats a longer mask that has none.",
+      "prefixes": [
+        {
+          "key": "wide",
+          "cidr": "192.0.2.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "192.0.2.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        },
+        {
+          "key": "narrow",
+          "cidr": "192.0.2.0/25",
+          "vrf": null,
+          "zone": "same",
+          "gateways": []
+        }
+      ],
+      "address": {
+        "cidr": "192.0.2.10/25",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "wide"
+        ],
+        "hops": [
+          "192.0.2.1"
+        ]
+      }
+    },
+    {
+      "name": "most-specific-among-gatewayed",
+      "note": "Among gatewayed prefixes the longest mask wins; an ungatewayed longer one is skipped.",
+      "prefixes": [
+        {
+          "key": "wide",
+          "cidr": "192.0.2.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "192.0.2.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        },
+        {
+          "key": "mid",
+          "cidr": "192.0.2.0/25",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "192.0.2.126",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        },
+        {
+          "key": "narrow",
+          "cidr": "192.0.2.0/26",
+          "vrf": null,
+          "zone": "same",
+          "gateways": []
+        }
+      ],
+      "address": {
+        "cidr": "192.0.2.10/26",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "mid"
+        ],
+        "hops": [
+          "192.0.2.126"
+        ]
+      }
+    },
+    {
+      "name": "vrf-gateway-before-no-vrf-fallback",
+      "note": "The gateway in the prefix VRF wins over a no-VRF one, whatever the priority.",
+      "prefixes": [
+        {
+          "key": "vrf-a",
+          "cidr": "198.51.100.0/24",
+          "vrf": "vrf-a",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "198.51.100.1",
+              "priority": 10,
+              "vrf": null
+            },
+            {
+              "hop": "198.51.100.2",
+              "priority": 200,
+              "vrf": "vrf-a"
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "198.51.100.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "vrf-a"
+        ],
+        "hops": [
+          "198.51.100.2"
+        ]
+      }
+    },
+    {
+      "name": "no-vrf-gateway-fallback",
+      "note": "With no gateway in the VRF, the no-VRF gateway is taken and another VRF's is ignored.",
+      "prefixes": [
+        {
+          "key": "vrf-a",
+          "cidr": "198.51.100.0/24",
+          "vrf": "vrf-a",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "198.51.100.1",
+              "priority": 100,
+              "vrf": null
+            },
+            {
+              "hop": "198.51.100.3",
+              "priority": 5,
+              "vrf": "vrf-b"
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "198.51.100.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "vrf-a"
+        ],
+        "hops": [
+          "198.51.100.1"
+        ]
+      }
+    },
+    {
+      "name": "address-vrf-selects-prefix-and-gateway",
+      "note": "An address in a VRF only sees prefixes of that VRF and takes that VRF's gateway.",
+      "prefixes": [
+        {
+          "key": "vrf-a",
+          "cidr": "198.51.100.0/24",
+          "vrf": "vrf-a",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "198.51.100.1",
+              "priority": 100,
+              "vrf": "vrf-a"
+            }
+          ]
+        },
+        {
+          "key": "vrf-b",
+          "cidr": "198.51.100.0/24",
+          "vrf": "vrf-b",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "198.51.100.2",
+              "priority": 100,
+              "vrf": "vrf-b"
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "198.51.100.10/24",
+        "vrf": "vrf-b"
+      },
+      "expected": {
+        "prefixes": [
+          "vrf-b"
+        ],
+        "hops": [
+          "198.51.100.2"
+        ]
+      }
+    },
+    {
+      "name": "address-vrf-ignores-no-vrf-prefix",
+      "note": "An address in a VRF never resolves to a prefix that has no VRF.",
+      "prefixes": [
+        {
+          "key": "plain",
+          "cidr": "198.51.100.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "198.51.100.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "198.51.100.10/24",
+        "vrf": "vrf-a"
+      },
+      "expected": {
+        "prefixes": [],
+        "hops": []
+      }
+    },
+    {
+      "name": "same-mask-in-two-vrfs-ties",
+      "note": "An address with no VRF may take either VRF's prefix: both are picks, with their hops.",
+      "prefixes": [
+        {
+          "key": "vrf-a",
+          "cidr": "203.0.113.0/24",
+          "vrf": "vrf-a",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "203.0.113.1",
+              "priority": 100,
+              "vrf": "vrf-a"
+            }
+          ]
+        },
+        {
+          "key": "vrf-b",
+          "cidr": "203.0.113.0/24",
+          "vrf": "vrf-b",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "203.0.113.2",
+              "priority": 100,
+              "vrf": "vrf-b"
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "203.0.113.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "vrf-a",
+          "vrf-b"
+        ],
+        "hops": [
+          "203.0.113.1",
+          "203.0.113.2"
+        ]
+      }
+    },
+    {
+      "name": "same-mask-gatewayed-one-only",
+      "note": "Of two same-mask prefixes in two VRFs, only the gatewayed one is a pick.",
+      "prefixes": [
+        {
+          "key": "vrf-a",
+          "cidr": "203.0.113.0/24",
+          "vrf": "vrf-a",
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "203.0.113.1",
+              "priority": 100,
+              "vrf": "vrf-a"
+            }
+          ]
+        },
+        {
+          "key": "vrf-b",
+          "cidr": "203.0.113.0/24",
+          "vrf": "vrf-b",
+          "zone": "same",
+          "gateways": []
+        }
+      ],
+      "address": {
+        "cidr": "203.0.113.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "vrf-a"
+        ],
+        "hops": [
+          "203.0.113.1"
+        ]
+      }
+    },
+    {
+      "name": "null-priority-first",
+      "note": "A gateway with no priority (an operator's row) is taken before any numbered one.",
+      "prefixes": [
+        {
+          "key": "lan",
+          "cidr": "10.20.30.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "10.20.30.1",
+              "priority": 100,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.2",
+              "priority": null,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.3",
+              "priority": 50,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "10.20.30.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "lan"
+        ],
+        "hops": [
+          "10.20.30.2"
+        ]
+      }
+    },
+    {
+      "name": "lowest-priority-number-first",
+      "note": "With every gateway numbered, the lowest number is taken.",
+      "prefixes": [
+        {
+          "key": "lan",
+          "cidr": "10.20.30.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "10.20.30.1",
+              "priority": 100,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.3",
+              "priority": 50,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.4",
+              "priority": 200,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "10.20.30.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "lan"
+        ],
+        "hops": [
+          "10.20.30.3"
+        ]
+      }
+    },
+    {
+      "name": "same-priority-gateways-tie",
+      "note": "Gateways of equal priority tie: each hop is a possible pick, a worse one is not.",
+      "prefixes": [
+        {
+          "key": "lan",
+          "cidr": "10.20.30.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "10.20.30.1",
+              "priority": 100,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.2",
+              "priority": 100,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.3",
+              "priority": 200,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "10.20.30.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "lan"
+        ],
+        "hops": [
+          "10.20.30.1",
+          "10.20.30.2"
+        ]
+      }
+    },
+    {
+      "name": "null-priority-gateways-tie",
+      "note": "Two operator gateways with no priority tie.",
+      "prefixes": [
+        {
+          "key": "lan",
+          "cidr": "10.20.30.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "10.20.30.1",
+              "priority": null,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.2",
+              "priority": null,
+              "vrf": null
+            },
+            {
+              "hop": "10.20.30.3",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "10.20.30.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "lan"
+        ],
+        "hops": [
+          "10.20.30.1",
+          "10.20.30.2"
+        ]
+      }
+    },
+    {
+      "name": "zone-does-not-narrow-the-pick",
+      "note": "The renderer reads the organization's prefixes: another zone's or a zoneless one still wins on mask.",
+      "prefixes": [
+        {
+          "key": "wide",
+          "cidr": "192.0.2.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "192.0.2.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        },
+        {
+          "key": "narrow",
+          "cidr": "192.0.2.0/25",
+          "vrf": null,
+          "zone": "other",
+          "gateways": [
+            {
+              "hop": "192.0.2.126",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "192.0.2.10/25",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "narrow"
+        ],
+        "hops": [
+          "192.0.2.126"
+        ]
+      }
+    },
+    {
+      "name": "zoneless-prefix-is-a-pick",
+      "note": "A prefix with no zone serves the whole organization.",
+      "prefixes": [
+        {
+          "key": "wide",
+          "cidr": "192.0.2.0/24",
+          "vrf": null,
+          "zone": null,
+          "gateways": [
+            {
+              "hop": "192.0.2.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "192.0.2.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [
+          "wide"
+        ],
+        "hops": [
+          "192.0.2.1"
+        ]
+      }
+    },
+    {
+      "name": "outside-every-prefix",
+      "note": "No prefix holds the address: no pick and no hop.",
+      "prefixes": [
+        {
+          "key": "lan",
+          "cidr": "10.20.30.0/24",
+          "vrf": null,
+          "zone": "same",
+          "gateways": [
+            {
+              "hop": "10.20.30.1",
+              "priority": 100,
+              "vrf": null
+            }
+          ]
+        }
+      ],
+      "address": {
+        "cidr": "10.99.0.10/24",
+        "vrf": null
+      },
+      "expected": {
+        "prefixes": [],
+        "hops": []
+      }
+    }
+  ]
+}

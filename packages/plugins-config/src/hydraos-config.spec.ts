@@ -660,6 +660,7 @@ describe('@hydrahost/preset-recommended', () => {
       bind: [],
       preferLists: [],
       grants: [
+        { pluginId: 'device-monitoring', item: 'db:full', layer: preset },
         { pluginId: 'netbird-zone-access', item: 'db:full', layer: preset },
         { pluginId: 'netris', item: 'db:full', layer: preset },
         { pluginId: 'rediscloud-zone-acl', item: 'db:full', layer: preset },

@@ -241,7 +241,8 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
     const updateMany = vi.fn();
     const update = vi.fn();
     const findFirst = vi.fn().mockResolvedValue(null);
-    const tx = { member: { findFirst, updateMany, update } };
+    const lock = vi.fn();
+    const tx = { $executeRaw: lock, member: { findFirst, updateMany, update } };
     const prisma = { $transaction: (cb: (t: typeof tx) => unknown) => cb(tx) } as unknown as PrismaClient;
     const repo = new OrganizationMembershipsRepository(prisma);
 
@@ -262,7 +263,8 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
       .mockResolvedValueOnce(target)
       .mockResolvedValueOnce({ organizationId: 'org-9' })
       .mockResolvedValueOnce(updated);
-    const tx = { member: { findFirst, updateMany, update } };
+    const lock = vi.fn();
+    const tx = { $executeRaw: lock, member: { findFirst, updateMany, update } };
     const prisma = { $transaction: (cb: (t: typeof tx) => unknown) => cb(tx) } as unknown as PrismaClient;
     const repo = new OrganizationMembershipsRepository(prisma);
 
@@ -282,6 +284,7 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
     // the previous-default read must happen before the clear, or fromOrganizationId would reflect
     // the post-switch state instead of the pre-switch one.
     expect(findFirst.mock.invocationCallOrder[1]).toBeLessThan(updateMany.mock.invocationCallOrder[0]);
+    expect(lock.mock.invocationCallOrder[0]).toBeLessThan(findFirst.mock.invocationCallOrder[0]);
     expect(update).toHaveBeenCalledWith({ where: { id: 'mem-1' }, data: { isDefaultOrg: true } });
     expect(result).toEqual({ member: updated, previousOrganizationId: 'org-9' });
   });
@@ -292,7 +295,8 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 0 });
     const update = vi.fn().mockResolvedValue(updated);
     const findFirst = vi.fn().mockResolvedValueOnce(target).mockResolvedValueOnce(null).mockResolvedValueOnce(updated);
-    const tx = { member: { findFirst, updateMany, update } };
+    const lock = vi.fn();
+    const tx = { $executeRaw: lock, member: { findFirst, updateMany, update } };
     const prisma = { $transaction: (cb: (t: typeof tx) => unknown) => cb(tx) } as unknown as PrismaClient;
     const repo = new OrganizationMembershipsRepository(prisma);
 
@@ -311,7 +315,8 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
       .mockResolvedValueOnce(target)
       .mockResolvedValueOnce({ organizationId: 'org-9' })
       .mockResolvedValueOnce(updated);
-    const tx = { member: { findFirst, updateMany, update } };
+    const lock = vi.fn();
+    const tx = { $executeRaw: lock, member: { findFirst, updateMany, update } };
     const transaction = vi.fn();
     const prisma = { $transaction: transaction } as unknown as PrismaClient;
     const repo = new OrganizationMembershipsRepository(prisma);

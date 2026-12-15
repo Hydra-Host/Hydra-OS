@@ -64,7 +64,7 @@ export function sandboxAccounts(operatorOrgId: string): SandboxAccount[] {
   ];
 }
 
-/** Seeds the sandbox organizations, their sign-in accounts, and the operator API key the admin panel uses; a no-op outside sandbox mode. */
+/** Seeds the sandbox organizations, their sign-in accounts, and the operator API key used for sandbox administration; a no-op outside sandbox mode. */
 export async function seedSandbox(app: INestApplicationContext, env: NodeJS.ProcessEnv = process.env): Promise<void> {
   if (!isSandbox(env)) return;
   const logger = new Logger('SandboxSeed');
@@ -99,12 +99,18 @@ export async function seedSandbox(app: INestApplicationContext, env: NodeJS.Proc
   const key = hashApiKey(operatorApiKey);
   const existing = await prisma.apiKey.findFirst({
     where: { name: OPERATOR_API_KEY_NAME, organizationId: operatorOrgId },
-    select: { id: true, key: true },
+    select: { id: true, key: true, operatorScopeGranted: true },
   });
-  if (existing && existing.key !== key) {
+  if (existing && (existing.key !== key || existing.operatorScopeGranted !== true)) {
     await prisma.apiKey.update({
       where: { id: existing.id },
-      data: { key, start: operatorApiKey.slice(0, 6), userId: operatorOwnerId, enabled: true },
+      data: {
+        key,
+        start: operatorApiKey.slice(0, 6),
+        userId: operatorOwnerId,
+        enabled: true,
+        operatorScopeGranted: true,
+      },
     });
   }
   if (!existing) {
@@ -118,6 +124,8 @@ export async function seedSandbox(app: INestApplicationContext, env: NodeJS.Proc
         organizationId: operatorOrgId,
         enabled: true,
         rateLimitEnabled: false,
+        // the sandbox administrator calls the hub with this key
+        operatorScopeGranted: true,
       },
     });
   }

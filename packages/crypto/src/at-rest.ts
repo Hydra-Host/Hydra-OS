@@ -2,7 +2,7 @@
 // mirrors the zone controller's redis-encryptor byte-for-byte. Only tests may fix the nonce factory.
 
 import { Buffer } from 'node:buffer';
-import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const NONCE_LEN = 12;
 const TAG_LEN = 16;
@@ -34,23 +34,33 @@ function decodeBase64Strict(s: string): Buffer {
   return Buffer.from(data, 'base64');
 }
 
+function parseAtRestKey(keyB64: string): Buffer {
+  let keyBytes: Buffer;
+  try {
+    keyBytes = decodeBase64Strict(keyB64);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new AtRestEncryptionError(`Invalid at-rest key: ${message}`);
+  }
+  if (keyBytes.length !== KEY_LEN) {
+    throw new AtRestEncryptionError(`Invalid at-rest key: Key must be ${KEY_LEN} bytes, got ${keyBytes.length}`);
+  }
+  return keyBytes;
+}
+
+// Package-internal (not in the index): true when two keys decode to the same bytes. A malformed key throws as the
+// constructor does, and no message carries key material.
+export function atRestKeysEqual(aB64: string, bB64: string): boolean {
+  return timingSafeEqual(parseAtRestKey(aB64), parseAtRestKey(bB64));
+}
+
 export class AtRestEncryptor {
   private readonly key: Buffer;
   private readonly nonceFactory: AtRestNonceFactory;
 
   /** @param keyB64 base64-encoded 32-byte key (from the owning app's env). */
   constructor(keyB64: string, nonceFactory?: AtRestNonceFactory) {
-    let keyBytes: Buffer;
-    try {
-      keyBytes = decodeBase64Strict(keyB64);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new AtRestEncryptionError(`Invalid at-rest key: ${message}`);
-    }
-    if (keyBytes.length !== KEY_LEN) {
-      throw new AtRestEncryptionError(`Invalid at-rest key: Key must be ${KEY_LEN} bytes, got ${keyBytes.length}`);
-    }
-    this.key = keyBytes;
+    this.key = parseAtRestKey(keyB64);
     this.nonceFactory = nonceFactory ?? (() => randomBytes(NONCE_LEN));
   }
 

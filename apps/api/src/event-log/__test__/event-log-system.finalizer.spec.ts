@@ -119,4 +119,31 @@ describe('EventLogSystemFinalizer', () => {
 
     expect(recordBestEffort).not.toHaveBeenCalled();
   });
+
+  it('selects the mutating and the denied intents that a scope drains', () => {
+    const { finalizer } = buildHarness();
+    const drainIntents = vi
+      .fn()
+      .mockReturnValue([
+        intent(),
+        intent({ id: 'i2', action: 'read' }),
+        intent({ id: 'i3', action: 'read', denied: true }),
+      ]);
+
+    const selected = finalizer.select({ hasSupersededIntents: false, drainIntents });
+
+    expect(selected.map((kept) => kept.id)).toEqual(['i1', 'i3']);
+    expect(drainIntents).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects nothing, and no fallback row, for a scope that only read', () => {
+    const { finalizer } = buildHarness();
+
+    const selected = finalizer.select({
+      hasSupersededIntents: false,
+      drainIntents: () => [intent({ action: 'read' })],
+    });
+
+    expect(selected).toEqual([]);
+  });
 });

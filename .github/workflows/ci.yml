@@ -42,7 +42,10 @@ jobs:
           NODE_OPTIONS: '--max-old-space-size=4096'
         run: pnpm lint --concurrency=2
 
+      # the web build outgrows the default heap (~2 GB) and aborts with exit 134
       - name: Build
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
         run: pnpm build
 
       - name: Typecheck

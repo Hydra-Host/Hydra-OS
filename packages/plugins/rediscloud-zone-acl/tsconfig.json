@@ -3,5 +3,9 @@
   // bundler resolution, consumed by apps/web's Vite — required so @repo/ui
   // subpath exports type-check). Shared contract.ts/schemas.ts emit in both.
   "files": [],
-  "references": [{ "path": "./tsconfig.backend.json" }, { "path": "./tsconfig.frontend.json" }]
+  "references": [
+    { "path": "./tsconfig.backend.json" },
+    { "path": "./tsconfig.frontend.json" },
+    { "path": "./tsconfig.test.json" }
+  ]
 }

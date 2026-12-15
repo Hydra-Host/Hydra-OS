@@ -78,6 +78,25 @@ redistributed as upstream release binaries, and are attributed here instead.
    musl libc and nghttp2 are MIT, zlib is under the zlib license, and libssh2
    is BSD-3-Clause. None of these components is copyleft.
 
+----------------------------------------------------------------------------
+
+REDISTRIBUTED RUNTIME
+
+4. Node.js, MIT
+
+   The admin-api image serves its own Node.js binary (/usr/local/bin/node from
+   the official node:24.22-slim image) to bridge hosts. Each host installs it
+   as /opt/brokkr/agent/node to run the bridge agent. The binary is
+   redistributed unmodified. Upstream: https://nodejs.org/
+
+   Node.js is MIT. The binary includes components under their own permissive
+   licenses, among them V8 (BSD-3-Clause), libuv (MIT), OpenSSL (Apache-2.0),
+   ICU (Unicode), zlib (zlib), c-ares, llhttp and nghttp2 (MIT). The full list
+   and the license texts are in the LICENSE file of the matching release, for
+   example https://github.com/nodejs/node/blob/v24.22.2/LICENSE. The GPL texts
+   in that file cover ICU build scripts only, under the Autoconf exception;
+   they are not part of the binary.
+
 WRITTEN OFFER
 
 For the GPL-licensed artifacts above (GNU GRUB and iPXE), Hydrahost, Inc. will

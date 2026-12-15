@@ -1,4 +1,5 @@
 // Proves the operator plugin status schema accepts the documented body and keeps its closed code lists and required fields.
+import { describe, expect, it } from 'vitest';
 import { PluginStatusSchema } from '../plugins';
 
 const STATUS = {

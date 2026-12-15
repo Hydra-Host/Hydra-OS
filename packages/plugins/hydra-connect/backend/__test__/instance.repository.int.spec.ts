@@ -3,6 +3,7 @@
 import { join } from 'path';
 
 import { PluginMigrator } from '@hydrahost/plugin-runtime';
+import type { PluginSchemaDb } from '@hydrahost/plugin-sdk';
 import { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';

@@ -78,6 +78,8 @@ export interface DeviceMutation {
   pciDevicesPartial?: boolean;
   // applyMutations re-checks the status at commit: the composer's snapshot can be stale
   resetLifecycle?: boolean;
+  // SMBIOS system identity; fills an empty Device.deviceModelId, never replaces a set one
+  deviceModel?: { manufacturer: string; model: string };
 }
 
 export interface ServerMutation {
@@ -244,6 +246,8 @@ export interface DeviceSolConfigUpsert {
 
 export interface CollectorHandler<TInput = unknown> {
   name: CollectorNameV2;
+  /** Rewrites interfaces a VPC zone seeds, so the orchestrator skips it there. */
+  vpcSkip?: boolean;
   schema: ZodType<TInput>;
   handle(input: TInput, ctx: CollectorContext): Promise<DeviceMutation>;
 }

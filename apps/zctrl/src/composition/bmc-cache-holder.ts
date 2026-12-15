@@ -4,7 +4,7 @@ export class BmcCacheNotBoundError extends Error {
   constructor() {
     super(
       'BMC credentials cache holder not populated; AppModule must call setBmcCache ' +
-        'via an OnApplicationBootstrap hook before any DeviceCredentialResolver consumer fires.',
+        'via an OnModuleInit hook before any DeviceCredentialResolver consumer fires.',
     );
     this.name = 'BmcCacheNotBoundError';
   }

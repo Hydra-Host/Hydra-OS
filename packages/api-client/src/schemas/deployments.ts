@@ -1,4 +1,4 @@
-import { InterruptibleClaimStatus } from '@repo/database/enums';
+import { InterruptibleClaimStatus, JobType } from '@repo/database/enums';
 import { z } from 'zod';
 import { DeviceDiagnosticsTypeSchema } from './bmc';
 import { IpxeBootUrlSchema } from './common';
@@ -14,6 +14,9 @@ import {
   teeField,
 } from './provision';
 import { SshKeyWithUserSchema } from './sshkeys';
+
+/** Job kinds that install an OS on a node. `lastProvision` and the lifecycle job filters share this set. */
+export const INSTALL_JOB_TYPES = [JobType.Provision, JobType.Reprovision] as const;
 
 const statusSchema = z.object({
   value: z.string().describe('Machine-readable status identifier'),
@@ -31,7 +34,9 @@ const deviceTagSchema = z.object({
 const deploymentCustomerSchema = z.object({
   deviceName: z.string().describe('Customer-assigned name for the device'),
   organizationId: z.string().describe('Organization that owns this deployment'),
-  provisionedDate: z.string().describe('ISO 8601 date when the device was provisioned'),
+  provisionedDate: z
+    .string()
+    .describe('ISO 8601 timestamp when the deployment was created. The latest completed install is lastProvision'),
   sshPubKeys: z.string().describe('Concatenated SSH public keys deployed to the device'),
   sshPubKeysIds: z.string().describe('Comma-separated IDs of SSH keys deployed to the device'),
   userId: z.string().describe('User who provisioned the deployment'),
@@ -179,6 +184,17 @@ export const DeploymentSchema = z.object({
   deviceId: z.string().describe('Identifier of the device this deployment runs on'),
   location: z.string().describe('Data center or region where the device is located'),
   status: statusSchema.describe('Current deployment lifecycle status'),
+  lastProvision: z
+    .object({
+      jobType: z
+        .enum(INSTALL_JOB_TYPES)
+        .describe('Whether the latest finished install was a first provision or a reprovision'),
+      finishedAt: z.string().describe('ISO 8601 timestamp when that install completed'),
+    })
+    .nullable()
+    .describe(
+      'Latest completed provision or reprovision. Null when neither has completed, including a deployment created before lifecycle jobs were recorded. While a reprovision is in flight, status.label can read Reprovisioning while status.value stays provisioning or queued.',
+    ),
   powerStatus: statusSchema.describe('Current power state of the device'),
   scheduledInterruptionTime: z
     .string()
@@ -218,8 +234,30 @@ export const DeploymentSchema = z.object({
 
 export type Deployment = z.infer<typeof DeploymentSchema>;
 
+export const INSTALL_LABELS = {
+  [JobType.Reprovision]: 'Reprovisioned',
+  [JobType.Provision]: 'Provisioned',
+} as const satisfies Record<(typeof INSTALL_JOB_TYPES)[number], string>;
+
+type ProvisionFactLabel = (typeof INSTALL_LABELS)[keyof typeof INSTALL_LABELS] | 'Created';
+
+/** The install timestamp a deployment shows: the latest finished install, else when the deployment was created. */
+export function deploymentProvisionFact(deployment: {
+  lastProvision?: Deployment['lastProvision'];
+  customer?: { provisionedDate?: string | null } | null;
+}): {
+  label: ProvisionFactLabel;
+  at: string | null;
+} {
+  const last = deployment.lastProvision;
+  if (last) return { label: INSTALL_LABELS[last.jobType], at: last.finishedAt };
+  return { label: 'Created', at: deployment.customer?.provisionedDate ?? null };
+}
+
 export const UpdateDeploymentRequestSchema = z.object({
-  name: DeploymentNameSchema.describe('New display name for the deployment, 1–100 characters once trimmed'),
+  name: DeploymentNameSchema.describe(
+    'New display name for the deployment, 1–100 characters once trimmed; must be unique among the organization’s active deployments',
+  ),
 });
 
 export type UpdateDeploymentRequest = z.infer<typeof UpdateDeploymentRequestSchema>;

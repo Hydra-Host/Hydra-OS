@@ -67,14 +67,20 @@ const h = vi.hoisted(() => {
 
 vi.mock('../session', () => ({ runSession: h.runSession }));
 vi.mock('../result-reporter', () => ({ createResultReporter: () => ({}) }));
-vi.mock('../log-shipper', () => ({ LogShipper: vi.fn(() => h.logShipper) }));
+vi.mock('../log-shipper', () => ({
+  LogShipper: vi.fn(function () {
+    return h.logShipper;
+  }),
+}));
 vi.mock('../trace-shipper', () => ({ createTraceSender: vi.fn(() => async () => {}) }));
 // Pool, token renewal, and abortable sleep moved into the shared client package; partial-mock it.
 vi.mock('@repo/agent-channel-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@repo/agent-channel-client')>()),
   createTransportPool: h.createTransportPool,
   createSiblingTransportPool: h.createSiblingTransportPool,
-  TokenRenewer: vi.fn(() => h.tokenRenewer),
+  TokenRenewer: vi.fn(function () {
+    return h.tokenRenewer;
+  }),
   sleepWithAbort: h.sleepWithAbort,
 }));
 

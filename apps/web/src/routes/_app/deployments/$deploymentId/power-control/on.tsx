@@ -14,7 +14,7 @@ import {
 import { Button } from '@repo/ui/components/button';
 import { isPowerActionDisabled } from '@repo/utils';
 import { tsr } from '~/lib/api';
-import { DEPLOYMENT_PROJECTS_KEY, LIFECYCLE_JOBS_KEY } from '~/lib/query-keys';
+import { DEPLOYMENT_PROJECTS_KEY, LIFECYCLE_JOBS_KEY, deploymentQueryKey } from '~/lib/query-keys';
 
 const parentRoute = getRouteApi('/_app/deployments/$deploymentId');
 
@@ -22,7 +22,7 @@ export const Route = createFileRoute('/_app/deployments/$deploymentId/power-cont
   staticData: { breadcrumb: 'Power On' },
   loader: async ({ context: { queryClient }, params }) => {
     const response = await queryClient.fetchQuery({
-      queryKey: ['deployment', params.deploymentId],
+      queryKey: deploymentQueryKey(params.deploymentId),
       queryFn: () =>
         tsr.getDeploymentById.query({
           params: { id: params.deploymentId },
@@ -64,7 +64,7 @@ function PowerOnRoute() {
       params: { id: deploymentId },
       body: { operation: 'on' },
     });
-    queryClient.removeQueries({ queryKey: ['deployment', deploymentId] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(deploymentId) });
     queryClient.removeQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
     void queryClient.invalidateQueries({ queryKey: LIFECYCLE_JOBS_KEY });
     await router.invalidate();

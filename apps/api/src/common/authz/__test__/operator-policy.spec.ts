@@ -41,3 +41,23 @@ describe('ContextService.requireInstanceOperator', () => {
     expect(() => svc.requireInstanceOperator()).toThrow(ForbiddenException);
   });
 });
+
+describe('ContextService.requireOperatorAudience', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  function serviceInAudience(inAudience: boolean): ContextService {
+    const svc = new ContextService({ isInstanceOperator: () => false });
+    vi.spyOn(ContextService.prototype, 'isOperatorAudience', 'get').mockReturnValue(inAudience);
+    return svc;
+  }
+
+  it('is a no-op for a caller in the operator audience', () => {
+    expect(() => serviceInAudience(true).requireOperatorAudience()).not.toThrow();
+  });
+
+  it('throws ForbiddenException that names the audience for a caller outside it', () => {
+    const call = () => serviceInAudience(false).requireOperatorAudience();
+    expect(call).toThrow(ForbiddenException);
+    expect(call).toThrow('This action is restricted to the instance operator and staff');
+  });
+});

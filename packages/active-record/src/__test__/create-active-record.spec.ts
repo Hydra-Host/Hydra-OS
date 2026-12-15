@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ActiveRecordRegistry } from '../active-record.registry';
 import { PermissionContextRequiredError, RecordParseError, TenantContextRequiredError } from '../active-record.types';
-import { createActiveRecord } from '../create-active-record';
+import { createActiveRecord, parsePersistedRow } from '../create-active-record';
 
 const TestSchema = z.object({
   id: z.string(),
@@ -339,6 +339,18 @@ describe('createActiveRecord', () => {
       }
       throw new Error('expected the run to throw RecordParseError');
     }
+
+    it('parsePersistedRow returns the parsed row, or throws naming the model and row id', () => {
+      const row = { id: 'row-1', name: 'Alice', email: 'a@test.com', active: true };
+      expect(parsePersistedRow(TestSchema, row, 'testModel')).toEqual(row);
+
+      expect(() => parsePersistedRow(TestSchema, { id: 'row-2', name: 'Alice' }, 'testModel')).toThrow(
+        expect.objectContaining({ name: 'RecordParseError', model: 'testModel', recordId: 'row-2' }),
+      );
+      expect(() => parsePersistedRow(TestSchema, null, 'testModel')).toThrow(
+        expect.objectContaining({ model: 'testModel', recordId: null }),
+      );
+    });
 
     it('findById names the model, the row id and the failing path on a corrupt row', async () => {
       mockDelegate.findFirst.mockResolvedValue({ id: 'row-9', name: 'Alice' });

@@ -12,7 +12,7 @@ import {
 } from '../schemas/inventory';
 import { PaginationQuerySchema, createPaginatedResponseSchema } from '../schemas/pagination';
 import { type RouteMetadata } from './metadata';
-import { authedErrorResponses, maintenanceGatedErrorResponses } from './responses';
+import { authedErrorResponses, maintenanceGatedNamedDeploymentErrorResponses } from './responses';
 
 const c = initContract();
 
@@ -97,7 +97,7 @@ export const inventoryRoutes = c.router({
       200: ProvisionResponseSchema,
       400: ErrorResponseSchema,
       404: ErrorResponseSchema,
-      ...maintenanceGatedErrorResponses,
+      ...maintenanceGatedNamedDeploymentErrorResponses,
     },
     summary: 'Provision device by device ID',
     description:

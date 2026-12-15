@@ -102,6 +102,8 @@ Plugins must compile to `dist/`. The host API loads the backend half as CommonJS
 
 Ship the `database/migrations/` directory in the published tarball (it's loaded at runtime, not compiled).
 
+A plugin in this repository lists a library that only its frontend imports (an icon set, a chart library, `@repo/ui`) in `devDependencies`, not in `dependencies`. The hub image installs the production dependencies of every plugin, and the web build resolves the library from the workspace install. A library that `plugin.ts`, `contract.ts`, `schemas.ts` or `backend/` imports stays in `dependencies`. A plugin that you publish keeps its frontend libraries in `dependencies`, because its users install only the tarball.
+
 A plugin in the tree of a managed deployment that reads core models through records lists `@repo/active-record` in `peerDependencies` and in `devDependencies`, and `@repo/database` in `devDependencies`. The host supplies the package, as it does for `@nestjs/common`. In `dependencies`, or with no `@repo/database` dev dependency, pnpm resolves the package to a `file:` copy and not to a `link:`. The copy is a second record registry that the hub never fills, and the plugin does not build. A public plugin or a third-party plugin does not list the package. See "Records in a managed plugin" in `apps/docs/content/extend/events-gates-and-host-services.mdx`.
 
 ### Filesystem layout
@@ -1191,7 +1193,8 @@ export default defineFrontendModule({
 - **Permissions.** The host checks `requiredPermission` in `beforeLoad`, before the chunk of a lazy page loads and before the loader runs. A member who does not hold the permission sees an access-denied card, and no code of that entry runs.
 - **Pending, error and not found.** An entry can set `pendingComponent`, `errorComponent` and `notFoundComponent`. Without them the host shows its boot screen, its route error page and its not-found page. A path below `/plugins/<plugin-id>` that no entry matches shows the host not-found page.
 - **Links.** `createPluginLinks<HelloWorldPath>(id)` returns `Link`, `useNavigate`, `redirect` and `pluginHref`. `to` takes a path of the union, so a target that the table does not declare is a type error, and `params` is required exactly when the path has a `$` segment. A link names an index by the path of its layout: `/topics`, not `/topics/`. `pluginHref` returns the absolute href of a path below a declared target, and the `sidebar-nav` entries of `hello-world` build their `to` with it. The union is written by hand, because the pages that build the table import `Link` from the module that declares it. The `linkPathsMatchTable` line fails to compile when the union and the table differ.
-- **`rootRoute` stays.** A module with `routes` also declares `rootRoute`. The `/plugins` index reads its `label` and `description`, and the host renders its component when it cannot mount the table. The host logs and ignores a table without a `rootRoute`, and it logs and ignores `routes` beside `publicRoutes`.
+- **`rootRoute` stays.** A module with `routes` also declares `rootRoute`. The `/plugins` index reads its `label` and `description`, and the host renders its component when it cannot mount the table. The host logs and ignores a table without a `rootRoute`.
+- **Beside `publicRoutes`.** A module can hold `publicRoutes` beside `rootRoute` and `routes`. Its mount root `/plugins/<plugin-id>` then goes to its first public path with the search string, for each viewer, so its authenticated pages live at deeper paths. Such a table cannot declare `/`: that is a bad table. Without a table, the host renders the `rootRoute` component at each deeper path.
 - **A bad table.** A path with no leading `/`, a path with a `.` or `..` segment, or two entries with one path: the host logs one error and mounts no route of that plugin. The plugin then has its `rootRoute` only.
 
 The helpers need one copy of the router. The built SDK is CommonJS, so a consumer that loads `@hydrahost/plugin-sdk/router` from its `dist` loads a second copy of `@tanstack/react-router`, and the hooks fail with "useRouter must be used inside a RouterProvider". The hub web build therefore resolves `@hydrahost/plugin-sdk/router` to the SDK source through an alias in `apps/web/vite.config.ts`. A plugin in this repo that renders its pages in a test needs the same alias in its own vitest config. `packages/plugins/hello-world/vitest.config.ts` has it, and this is its line. The path is relative to the root of a plugin in `packages/plugins/`:
@@ -1333,6 +1336,8 @@ pnpm --filter @hydrahost/plugins-config add @your-scope/hydraos-plugin-foo@works
 
 # 2. Optional: list it in the operator file at the repo root, hydraos.config.ts or hydraos.config.json,
 #    to set enabled or settings. webhookUrl needs no entry: its schema default reads FOO_WEBHOOK_URL.
+#    A plugin that declares a gate, a CSP source or dataAccess: 'full' also needs a grants entry under
+#    its plugin id. hydraos.config.example.ts and hydraos.config.example.json at the repo root show one.
 
 # hydraos.config.ts imports the plugins-config source by relative path, so it needs no build and no dependency:
 #   import { defineConfig } from './packages/plugins-config/src/config.ts';
@@ -1444,6 +1449,7 @@ If you publish a plugin, document what data it reads, what it writes, and what n
 - From SDK 1.0, a minor release marks a surface deprecated, and only a later major release removes it. This covers the SDK surface only, not operator-facing names such as environment variables
 - Exports tagged `@experimental` are the exception: a minor release can change or remove them, and the SDK changelog lists each such change under Experimental. The SDK README lists these exports
 - UI slots are never removed or renamed in a minor release. A minor release can add slots, so the `ExtensionSlot` union can gain members
+- The hub's copy of `@nestjs/axios`, `@nestjs/microservices`, `@nestjs/serve-static`, `@nestjs/swagger` and `@nestjs/throttler` is deprecated. The hub no longer uses these packages and ships them only for the plugins of an operator root, until a later major release removes them. Call `fetch` in place of `HttpService`, and throw an `HttpException` with status 429 in place of `ThrottlerException`
 - The SDK's root entry point names types from `@nestjs/common` and `react`. A plugin that type-checks with `skipLibCheck: false` needs `@nestjs/common`, `react` and `@types/react` installed
 - The runtime (`@hydrahost/plugin-runtime`) is host-internal; its API may change without notice
 

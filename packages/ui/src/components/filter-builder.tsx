@@ -72,7 +72,7 @@ function SearchDropdown({
   const isFiltered = totalCount !== undefined && items.length < totalCount;
 
   return (
-    <div className="border-border bg-bg-secondary absolute top-full left-0 z-[9999] mt-1 w-72 overflow-hidden rounded-sm border font-mono shadow-lg">
+    <div className="border-border bg-bg-secondary absolute top-full left-0 z-[9999] mt-1 w-72 max-w-[calc(100vw-2rem)] overflow-hidden rounded-sm border font-mono shadow-lg">
       <div className="border-border flex items-center border-b px-2.5">
         <Search className="text-text-dim mr-2 h-3 w-3 shrink-0" />
         <input
@@ -323,7 +323,7 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
 
     if (step === 'field') {
       return fields
-        .filter((f) => f.label.toLowerCase().includes(query))
+        .filter((f) => !f.hidden && f.label.toLowerCase().includes(query))
         .map((f) => ({
           key: f.field,
           label: f.label,
@@ -363,7 +363,7 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
 
   const unfilteredCount =
     step === 'field'
-      ? fields.length
+      ? fields.filter((f) => !f.hidden).length
       : step === 'operator' && selectedField
         ? OPERATORS_BY_TYPE[selectedField.type].length
         : step === 'value' && selectedField
@@ -491,7 +491,7 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
   return (
     <div
       ref={containerRef}
-      className="relative min-w-0 flex-1 basis-full md:basis-0"
+      className={cn('relative min-w-0 flex-1 md:basis-0', activeFilters.length > 0 && 'basis-full')}
       role="group"
       aria-label="Active filters"
     >
@@ -615,7 +615,12 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
         )}
 
         {!isOpen && !inlinePrefix && (
-          <span className="text-text-dim flex-1 basis-full py-0.5 text-sm md:basis-0">
+          <span
+            className={cn(
+              'text-text-dim min-w-0 flex-1 truncate py-0.5 text-sm',
+              activeFilters.length > 0 && 'basis-full md:basis-0',
+            )}
+          >
             {activeFilters.length > 0 ? 'Add filter...' : 'Filter...'}
           </span>
         )}
@@ -640,7 +645,7 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
         )}
 
         {!isOpen && activeFilters.length === 0 && (
-          <kbd className="border-border bg-bg-primary text-text-dim pointer-events-none shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px]">
+          <kbd className="border-border bg-bg-primary text-text-dim pointer-events-none hidden shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10px] lg:inline-block">
             :
           </kbd>
         )}

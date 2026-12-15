@@ -1,7 +1,7 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PluginOperatorGuard } from '../operator-guard';
+import { PluginOperatorGuard, requireOperatorPermission } from '../operator-guard';
 import type { PluginOperatorPolicy, PluginRequestContext } from '../request-context';
 import { createTestRequestContext } from '../testing';
 
@@ -78,5 +78,60 @@ describe('PluginOperatorGuard', () => {
     const guard = new PluginOperatorGuard(ctx);
     expect(guard.canActivate()).toBe(true);
     expect(requireOperator).toHaveBeenCalledWith({ adminOrganizationId: '' });
+  });
+});
+
+describe('requireOperatorPermission', () => {
+  function makeCaller(
+    overrides: Partial<Pick<PluginRequestContext, 'isInstanceOperator' | 'organizationId' | 'authType'>>,
+    held: string[],
+  ) {
+    const { authType = 'session', ...caller } = overrides;
+    const requirePermission = vi.fn((resource: string, action: string) => {
+      if (!held.includes(`${resource}:${action}`)) throw new ForbiddenException(`Missing ${resource}:${action}`);
+    });
+    return { ctx: { ...makeCtx(caller), authType, requirePermission }, requirePermission };
+  }
+
+  it('passes for a session of the operator audience that holds the permission', () => {
+    const { ctx } = makeCaller({ isInstanceOperator: true }, ['admin.fleet:read']);
+
+    expect(() => requireOperatorPermission(ctx, 'admin.fleet', 'read', 'admin-org')).not.toThrow();
+  });
+
+  it('refuses a session of the operator audience that does not hold the permission', () => {
+    const { ctx } = makeCaller({ isInstanceOperator: true }, ['device:read']);
+
+    expect(() => requireOperatorPermission(ctx, 'admin.fleet', 'read', 'admin-org')).toThrow('Missing admin.fleet:read');
+  });
+
+  it('passes for an API key of the admin organization that holds the permission', () => {
+    const { ctx } = makeCaller({ authType: 'api-key', organizationId: 'admin-org' }, ['admin.fleet:read']);
+
+    expect(() => requireOperatorPermission(ctx, 'admin.fleet', 'read', 'admin-org')).not.toThrow();
+  });
+
+  it('refuses an API key of the admin organization that does not hold the permission', () => {
+    const { ctx } = makeCaller({ authType: 'api-key', organizationId: 'admin-org' }, ['device:read']);
+
+    expect(() => requireOperatorPermission(ctx, 'admin.fleet', 'read', 'admin-org')).toThrow('Missing admin.fleet:read');
+  });
+
+  it('refuses an API key of another organization before the permission check', () => {
+    const { ctx, requirePermission } = makeCaller({ authType: 'api-key', organizationId: 'tenant-org' }, [
+      'admin.fleet:read',
+    ]);
+
+    expect(() => requireOperatorPermission(ctx, 'admin.fleet', 'read', 'admin-org')).toThrow(
+      'This action is restricted to the instance operator',
+    );
+    expect(requirePermission).not.toHaveBeenCalled();
+  });
+
+  it('gives no API key the admin-organization grant when the admin organization is absent', () => {
+    const { ctx, requirePermission } = makeCaller({ authType: 'api-key', organizationId: '' }, ['admin.fleet:read']);
+
+    expect(() => requireOperatorPermission(ctx, 'admin.fleet', 'read')).toThrow(ForbiddenException);
+    expect(requirePermission).not.toHaveBeenCalled();
   });
 });

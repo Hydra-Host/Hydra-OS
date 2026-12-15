@@ -22,6 +22,7 @@ const config: NomadConfig = {
   namespace: 'default',
   timeoutMs: 5_000,
   tlsSkipVerify: false,
+  adminOrganizationId: '',
 };
 
 const JOB_ID = BRIDGE_SERVICES_SAMPLE_VARIABLES.job_name;
@@ -128,7 +129,7 @@ describe('deploy pipeline integration (mock Nomad)', () => {
     expect(submit.jobId).toBe(JOB_ID);
     expect(submit.submittedAt).toMatch(/^\d{4}-/);
 
-    const status = await service.status({ jobId: JOB_ID, elapsedMs: 1_000 });
+    const status = await service.status({ jobId: JOB_ID, elapsedMs: 1_000, oneShot: false });
     expect(NomadStartupStatusSchema.parse(status).stage).toBe('running');
     expect(status.done).toBe(true);
     expect(status.ok).toBe(true);
@@ -276,6 +277,7 @@ describe('deploy pipeline integration (optional real Nomad)', () => {
         namespace: process.env.NOMAD_NAMESPACE || 'default',
         timeoutMs: 15_000,
         tlsSkipVerify: process.env.NOMAD_SKIP_VERIFY === 'true' || process.env.NOMAD_SKIP_VERIFY === '1',
+        adminOrganizationId: '',
       });
       const service = new NomadJobsService(client);
       const validate = await service.validate({

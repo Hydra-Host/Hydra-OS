@@ -94,7 +94,7 @@ function fleetPort(
 }
 
 const resized = (index: number, extra: Record<string, unknown> = {}) => ({
-  apiVersion: 'brokkr.scenario/v1',
+  apiVersion: 'hydraos.scenario/v1',
   kind: 'Fleet',
   nodes: [
     {
@@ -205,17 +205,17 @@ describe('FleetLayer', () => {
   it('refuses a fleet or zones document of another apiversion and names the accepted one', async () => {
     const port = fleetPort([node(0), node(1)]);
     const zones = new ZonesLayer(zoneStack([zone('sim-zone1', 0)], [node(0)]).zones, port);
-    const v2 = { apiVersion: 'brokkr.scenario/v2' };
+    const v2 = { apiVersion: 'hydraos.scenario/v2' };
     await expect(new FleetLayer(port).plan({ ...resized(1), ...v2 })).rejects.toThrow(BundleError);
     await expect(zones.plan({ ...zonesDoc([zone('sim-zone1', 0)]), ...v2 })).rejects.toThrow(
-      'unsupported apiVersion brokkr.scenario/v2 for Zones; this lab accepts brokkr.scenario/v1',
+      'unsupported apiVersion hydraos.scenario/v2 for Zones; this lab accepts hydraos.scenario/v1',
     );
   });
 
   it('names the node-count knob when the bundle needs more nodes', async () => {
     const layer = new FleetLayer(fleetPort([node(0)]));
     const desired = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'Fleet',
       nodes: [
         {
@@ -247,7 +247,7 @@ describe('ZonesLayer', () => {
     const layer = new ZonesLayer(zonePort, fleetPort([node(0), node(1)]));
     const ops: string[] = [];
     const fleetDoc = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'Fleet',
       nodes: [
         {
@@ -264,7 +264,7 @@ describe('ZonesLayer', () => {
       ],
     };
     const desired = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'Zones',
       zones: [
         { name: 'sim-zone1', index: 0, bridges: 1 },
@@ -287,6 +287,18 @@ describe('ZonesLayer', () => {
     const stack = zoneStack([zone('sim-zone1', 0)], [node(0)]);
     const layer = new ZonesLayer(stack.zones, stack.fleet);
     const snap = await layer.snapshot();
+    await layer.apply(zonesDoc([zone('sim-zone1', 0), zone('sim-zone2', 1)]), ctx([]));
+    await layer.restore(snap, ctx([], { scenarioRunId: 'r2' }));
+    expect(stack.owners).toEqual(['r', 'r2']);
+  });
+
+  it('restores a snapshot saved under the brokkr.scenario/v1 tag', async () => {
+    const stack = zoneStack([zone('sim-zone1', 0)], [node(0)]);
+    const layer = new ZonesLayer(stack.zones, stack.fleet);
+    const snap = JSON.parse(
+      JSON.stringify(await layer.snapshot()).replace('hydraos.scenario/v1', 'brokkr.scenario/v1'),
+    );
+    expect(snap.apiVersion).toBe('brokkr.scenario/v1');
     await layer.apply(zonesDoc([zone('sim-zone1', 0), zone('sim-zone2', 1)]), ctx([]));
     await layer.restore(snap, ctx([], { scenarioRunId: 'r2' }));
     expect(stack.owners).toEqual(['r', 'r2']);
@@ -318,7 +330,7 @@ describe('ZonesLayer', () => {
     const desired = zonesDoc([zone('sim-zone3', 0)]);
     const snap = await layer.snapshot();
     const fleetDoc = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'Fleet',
       nodes: [
         {
@@ -344,7 +356,7 @@ describe('ZonesLayer', () => {
 });
 
 const zone = (name: string, index: number): ZoneWrite => ({ name, index, bridges: 1 });
-const zonesDoc = (zones: ZoneWrite[]) => ({ apiVersion: 'brokkr.scenario/v1', kind: 'Zones', zones });
+const zonesDoc = (zones: ZoneWrite[]) => ({ apiVersion: 'hydraos.scenario/v1', kind: 'Zones', zones });
 
 function zoneStack(
   initial: ZoneWrite[],

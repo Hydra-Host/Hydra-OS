@@ -1,7 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
 
+import { okBody } from '@repo/domain-ui/hooks/api-errors';
 import type { DiagnosticsApi, DiagnosticsGate } from '@repo/domain-ui/hooks/use-diagnostics-api';
-import { DiagnosticsApiProvider, okBody } from '@repo/domain-ui/hooks/use-diagnostics-api';
+import { DiagnosticsApiProvider } from '@repo/domain-ui/hooks/use-diagnostics-api';
 import { useCanViewJobHistory } from '~/hooks/use-can-view-job-history';
 import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
@@ -47,6 +48,7 @@ export function useHubDiagnosticsApi(): DiagnosticsApi {
         health: (deviceId) => `${serverPath(deviceId)}/diagnostics`,
         prefix: (prefixId) => `/ipam/prefixes/${prefixId}/edit`,
         zone: (zoneId) => `/dcim/zones/${zoneId}`,
+        server: serverPath,
         zoneCommission: (zoneId) => `/dcim/zones/${zoneId}/commission`,
       },
     };

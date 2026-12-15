@@ -1,3 +1,5 @@
+import { groupBy } from './group-by';
+
 export type ZoneSupplierDeviceRow = {
   supplierId: string | null;
 };
@@ -18,11 +20,16 @@ export type FindZoneSupplierMembers = (args: {
   select: { organizationId: true; user: { select: { id: true } } };
 }) => Promise<ZoneSupplierMemberRow[]>;
 
+export type ZoneSupplierAudience = {
+  organizationId: string;
+  userIds: string[];
+};
+
 export async function findZoneSupplierRecipients(
   zoneId: string,
   findDevices: FindZoneSupplierDevices,
   findMembers: FindZoneSupplierMembers,
-): Promise<{ userIds: string[]; organizationId?: string }> {
+): Promise<ZoneSupplierAudience[]> {
   const devices = await findDevices({
     where: { zoneId, deletedAt: null, supplierId: { not: null } },
     select: { supplierId: true },
@@ -30,17 +37,16 @@ export async function findZoneSupplierRecipients(
   });
   const supplierIds = [...new Set(devices.flatMap((row) => (row.supplierId != null ? [row.supplierId] : [])))];
   if (supplierIds.length === 0) {
-    return { userIds: [] };
+    return [];
   }
 
   const members = await findMembers({
     where: { organizationId: { in: supplierIds }, deletedAt: null, user: { kind: 'Human' } },
     select: { organizationId: true, user: { select: { id: true } } },
   });
-  const userIds = [...new Set(members.map((m) => m.user.id))];
-  const organizationId = supplierIds.length === 1 ? supplierIds[0] : undefined;
-  if (organizationId === undefined) {
-    return { userIds };
-  }
-  return { userIds, organizationId };
+  const membersByOrg = groupBy(members, (member) => member.organizationId);
+  return supplierIds.flatMap((organizationId) => {
+    const userIds = [...new Set((membersByOrg.get(organizationId) ?? []).map((member) => member.user.id))];
+    return userIds.length > 0 ? [{ organizationId, userIds }] : [];
+  });
 }

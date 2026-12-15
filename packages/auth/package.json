@@ -34,11 +34,11 @@
     }
   },
   "scripts": {
-    "build": "tsc && tsc -p tsconfig.rbac.json && tsc -p tsconfig.role-evidence.json && echo '{\"type\":\"commonjs\"}' > dist/rbac/package.json && echo '{\"type\":\"commonjs\"}' > dist/role-evidence/package.json",
-    "dev": "tsc --watch",
+    "build": "tsc6 -p tsconfig.build.json && tsc6 -p tsconfig.rbac.json && tsc6 -p tsconfig.role-evidence.json && echo '{\"type\":\"commonjs\"}' > dist/rbac/package.json && echo '{\"type\":\"commonjs\"}' > dist/role-evidence/package.json",
+    "dev": "tsc6 --watch -p tsconfig.build.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.rbac.json && tsc --noEmit -p tsconfig.role-evidence.json",
+    "typecheck": "tsc --noEmit --checkers 1 && tsc --noEmit -p tsconfig.rbac.json && tsc --noEmit -p tsconfig.role-evidence.json",
     "lint": "eslint ."
   },
   "dependencies": {
@@ -70,7 +70,8 @@
     "@repo/typescript-config": "workspace:*",
     "@types/bcrypt": "^6.0.0",
     "@types/node": "^22.0.0",
-    "typescript": "^5.8.2",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

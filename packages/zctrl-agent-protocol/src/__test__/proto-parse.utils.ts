@@ -6,6 +6,8 @@ export interface ProtoField {
   readonly name: string;
   readonly number: number;
   readonly repeated: boolean;
+  /** Declared with proto3 `optional`: explicit presence, so an unset field decodes to undefined. */
+  readonly optional: boolean;
 }
 
 // Walks up from cwd until the proto tree appears; the tests run from the package directory.
@@ -45,7 +47,13 @@ export function protoMessageFields(protoText: string, messageName: string): Prot
     if (trimmed.length === 0 || trimmed.startsWith('//')) continue;
     const m = /^(optional\s+|repeated\s+)?([A-Za-z0-9_.<>, ]+?)\s+([a-z][a-z0-9_]*)\s*=\s*(\d+)\s*;/.exec(trimmed);
     if (!m) continue;
-    fields.push({ repeated: m[1]?.trim() === 'repeated', type: m[2]!, name: m[3]!, number: Number(m[4]) });
+    fields.push({
+      repeated: m[1]?.trim() === 'repeated',
+      optional: m[1]?.trim() === 'optional',
+      type: m[2]!,
+      name: m[3]!,
+      number: Number(m[4]),
+    });
   }
   return fields;
 }

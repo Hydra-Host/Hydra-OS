@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ActiveRecordRegistry } from '@repo/active-record';
-import { LayerKind } from '@repo/database';
+import { InterfaceType, LayerKind } from '@repo/database';
 import { DeploymentProjectRecord } from 'src/deployments/deployment-project.record';
 import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
@@ -37,6 +37,7 @@ function makeDevice() {
         ],
       },
     },
+    interfaces: [],
   };
 }
 
@@ -131,14 +132,8 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
     expect(mockPrisma.deployment.create).not.toHaveBeenCalled();
   });
 
-  it('creates a deployment when the layer is kind=BASE', async () => {
-    const deploymentId = 'dep-1';
-    mockPrisma.device.findUnique.mockResolvedValueOnce(makeDevice());
-    mockLayerFindUnique.mockResolvedValueOnce({
-      id: 'layer-base',
-      slug: OS_SLUG,
-      kind: LayerKind.BASE,
-    });
+  function mockBaseDeployment(): void {
+    mockLayerFindUnique.mockResolvedValueOnce({ id: 'layer-base', slug: OS_SLUG, kind: LayerKind.BASE });
     mockPrisma.member.findMany.mockResolvedValueOnce([
       {
         userId: OWNER_USER_ID,
@@ -149,8 +144,14 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
         },
       },
     ]);
-    mockPrisma.deployment.create.mockResolvedValueOnce({ id: deploymentId });
+    mockPrisma.deployment.create.mockResolvedValueOnce({ id: 'dep-1' });
     vi.spyOn(DeploymentProjectRecord, 'findOrCreateDefaultUnscoped').mockResolvedValue({ id: 'proj-1' } as any);
+  }
+
+  it('creates a deployment when the layer is kind=BASE', async () => {
+    const deploymentId = 'dep-1';
+    mockPrisma.device.findUnique.mockResolvedValueOnce(makeDevice());
+    mockBaseDeployment();
 
     await service.enqueueQualifyProvision(DEVICE_ID, JOB_ID);
 
@@ -191,6 +192,85 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
       expect.objectContaining({ hostname: `commission-test-${DEVICE_ID}` }),
       OS_SLUG,
       deploymentId,
+    );
+    expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringMatching(/no BMC MAC/), JOB_ID);
+  });
+
+  it('names the test host after the BMC MAC so a re-commissioned device keeps its hostname', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce({
+      ...makeDevice(),
+      interfaces: [{ macAddress: 'AA-BB-CC-DD-EE-01' }],
+    });
+    mockBaseDeployment();
+
+    await service.enqueueQualifyProvision(DEVICE_ID, JOB_ID);
+
+    expect(mockProvisionService.provisionDevice).toHaveBeenCalledWith(
+      DEVICE_ID,
+      JOB_ID,
+      'provisioning',
+      expect.objectContaining({ hostname: 'commission-test-aabbccddee01' }),
+      OS_SLUG,
+      'dep-1',
+    );
+    expect(mockLogger.warn).not.toHaveBeenCalledWith(expect.stringMatching(/no BMC MAC/), expect.anything());
+  });
+
+  it('falls back to the device id and warns when the BMC reports a non-MAC identifier', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce({
+      ...makeDevice(),
+      interfaces: [{ macAddress: '00:02:c9:03:00:1a:2b:3c' }],
+    });
+    mockBaseDeployment();
+
+    await service.enqueueQualifyProvision(DEVICE_ID, JOB_ID);
+
+    expect(mockProvisionService.provisionDevice).toHaveBeenCalledWith(
+      DEVICE_ID,
+      JOB_ID,
+      'provisioning',
+      expect.objectContaining({ hostname: `commission-test-${DEVICE_ID}` }),
+      OS_SLUG,
+      'dep-1',
+    );
+    expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringMatching(/no BMC MAC/), JOB_ID);
+  });
+
+  it('keeps the oldest BMC MAC when a BMC swap leaves two live IPMI interfaces', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce({
+      ...makeDevice(),
+      interfaces: [{ macAddress: 'AA-BB-CC-DD-EE-01' }, { macAddress: 'AA-BB-CC-DD-EE-02' }],
+    });
+    mockBaseDeployment();
+
+    await service.enqueueQualifyProvision(DEVICE_ID, JOB_ID);
+
+    expect(mockProvisionService.provisionDevice).toHaveBeenCalledWith(
+      DEVICE_ID,
+      JOB_ID,
+      'provisioning',
+      expect.objectContaining({ hostname: 'commission-test-aabbccddee01' }),
+      OS_SLUG,
+      'dep-1',
+    );
+  });
+
+  it('reads only the oldest live IPMI BMC interface for the hostname', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce(makeDevice());
+    mockBaseDeployment();
+
+    await service.enqueueQualifyProvision(DEVICE_ID, JOB_ID);
+
+    expect(mockPrisma.device.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          interfaces: {
+            where: { type: InterfaceType.IPMI_BMC, deletedAt: null },
+            orderBy: { createdAt: 'asc' },
+            select: { macAddress: true },
+          },
+        }),
+      }),
     );
   });
 

@@ -27,6 +27,7 @@ import {
   liveOsChoices,
   liveOsLabel,
   liveOsOverride,
+  matchedProgressItem,
   mergeDevices,
   normalizeMac,
   partialScanFromSubnets,
@@ -170,6 +171,18 @@ describe('sameBmc', () => {
     expect(sameBmc(mkScanned({ bmcMac: '', bmcIp: '10.0.0.6' }), item)).toBe(false);
     expect(sameBmc(mkScanned({ bmcMac: '11:22:33:44:55:66', bmcIp: '10.0.0.6' }), item)).toBe(false);
     expect(sameBmc(mkScanned({ bmcMac: '', bmcIp: '' }), mkItem({ bmcMac: null, bmcIp: null }))).toBe(false);
+  });
+});
+
+describe('matchedProgressItem', () => {
+  it('pairs a scanned bmc with its commissioning row, and with the oldest when two rows claim it', () => {
+    const byIp = mkItem({ deviceId: 'by-ip', bmcMac: null, bmcIp: '10.0.0.5', createdAt: '2026-01-02T00:00:00Z' });
+    const byMac = mkItem({ deviceId: 'by-mac', bmcIp: '10.0.0.9', createdAt: '2026-01-01T00:00:00Z' });
+    const scanned = mkScanned({ bmcMac: 'aa-bb-cc-dd-ee-ff', bmcIp: '10.0.0.5' });
+
+    expect(matchedProgressItem(scanned, [byIp, byMac])?.deviceId).toBe('by-mac');
+    expect(matchedProgressItem(scanned, [byIp])?.deviceId).toBe('by-ip');
+    expect(matchedProgressItem(mkScanned({ bmcMac: '', bmcIp: '10.0.0.6' }), [byIp, byMac])).toBeUndefined();
   });
 });
 
@@ -445,6 +458,46 @@ describe('buildPhases', () => {
   it('reads every step as complete once the row is Done', () => {
     const phases = buildPhases(mkItem({ lifecycleQualified: true }), 'Done');
     expect(phases.every((phase) => phase.items.every((step) => step.status === 'complete'))).toBe(true);
+  });
+
+  it('paints a phase complete when its plan aged out but a later phase completed a step', () => {
+    const item = mkItem({
+      sagaSteps: [
+        mkStep({ name: 'deploy_os', phase: 'provision', status: 'complete' }),
+        mkStep({ name: 'reboot', phase: 'provision', status: 'running' }),
+      ],
+    });
+    const commission = buildPhases(item, 'InProgress').find((phase) => phase.key === 'commission');
+    expect(commission?.items.every((step) => step.status === 'complete')).toBe(true);
+    expect(commission?.progressSteps).toEqual([{ status: 'complete' }]);
+  });
+
+  it('leaves an empty phase pending while the later phase is only running', () => {
+    const item = mkItem({
+      sagaSteps: [mkStep({ name: 'deploy_os', phase: 'provision', status: 'running' })],
+    });
+    const commission = buildPhases(item, 'InProgress').find((phase) => phase.key === 'commission');
+    expect(commission?.items.every((step) => step.status === 'pending')).toBe(true);
+    expect(commission?.progressSteps).toEqual([]);
+  });
+
+  it('keeps the real status of a phase that still has its own steps', () => {
+    const item = mkItem({
+      sagaSteps: [
+        mkStep({ name: 'wait_for_brokkr_live', phase: 'commission', status: 'running' }),
+        mkStep({ name: 'wipe_disks', phase: 'deprovision', status: 'complete' }),
+      ],
+    });
+    const commission = buildPhases(item, 'InProgress').find((phase) => phase.key === 'commission');
+    expect(commission?.items.find((step) => step.name === 'wait_for_brokkr_live')?.status).toBe('running');
+  });
+
+  it('never infers the last phase complete from earlier phases', () => {
+    const item = mkItem({
+      sagaSteps: [mkStep({ name: 'wait_for_brokkr_live', phase: 'commission', status: 'complete' })],
+    });
+    const deprovision = buildPhases(item, 'InProgress').find((phase) => phase.key === 'deprovision');
+    expect(deprovision?.items.every((step) => step.status === 'pending')).toBe(true);
   });
 });
 

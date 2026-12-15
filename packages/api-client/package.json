@@ -63,9 +63,9 @@
   },
   "scripts": {
     "generate:version": "node scripts/generate-version.js",
-    "build": "node scripts/generate-version.js && tsup && tsc --emitDeclarationOnly",
+    "build": "node scripts/generate-version.js && tsup && tsc6 -p tsconfig.build.json --emitDeclarationOnly",
     "dev": "node scripts/generate-version.js && tsup --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit --checkers 1",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint ."
@@ -84,8 +84,9 @@
     "@repo/database": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "tsup": "^8.3.5",
-    "typescript": "^5.8.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

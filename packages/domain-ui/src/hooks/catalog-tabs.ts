@@ -42,7 +42,7 @@ const MANUFACTURER_DEVICE_MODELS: ServerTab = { name: 'Device models', segment: 
 
 export const MANUFACTURER_TABS: readonly ServerTab[] = [OVERVIEW, MANUFACTURER_DEVICE_MODELS, METADATA];
 
-// Vendor support contacts are operator data, shown in the admin panel only.
+// Vendor support contacts are operator data, shown on the operator tabs only.
 export const ADMIN_MANUFACTURER_TABS: readonly ServerTab[] = [
   ...MANUFACTURER_TABS.slice(0, -1),
   { name: 'Contacts', segment: 'contacts' },
@@ -59,7 +59,7 @@ export const PREFIX_LIST_TABS: readonly ServerTab[] = [OVERVIEW, { name: 'Sessio
 
 export const BGP_SESSION_TABS: readonly ServerTab[] = [OVERVIEW, METADATA];
 
-// The admin panel links a peer group's sessions from the overview instead of a Sessions tab.
+// The operator tabs link a peer group's sessions from the overview instead of a Sessions tab.
 export const ADMIN_BGP_PEER_GROUP_TABS: readonly ServerTab[] = [OVERVIEW, METADATA];
 
 export const BGP_PREFIX_LIST_RULE_TABS: readonly ServerTab[] = [OVERVIEW, METADATA];

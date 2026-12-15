@@ -1,6 +1,8 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
-import { posix as posixPath } from 'node:path';
 
+import { classifyAckTransition } from './tftp-ack-transition.js';
+import { TftpAssertionError, negotiateSupportedOptions } from './tftp-option-negotiation.js';
+import { ackStr, datStr, errStr, errStrFromDecoded, oackStr } from './tftp-packet-strings.js';
 import {
   encodeAck,
   encodeDat,
@@ -12,83 +14,12 @@ import {
   type DecodedRrq,
   type DecodedWrq,
 } from './tftp-packet-types.js';
-import {
-  DEF_BLKSIZE,
-  MAX_BLKSIZE,
-  MIN_BLKSIZE,
-  TftpErrors,
-  TftpException,
-  TftpFileNotFoundError,
-  TftpTimeoutExpectACK,
-} from './tftp-shared.js';
+import { resolveTftpPath } from './tftp-path-jail.js';
+import { DEF_BLKSIZE, TftpErrors, TftpException, TftpFileNotFoundError, TftpTimeoutExpectACK } from './tftp-shared.js';
 
-export class TftpValueError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'ValueError';
-  }
-}
-
-export class TftpAssertionError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'AssertionError';
-  }
-}
-
-function strictInt(value: string | number): number {
-  if (typeof value === 'number') {
-    return Math.trunc(value);
-  }
-  const stripped = value.trim();
-  if (stripped.length === 0 || !/^[+-]?\d+(_\d+)*$/.test(stripped)) {
-    throw new TftpValueError(`invalid integer: ${JSON.stringify(value)}`);
-  }
-  return parseInt(stripped.replace(/_/g, ''), 10);
-}
-
-export function negotiateSupportedOptions(options: Record<string, string | number>): Record<string, string | number> {
-  const accepted: Record<string, string | number> = {};
-  for (const [option, value] of Object.entries(options)) {
-    if (option === 'blksize') {
-      const requested = strictInt(value);
-      if (requested > MAX_BLKSIZE) {
-        accepted['blksize'] = MAX_BLKSIZE;
-      } else if (requested < MIN_BLKSIZE) {
-        accepted['blksize'] = MIN_BLKSIZE;
-      } else {
-        accepted['blksize'] = value;
-      }
-    } else if (option === 'tsize') {
-      accepted['tsize'] = 0;
-    }
-  }
-  return accepted;
-}
-
-export type AckTransition = 'done' | 'advance' | 'dup' | 'error';
-
-export function classifyAckTransition(ackBlock: number, nextBlock: number, pendingComplete: boolean): AckTransition {
-  if (ackBlock === nextBlock) {
-    return pendingComplete ? 'done' : 'advance';
-  }
-  if (ackBlock < nextBlock) {
-    return 'dup';
-  }
-  return 'error';
-}
-
-// posix.normalize keeps a trailing slash that os.path.normpath strips — strip it so the `startsWith(normalized + sep)` jail check is correct; abspath === root must NOT count as inRoot.
-export function resolveTftpPath(root: string, filename: string): { abspath: string; inRoot: boolean } {
-  const fullPath = filename.startsWith(root) ? filename : posixPath.join(root, filename.replace(/^\/+/, ''));
-  const abspath = posixPath.resolve(fullPath);
-  let normalizedRoot = posixPath.normalize(root);
-  if (normalizedRoot.length > 1 && normalizedRoot.endsWith(posixPath.sep)) {
-    normalizedRoot = normalizedRoot.slice(0, -1);
-  }
-  const inRoot = abspath.startsWith(normalizedRoot + posixPath.sep);
-  return { abspath, inRoot };
-}
+export { classifyAckTransition, type AckTransition } from './tftp-ack-transition.js';
+export { TftpAssertionError, TftpValueError, negotiateSupportedOptions } from './tftp-option-negotiation.js';
+export { resolveTftpPath } from './tftp-path-jail.js';
 
 const NETWORK_UNRELIABILITY = 0;
 
@@ -184,47 +115,6 @@ export interface TftpStateContext {
   timeout: number;
   pendingComplete: boolean;
   getBlocksize(): number;
-}
-
-function datStr(blocknumber: number, dataLen: number): string {
-  let s = `DAT packet: block ${blocknumber}`;
-  if (dataLen > 0) {
-    s += `\n    data: ${dataLen} bytes`;
-  }
-  return s;
-}
-
-function ackStr(blocknumber: number): string {
-  return `ACK packet: block ${blocknumber}`;
-}
-
-const ERR_MSG_STRINGS: Record<number, string> = {
-  1: "b'File not found'",
-  2: "b'Access violation'",
-  3: "b'Disk full or allocation exceeded'",
-  4: "b'Illegal TFTP operation'",
-  5: "b'Unknown transfer ID'",
-  6: "b'File already exists'",
-  7: "b'No such user'",
-  8: "b'Failed to negotiate options'",
-};
-
-function errStr(errorcode: number): string {
-  const msg = ERR_MSG_STRINGS[errorcode] ?? '';
-  return `ERR packet: errorcode = ${errorcode}\n    msg = ${msg}`;
-}
-
-function oackStr(options: Record<string, string | number>): string {
-  return `OACK packet:\n    options = ${dictStr(options)}`;
-}
-
-function dictStr(d: Record<string, string | number>): string {
-  const parts: string[] = [];
-  for (const [k, v] of Object.entries(d)) {
-    const valStr = typeof v === 'string' ? JSON.stringify(v) : String(v);
-    parts.push(`${JSON.stringify(k)}: ${valStr}`);
-  }
-  return `{${parts.join(', ')}}`;
 }
 
 export abstract class TftpState {
@@ -483,9 +373,4 @@ function dupKeyForAck(pkt: DecodedAck): EncodedPacket {
     str: ackStr(pkt.blocknumber),
     blocknumber: pkt.blocknumber,
   };
-}
-
-function errStrFromDecoded(pkt: DecodedErr): string {
-  const msg = ERR_MSG_STRINGS[pkt.errorcode] ?? '';
-  return `ERR packet: errorcode = ${pkt.errorcode}\n    msg = ${msg}`;
 }

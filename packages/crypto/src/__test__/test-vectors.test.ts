@@ -1,8 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,7 +9,6 @@ import { canonicalizeAad } from '../aad';
 import { AES_KEY_SIZE, INFO, NONCE_SIZE, TAG_SIZE, open } from '../auth-dh';
 import { __test_only__ } from '../test-only';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const CORPUS_PATH = resolve(__dirname, '..', '..', 'test-vectors', 'auth-dh-v1.json');
 
 const EXPECTED_CORPUS_SHA256 = '610bc89afacf9ecb28332a17009eaa4a4efaa90387fc7ff70efbebbb9294dc33';

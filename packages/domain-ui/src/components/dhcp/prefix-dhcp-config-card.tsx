@@ -1,11 +1,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
   DhcpModeSchema,
+  dhcpOptionRefusal,
   DhcpRelayAgentIpSchema,
   Ipv4Schema,
   IpxeBuildTargetSchema,
-  RESERVED_DHCP_OPTION_CODES,
-  RESERVED_DHCP_OPTIONS,
   type PrefixDhcpConfig,
   type UpdatePrefixDhcpConfig,
 } from '@repo/api-client';
@@ -42,7 +41,7 @@ export const dhcpConfigFormSchema = z
       .nullable()
       .or(z.literal('')),
     ipxeBuildTarget: IpxeBuildTargetSchema,
-    dhcpOptions: z.array(z.object({ code: z.coerce.number(), value: z.string() })),
+    dhcpOptions: z.array(z.object({ code: z.coerce.number(), value: z.string(), force: z.boolean().optional() })),
     dhcpProxyAllowedMacs: z.array(z.object({ value: z.string() })),
     dhcpProxyPeerAuthoritative: z.boolean(),
     dhcpRelayAgentIp: z.string(),
@@ -62,12 +61,15 @@ export const dhcpConfigFormSchema = z
             path: ['dhcpOptions', i, 'code'],
             message: 'Code must be 1-254',
           });
-        } else if (RESERVED_DHCP_OPTION_CODES.has(o.code)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ['dhcpOptions', i, 'code'],
-            message: `Code ${o.code} is reserved (${RESERVED_DHCP_OPTIONS[o.code] ?? 'auto-managed'}) and cannot be set manually`,
-          });
+        } else {
+          const refusal = dhcpOptionRefusal(o.code, data.dhcpMode === '' ? null : data.dhcpMode);
+          if (refusal !== null) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ['dhcpOptions', i, 'code'],
+              message: refusal,
+            });
+          }
         }
         if (o.value.length > 255) {
           ctx.addIssue({
@@ -146,7 +148,7 @@ export function apiToForm(config: PrefixDhcpConfig): DhcpConfigFormData {
     dhcpMode: config.dhcpMode ?? '',
     dhcpLeaseTtlSeconds: config.dhcpLeaseTtlSeconds ?? '',
     ipxeBuildTarget: config.ipxeBuildTarget,
-    dhcpOptions: config.dhcpOptions.map((o) => ({ code: o.code, value: o.value })),
+    dhcpOptions: config.dhcpOptions.map((o) => ({ code: o.code, value: o.value, force: o.force })),
     // Load MACs regardless of mode so switching away from and back to PROXY preserves them.
     dhcpProxyAllowedMacs: config.dhcpProxyAllowedMacs.map((v) => ({ value: v })),
     dhcpProxyPeerAuthoritative: config.dhcpProxyPeerAuthoritative,
@@ -181,9 +183,11 @@ export function formValuesToPayload(formData: DhcpConfigFormData): UpdatePrefixD
           Number.isInteger(o.code) &&
           o.code >= 1 &&
           o.code <= 254 &&
-          !RESERVED_DHCP_OPTION_CODES.has(o.code),
+          dhcpOptionRefusal(o.code, formData.dhcpMode === '' ? null : formData.dhcpMode) === null,
       )
-      .map((o) => ({ code: o.code, value: o.value })),
+      .map((o) =>
+        o.force === true ? { code: o.code, value: o.value, force: true } : { code: o.code, value: o.value },
+      ),
     dhcpProxyAllowedMacs: formData.dhcpProxyAllowedMacs
       .map((m) => m.value.trim().toLowerCase())
       .filter((v) => macPattern.test(v)),

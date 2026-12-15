@@ -126,8 +126,20 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
+function nth<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no element at index ${index}`);
+  return item;
+}
+
+function firstSentBytes(socket: FakeSocket): Buffer {
+  const [msg] = nth(socket.send.mock.calls, 0);
+  if (!Buffer.isBuffer(msg)) throw new Error('first send was not called with a Buffer');
+  return msg;
+}
+
 function boundIps(sockets: FakeSocket[]): string[] {
-  return sockets.filter((s) => s.bind.mock.calls.length > 0).map((s) => s.bind.mock.calls[0][1]);
+  return sockets.filter((s) => s.bind.mock.calls.length > 0).map((s) => nth(s.bind.mock.calls, 0)[1]);
 }
 
 describe('DnsServerService binding', () => {
@@ -144,14 +156,14 @@ describe('DnsServerService binding', () => {
     await flush();
 
     expect(sockets).toHaveLength(2);
-    expect(sockets[0].bind).toHaveBeenCalledWith(53, '10.0.0.1', expect.any(Function));
-    expect(sockets[1].bind).toHaveBeenCalledWith(53, '172.16.0.1', expect.any(Function));
+    expect(nth(sockets, 0).bind).toHaveBeenCalledWith(53, '10.0.0.1', expect.any(Function));
+    expect(nth(sockets, 1).bind).toHaveBeenCalledWith(53, '172.16.0.1', expect.any(Function));
     expect(boundIps(sockets)).toEqual(['10.0.0.1', '172.16.0.1']);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
-    expect(sockets[0].close).toHaveBeenCalledTimes(1);
-    expect(sockets[1].close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 1).close).toHaveBeenCalledTimes(1);
   });
 
   it('calls onStop callback during stop() for external resource cleanup', async () => {
@@ -261,11 +273,11 @@ describe('DnsServerService binding', () => {
     expect(sockets).toHaveLength(2);
 
     const rinfo: dgram.RemoteInfo = { address: '172.16.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[1].emitMessage(aQueryWire('brokkr.lan'), rinfo);
+    nth(sockets, 1).emitMessage(aQueryWire('brokkr.lan'), rinfo);
     await flush();
 
-    expect(sockets[1].send).toHaveBeenCalledTimes(1);
-    const [response] = sockets[1].send.mock.calls[0];
+    expect(nth(sockets, 1).send).toHaveBeenCalledTimes(1);
+    const [response] = nth(nth(sockets, 1).send.mock.calls, 0);
     const buf: Buffer = response;
     expect([...buf.subarray(buf.length - 4)]).toEqual([172, 16, 0, 1]);
 
@@ -282,10 +294,10 @@ describe('DnsServerService binding', () => {
     expect(sockets).toHaveLength(1);
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('brokkr.lan'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('brokkr.lan'), rinfo);
     await flush();
 
-    const [response] = sockets[0].send.mock.calls[0];
+    const [response] = nth(nth(sockets, 0).send.mock.calls, 0);
     const buf: Buffer = response;
     expect([...buf.subarray(buf.length - 4)]).toEqual([10, 0, 0, 1]);
 
@@ -302,14 +314,14 @@ describe('DnsServerService binding', () => {
     expect(sockets).toHaveLength(2);
 
     const rinfo0: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('brokkr.lan'), rinfo0);
+    nth(sockets, 0).emitMessage(aQueryWire('brokkr.lan'), rinfo0);
     await flush();
-    expect([...(sockets[0].send.mock.calls[0][0] as Buffer).subarray(-4)]).toEqual([10, 0, 0, 1]);
+    expect([...firstSentBytes(nth(sockets, 0)).subarray(-4)]).toEqual([10, 0, 0, 1]);
 
     const rinfo1: dgram.RemoteInfo = { address: '172.16.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[1].emitMessage(aQueryWire('brokkr.lan'), rinfo1);
+    nth(sockets, 1).emitMessage(aQueryWire('brokkr.lan'), rinfo1);
     await flush();
-    expect([...(sockets[1].send.mock.calls[0][0] as Buffer).subarray(-4)]).toEqual([172, 16, 0, 1]);
+    expect([...firstSentBytes(nth(sockets, 1)).subarray(-4)]).toEqual([172, 16, 0, 1]);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -359,9 +371,9 @@ describe('DnsServerService binding', () => {
     expect(sockets).toHaveLength(2);
 
     const rinfo: dgram.RemoteInfo = { address: '192.168.200.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[1].emitMessage(aQueryWire('brokkr.lan'), rinfo);
+    nth(sockets, 1).emitMessage(aQueryWire('brokkr.lan'), rinfo);
     await flush();
-    expect(sockets[1].send).toHaveBeenCalled();
+    expect(nth(sockets, 1).send).toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -497,9 +509,9 @@ describe('DnsServerService binding', () => {
     expect(sockets).toHaveLength(2);
 
     const rinfo: dgram.RemoteInfo = { address: '172.16.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[1].emitMessage(aQueryWire('brokkr.lan'), rinfo);
+    nth(sockets, 1).emitMessage(aQueryWire('brokkr.lan'), rinfo);
     await flush();
-    expect([...(sockets[1].send.mock.calls[0][0] as Buffer).subarray(-4)]).toEqual([172, 16, 0, 1]);
+    expect([...firstSentBytes(nth(sockets, 1)).subarray(-4)]).toEqual([172, 16, 0, 1]);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -517,9 +529,9 @@ describe('DnsServerService binding', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('brokkr.lan'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('brokkr.lan'), rinfo);
     await flush();
-    expect([...(sockets[0].send.mock.calls[0][0] as Buffer).subarray(-4)]).toEqual([10, 0, 0, 1]);
+    expect([...firstSentBytes(nth(sockets, 0)).subarray(-4)]).toEqual([10, 0, 0, 1]);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -528,7 +540,7 @@ describe('DnsServerService binding', () => {
   it('closes the in-flight socket when stop() races a mid-bind', async () => {
     vi.useFakeTimers();
     const sockets: FakeSocket[] = [];
-    let captured: (() => void) | null = null;
+    let captured: () => void = () => {};
     let stopped = false;
     const service = new DnsServerService({
       config: makeConfig(),
@@ -555,9 +567,9 @@ describe('DnsServerService binding', () => {
     expect(sockets).toHaveLength(1);
     stopped = true;
     service.stop('job-1');
-    captured?.();
+    captured();
     await flush();
-    expect(sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).close).toHaveBeenCalledTimes(1);
 
     await expect(start).resolves.toBeUndefined();
   });
@@ -637,8 +649,8 @@ describe('DnsServerService binding', () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
 
-    expect(sockets[1].close).toHaveBeenCalledTimes(1);
-    expect(sockets[0].close).not.toHaveBeenCalled();
+    expect(nth(sockets, 1).close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).close).not.toHaveBeenCalled();
     expect(sockets).toHaveLength(2);
 
     service.stop('job-1');
@@ -669,9 +681,9 @@ describe('DnsServerService binding', () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
 
-    expect(sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).close).toHaveBeenCalledTimes(1);
     expect(boundIps(sockets)).toEqual(['10.0.0.1', '10.0.0.2']);
-    expect(sockets[1].close).not.toHaveBeenCalled();
+    expect(nth(sockets, 1).close).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -708,8 +720,8 @@ describe('DnsServerService binding', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    a.sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
-    b.sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
+    nth(a.sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
+    nth(b.sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
     await flush();
 
     a.service.stop('job-a');
@@ -774,11 +786,11 @@ describe('DnsServerService hostname identity (C1)', () => {
     expect(sockets).toHaveLength(2);
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.99', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('foo.lan'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('foo.lan'), rinfo);
     await flush();
 
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
-    const [response, port, address] = sockets[0].send.mock.calls[0];
+    expect(nth(sockets, 0).send).toHaveBeenCalledTimes(1);
+    const [response, port, address] = nth(nth(sockets, 0).send.mock.calls, 0);
     expect(port).toBe(5353);
     expect(address).toBe('10.0.0.99');
     const buf: Buffer = response;
@@ -833,7 +845,7 @@ function firstAnswerTtl(packet: Buffer): number {
   const skip = (offset: number): number => {
     let cursor = offset;
     for (;;) {
-      const len = packet[cursor];
+      const len = packet.readUInt8(cursor);
       if ((len & 0xc0) === 0xc0) return cursor + 2;
       if (len === 0) return cursor + 1;
       cursor += 1 + len;
@@ -1023,8 +1035,8 @@ describe('DnsServerService TCP binding', () => {
 
     expect(udpSockets).toHaveLength(2);
     expect(tcpServers).toHaveLength(2);
-    expect(tcpServers[0].listenCalls[0]).toEqual([53, '10.0.0.1']);
-    expect(tcpServers[1].listenCalls[0]).toEqual([53, '172.16.0.1']);
+    expect(nth(tcpServers, 0).listenCalls[0]).toEqual([53, '10.0.0.1']);
+    expect(nth(tcpServers, 1).listenCalls[0]).toEqual([53, '172.16.0.1']);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1040,7 +1052,7 @@ describe('DnsServerService TCP binding', () => {
     expect(tcpServers).toHaveLength(2);
 
     const conn: TcpConn = { destroy: vi.fn(), on: vi.fn(), write: vi.fn(), setTimeout: vi.fn() };
-    tcpServers[0].emitConnection(conn);
+    nth(tcpServers, 0).emitConnection(conn);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1057,7 +1069,7 @@ describe('DnsServerService TCP binding', () => {
 
     service.stop('job-1');
     const conn: TcpConn = { destroy: vi.fn(), on: vi.fn(), write: vi.fn(), setTimeout: vi.fn() };
-    tcpServers[0].emitConnection(conn);
+    nth(tcpServers, 0).emitConnection(conn);
 
     expect(conn.destroy).toHaveBeenCalledWith();
     expect(conn.on).not.toHaveBeenCalled();
@@ -1109,8 +1121,8 @@ describe('DnsServerService TCP binding', () => {
 
     const conn1: TcpConn = { destroy: vi.fn(), on: vi.fn(), write: vi.fn(), setTimeout: vi.fn() };
     const conn2: TcpConn = { destroy: vi.fn(), on: vi.fn(), write: vi.fn(), setTimeout: vi.fn() };
-    tcpServers[0].emitConnection(conn1);
-    tcpServers[0].emitConnection(conn2);
+    nth(tcpServers, 0).emitConnection(conn1);
+    nth(tcpServers, 0).emitConnection(conn2);
 
     expect(conn1.destroy).not.toHaveBeenCalled();
     expect(conn2.destroy).toHaveBeenCalledWith();
@@ -1453,16 +1465,16 @@ describe('DnsServerService served-cidr recursion wiring', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '203.0.113.7', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
     await flush();
     expect(forward).toHaveBeenCalledTimes(1);
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).send).toHaveBeenCalledTimes(1);
 
     cidrs = [];
-    sockets[0].emitMessage(aQueryWire('example.org'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('example.org'), rinfo);
     await flush();
     expect(forward).toHaveBeenCalledTimes(1);
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).send).toHaveBeenCalledTimes(1);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1556,11 +1568,11 @@ describe('handleMessage UDP truncation (RFC 1035 §4.2.1)', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
     await flush();
 
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
-    const sent: Buffer = sockets[0].send.mock.calls[0][0];
+    expect(nth(sockets, 0).send).toHaveBeenCalledTimes(1);
+    const sent: Buffer = nth(nth(sockets, 0).send.mock.calls, 0)[0];
     expect(sent.length).toBeLessThanOrEqual(512);
     expect(sent.readUInt16BE(2) & FLAG_TC_BIT).toBeTruthy();
     expect(sent.readUInt16BE(6)).toBe(0);
@@ -1591,7 +1603,7 @@ describe('handleMessage UDP truncation (RFC 1035 §4.2.1)', () => {
 
     const start = service.start('job-1');
     await flush();
-    sockets[0].emitMessage(aQueryWire('example.com'), {
+    nth(sockets, 0).emitMessage(aQueryWire('example.com'), {
       address: '10.0.0.50',
       port: 5353,
       family: 'IPv4',
@@ -1599,7 +1611,7 @@ describe('handleMessage UDP truncation (RFC 1035 §4.2.1)', () => {
     });
     await flush();
 
-    const sent: Buffer = sockets[0].send.mock.calls[0][0];
+    const sent: Buffer = nth(nth(sockets, 0).send.mock.calls, 0)[0];
     expect(sent.equals(small)).toBe(true);
     expect(sent.readUInt16BE(2) & FLAG_TC_BIT).toBeFalsy();
 
@@ -1710,7 +1722,7 @@ describe('DnsServerService per-socket error paths', () => {
     const start = service.start('job-1');
     await flush();
 
-    expect(() => sockets[0].emitRuntimeError(new Error('ECONNREFUSED'))).not.toThrow();
+    expect(() => nth(sockets, 0).emitRuntimeError(new Error('ECONNREFUSED'))).not.toThrow();
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('DNS socket error on 10.0.0.1'), {
       jobId: 'job-1',
     });
@@ -1733,10 +1745,10 @@ describe('DnsServerService per-socket error paths', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.9', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(Buffer.from([0x12, 0x34]), rinfo);
+    nth(sockets, 0).emitMessage(Buffer.from([0x12, 0x34]), rinfo);
     await flush();
 
-    expect(sockets[0].send).not.toHaveBeenCalled();
+    expect(nth(sockets, 0).send).not.toHaveBeenCalled();
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
   });
@@ -1755,10 +1767,10 @@ describe('DnsServerService per-socket error paths', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.9', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(responseWire('brokkr.lan'), rinfo);
+    nth(sockets, 0).emitMessage(responseWire('brokkr.lan'), rinfo);
     await flush();
 
-    expect(sockets[0].send).not.toHaveBeenCalled();
+    expect(nth(sockets, 0).send).not.toHaveBeenCalled();
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
   });
@@ -1780,7 +1792,7 @@ describe('DnsServerService per-socket error paths', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.9', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('brokkr.lan'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('brokkr.lan'), rinfo);
     await flush();
 
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('DNS send to 10.0.0.9:5353 failed'), {
@@ -2105,19 +2117,19 @@ describe('DnsServerService records refresh on reconcile', () => {
     expect(sockets).toHaveLength(1);
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('web.example.lan'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('web.example.lan'), rinfo);
     await flush();
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
-    expect([...(sockets[0].send.mock.calls[0][0] as Buffer).subarray(-4)]).toEqual([10, 0, 1, 50]);
+    expect(nth(sockets, 0).send).toHaveBeenCalledTimes(1);
+    expect([...firstSentBytes(nth(sockets, 0)).subarray(-4)]).toEqual([10, 0, 1, 50]);
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
 
-    sockets[0].send.mockClear();
-    sockets[0].emitMessage(aQueryWire('web.example.lan'), rinfo);
+    nth(sockets, 0).send.mockClear();
+    nth(sockets, 0).emitMessage(aQueryWire('web.example.lan'), rinfo);
     await flush();
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
-    expect([...(sockets[0].send.mock.calls[0][0] as Buffer).subarray(-4)]).toEqual([10, 0, 1, 99]);
+    expect(nth(sockets, 0).send).toHaveBeenCalledTimes(1);
+    expect([...firstSentBytes(nth(sockets, 0)).subarray(-4)]).toEqual([10, 0, 1, 99]);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -2172,13 +2184,13 @@ describe('DnsServerService hub-config enabled toggle', () => {
     const start = service.start('job-1');
     await flush();
     expect(sockets).toHaveLength(2);
-    expect(sockets[0].close).not.toHaveBeenCalled();
+    expect(nth(sockets, 0).close).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
 
-    expect(sockets[0].close).toHaveBeenCalledTimes(1);
-    expect(sockets[1].close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 1).close).toHaveBeenCalledTimes(1);
 
     const socketsAfterDisable = sockets.length;
     await vi.advanceTimersByTimeAsync(POLL_MS);
@@ -2222,7 +2234,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
-    expect(sockets[0].close).toHaveBeenCalledTimes(1);
+    expect(nth(sockets, 0).close).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
@@ -2363,7 +2375,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
         return s as unknown as dgram.Socket;
       },
       forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-        captured.push([...opts.upstreams]);
+        captured.push([...(opts.upstreams ?? [])]);
         return aResponse('example.com', '93.184.216.34', 60);
       },
       createTcpServer: () => makeFakeTcpServer(),
@@ -2378,7 +2390,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
     await flush();
 
     expect(captured.length).toBeGreaterThanOrEqual(1);
@@ -2409,7 +2421,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
         return s as unknown as dgram.Socket;
       },
       forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-        captured.push([...opts.upstreams]);
+        captured.push([...(opts.upstreams ?? [])]);
         return aResponse('example.com', '93.184.216.34', 60);
       },
       createTcpServer: () => makeFakeTcpServer(),
@@ -2423,7 +2435,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
     await flush();
 
     expect(captured.length).toBeGreaterThanOrEqual(1);
@@ -2461,7 +2473,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
         return s as unknown as dgram.Socket;
       },
       forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-        captured.push([...opts.upstreams]);
+        captured.push([...(opts.upstreams ?? [])]);
         return aResponse('example.com', '93.184.216.34', 60);
       },
       createTcpServer: () => makeFakeTcpServer(),
@@ -2478,7 +2490,7 @@ describe('DnsServerService hub-config enabled toggle', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.50', port: 5353, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(aQueryWire('example.com'), rinfo);
+    nth(sockets, 0).emitMessage(aQueryWire('example.com'), rinfo);
     await flush();
 
     expect(captured.length).toBeGreaterThanOrEqual(1);

@@ -55,7 +55,7 @@ import {
   TEE_CHECKBOX_DESCRIPTION,
   TEE_CHECKBOX_LABEL,
 } from '~/lib/provision-customizations';
-import { DEPLOYMENT_PROJECTS_KEY, LIFECYCLE_JOBS_KEY } from '~/lib/query-keys';
+import { DEPLOYMENT_PROJECTS_KEY, deploymentQueryKey, LIFECYCLE_JOBS_KEY } from '~/lib/query-keys';
 
 const parentRoute = getRouteApi('/_app/deployments/$deploymentId');
 
@@ -257,7 +257,7 @@ function ReprovisionForm() {
     }
 
     setShowConfirmDialog(false);
-    queryClient.removeQueries({ queryKey: ['deployment', deploymentId] });
+    queryClient.removeQueries({ queryKey: deploymentQueryKey(deploymentId) });
     queryClient.removeQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
     void queryClient.invalidateQueries({ queryKey: LIFECYCLE_JOBS_KEY });
     await router.invalidate();

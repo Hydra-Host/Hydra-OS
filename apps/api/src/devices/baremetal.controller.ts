@@ -23,6 +23,14 @@ export class BaremetalController {
     });
   }
 
+  @TsRestHandler(contract.listOperatorServers)
+  async listOperatorServers() {
+    return tsRestHandler(contract.listOperatorServers, async ({ query }) => {
+      const result = await this.baremetalService.listForOperator(query);
+      return { status: 200, body: result };
+    });
+  }
+
   @TsRestHandler(contract.getServerFilterOptions)
   async getServerFilterOptions() {
     return tsRestHandler(contract.getServerFilterOptions, async ({ query }) => {

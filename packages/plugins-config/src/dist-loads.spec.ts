@@ -10,7 +10,7 @@ const pkgRoot = fileURLToPath(new URL('..', import.meta.url));
 const srcDir = join(pkgRoot, 'src');
 const cacheDir = join(pkgRoot, 'node_modules', '.cache', 'dist-loads');
 const outDir = join(cacheDir, 'dist');
-const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc');
+const tsc6 = createRequire(import.meta.url).resolve('typescript/bin/tsc6');
 
 describe('built dist', () => {
   it('uses an explicit extension on every relative import', () => {
@@ -31,7 +31,7 @@ describe('built dist', () => {
     copyFileSync(join(pkgRoot, 'package.json'), join(cacheDir, 'package.json'));
     execFileSync(
       process.execPath,
-      [tsc, '-p', join(pkgRoot, 'tsconfig.build.json'), '--outDir', outDir, '--noCheck', '--incremental', 'false'],
+      [tsc6, '-p', join(pkgRoot, 'tsconfig.build.json'), '--outDir', outDir, '--noCheck', '--incremental', 'false'],
       { stdio: 'pipe' },
     );
     const script = `require(${JSON.stringify(join(outDir, 'index.js'))}); process.stdout.write('loaded');`;

@@ -41,12 +41,13 @@ def generate() -> str:
 
 -- Operator API key for admin-api → hub service-to-service lifecycle calls.
 -- Owned by the sim Owner, scoped to the admin org; rate limiting disabled
--- (service traffic). Guarded by NOT EXISTS on the hashed key (no unique
+-- (service traffic). Operator scope is granted: admin-api calls the hub with
+-- this key. Guarded by NOT EXISTS on the hashed key (no unique
 -- constraint on "key"), so re-applying is a no-op.
 INSERT INTO "apikey" (id, name, start, prefix, key, "userId", "organizationId",
-                      enabled, "rateLimitEnabled", "createdAt", "updatedAt")
+                      enabled, "rateLimitEnabled", "operatorScopeGranted", "createdAt", "updatedAt")
 SELECT gen_random_uuid(), 'local operator lifecycle (admin-api)', {q(plaintext[:6])}, 'brk_',
-       {q(key_hash)}, u.id, {q(org_id)}, true, false, NOW(), NOW()
+       {q(key_hash)}, u.id, {q(org_id)}, true, false, true, NOW(), NOW()
 FROM "User" u
 WHERE u.email = {q(owner_email)}
   AND NOT EXISTS (SELECT 1 FROM "apikey" k WHERE k.key = {q(key_hash)});

@@ -32,15 +32,8 @@ describe('buildAuthClient sign-up posture wiring', () => {
     });
     const authClient = buildAuthClient(
       prismaClient,
-      {
-        canDeliver: () => canDeliver,
-        send: {
-          passwordReset: vi.fn(async () => {}),
-          emailVerification: vi.fn(async () => {}),
-          existingAccountSignUp: vi.fn(async () => {}),
-          signUpCode: vi.fn(async () => {}),
-        },
-      },
+      { canDeliver: () => canDeliver },
+      { enqueue: vi.fn(async () => {}) },
       null,
       { provision: vi.fn(async () => {}) },
       { recordBestEffort: vi.fn(async () => {}) } as never,

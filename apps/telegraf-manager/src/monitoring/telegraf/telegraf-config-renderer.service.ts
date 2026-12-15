@@ -24,6 +24,7 @@ import {
   IPMI_CHASSIS_MEASUREMENTS,
   IPMI_GAP_FILL_MEASUREMENTS,
   IPMI_INVENTORY_MEASUREMENTS,
+  type IpmiMeasurement,
 } from '../common/ipmi-sensors';
 import { ALL_MEASUREMENTS, INFO_MEASUREMENTS, buildGroupedScrapePlan } from '../common/scrape-plan.service';
 import { CORRECTED_LABELS, RESOLVED_LABELS } from './resolved-labels';
@@ -106,6 +107,53 @@ const SENSOR_MEASUREMENTS: ReadonlyArray<string> = [
   ...INFO_MEASUREMENTS.map((m) => `${m}_info`),
 ];
 
+export const INTERNAL_METRIC_NAMES: readonly string[] = [
+  'internal_agent_gather_errors',
+  'internal_agent_gather_timeouts',
+  'internal_agent_metrics_dropped',
+  'internal_agent_metrics_gathered',
+  'internal_agent_metrics_rejected',
+  'internal_agent_metrics_written',
+  'internal_agent_write_errors',
+  'internal_gather_errors',
+  'internal_write_buffer_limit',
+  'internal_write_buffer_size',
+  'internal_write_errors',
+  'internal_write_metrics_dropped',
+  'internal_write_metrics_rejected',
+  'internal_write_metrics_written',
+];
+
+export const X509_FIELDS: readonly string[] = ['expiry', 'enddate'];
+export const X509_METRIC_NAMES: readonly string[] = X509_FIELDS.map((field) => `x509_cert_${field}`);
+
+const ipmiSeriesName = (m: IpmiMeasurement): string => (m.field === 'info' ? `${m.name}_info` : m.name);
+
+/** Every series name this config may send to remote write; the gate processor drops any other name. */
+export function allowedSeriesNames(devices: Iterable<OwnedDevice>): string[] {
+  const list = [...devices];
+  const names = new Set<string>([...INTERNAL_METRIC_NAMES, ...X509_METRIC_NAMES]);
+  const add = (more: Iterable<string>): void => {
+    for (const name of more) names.add(name);
+  };
+  if (list.length > 0) {
+    add(ICMP_METRIC_NAMES);
+    add(SENSOR_MEASUREMENTS);
+    add(['bmc_auth_ok']);
+    add(
+      [...IPMI_CHASSIS_MEASUREMENTS, ...IPMI_GAP_FILL_MEASUREMENTS, ...IPMI_INVENTORY_MEASUREMENTS].map(ipmiSeriesName),
+    );
+  }
+  if (list.some((device) => device.kind === 'cdu'))
+    add(cduMeasurements().map((m) => (m.info ? `${m.name}_info` : m.name)));
+  if (list.some(rendersSwitchSnmp)) add(SWITCH_METRIC_NAMES);
+  for (const device of list) {
+    const profile = pduProfileFor(device);
+    if (profile !== null) add(pduProfileMetricNames(profile));
+  }
+  return [...names].sort();
+}
+
 export const SERVER_GROUPS = [
   'chassis_status',
   'sensors',
@@ -174,6 +222,37 @@ export function rowLabelProcessors(devices: Iterable<OwnedDevice>): RowLabelProc
         dimension,
         pattern: table.row_label.pattern,
         replacement: table.row_label.replacement,
+      });
+    }
+  }
+  return [...seen].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, rule]) => rule);
+}
+
+export interface UnitRowProcessor {
+  vendor: string;
+  measurement: string;
+  dimension: string;
+  noun: string;
+  drop_when_negative: string[];
+}
+
+/** One rPDU2 unit-row labeler per (vendor, table) the config polls. */
+export function unitRowProcessors(devices: Iterable<OwnedDevice>): UnitRowProcessor[] {
+  const seen = new Map<string, UnitRowProcessor>();
+  for (const device of devices) {
+    const profile = pduProfileFor(device);
+    if (profile === null) continue;
+    for (const table of profile.tables) {
+      if (table.unit_row === undefined) continue;
+      const dimension = DIMENSION_BY_TABLE[table.name];
+      if (dimension === undefined)
+        throw new Error(`pdu table ${table.name} has unit_row but no DIMENSION_BY_TABLE entry`);
+      seen.set(`${profile.vendor} ${table.name}`, {
+        vendor: profile.vendor,
+        measurement: table.name,
+        dimension,
+        noun: table.unit_row,
+        drop_when_negative: table.fields.filter((field) => field.drop_when_negative === true).map((f) => f.name),
       });
     }
   }
@@ -440,6 +519,7 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
     cdu_tiers: CDU_TIERS.map((tier) => ({ ...tier, interval: intervalOf(tier.interval) })),
     pdu_profiles: pduProfiles,
     row_label_processors: rowLabelProcessors(sorted),
+    unit_row_processors: unitRowProcessors(sorted),
     // A list, not the map: `{}` is truthy in JS, so an object gives the template no
     // usable emptiness check and the starlark block would render with no entries.
     static_labels: Object.entries(staticLabelMap(sorted)).map(([name, labels]) => ({
@@ -447,6 +527,9 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
       pairs: Object.entries(labels).map(([label, value]) => ({ label, value })),
     })),
     static_label_measurements: staticLabelMeasurements(sorted),
+    switch_group_names: SWITCH_SNMP_GROUPS.map((group) => group.name),
+    allowed_series: allowedSeriesNames(sorted),
+    row_dimensions: [...new Set(Object.values(DIMENSION_BY_TABLE))].sort(),
   });
 
   if (!config.addendum) return rendered;

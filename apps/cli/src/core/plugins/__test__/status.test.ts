@@ -33,11 +33,11 @@ describe('getPluginStatus', () => {
     await expect(getPluginStatus(client(), HUB)).resolves.toEqual(STATUS);
   });
 
-  it('names the operator organization when the hub answers 403', async () => {
-    hubAnswers(403, { statusCode: 403, message: 'This action is restricted to the instance operator' });
+  it('names the operator organization and staff when the hub answers 403', async () => {
+    hubAnswers(403, { statusCode: 403, message: 'This action is restricted to the instance operator and staff' });
 
     await expect(getPluginStatus(client(), HUB)).rejects.toThrow(
-      'This hub shows plugin status only to the instance operator. Log in with an account whose active organization is the operator organization: brokkr login',
+      'This hub shows plugin status only to the instance operator and staff. Log in with an account whose active organization is the operator organization, or with a staff account: brokkr login',
     );
   });
 

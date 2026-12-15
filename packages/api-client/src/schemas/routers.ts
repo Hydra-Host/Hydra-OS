@@ -9,9 +9,7 @@ import { zodEnumFromPrisma } from './prisma-enum';
 export const RouterPowerStatusSchema = zodEnumFromPrisma(RouterPowerStatus);
 export type { RouterPowerStatus };
 
-// Unlike the switch role and fabric, router type has no enum to validate against, so both the hub
-// and the admin panel write it through this one rule, and read, write and admin describes quote the
-// same examples.
+// Router type has no enum, so every writer uses this rule and the same examples.
 export const ROUTER_TYPE_EXAMPLES = 'edge, core, border or internal';
 export const RouterTypeSchema = roleDescriptorSchema('Router type', ROUTER_TYPE_EXAMPLES);
 

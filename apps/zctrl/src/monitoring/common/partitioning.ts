@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 
+import { sleep } from '@repo/utils';
+
 import { getErrorMessage } from '../../common/error-utils';
 import { logDebug, logWarning } from '../../logger/logger.service';
 
@@ -120,10 +122,6 @@ function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
     if (a[i] !== b[i]) return false;
   }
   return true;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 let partitioner: ZctrlPartitioner | null = null;

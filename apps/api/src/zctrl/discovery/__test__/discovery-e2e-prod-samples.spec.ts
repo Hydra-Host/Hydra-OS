@@ -1,7 +1,7 @@
 import { createPrismaClient, PrismaClient } from '@repo/database';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import type { LoggerService } from 'src/logger/logger.service';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { applyMutations } from '../apply-mutations';
 import { COLLECTOR_HANDLERS } from '../collectors';
 import { CollectorRegistry } from '../collectors/collector.registry';
@@ -34,18 +34,6 @@ const s3Stub: Pick<DiscoveryS3UploadService, 'uploadCollectorPayload'> = {
   uploadCollectorPayload: async () => true,
 };
 
-const attestationStub = {
-  get: () =>
-    ({
-      subscribe: (observer: { next: (v: unknown) => void; complete: () => void }) => {
-        observer.next({ data: { ids: [] } });
-        observer.complete();
-        return { unsubscribe: () => {} };
-      },
-      pipe: () => attestationStub.get(),
-    }) as never,
-};
-
 let prisma: PrismaClient;
 let orchestrator: DiscoveryOrchestratorService;
 const emittedEvents: Array<{ name: string; payload: unknown }> = [];
@@ -53,6 +41,7 @@ const emittedEvents: Array<{ name: string; payload: unknown }> = [];
 beforeAll(async () => {
   if (skip) return;
 
+  vi.stubGlobal('fetch', async () => Response.json({ ids: [] }));
   prisma = createPrismaClient({ connectionString: process.env.DATABASE_URL! });
   await prisma.$connect();
 
@@ -69,7 +58,7 @@ beforeAll(async () => {
 
   const composerRegistry = new ComposerRegistry();
   composerRegistry.register(new LifecycleComposer());
-  composerRegistry.register(new TeeComposer(attestationStub as never));
+  composerRegistry.register(new TeeComposer());
   composerRegistry.register(new IpmiInterfaceComposer());
   composerRegistry.register(new EgressTypeComposer());
   composerRegistry.register(new StorageLayoutsComposer());
@@ -97,6 +86,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (skip) return;
+  vi.unstubAllGlobals();
   if (process.env.KEEP_DISCOVERY_RUN_DATA !== 'true') {
     await cleanupSeededDevices(
       prisma,

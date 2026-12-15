@@ -1,3 +1,4 @@
+import { isRecord } from '@repo/utils';
 import yaml from 'js-yaml';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,6 +49,22 @@ describe('renderCloudCfg', () => {
     expect(out).toContain('system_info:');
     expect(out).not.toContain('distro: ubuntu');
     expect(out).not.toContain('distro: debian');
+  });
+
+  it('schedules write_files_deferred in cloud_final_modules ahead of phone_home and user scripts', () => {
+    const parsed = yaml.load(renderCloudCfg({ distro: 'ubuntu' }));
+    expect(isRecord(parsed)).toBe(true);
+    const finalModules = isRecord(parsed) ? parsed['cloud_final_modules'] : undefined;
+    expect(Array.isArray(finalModules)).toBe(true);
+    if (!Array.isArray(finalModules)) return;
+    const deferredIdx = finalModules.indexOf('write_files_deferred');
+    const phoneHomeIdx = finalModules.findIndex((m) => Array.isArray(m) && m[0] === 'phone_home');
+    const scriptsBootIdx = finalModules.indexOf('scripts_per_boot');
+    const scriptsUserIdx = finalModules.indexOf('scripts_user');
+    expect(deferredIdx).toBeGreaterThanOrEqual(0);
+    expect(deferredIdx).toBeLessThan(phoneHomeIdx);
+    expect(deferredIdx).toBeLessThan(scriptsBootIdx);
+    expect(deferredIdx).toBeLessThan(scriptsUserIdx);
   });
 });
 
@@ -109,6 +126,120 @@ describe('renderUserData', () => {
     );
     expect(bootcmd).toContain('userdel -r packer || true');
     expect(parsed['runcmd']).toEqual(["sh -c '[ -f /run/brokkr-netplan-deferred ] && netplan apply || true'"]);
+    expect(parsed).not.toHaveProperty('manage_etc_hosts');
+    expect(out).not.toContain('manage_etc_hosts');
+  });
+
+  it.each([true, 'localhost', 'template'])('strips a customer manage_etc_hosts of %s and keeps the rest', (value) => {
+    const out = renderUserData({
+      hostname: 'lc-test',
+      distro: 'ubuntu',
+      sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+      customUserData: { manage_etc_hosts: value, packages: ['vim'] },
+    });
+    const parsed = yaml.load(out);
+    expect(parsed).not.toHaveProperty('manage_etc_hosts');
+    expect(out).not.toContain('manage_etc_hosts');
+    expect(parsed).toHaveProperty('packages', ['vim']);
+  });
+
+  it.each([false, 0, 'false', 'False', 'f', 'no', 'n', 'off', '0', 'none'])(
+    'preserves a customer manage_etc_hosts of %j as boolean false and keeps the rest',
+    (value) => {
+      const out = renderUserData({
+        hostname: 'lc-test',
+        distro: 'ubuntu',
+        sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+        customUserData: { manage_etc_hosts: value, packages: ['vim'] },
+      });
+      const parsed = yaml.load(out);
+      expect(parsed).toHaveProperty('manage_etc_hosts', false);
+      expect(parsed).toHaveProperty('packages', ['vim']);
+    },
+  );
+
+  it('sets manage_etc_hosts to false when customer write_files ships /etc/hosts', () => {
+    const writeFiles = [
+      {
+        path: '/etc/hosts',
+        permissions: '0644',
+        content: '127.0.0.1 localhost\n10.9.8.7 customer-db\n',
+      },
+    ];
+    const out = renderUserData({
+      hostname: 'lc-test',
+      distro: 'ubuntu',
+      sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+      customUserData: { write_files: writeFiles },
+    });
+    const parsed = yaml.load(out);
+    expect(parsed).toHaveProperty('manage_etc_hosts', false);
+    expect(parsed).toHaveProperty('write_files', writeFiles);
+  });
+
+  it('sets manage_etc_hosts to false and preserves defer when customer write_files ships /etc/hosts with defer: true', () => {
+    const writeFiles = [
+      {
+        path: '/etc/hosts',
+        permissions: '0644',
+        content: '127.0.0.1 localhost\n10.9.8.7 customer-db\n',
+        defer: true,
+      },
+    ];
+    const out = renderUserData({
+      hostname: 'lc-test',
+      distro: 'ubuntu',
+      sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+      customUserData: { write_files: writeFiles },
+    });
+    const parsed = yaml.load(out);
+    expect(parsed).toHaveProperty('manage_etc_hosts', false);
+    expect(parsed).toHaveProperty('write_files', writeFiles);
+  });
+
+  it.each(['//etc//hosts', '/etc/./hosts', '/etc/foo/../hosts', 'etc/hosts'])(
+    'sets manage_etc_hosts to false for non-canonical /etc/hosts write_files path %s',
+    (hostsPath) => {
+      const out = renderUserData({
+        hostname: 'lc-test',
+        distro: 'ubuntu',
+        sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+        customUserData: { write_files: [{ path: hostsPath, content: '127.0.0.1 localhost\n' }] },
+      });
+      const parsed = yaml.load(out);
+      expect(parsed).toHaveProperty('manage_etc_hosts', false);
+    },
+  );
+
+  it('overrides customer manage_etc_hosts: true to false when customer write_files ships /etc/hosts', () => {
+    const out = renderUserData({
+      hostname: 'lc-test',
+      distro: 'ubuntu',
+      sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+      customUserData: {
+        manage_etc_hosts: true,
+        write_files: [{ path: '/etc/hosts', content: '127.0.0.1 localhost\n10.9.8.7 customer-db\n' }],
+      },
+    });
+    const parsed = yaml.load(out);
+    expect(parsed).toHaveProperty('manage_etc_hosts', false);
+  });
+
+  it('omits manage_etc_hosts when customer write_files only targets paths other than /etc/hosts', () => {
+    const out = renderUserData({
+      hostname: 'lc-test',
+      distro: 'ubuntu',
+      sshPubkeys: ['ssh-ed25519 AAA owner@hydra'],
+      customUserData: {
+        write_files: [
+          { path: '/etc/hosts.allow', content: 'ALL: ALL\n' },
+          { path: '/etc/motd', content: 'hello\n' },
+        ],
+      },
+    });
+    const parsed = yaml.load(out);
+    expect(parsed).not.toHaveProperty('manage_etc_hosts');
+    expect(out).not.toContain('manage_etc_hosts');
   });
 
   it('keeps the deferred netplan apply ahead of customer runcmd entries', () => {

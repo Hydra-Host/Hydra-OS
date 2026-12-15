@@ -1,5 +1,5 @@
 import { OrganizationMembershipRole, type PrismaClient } from '@repo/database';
-import { vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { seedRbac } from '../rbac/seed';
 import { requireSystemRoleId, type RbacConfig } from '../rbac/types';
@@ -8,8 +8,8 @@ const asPrisma = (mock: object) => mock as unknown as PrismaClient;
 
 const hubConfig: RbacConfig = {
   permissions: [
-    { resource: 'device', action: 'read', description: 'read' },
-    { resource: 'device', action: 'write', description: 'write' },
+    { resource: 'device', action: 'read', description: 'read', audit: 'read-only' },
+    { resource: 'device', action: 'write', description: 'write', audit: 'mutating' },
   ],
   systemRoles: [
     {
@@ -110,7 +110,7 @@ describe('requireSystemRoleId', () => {
 
   it.each([[[]], [[{ id: 'role-1' }, { id: 'role-2' }]]])(
     'fails closed for a missing or ambiguous seed',
-    async (roles) => {
+    async (roles: { id: string }[]) => {
       const prisma = asPrisma({ organizationMemberRole: { findMany: vi.fn().mockResolvedValue(roles) } });
       await expect(requireSystemRoleId(prisma, OrganizationMembershipRole.Member)).rejects.toThrow(
         /unavailable or ambiguous/,

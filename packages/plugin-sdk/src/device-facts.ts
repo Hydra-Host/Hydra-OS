@@ -2,45 +2,10 @@
  * @experimental */
 export const PLUGIN_DEVICE_FACTS = Symbol.for('@hydrahost/plugin-sdk/PLUGIN_DEVICE_FACTS');
 
-/** A device's state, placement, hardware and listed prices; never a name, serial or address.
+/** Empty, like HydraOsEventMap: declare the fields you read (https://brokkr.hydrahost.com/extend/events-gates-and-host-services).
  * @experimental */
-export interface DeviceFacts {
-  serverId: string | null;
-  role: string | null;
-  serverRole: string | null;
-  status: string;
-  lifecycleStatus: string | null;
-  powerStatus: string | null;
-  zoneId: string | null;
-  supplierOrganizationId: string | null;
-  vendor: string | null;
-  model: string | null;
-  architecture: string | null;
-  cpuVendor: string | null;
-  /** The first CPU socket. */
-  cpuModel: string | null;
-  cpuCount: number;
-  cpuCores: number | null;
-  gpuVendor: string | null;
-  /** The first GPU. */
-  gpuModel: string | null;
-  gpuArchitecture: string | null;
-  gpuCount: number;
-  gpuMemoryMb: number | null;
-  memoryMb: number | null;
-  storageDriveCount: number;
-  storageBytes: number;
-  teeCapable: string | null;
-  teeEnabled: boolean | null;
-  vpcCapable: boolean | null;
-  ecoMode: boolean | null;
-  isListed: boolean | null;
-  isInterruptible: boolean | null;
-  hourlyPrice: number | null;
-  floorHourlyPrice: number | null;
-  /** When the device was added to the hub, ISO 8601. */
-  createdAt: string;
-}
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface DeviceFacts {}
 
 /** @experimental */
 export interface PluginDeviceFacts {

@@ -51,9 +51,11 @@ export class DhcpConfigReaderService {
 
     const configs = new Map<string, DhcpAtomValue>();
 
-    let values: Array<DhcpAtomValue | null>;
+    let entries: Array<{ key: string; value: DhcpAtomValue | null }>;
     try {
-      values = await Promise.all(keys.map((key) => readAtom(this.redis, key, DhcpAtomValueSchema, { jobId })));
+      entries = await Promise.all(
+        keys.map(async (key) => ({ key, value: await readAtom(this.redis, key, DhcpAtomValueSchema, { jobId }) })),
+      );
     } catch (error) {
       void this.logger.warning(`Failed to read DHCP config atoms — returning unavailable: ${getErrorMessage(error)}`, {
         jobId,
@@ -61,16 +63,15 @@ export class DhcpConfigReaderService {
       return null;
     }
 
-    for (let i = 0; i < keys.length; i++) {
-      const value = values[i];
+    for (const { key, value } of entries) {
       if (value === null) continue;
 
-      const match = PREFIX_ID_PATTERN.exec(keys[i]);
-      if (!match) {
-        void this.logger.warning(`DHCP config atom key does not match expected pattern: ${keys[i]}`, { jobId });
+      const prefixId = PREFIX_ID_PATTERN.exec(key)?.[1];
+      if (prefixId === undefined) {
+        void this.logger.warning(`DHCP config atom key does not match expected pattern: ${key}`, { jobId });
         continue;
       }
-      configs.set(match[1], value);
+      configs.set(prefixId, value);
     }
 
     return configs;

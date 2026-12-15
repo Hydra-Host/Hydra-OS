@@ -17,7 +17,6 @@ import type { RedfishBootHandler } from '../base/boot.js';
 import type { RedfishDiscoveryHandler } from '../base/discovery.js';
 import type { RedfishPowerHandler } from '../base/power.js';
 import { pollResetRebootUntilBiosSettled, pollResetRebootWithPendingBios } from '../base/reboot-helpers.js';
-import { registerVendorProfile } from '../base/registry.js';
 import type { RedfishTeeHandler, TeeBiosCheck } from '../base/tee.js';
 import { BaseVendorProfile } from '../base/vendor-profile.js';
 import {
@@ -200,7 +199,7 @@ export class SupermicroVendorProfile extends BaseVendorProfile {
       // names with the display-form value only; an unresolvable id keeps names[0] so it reads back as missing
       const attribute = SUPERMICRO_TEE_ATTRIBUTES[id];
       const lookup = resolveAttributeName(attribute, liveKeys, device.displayNameToAttr);
-      return ['', 'key' in lookup ? lookup.key : attribute.names[0], [attribute.on]];
+      return ['', 'key' in lookup ? lookup.key : (attribute.names[0] ?? id), [attribute.on]];
     });
     return Promise.resolve(handler.verifyBiosSettings(checks));
   }
@@ -215,5 +214,3 @@ export class SupermicroVendorProfile extends BaseVendorProfile {
     return [...valueNames, ...values.map((item) => (item as Record<string, unknown>)?.['ValueDisplayName'])];
   }
 }
-
-registerVendorProfile(new SupermicroVendorProfile());

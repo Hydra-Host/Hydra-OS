@@ -1,5 +1,5 @@
 // Proves: a facility with colocations or contacts, or a colocation with zones or contacts, can't be deleted, and an empty one can.
-// Setup: fresh facilities and colocations, a fresh zone, and contacts written to the database since only the admin app adds them.
+// Setup: fresh facilities and colocations, a fresh zone, and contacts written to the database since the operator surface adds them.
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import {

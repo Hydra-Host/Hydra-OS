@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { buildCsv, csvRow } from '../csv';
 
 describe('csvRow', () => {

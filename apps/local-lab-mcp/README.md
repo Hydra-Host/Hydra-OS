@@ -89,7 +89,7 @@ Destructive tools are **not registered** unless `LAB_MCP_ALLOW_DESTRUCTIVE=1` �
 
 - `lab_run_stack_op` refuses an op whose catalog `destructive` flag is set.
 - `lab_fleet_power` refuses a machine whose roster `kind` is `baremetal` — its power actions reach a real BMC over Redfish. A VM row needs no flag.
-- `lab_run_test` refuses a scenario whose catalog `destructive` flag is set. Twelve of the fifteen scenarios are destructive; `smoke`, `redis-acl` and `vrrp-failover` are not, and stay reachable without the flag.
+- `lab_run_test` refuses a scenario whose catalog `destructive` flag is set. Thirteen of the sixteen scenarios are destructive; `smoke`, `redis-acl` and `vrrp-failover` are not, and stay reachable without the flag.
 - `lab_redeploy_stack` refuses when the redeploy would migrate this checkout to another slot — the staged stack-config slot differs from the serving `selfSlot`. A slot migration releases the registry entry and wipes slot-bound state. The ordinary same-slot redeploy needs no flag. The tool also refuses when it cannot tell the two apart, which is the case while the stack-config eval is unseeded.
 
 Each refusal names the scenario or the slots and the environment variable, so the message says what to change. The control center's own guards (lane exclusivity, active-saga guard, loopback-only routes, audit log) still apply on top; every mutation lands in `lab_get_audit_log`.

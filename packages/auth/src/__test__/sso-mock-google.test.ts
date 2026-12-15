@@ -114,9 +114,9 @@ describe('google oidc provider (rejects offline_access)', () => {
     expect(callback.headers.get('location')).toBe(`${ORIGIN}/`);
 
     expect(tables.user).toHaveLength(1);
-    expect(tables.user[0]).toMatchObject({ email: 'ada@acme.test' });
-    const account = tables.account.find((row) => row['providerId'] === PROVIDER_ID);
-    expect(account).toMatchObject({ userId: tables.user[0]?.['id'] });
+    expect(tables.user?.[0]).toMatchObject({ email: 'ada@acme.test' });
+    const account = tables.account?.find((row) => row['providerId'] === PROVIDER_ID);
+    expect(account).toMatchObject({ userId: tables.user?.[0]?.['id'] });
 
     restore();
   });

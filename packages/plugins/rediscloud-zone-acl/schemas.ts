@@ -55,7 +55,7 @@ export const RedisCloudZoneAclConfigSchema = z
       .string()
       .default(operatorOrgIdDefault())
       .describe(
-        'Organization UUID allowed to call every zone-ACL route besides the instance operator, except the credential reveal (HYDRAOS_OPERATOR_ORG_ID), the organization whose API key admin-api reconciles and provisions with on a managed hub, where no organization is an instance operator. Empty string disables the org-id grant, leaving only the instance-operator designation.',
+        'Organization UUID allowed to call every zone-ACL route besides the instance operator, except the credential reveal (HYDRAOS_OPERATOR_ORG_ID), the organization whose API key the managed hub reconciles and provisions with, where no organization is an instance operator. Empty string disables the org-id grant, leaving only the instance-operator designation.',
       ),
   })
   .describe('RedisCloud zone-ACL plugin settings.');

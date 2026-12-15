@@ -54,8 +54,8 @@ export function ServerPagination({ meta, onPageChange, pageSize, onPageSizeChang
   const pageNumbers = getPageNumbers(page, totalPages);
 
   return (
-    <div className="flex items-center justify-between px-2">
-      <div className="text-muted-foreground flex items-center gap-4 text-sm">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2">
+      <div className="text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         <span>
           {totalPages <= 1
             ? `${totalItems} ${totalItems === 1 ? 'result' : 'results'}`

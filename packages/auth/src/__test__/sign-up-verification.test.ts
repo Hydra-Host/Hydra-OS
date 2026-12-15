@@ -163,9 +163,9 @@ describe('verify-first sign-up', () => {
     expect(body.token.length).toBeGreaterThan(0);
     expect(response.setCookie).toContain('session_token');
     expect(tables.user).toHaveLength(1);
-    expect(tables.user[0]).toMatchObject({ firstName: 'Ada', lastName: 'Lovelace', emailVerified: true });
+    expect(tables.user?.[0]).toMatchObject({ firstName: 'Ada', lastName: 'Lovelace', emailVerified: true });
     expect(tables.account).toHaveLength(1);
-    expect(tables.account[0]).toMatchObject({ providerId: 'credential' });
+    expect(tables.account?.[0]).toMatchObject({ providerId: 'credential' });
     expect(tables.session).toHaveLength(1);
     expect(tables.verification).toHaveLength(0);
   });
@@ -222,7 +222,7 @@ describe('verify-first sign-up', () => {
     const { tables, requestCode, complete, lastCode } = setup();
     await requestCode('ada@example.com');
     const code = lastCode();
-    const row: Row | undefined = tables.verification[0];
+    const row: Row | undefined = tables.verification?.[0];
     if (!row) throw new Error('expected a verification row');
     row.expiresAt = new Date(Date.now() - 1000);
 
@@ -329,7 +329,7 @@ describe('verify-first sign-up', () => {
     const { tables, requestCode, complete, lastCode, sendSignUpCode } = setup();
     await requestCode('ada@example.com');
     const first = lastCode();
-    const row: Row | undefined = tables.verification[0];
+    const row: Row | undefined = tables.verification?.[0];
     if (!row) throw new Error('expected a verification row');
     row.createdAt = new Date(Date.now() - (SIGN_UP_CODE_RESEND_COOLDOWN_SECONDS + 1) * 1000);
 
@@ -552,7 +552,7 @@ describe('legacy sign-up route', () => {
     const response = await legacySignUp('ada@example.com');
 
     expect(response.status).toBe(200);
-    expect(tables.user[0]).toMatchObject({ emailVerified: false });
+    expect(tables.user?.[0]).toMatchObject({ emailVerified: false });
     expect(tables.account).toHaveLength(1);
   });
 

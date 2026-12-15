@@ -1,6 +1,7 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { type DeviceEvent, DeviceEventSchema, SSE_CHANNEL } from '@repo/device-domain';
+import { NotificationPingAlertSchema, type NotificationPingAlert } from '@repo/api-client';
+import { DeviceEventSchema, SSE_CHANNEL, type DeviceEvent } from '@repo/device-domain';
 import Redis from 'ioredis';
 import { Subject } from 'rxjs';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -10,11 +11,15 @@ import { z } from 'zod';
 
 export const NOTIFICATION_SSE_CHANNEL = 'sse:notifications';
 
-const NotificationPingSchema = z.object({
+const NotificationPingEnvelopeSchema = z.object({
   userId: z.string(),
+  alert: z.unknown().optional(),
 });
 
-export type NotificationPing = z.infer<typeof NotificationPingSchema>;
+export interface NotificationPing {
+  userId: string;
+  alert?: NotificationPingAlert;
+}
 
 @Injectable()
 export class RedisPubSubService implements OnModuleInit, OnModuleDestroy {
@@ -57,11 +62,24 @@ export class RedisPubSubService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       if (channel !== NOTIFICATION_SSE_CHANNEL) return;
+      let envelope: z.infer<typeof NotificationPingEnvelopeSchema>;
       try {
-        this.notificationPings$.next(NotificationPingSchema.parse(JSON.parse(message)));
+        envelope = NotificationPingEnvelopeSchema.parse(JSON.parse(message));
       } catch {
         this.logger.warn('[SSE] Failed to parse notification ping');
+        return;
       }
+      if (envelope.alert === undefined) {
+        this.notificationPings$.next({ userId: envelope.userId });
+        return;
+      }
+      const alertResult = NotificationPingAlertSchema.safeParse(envelope.alert);
+      if (!alertResult.success) {
+        this.logger.warn('[SSE] Dropping unrecognized notification ping alert; delivering inbox ping');
+        this.notificationPings$.next({ userId: envelope.userId });
+        return;
+      }
+      this.notificationPings$.next({ userId: envelope.userId, alert: alertResult.data });
     });
     this.logger.log('[SSE] Redis pub/sub subscribed to channel: ' + SSE_CHANNEL);
   }
@@ -77,7 +95,7 @@ export class RedisPubSubService implements OnModuleInit, OnModuleDestroy {
     await this.publisher.publish(SSE_CHANNEL, JSON.stringify(event));
   }
 
-  async publishNotificationPing(userId: string): Promise<void> {
-    await this.publisher.publish(NOTIFICATION_SSE_CHANNEL, JSON.stringify({ userId }));
+  async publishNotificationPing(userId: string, alert?: NotificationPingAlert): Promise<void> {
+    await this.publisher.publish(NOTIFICATION_SSE_CHANNEL, JSON.stringify(alert ? { userId, alert } : { userId }));
   }
 }

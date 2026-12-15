@@ -1,6 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { chmod, chown, mkdir, open, rename, unlink } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { createHash } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 import { getErrorMessage } from '@repo/utils';
@@ -8,6 +6,7 @@ import { getErrorMessage } from '@repo/utils';
 import { logInfo, logWarning } from '../../logger';
 import type { OwnedDevice, RenderConfig } from './telegraf-config-renderer.service';
 import { internalNameOf, renderOwnedDevicesConf } from './telegraf-config-renderer.service';
+import { writeConfAtomic } from './write-conf-atomic';
 
 export const APP_CLASS_NAME = 'telegraf-config-writer';
 
@@ -27,6 +26,7 @@ export interface TelegrafConfigWriterConfig {
   readonly resolveRenderConfig?: () => RenderConfig;
   // When present and false, tick() skips: the source isn't primed yet, so don't clobber a good conf.
   readonly isReady?: () => boolean;
+  readonly beforeTick?: () => Promise<void>;
 }
 
 // The owned device set is fed by the zone controller push (TargetRegistry); this manager only renders + writes.
@@ -56,6 +56,7 @@ export class TelegrafConfigWriterService {
   }
 
   async tick(now: number = monotonicSeconds()): Promise<boolean> {
+    await this.config.beforeTick?.();
     if (this.config.isReady && !this.config.isReady()) return false;
 
     let devices: OwnedDevice[];
@@ -143,45 +144,14 @@ export class TelegrafConfigWriterService {
   }
 
   private async writeAndRecord(content: string, contentHash: string, now: number): Promise<void> {
-    await this.atomicWrite(content);
+    await writeConfAtomic(this.config.outputPath, content, {
+      mode: this.fileMode,
+      gid: this.config.fileGid,
+      context: { appClassName: APP_CLASS_NAME, jobId: this.jobId },
+    });
     this.lastWrittenHash = contentHash;
     this.lastSeenHash = contentHash;
     this.stableSince = now;
-  }
-
-  private async atomicWrite(content: string): Promise<void> {
-    const final = this.config.outputPath;
-    const finalDir = dirname(final);
-    const finalName = basename(final);
-    await mkdir(finalDir, { recursive: true, mode: 0o755 });
-
-    const tmpPath = `${finalDir}/.${finalName}.${randomBytes(8).toString('hex')}.tmp`;
-    let renamed = false;
-    try {
-      const handle = await open(tmpPath, 'w', this.fileMode);
-      try {
-        await handle.writeFile(content);
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-      await chmod(tmpPath, this.fileMode);
-      // a root manager owns the file, so telegraf reads it through the group; unprivileged, both run as one user
-      if (process.getuid?.() === 0) await chown(tmpPath, -1, this.config.fileGid);
-      await rename(tmpPath, final);
-      renamed = true;
-    } finally {
-      if (!renamed) {
-        try {
-          await unlink(tmpPath);
-        } catch (error) {
-          logWarning(`telegraf config tmp file cleanup failed: ${getErrorMessage(error)}`, {
-            appClassName: APP_CLASS_NAME,
-            jobId: this.jobId,
-          });
-        }
-      }
-    }
   }
 }
 
@@ -191,9 +161,4 @@ function monotonicSeconds(): number {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function basename(path: string): string {
-  const slash = path.lastIndexOf('/');
-  return slash >= 0 ? path.slice(slash + 1) : path;
 }

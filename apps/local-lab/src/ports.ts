@@ -16,6 +16,7 @@ const BOOTSTRAP_PORTS = {
   postgres: 5432,
   redis: 6379,
   thanosQueryHttp: 10903,
+  ufmSim: 9443,
 };
 
 // hosts are deliberately not overridable in Nix (modules/overrides.nix), so no eval reports them —
@@ -115,6 +116,9 @@ export const PORTS = {
   get thanosQueryHttp() {
     return port(process.env.THANOS_QUERY_HTTP_PORT, 'thanosQueryHttp', BOOTSTRAP_PORTS.thanosQueryHttp);
   },
+  get ufmSim() {
+    return port(process.env.UFM_SIM_PORT, 'ufmSim', BOOTSTRAP_PORTS.ufmSim);
+  },
 };
 
 export const HOSTS = {
@@ -132,8 +136,9 @@ export const mkPgUrl = (pg: { user: string; password: string; db: string }, port
 
 export type HubOrigins = { hubApi: string; hubWeb: string };
 
-/** modules/ports.nix `originsFor`. http only — this repo terminates no TLS and mints no certificate,
- *  which is why the Nix side hardcodes `publicScheme` too. */
+/** modules/ports.nix `originsFor`. http only — the hub terminates no TLS, which is why the Nix side hardcodes
+ *  `publicScheme` too. The stack's one https endpoint is the simulated UFM (`URLS.ufmSim`), which serves a
+ *  self-signed certificate it generates under its state dir (modules/ufm-sim.nix). */
 const originsFor = (host: string): HubOrigins => ({
   hubApi: `http://${host}:${PORTS.hubApi.base}`,
   hubWeb: `http://${host}:${PORTS.hubWeb}`,
@@ -148,6 +153,9 @@ export const URLS = {
   },
   get thanosQuery() {
     return `http://${HOSTS.loopback}:${PORTS.thanosQueryHttp}`;
+  },
+  get ufmSim() {
+    return `https://${HOSTS.loopback}:${PORTS.ufmSim}`;
   },
   /** What a person types and what better-auth must trust. Follows lan.bindAddress. */
   get browser() {

@@ -30,23 +30,31 @@ export class DeploymentProjectRecord extends createActiveRecord(
   'deploymentProject',
   { tenantField: 'organizationId', actions: { read: 'deployment-project:read' } },
 ) {
-  static findActiveById(id: string): Promise<DeploymentProjectRecord | null> {
-    this.requireAction('read');
-    return this.findOne({ where: { id, deletedAt: null } });
+  /** Serializes the writes that move or remove an organization's default project; holds until `tx` ends. */
+  static async lockDefaultProject(tx: Prisma.TransactionClient, organizationId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`deployment_project_default:${organizationId}`}))`;
   }
 
-  static async findActiveAggregateById(id: string): Promise<DeploymentProjectAggregate | null> {
+  static findActiveById(id: string, tx?: Prisma.TransactionClient): Promise<DeploymentProjectRecord | null> {
     this.requireAction('read');
-    const delegate = this._delegate();
+    return this.findOne({ where: { id, deletedAt: null } }, { tx });
+  }
+
+  static async findActiveAggregateById(
+    id: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<DeploymentProjectAggregate | null> {
+    this.requireAction('read');
+    const delegate = this._delegate(tx);
     return delegate.findUnique({
       where: { id, deletedAt: null },
       include: deploymentProjectAggregateInclude,
     }) as Promise<DeploymentProjectAggregate | null>;
   }
 
-  static async findActiveAggregates(): Promise<DeploymentProjectAggregate[]> {
+  static async findActiveAggregates(tx?: Prisma.TransactionClient): Promise<DeploymentProjectAggregate[]> {
     this.requireAction('read');
-    const delegate = this._delegate();
+    const delegate = this._delegate(tx);
     return delegate.findMany({
       where: { deletedAt: null },
       orderBy: { createdAt: 'asc' },
@@ -54,9 +62,9 @@ export class DeploymentProjectRecord extends createActiveRecord(
     }) as Promise<DeploymentProjectAggregate[]>;
   }
 
-  static async findActiveDefault(): Promise<DeploymentProjectAggregate | null> {
+  static async findActiveDefault(tx?: Prisma.TransactionClient): Promise<DeploymentProjectAggregate | null> {
     this.requireAction('read');
-    const delegate = this._delegate();
+    const delegate = this._delegate(tx);
     return delegate.findFirst({
       where: { isDefault: true, deletedAt: null },
       include: deploymentProjectAggregateInclude,
@@ -98,12 +106,11 @@ export class DeploymentProjectRecord extends createActiveRecord(
     }) as Promise<{ id: string } | null>;
   }
 
-  static async createWithRelations(data: {
-    name: string;
-    organizationId: string;
-    isDefault?: boolean;
-  }): Promise<DeploymentProjectAggregate> {
-    const delegate = this._unscopedDelegate();
+  static async createWithRelations(
+    data: { name: string; organizationId: string; isDefault?: boolean },
+    tx?: Prisma.TransactionClient,
+  ): Promise<DeploymentProjectAggregate> {
+    const delegate = this._unscopedDelegate(tx);
     return delegate.create({
       data: {
         name: data.name,
@@ -114,12 +121,15 @@ export class DeploymentProjectRecord extends createActiveRecord(
     }) as Promise<DeploymentProjectAggregate>;
   }
 
-  static async createForCaller(data: { name: string; isDefault?: boolean }): Promise<DeploymentProjectAggregate> {
+  static async createForCaller(
+    data: { name: string; isDefault?: boolean },
+    tx?: Prisma.TransactionClient,
+  ): Promise<DeploymentProjectAggregate> {
     const ctx = ActiveRecordRegistry.context;
     if (!ctx) {
       throw new BadRequestException('No active organization in request context');
     }
-    return this.createWithRelations({ ...data, organizationId: ctx.organizationId });
+    return this.createWithRelations({ ...data, organizationId: ctx.organizationId }, tx);
   }
 
   static async findOrCreateAdminTestProject(organizationId: string) {

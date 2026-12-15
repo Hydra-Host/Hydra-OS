@@ -1,5 +1,10 @@
 import { Badge } from '@repo/ui/components/badge';
-import { DataTable, DataTableSelectColumn, DataTableSortHeader } from '@repo/ui/components/data-table';
+import {
+  DataTable,
+  DataTableSelectColumn,
+  DataTableSortHeader,
+  dataTableSelectColumn,
+} from '@repo/ui/components/data-table';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import type { ColumnDef } from '@tanstack/react-table';
 
@@ -86,5 +91,28 @@ export const Empty: Story = {
     name: 'sb-dt-empty',
     data: [],
     emptyMessage: 'No members yet. Invite someone to get started.',
+  },
+};
+
+function gatedSelectionLabel(status: Person['status']): string {
+  if (status === 'invited') return 'Invited members cannot be selected';
+  if (status === 'disabled') return 'Disabled members cannot be selected';
+  return 'Row cannot be selected';
+}
+
+const gatedSelectionColumns: ColumnDef<Person>[] = [
+  dataTableSelectColumn<Person>({
+    disabledRowLabel: (row) => gatedSelectionLabel(row.original.status),
+  }),
+  ...columns.filter((column) => column !== (DataTableSelectColumn as ColumnDef<Person>)),
+];
+
+// Only active members can be selected: invited and disabled rows show a disabled
+// checkbox with a reason, and the header checkbox disables when no visible row is selectable.
+export const GatedRowSelection: Story = {
+  args: {
+    name: 'sb-dt-gated-row-selection',
+    columns: gatedSelectionColumns,
+    enableRowSelection: (row) => row.original.status === 'active',
   },
 };

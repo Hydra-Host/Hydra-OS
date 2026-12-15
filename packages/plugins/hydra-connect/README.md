@@ -38,8 +38,8 @@ inventory, and it does not link a hub to a Hydra Host organization.
 
 | Request      | When                                                 | Body                                                                         |
 | ------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Register     | Once, on the first boot                              | `bossVersion`                                                                |
-| Heartbeat    | Every minute, from one replica                       | `bossVersion`, the enabled plugins (name and version), and `sim`             |
+| Register     | Once, on the first boot                              | `hydraosVersion`                                                             |
+| Heartbeat    | Every minute, from one replica                       | `hydraosVersion`, the enabled plugins (name and version), and `sim`          |
 | Events       | As each event fires, on the replica that saw it      | One usage event: the ids of what it concerns and, for a device, its hardware |
 | Command poll | Continuously, from one replica (30-second long poll) | None. The hub asks for commands and acknowledges each one it has handled     |
 
@@ -49,7 +49,7 @@ Registration returns an install id (`bi_…`) and an API key. The hub stores bot
 
 ### Delivery
 
-The plugin sends each event to Hydra Connect as it fires, one event per request, from the replica that saw it. It stores nothing: an event Hydra Host does not accept, or cannot be reached for, is dropped and logged as a warning, and nothing is sent before the hub has registered. A hub with no outbound internet access therefore builds no backlog. The plugin reads no core table: core reads the device for it through `PLUGIN_DEVICE_FACTS` when it sends an event, and the heartbeat carries only the Hydra OS version, the enabled plugins and the `sim` flag.
+The plugin sends each event to Hydra Connect as it fires, one event per request, from the replica that saw it. It stores nothing: an event Hydra Host does not accept, or cannot be reached for, is dropped and logged as a warning, and nothing is sent before the hub has registered. A hub with no outbound internet access therefore builds no backlog. The plugin reads no core table: core reads the device for it through `PLUGIN_DEVICE_FACTS` when it sends an event, and the plugin keeps only the fields the Hydra Connect device schema lists, and the heartbeat carries only the Hydra OS version, the enabled plugins and the `sim` flag.
 
 ## What Hydra Host can ask
 
@@ -81,7 +81,7 @@ Each variable is the default of a plugin setting (`url`, `enabled`), so the oper
   logged, and events before registration are dropped.
 - `ConnectorService` logs one line on boot saying whether usage events are being sent and where, and how to turn
   them off; the "What a hub sends" section above quotes both lines, so change them together. It registers once (the install id is the
-  registration's instance id) and heartbeats every minute with the BOSS version, the enabled plugin ids and the
+  registration's instance id) and heartbeats every minute with the Hydra OS version, the enabled plugin ids and the
   sim flag.
 - `CommandPollerService` takes `update_notice`; any other command type is acknowledged as unsupported.
 

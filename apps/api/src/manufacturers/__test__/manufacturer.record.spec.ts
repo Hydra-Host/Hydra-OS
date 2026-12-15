@@ -42,7 +42,7 @@ describe('ManufacturerRecord', () => {
     const result = await ManufacturerRecord.listPaginated({});
 
     expect(mockDelegate.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: {}, orderBy: [{ name: 'asc' }], skip: 0, take: 50 }),
+      expect.objectContaining({ where: {}, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: 0, take: 50 }),
     );
     expect(mockDelegate.findMany.mock.calls[0][0].include).toBeUndefined();
     expect(result.data[0].data).toEqual(row);

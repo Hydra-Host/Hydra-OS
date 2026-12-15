@@ -12,6 +12,7 @@ const config = {
   databaseName: 'db',
   kek: 'a'.repeat(64),
   mode: 'apply' as const,
+  adminOrganizationId: '',
 };
 
 const database: DatabaseRef = { subscriptionId: 7, databaseId: 20, planType: 'pro' };

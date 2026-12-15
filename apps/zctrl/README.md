@@ -11,8 +11,8 @@ pnpm --filter zctrl dev    # nest start --watch
 ```
 
 - **HTTP adapter**: the zone controller runs on **Fastify** (`NestFactory.create<NestFastifyApplication>(AppModule, new FastifyAdapter())` in `src/main.ts`), unlike the hub's default Express adapter.
-- **Default port**: `8080` (`DEFAULT_PORT` in `src/startup/listen-target.ts`), overridable via `PORT`. Port parsing matches Python `int()` semantics (rejects floats, accepts PEP-515 underscores) for parity with the Python zone controller's `bridge/config/core.py`.
-- **Bind host**: defaults to loopback (`127.0.0.1`) (`DEFAULT_HOST` in `src/startup/listen-target.ts`), in the container too — the image fails safe and is not reachable off-box unless an operator opts in by setting `HOST` (e.g. `0.0.0.0` behind the management network) or maps the port on the host loopback (see security posture).
+- **Default port**: `8080` (`DEFAULT_PORT` in `src/core/listen-target.ts`), overridable via `PORT`. Port parsing matches Python `int()` semantics (rejects floats, accepts PEP-515 underscores) for parity with the Python zone controller's `bridge/config/core.py`.
+- **Bind host**: defaults to loopback (`127.0.0.1`) (`DEFAULT_HOST` in `src/core/listen-target.ts`), in the container too — the image fails safe and is not reachable off-box unless an operator opts in by setting `HOST` (e.g. `0.0.0.0` behind the management network) or maps the port on the host loopback (see security posture).
 
 ## Security posture (read this)
 

@@ -34,6 +34,16 @@ export function clockTime(ms: number): string {
   return new Date(ms).toLocaleTimeString();
 }
 
+export function formatStepClock(endedAt: string, now: number): string {
+  const ended = new Date(endedAt);
+  const current = new Date(now);
+  const sameDay =
+    ended.getFullYear() === current.getFullYear() &&
+    ended.getMonth() === current.getMonth() &&
+    ended.getDate() === current.getDate();
+  return sameDay ? ended.toLocaleTimeString() : ended.toLocaleString();
+}
+
 export interface RunAxis {
   startMs: number;
   spanMs: number;
@@ -375,7 +385,16 @@ function StepTime({ step, now }: { step: TimelineStep; now: number }) {
   if (step.status === 'running')
     return <span className="block">running for {formatLiveMs(now - Date.parse(latest.startedAt))}</span>;
   if (step.status === 'waiting') return <span className="text-text-dim">waiting</span>;
-  return latest.durationMs === null ? null : <>{formatStepMs(latest.durationMs)}</>;
+  const duration = latest.durationMs === null ? null : formatStepMs(latest.durationMs);
+  const endedAt = latest.endedAt;
+  if (duration === null && endedAt === null) return null;
+  return (
+    <>
+      {duration}
+      {duration !== null && endedAt !== null ? ' · ' : null}
+      {endedAt !== null && <time dateTime={endedAt}>{formatStepClock(endedAt, now)}</time>}
+    </>
+  );
 }
 
 const ROW_GRID =

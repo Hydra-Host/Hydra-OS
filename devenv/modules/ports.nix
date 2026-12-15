@@ -43,6 +43,7 @@ let
     mailpitWeb = 8025; # mailpit web UI / API (view captured email)
     dex = 5556; # dex OIDC IdP (processes.dex) — local SSO issuer (dex's conventional port)
     redfish = 8443; # sushy-emulator (SIM_REDFISH_PORT)
+    ufmSim = 9443; # simulated UFM, https (modules/ufm-sim.nix); the ufm plugin's own default UFM port
     postgres = 5432;
     redis = 6379;
     thanosHttp = 10902;
@@ -258,6 +259,7 @@ let
       "TELEGRAF_MANAGER_PORT_STEP=${toString ports.telegrafManager.step}"
       "NGINX_PORT=${toString ports.nginx}"
       "THANOS_QUERY_HTTP_PORT=${toString ports.thanosQueryHttp}"
+      "UFM_SIM_PORT=${toString ports.ufmSim}"
       "PG_PORT=${toString ports.postgres}"
       "REDIS_PORT=${toString ports.redis}"
       "HUB_PUBLIC_HOST=${hosts.hubPublic}"
@@ -286,59 +288,87 @@ let
     else
       let
         B = slotBlockBase slot;
+        slotted = ports // {
+          lab = B + 2;
+          hubWeb = B + 3;
+          hubWebAdmin = B + 4;
+          labWeb = B + 5;
+          nginx = B + 6;
+          mailpitSmtp = B + 7;
+          mailpitWeb = B + 8;
+          dex = B + 18;
+          private0 = B + 19;
+          thanosHttp = B + 9;
+          thanosGrpc = B + 10;
+          thanosRemoteWrite = B + 11;
+          thanosCapnproto = B + 16;
+          docs = B + 17;
+          thanosQueryHttp = B + 12;
+          thanosQueryGrpc = B + 13;
+          postgres = B + 14;
+          redis = B + 15;
+          ufmSim = B + 1;
+          spoke = ports.spoke // {
+            base = B + 20;
+          };
+          spokeGrpc = ports.spokeGrpc // {
+            base = B + 40;
+          };
+          telegrafManager = ports.telegrafManager // {
+            base = B + 160;
+          };
+          otlpGrpc = B + 80;
+          otlpHttp = B + 81;
+          otelcolHealth = B + 82;
+          tempoHttp = B + 83;
+          tempoGrpc = B + 84;
+          tempoOtlpGrpc = B + 85;
+          tempoOtlpHttp = B + 86;
+          lokiHttp = B + 87;
+          lokiGrpc = B + 88;
+          grafana = B + 89;
+          hubApi = ports.hubApi // {
+            base = B + 100;
+          };
+          hubAdmin = ports.hubAdmin // {
+            base = B + 120;
+          };
+        };
+        # each port, or band base, is its own: two names on one offset bind one socket (!1446)
+        portOf = v: toString (if builtins.isAttrs v then v.base else v);
+        named = map (name: {
+          inherit name;
+          port = portOf slotted.${name};
+        }) (builtins.attrNames slotted);
+        countOf = a: builtins.length (builtins.filter (b: b.port == a.port) named);
+        clashes = builtins.filter (a: countOf a > 1) named;
+        clashText = builtins.concatStringsSep ", " (map (c: "${c.name} (${c.port})") clashes);
+        # a band reserves 20 ports, so a single port inside one collides with a later replica
+        bandNames = builtins.filter (n: builtins.isAttrs slotted.${n}) (builtins.attrNames slotted);
+        scalarNames = builtins.filter (n: builtins.isInt slotted.${n}) (builtins.attrNames slotted);
+        inBand =
+          n: b:
+          let
+            band = slotted.${b};
+          in
+          slotted.${n} > band.base && slotted.${n} <= band.base + band.step * 19;
+        intrusionText = n: b: "${n} (${toString slotted.${n}}) inside ${b}";
+        intrusionsOf = n: map (intrusionText n) (builtins.filter (inBand n) bandNames);
+        intrusions = builtins.concatMap intrusionsOf scalarNames;
       in
-      ports
-      // {
-        lab = B + 2;
-        hubWeb = B + 3;
-        hubWebAdmin = B + 4;
-        labWeb = B + 5;
-        nginx = B + 6;
-        mailpitSmtp = B + 7;
-        mailpitWeb = B + 8;
-        dex = B + 18;
-        private0 = B + 19;
-        thanosHttp = B + 9;
-        thanosGrpc = B + 10;
-        thanosRemoteWrite = B + 11;
-        thanosCapnproto = B + 16;
-        docs = B + 17;
-        thanosQueryHttp = B + 12;
-        thanosQueryGrpc = B + 13;
-        postgres = B + 14;
-        redis = B + 15;
-        spoke = ports.spoke // {
-          base = B + 20;
-        };
-        spokeGrpc = ports.spokeGrpc // {
-          base = B + 40;
-        };
-        telegrafManager = ports.telegrafManager // {
-          base = B + 160;
-        };
-        otlpGrpc = B + 80;
-        otlpHttp = B + 81;
-        otelcolHealth = B + 82;
-        tempoHttp = B + 83;
-        tempoGrpc = B + 84;
-        tempoOtlpGrpc = B + 85;
-        tempoOtlpHttp = B + 86;
-        lokiHttp = B + 87;
-        lokiGrpc = B + 88;
-        grafana = B + 89;
-        hubApi = ports.hubApi // {
-          base = B + 100;
-        };
-        hubAdmin = ports.hubAdmin // {
-          base = B + 120;
-        };
-      };
+      if clashes != [ ] then
+        throw "ports.nix forSlot ${toString slot}: ${clashText} share a port"
+      else if intrusions != [ ] then
+        throw "ports.nix forSlot ${toString slot}: ${builtins.concatStringsSep ", " intrusions}"
+      else
+        slotted;
 in
 {
   # raw defaults — modules/overrides.nix seeds the config.ports / config.hosts option defaults.
   defaults = { inherit ports hosts; };
   mkPgUrl = mkPgUrlRaw;
   inherit
+    refuse
     safeSecret
     safeHost
     safeBindAddress

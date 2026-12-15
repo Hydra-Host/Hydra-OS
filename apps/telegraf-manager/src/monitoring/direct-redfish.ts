@@ -2,7 +2,9 @@ import {
   classifyRedfishStatus,
   isTlsCertVerificationError,
   redfishTlsVerificationFailureHint,
+  simRedfishOrigin,
   type MonitoringTierTracker,
+  type SimRedfishConfig,
 } from '@repo/monitoring-common';
 import { isRecord } from '@repo/utils';
 import { Agent, fetch, type Dispatcher } from 'undici';
@@ -17,6 +19,27 @@ const REQUEST_TIMEOUT_MS = 120_000;
 
 const UNANSWERED_PROBE_LIMIT = 3;
 const PRUNE_INTERVAL_MS = 60_000;
+
+// Sushy gives every socket the same display name, but each sensor has its own MemberId.
+function normalizeSimThermal(body: unknown): unknown {
+  if (!isRecord(body) || !Array.isArray(body.Temperatures)) return body;
+  return {
+    ...body,
+    Temperatures: body.Temperatures.map((sensor: unknown) => {
+      if (!isRecord(sensor)) return sensor;
+      if (
+        sensor.Name === 'CPU Temp' &&
+        sensor.PhysicalContext === 'CPU' &&
+        typeof sensor.MemberId === 'string' &&
+        /^\d+$/.test(sensor.MemberId)
+      ) {
+        return { ...sensor, Name: `CPU${sensor.MemberId} Temp` };
+      }
+      if (sensor.Name === 'Chassis Intake Temp') return { ...sensor, Name: 'Chassis Inlet Temp' };
+      return sensor;
+    }),
+  };
+}
 
 // off by default since bmc certs are self-signed; REDFISH_TLS_VERIFY=true keeps the zone controller's switch
 // for a ca-trusted fleet
@@ -86,6 +109,7 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
     private readonly tiers: MonitoringTierTracker,
     // required, so no client can fall back to unverified tls behind REDFISH_TLS_VERIFY=true
     private readonly dispatcher: Dispatcher,
+    private readonly simRedfish?: SimRedfishConfig,
   ) {}
 
   resetAuth(deviceId?: string): void {
@@ -107,7 +131,7 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
   async get(
     _bmcIp: string,
     path: string,
-    opts: { username: string; password: string; jobId?: string; signal?: AbortSignal },
+    opts: { username: string; password: string; jobId?: string; signal?: AbortSignal; simThermal?: boolean },
   ): Promise<Record<string, unknown> | null> {
     // every further request with rejected creds is a failed login the bmc counts toward a lockout
     const deviceId = opts.jobId ?? '';
@@ -116,13 +140,13 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
     if ((this.unanswered.get(deviceId) ?? 0) >= UNANSWERED_PROBE_LIMIT) return null;
     let creds = await this.creds.get(deviceId);
     if (creds === null) return null;
-    let res = await this.request(creds, path, opts.signal);
+    let res = await this.request(creds, path, opts.signal, opts.simThermal === true);
     if (res !== null && classifyRedfishStatus(res.status) === 'auth_reject') {
       const refreshed = this.refreshed.get(deviceId) ?? this.creds.refresh(deviceId);
       this.refreshed.set(deviceId, refreshed);
       creds = await refreshed;
       if (creds === null || this.rejected.has(deviceId)) return null;
-      res = await this.request(creds, path, opts.signal);
+      res = await this.request(creds, path, opts.signal, opts.simThermal === true);
     }
 
     if (res === null) {
@@ -150,15 +174,23 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
     return res.json;
   }
 
-  private async request(creds: BmcCredentials, path: string, signal?: AbortSignal): Promise<BmcResponse | null> {
+  private async request(
+    creds: BmcCredentials,
+    path: string,
+    signal?: AbortSignal,
+    simThermal = false,
+  ): Promise<BmcResponse | null> {
     const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const simOrigin = this.simRedfish ? simRedfishOrigin(creds.bmcIp, this.simRedfish) : undefined;
+    const origin = simOrigin ?? `https://${creds.bmcIp}`;
     try {
-      const res = await fetch(`https://${creds.bmcIp}${path}`, {
+      const res = await fetch(`${origin}${path}`, {
         headers: {
           accept: 'application/json',
           authorization: `Basic ${Buffer.from(`${creds.username}:${creds.password}`, 'utf8').toString('base64')}`,
         },
         dispatcher: this.dispatcher,
+        ...(simOrigin ? { redirect: 'error' } : {}),
         signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
       });
       let json: unknown = null;
@@ -167,6 +199,7 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
       } catch {
         json = null;
       }
+      if (simOrigin && simThermal) json = normalizeSimThermal(json);
       return { status: res.status, json };
     } catch (error) {
       // the zone controller relay used to log these; without it a dead bmc and a tls or dns failure look the same

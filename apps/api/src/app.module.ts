@@ -6,6 +6,7 @@ import { PrismaClient } from './prisma/prisma.client';
 
 import { ConfigModule } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
+import { AuthClientModule } from './auth/auth-client.module';
 import { AuthModule } from './auth/auth.module';
 import { BmcModule } from './bmc/bmc.module';
 import { PluginPhoneHomeModule } from './bmc/plugin-phone-home.module';
@@ -24,11 +25,13 @@ import { JobLogsModule } from './job-logs/job-logs.module';
 import { JobsModule } from './jobs/jobs.module';
 import { LoggerModule } from './logger/logger.module';
 import { NotificationsModule } from './notifications/notifications.module';
+import { PluginNotificationsModule } from './notifications/plugin-notifications.module';
 import { WebhookModule } from './webhook/webhook.module';
 import { PluginZctrlSagasHostModule } from './zctrl/plugin-sagas/plugin-zctrl-sagas-host.module';
 import { ZctrlModule } from './zctrl/zctrl.module';
 
 import {
+  PLUGIN_API_KEY_MINT,
   PLUGIN_AUDIT,
   PLUGIN_GATE_BUS,
   PLUGIN_PRISMA_CLIENT,
@@ -42,6 +45,7 @@ import pluginsConfig, { contractBindings, pluginCapabilities } from '@hydrahost/
 import { BullModule } from '@nestjs/bullmq';
 import { ActiveRecordModule } from '@repo/active-record';
 import { contract as coreContract } from '@repo/api-client';
+import type { AuthClient } from '@repo/auth';
 import { getBullMqTelemetry } from '@repo/telemetry';
 import type Redis from 'ioredis';
 import { AppController } from './app.controller';
@@ -76,7 +80,6 @@ import { DnsModule } from './dns/dns.module';
 import { EditionModule } from './edition/edition.module';
 import { EmailModule } from './email/email.module';
 import { PluginEmailModule } from './email/plugin-email.module';
-import { PluginNotificationsModule } from './email/plugin-notifications.module';
 import { EventsModule } from './events/events.module';
 import { FacilitiesModule } from './facilities/facilities.module';
 import { GeocodingModule } from './geocoding/geocoding.module';
@@ -89,6 +92,7 @@ import { OrganizationsModule } from './organizations/organizations.module';
 import { PermissionsModule } from './permissions/permissions.module';
 import { pluginContractWiring } from './plugin-host/contract-collector';
 import { ContractRegistryModule, hubContractDefinitions } from './plugin-host/contract-registry.module';
+import { assertNoHostClientInjection, hostModuleClasses } from './plugin-host/host-client-injection';
 import { createPluginAudit } from './plugin-host/host-plugin-audit';
 import {
   HostPluginGateBusModule,
@@ -104,6 +108,7 @@ import {
   hubPathAliasTable,
   type PathAliasSource,
 } from './plugin-host/path-alias-table';
+import { createPluginApiKeyMint, deniedApiKeyMint } from './plugin-host/plugin-api-key-mint';
 import { deniedPrismaClient, missingSchemaDb } from './plugin-host/plugin-db-proxies';
 import { PluginHostModule } from './plugin-host/plugin-host.module';
 import {
@@ -125,6 +130,7 @@ import { TelemetryModule } from './telemetry/telemetry.module';
 import { UsersModule } from './users/users.module';
 import { WEB_DIST_DIR } from './web-dist-dir';
 import { ZoneCryptoModule } from './zone-crypto/zone-crypto.module';
+import { ZoneRedisCredentialModule } from './zone-redis-credential/zone-redis-credential.module';
 import { ZonesModule } from './zones/zones.module';
 
 const enabledPluginEntries = pluginsConfig.filter((entry) => entry.enabled);
@@ -184,6 +190,7 @@ const enabledPluginEntries = pluginsConfig.filter((entry) => entry.enabled);
     LifecycleModule,
     PluginLifecycleControlModule,
     PluginSealedSecretsModule,
+    ZoneRedisCredentialModule,
     NotificationsModule,
     PluginPhoneHomeModule,
     PluginEmailModule,
@@ -239,12 +246,15 @@ export class AppModule {
     const resolved: DynamicModule[] = [];
     const routeSources: PluginRouteSource[] = [];
     const aliasSources: PathAliasSource[] = [];
+    const host = { modules: await hostModuleClasses(AppModule), client: PrismaClient };
     for (const entry of enabledPluginEntries) {
       aliasSources.push({ pluginId: entry.plugin.id, declared: entry.plugin.pathAliases });
       const thunk = entry.plugin.backendModule;
       if (!thunk) continue;
       const mod = await thunk();
       const moduleClass = ('default' in mod ? mod.default : mod) as Type<unknown>;
+      const dataAccess = pluginCapabilities.get(entry.plugin.id)?.dataAccess === true;
+      await assertNoHostClientInjection({ pluginId: entry.plugin.id, moduleClass, dataAccess }, host);
       // Bind PLUGIN_GATE_BUS to the trusted manifest id, never plugin-asserted — a plugin must not veto another's gates.
       resolved.push(AppModule.scopedPluginModule(moduleClass, entry.plugin.id, entry.plugin));
       routeSources.push({
@@ -285,6 +295,7 @@ export class AppModule {
       AppModule.scopedRedisModule(pluginId),
       AppModule.scopedAuditModule(pluginId),
       AppModule.scopedDbModule(pluginId, manifest),
+      AppModule.scopedApiKeyMintModule(pluginId),
       PluginZctrlSagasHostModule.scopedFor(pluginId),
       contracts.contractsModule,
     ];
@@ -318,6 +329,26 @@ export class AppModule {
             },
       ],
       exports: [PLUGIN_PRISMA_CLIENT, PLUGIN_SCHEMA_DB],
+    };
+  }
+
+  private static scopedApiKeyMintModule(pluginId: string): DynamicModule {
+    const ScopedApiKeyMintModule = class {};
+    Object.defineProperty(ScopedApiKeyMintModule, 'name', { value: `ScopedApiKeyMintModule(${pluginId})` });
+    const allowed = pluginCapabilities.get(pluginId)?.dataAccess === true;
+    return {
+      module: ScopedApiKeyMintModule,
+      imports: allowed ? [AuthClientModule] : [],
+      providers: [
+        allowed
+          ? {
+              provide: PLUGIN_API_KEY_MINT,
+              useFactory: (authClient: AuthClient) => createPluginApiKeyMint(authClient, pluginId),
+              inject: ['AUTH_CLIENT'],
+            }
+          : { provide: PLUGIN_API_KEY_MINT, useValue: deniedApiKeyMint(pluginId) },
+      ],
+      exports: [PLUGIN_API_KEY_MINT],
     };
   }
 

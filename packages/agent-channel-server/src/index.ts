@@ -8,6 +8,7 @@ export * from './dispatch/dispatch-tracing';
 // The dispatcher's structural ports collide with the registry's real class/handle names; alias them.
 export {
   Dispatcher,
+  QUEUE_PUT_TIMEOUT_S,
   type AgentVersionGate,
   type CancelEventLike,
   type CancelWorkEncoder,
@@ -25,7 +26,7 @@ export {
 export * from './dispatch/grpc.exceptions';
 export * from './dispatch/progress-snapshot';
 export * from './dispatch/protobuf-codec';
-export { AgentServicer, SUPPORTED_PROTOCOL_VERSION, classifyCollectorPartial } from './gateway/agent.servicer';
+export { AgentServicer, classifyCollectorPartial } from './gateway/agent.servicer';
 // GrpcStatusCode is canonical here; WorkResponseStatus is re-exported by protobuf-codec's star export.
 export {
   BundleArtifact,
@@ -84,6 +85,7 @@ export {
   type ZctrlRegistryReaderPort,
 } from './gateway/agent.servicer.types';
 // The interceptor's local GrpcStatusCode subset is intentionally not exported; use the canonical enum above.
+export type { Http1DropReason } from './gateway/alpn-split-listener';
 export {
   DeviceAuthInterceptor,
   extractBearer,
@@ -97,6 +99,7 @@ export * from './gateway/grpc-server.service';
 export * from './gateway/grpc-transport.factory';
 export * from './gateway/grpc.config';
 export * from './gateway/peer-parse';
+export * from './gateway/tls-server-credentials';
 export * from './gateway/upgrade-errors';
 export * from './logging';
 export * from './registry/connection-registry.service';

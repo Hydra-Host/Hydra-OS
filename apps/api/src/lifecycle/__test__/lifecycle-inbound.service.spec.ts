@@ -20,6 +20,7 @@ import {
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import {
   currentTransitionCause,
   type TransitionCause,
@@ -112,6 +113,7 @@ describe('LifecycleInboundService', () => {
         { provide: getQueueToken(LIFECYCLE_WATCHDOG_QUEUE), useValue: watchdogQueue },
         { provide: LifecycleService, useValue: lifecycleService },
         { provide: DeviceTokensService, useValue: deviceTokens },
+        { provide: NotificationPublisherService, useValue: { clearHref: vi.fn().mockResolvedValue(undefined) } },
         { provide: RedisPubSubService, useValue: redisPubSub },
         {
           provide: DeviceRecordPublisher,

@@ -1,6 +1,7 @@
 import { createSocket } from 'node:dgram';
 
 import { Logger } from '@nestjs/common';
+import { sleep } from '@repo/utils';
 
 const logger = new Logger('adapter-ipmi-ping');
 
@@ -123,10 +124,6 @@ export async function ipmiPingOutcome(ip: string, opts: IpmiPingOptions = {}): P
 
 export async function ipmiPing(ip: string, opts: IpmiPingOptions = {}): Promise<boolean> {
   return (await ipmiPingOutcome(ip, opts)) === 'reachable';
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function ipmiPingWithRetry(ip: string, opts: IpmiPingRetryOptions = {}): Promise<boolean> {

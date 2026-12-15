@@ -504,7 +504,7 @@ describe('IPAM Prisma list pagination', () => {
           },
         ],
       },
-      orderBy: [{ name: 'asc' }],
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       skip: 0,
       take: 50,
       include: expect.objectContaining({ organization: expect.any(Object), _count: expect.any(Object) }),
@@ -539,7 +539,7 @@ describe('IPAM Prisma list pagination', () => {
     expect(ipamPrefixVlanRole.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {},
-        orderBy: [{ weight: 'desc' }, { name: 'asc' }],
+        orderBy: [{ weight: 'desc' }, { name: 'asc' }, { id: 'asc' }],
         skip: 10,
         take: 10,
       }),

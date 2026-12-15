@@ -84,7 +84,7 @@ def apply(metric):
    emitted here. Every series name is a whole literal so snmp-render.spec can check it against
    SWITCH_METRIC_NAMES. #}
 [[processors.starlark]]
-  namepass = ["switch_system", "switch_cpu", "switch_if", "switch_sensor", "switch_storage", "switch_entity"]
+  namepass = [{% for name in switch_group_names %}"{{ name }}"{{ ", " if not loop.last }}{% endfor %}]
   source = '''
 ROW_TAGS = ["index", "ifname", "descr", "nos"]
 TEMP_HINTS = ["temp", "ambient", "pch ", "sodimm", "pmic", "drive "]
@@ -99,13 +99,6 @@ def point(src, name, value, labels):
     m.fields["value"] = value
     m.time = src.time
     return m
-
-def info(out, src, name, value, labels):
-    if value == None or str(value) == "":
-        return
-    tagged = dict(labels)
-    tagged["value"] = str(value)
-    out.append(point(src, name, 1, tagged))
 
 def rate(src, field):
     v = src.fields.get(field)
@@ -129,14 +122,6 @@ def scaled(value, precision):
     return value / factor if precision >= 0 else value * factor
 
 def system(m, out):
-    for field, metric in [
-        ("description", "switch_system_description_info"),
-        ("objectid", "switch_system_objectid_info"),
-        ("contact", "switch_system_contact_info"),
-        ("name", "switch_system_name_info"),
-        ("location", "switch_system_location_info"),
-    ]:
-        info(out, m, metric, m.fields.get(field), {})
     for field, metric in [
         ("uptime_network", "switch_uptime_network_seconds"),
         ("uptime_hardware", "switch_uptime_hardware_seconds"),
@@ -210,8 +195,9 @@ def sensor(m, out):
         out.append(point(m, "switch_power_watts", value, labels))
     if "current" in d or "bias" in d:
         out.append(point(m, "switch_current_amperes", value, labels))
-    if temp or fan:
-        info(out, m, "switch_sensor_status_info", m.fields.get("status"), labels)
+    status = m.fields.get("status")
+    if (temp or fan) and status != None:
+        out.append(point(m, "switch_sensor_status", status, labels))
 
 def storage(m, out):
     kind = str(m.fields.get("type", ""))
@@ -231,26 +217,12 @@ def storage(m, out):
     if size > 0:
         out.append(point(m, names[2], used / size * 100, labels))
 
-def entity(m, out):
-    kind = m.fields.get("class")
-    name = m.fields.get("name") or m.fields.get("descr") or ""
-    if kind == 3:
-        labels = {"chassis": name}
-        info(out, m, "switch_chassis_model_info", m.fields.get("model"), labels)
-        info(out, m, "switch_chassis_serial_info", m.fields.get("serial"), labels)
-        info(out, m, "switch_chassis_hwrev_info", m.fields.get("hwrev"), labels)
-    elif kind == 6:
-        labels = {"psu": name}
-        info(out, m, "switch_psu_model_info", m.fields.get("model"), labels)
-        info(out, m, "switch_psu_serial_info", m.fields.get("serial"), labels)
-
 HANDLERS = {
     "switch_system": system,
     "switch_cpu": cpu,
     "switch_if": interface,
     "switch_sensor": sensor,
     "switch_storage": storage,
-    "switch_entity": entity,
 }
 
 def apply(metric):
@@ -322,9 +294,57 @@ def apply(metric):
 {% endfor %}
 
 {% endif %}
+{% for rule in unit_row_processors %}
+[[processors.starlark]]
+  namepass = ["{{ rule.measurement }}"]
+  source = '''
+DIMENSION = "{{ rule.dimension }}"
+NOUN = "{{ rule.noun }}"
+UNMETERED_WHEN_NEGATIVE = [{% for f in rule.drop_when_negative %}"{{ f }}"{{ ", " if not loop.last }}{% endfor %}]
+
+def rank(lowest):
+    order = sorted(lowest.keys(), key = lambda module: lowest[module])
+    return {module: i + 1 for i, module in enumerate(order)}
+
+def apply(metric):
+    module = metric.tags.get("module")
+    number = metric.tags.get("number")
+    index = metric.tags.get("index")
+    if module == None or number == None or index == None:
+        return metric
+    host = metric.tags.get("hostname", "")
+    gather = state.get(host)
+    if gather == None or gather["time"] != metric.time:
+        if gather != None:
+            state["units|" + host] = rank(gather["lowest"])
+        gather = {"time": metric.time, "lowest": {}}
+        state[host] = gather
+    position = int(index)
+    if module not in gather["lowest"] or position < gather["lowest"][module]:
+        gather["lowest"][module] = position
+    units = state.get("units|" + host)
+    if units == None or module not in units:
+        return None
+    metric.tags[DIMENSION] = "Unit " + str(units[module]) + " " + NOUN + " " + number
+    metric.tags.pop("module")
+    metric.tags.pop("number")
+    kept = 0
+    for field in list(metric.fields):
+        if field in UNMETERED_WHEN_NEGATIVE and metric.fields[field] < 0:
+            metric.fields.pop(field)
+        else:
+            kept = kept + 1
+    if kept == 0:
+        return None
+    return metric
+'''
+  [processors.starlark.tagpass]
+    vendor = ["{{ rule.vendor }}"]
+
+{% endfor %}
 {# The serializer names a series <measurement>_<field>, so a sensor scrape's `value` field would
    ship as gpu_power_watts_value. Split the exporter name at its first `_` instead so the join
-   reproduces it exactly. Last processor: the ones above key on the unsplit measurement name. #}
+   reproduces it exactly. It follows the processors above, which key on the unsplit measurement name, and precedes the gate. #}
 [[processors.starlark]]
   source = '''
 def apply(metric):
@@ -333,6 +353,31 @@ def apply(metric):
     head, tail = metric.name.split("_", 1)
     metric.fields[tail] = metric.fields.pop("value")
     metric.name = head
+    return metric
+'''
+
+[[processors.starlark]]
+  source = '''
+ALLOWED = {
+{% for name in allowed_series %}
+    "{{ name }}": True,
+{% endfor %}
+}
+ROW_DIMENSIONS = [{% for d in row_dimensions %}"{{ d }}"{{ ", " if not loop.last }}{% endfor %}]
+
+def apply(metric):
+    kept = 0
+    for key in list(metric.fields):
+        if (metric.name + "_" + key) in ALLOWED:
+            kept = kept + 1
+        else:
+            metric.fields.pop(key)
+    if kept == 0:
+        return None
+    if "agent_host" in metric.tags:
+        metric.tags.pop("agent_host")
+    if "index" in metric.tags and any([d in metric.tags for d in ROW_DIMENSIONS]):
+        metric.tags.pop("index")
     return metric
 '''
 

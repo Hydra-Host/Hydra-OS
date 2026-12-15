@@ -1,5 +1,5 @@
 [[processors.starlark]]
-  namepass = ["switch_system", "switch_cpu", "switch_if", "switch_sensor", "switch_storage", "switch_entity"]
+  namepass = ["switch_system", "switch_cpu", "switch_if", "switch_sensor", "switch_storage"]
   source = '''
 ROW_TAGS = ["index", "ifname", "descr", "nos"]
 TEMP_HINTS = ["temp", "ambient", "pch ", "sodimm", "pmic", "drive "]
@@ -14,13 +14,6 @@ def point(src, name, value, labels):
     m.fields["value"] = value
     m.time = src.time
     return m
-
-def info(out, src, name, value, labels):
-    if value == None or str(value) == "":
-        return
-    tagged = dict(labels)
-    tagged["value"] = str(value)
-    out.append(point(src, name, 1, tagged))
 
 def rate(src, field):
     v = src.fields.get(field)
@@ -44,14 +37,6 @@ def scaled(value, precision):
     return value / factor if precision >= 0 else value * factor
 
 def system(m, out):
-    for field, metric in [
-        ("description", "switch_system_description_info"),
-        ("objectid", "switch_system_objectid_info"),
-        ("contact", "switch_system_contact_info"),
-        ("name", "switch_system_name_info"),
-        ("location", "switch_system_location_info"),
-    ]:
-        info(out, m, metric, m.fields.get(field), {})
     for field, metric in [
         ("uptime_network", "switch_uptime_network_seconds"),
         ("uptime_hardware", "switch_uptime_hardware_seconds"),
@@ -125,8 +110,9 @@ def sensor(m, out):
         out.append(point(m, "switch_power_watts", value, labels))
     if "current" in d or "bias" in d:
         out.append(point(m, "switch_current_amperes", value, labels))
-    if temp or fan:
-        info(out, m, "switch_sensor_status_info", m.fields.get("status"), labels)
+    status = m.fields.get("status")
+    if (temp or fan) and status != None:
+        out.append(point(m, "switch_sensor_status", status, labels))
 
 def storage(m, out):
     kind = str(m.fields.get("type", ""))
@@ -146,26 +132,12 @@ def storage(m, out):
     if size > 0:
         out.append(point(m, names[2], used / size * 100, labels))
 
-def entity(m, out):
-    kind = m.fields.get("class")
-    name = m.fields.get("name") or m.fields.get("descr") or ""
-    if kind == 3:
-        labels = {"chassis": name}
-        info(out, m, "switch_chassis_model_info", m.fields.get("model"), labels)
-        info(out, m, "switch_chassis_serial_info", m.fields.get("serial"), labels)
-        info(out, m, "switch_chassis_hwrev_info", m.fields.get("hwrev"), labels)
-    elif kind == 6:
-        labels = {"psu": name}
-        info(out, m, "switch_psu_model_info", m.fields.get("model"), labels)
-        info(out, m, "switch_psu_serial_info", m.fields.get("serial"), labels)
-
 HANDLERS = {
     "switch_system": system,
     "switch_cpu": cpu,
     "switch_if": interface,
     "switch_sensor": sensor,
     "switch_storage": storage,
-    "switch_entity": entity,
 }
 
 def apply(metric):

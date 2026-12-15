@@ -17,8 +17,7 @@
     "test:integration": "vitest run src/__test__/composition-root-integration.test.ts",
     "test:live": "vitest run --config vitest.live.config.ts",
     "lint": "eslint \"src/**/*.ts\"",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.live.json",
-    "typecheck:live": "tsc --noEmit -p tsconfig.live.json"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.14.5",
@@ -67,10 +66,11 @@
     "@types/node": "^22.10.5",
     "@types/nunjucks": "^3.2.6",
     "@types/snappyjs": "^0.7.1",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-v8": "^4.0.17",
     "eslint": "^9.31.0",
     "fast-check": "^4.8.0",
-    "typescript": "^5.6.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "unplugin-swc": "^1.5.5",
     "vitest": "^4.0.17"
   }

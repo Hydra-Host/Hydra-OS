@@ -13,15 +13,8 @@ const buildClient = () => {
   const contextService = { requestFields: vi.fn(() => ({})), requestId: null };
   const authClient = buildAuthClient(
     prismaClient,
-    {
-      canDeliver: () => true,
-      send: {
-        passwordReset: vi.fn(async () => {}),
-        emailVerification: vi.fn(async () => {}),
-        existingAccountSignUp: vi.fn(async () => {}),
-        signUpCode: vi.fn(async () => {}),
-      },
-    },
+    { canDeliver: () => true },
+    { enqueue: vi.fn(async () => {}) },
     null,
     { provision },
     eventLogService as never,

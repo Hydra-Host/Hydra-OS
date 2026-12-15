@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { managedEditionInstalled } from '../../../test/hydraos-test-config';
 import { buildPluginRoutes, type PluginRouteReport, type PluginRouteSource } from '../plugin-route-policy';
 
-type FirstPartyPlugin = PluginRouteSource['manifest'] & Pick<PluginManifest, 'id' | 'backendModule'>;
+type FirstPartyPlugin = PluginRouteSource['manifest'] & Pick<PluginManifest, 'id' | 'backendModule' | 'permissions'>;
 
 const NO_POLICY: string[] = ['device-monitoring'];
 
@@ -16,6 +16,12 @@ const firstParty: FirstPartyPlugin[] = [...pluginsConfig.map((entry) => entry.pl
 const withBackend = firstParty.filter((plugin) => plugin.backendModule !== undefined);
 const withPolicy = withBackend.filter((plugin) => plugin.routePolicy !== undefined);
 const operatorHub = withPolicy.find((plugin) => plugin.id === 'operator-hub');
+const operatorScopedPlugins = withPolicy.filter(
+  (plugin) =>
+    plugin.routePolicy?.default !== 'tenant' &&
+    (plugin.permissions?.length ?? 0) > 0 &&
+    plugin.permissions!.every((permission) => permission.scope === 'operator'),
+);
 
 async function routeReport(plugin: FirstPartyPlugin): Promise<PluginRouteReport> {
   const thunk = plugin.backendModule;
@@ -60,15 +66,39 @@ describe('first-party plugin route policies', () => {
     expect(NO_POLICY.filter((id) => !ids.includes(id))).toEqual([]);
   });
 
-  it('keeps the tenant default for each plugin but operator-hub', () => {
-    const others = withPolicy.filter((plugin) => plugin.routePolicy?.default !== 'tenant').map((plugin) => plugin.id);
-    expect(others).toEqual(operatorHub ? ['operator-hub'] : []);
+  it('keeps the tenant default for each plugin except operator-hub and operator-scoped plugins', () => {
+    const others = withPolicy
+      .filter((plugin) => plugin.routePolicy?.default !== 'tenant')
+      .map((plugin) => plugin.id)
+      .sort();
+    const expected = [operatorHub?.id, ...operatorScopedPlugins.map((plugin) => plugin.id)]
+      .filter((id): id is string => id !== undefined)
+      .sort();
+    expect(others).toEqual(expected);
   });
 
-  it.skipIf(operatorHub === undefined)('gives each of the 11 operator-hub routes the operator audience', async () => {
+  it.skipIf(operatorScopedPlugins.length === 0)(
+    'gives every route of an operator-scoped plugin the operator audience',
+    async () => {
+      for (const plugin of operatorScopedPlugins) {
+        const { routes, problems } = await routeReport(plugin);
+        expect(routes.length, plugin.id).toBeGreaterThan(0);
+        expect(
+          routes.map((route) => route.audience),
+          plugin.id,
+        ).toEqual(routes.map(() => 'operator'));
+        expect(
+          problems.filter((problem) => problem.level === 'fail'),
+          plugin.id,
+        ).toEqual([]);
+      }
+    },
+  );
+
+  it.skipIf(operatorHub === undefined)('gives each of the 14 operator-hub routes the operator audience', async () => {
     if (!operatorHub) throw new Error('operator-hub is not in the registry');
     const { routes, problems } = await routeReport(operatorHub);
-    expect(routes.map((route) => route.audience)).toEqual(Array.from({ length: 11 }, () => 'operator'));
+    expect(routes.map((route) => route.audience)).toEqual(Array.from({ length: 14 }, () => 'operator'));
     expect(problems.filter((problem) => problem.level === 'fail')).toEqual([]);
   });
 });

@@ -1,0 +1,130 @@
+{
+  "name": "@hydrahost/plugin-device-monitoring",
+  "version": "0.1.0",
+  "description": "Prometheus/Thanos query proxy for the in-app chart and Grafana datasources.",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "./dist/cjs/plugin.js",
+  "types": "./plugin.ts",
+  "exports": {
+    ".": {
+      "types": "./plugin.ts",
+      "require": "./dist/cjs/plugin.js",
+      "import": "./dist/cjs/plugin.js"
+    },
+    "./aliases": {
+      "types": "./aliases.ts",
+      "require": "./dist/cjs/aliases.js",
+      "import": "./dist/esm/aliases.js"
+    },
+    "./backend": {
+      "types": "./backend/index.ts",
+      "require": "./dist/cjs/backend/index.js",
+      "import": "./dist/cjs/backend/index.js"
+    },
+    "./contract": {
+      "types": "./contract/index.ts",
+      "require": "./dist/cjs/contract/index.js",
+      "import": "./dist/esm/contract/index.js"
+    },
+    "./schemas": {
+      "types": "./schemas/index.ts",
+      "require": "./dist/cjs/schemas/index.js",
+      "import": "./dist/esm/schemas/index.js"
+    },
+    "./frontend": {
+      "types": "./frontend/index.ts",
+      "import": "./dist/esm/frontend/index.js"
+    },
+    "./frontend-manifest": {
+      "types": "./plugin-frontend.ts",
+      "import": "./dist/esm/plugin-frontend.js"
+    },
+    "./lender-access": {
+      "types": "./lender-access.ts",
+      "require": "./dist/cjs/lender-access.js",
+      "import": "./dist/esm/lender-access.js"
+    },
+    "./config": {
+      "types": "./config.d.ts"
+    },
+    "./package.json": "./package.json"
+  },
+  "hydraos": {
+    "id": "device-monitoring",
+    "backend": ".",
+    "frontend": {
+      "kind": "bundled",
+      "entry": "./frontend-manifest"
+    },
+    "enable": true,
+    "rank": 120
+  },
+  "files": [
+    "dist",
+    "lender-access.ts",
+    "manifest.ts",
+    "plugin.ts",
+    "config.d.ts",
+    "plugin-frontend.ts",
+    "contract",
+    "schemas",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "build": "tsc6 --build",
+    "dev": "tsc6 --build --watch",
+    "typecheck": "tsc6 --build",
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@hydrahost/plugin-sdk": "workspace:*",
+    "@lezer/common": "^1.2.3",
+    "@prometheus-io/lezer-promql": "^0.312.0-rc.0",
+    "@repo/api-client": "workspace:*",
+    "@repo/utils": "workspace:*",
+    "zod": "^3.25.0"
+  },
+  "peerDependencies": {
+    "@nestjs/common": ">=11",
+    "@repo/database": "workspace:*",
+    "@repo/ui": "workspace:*",
+    "@tanstack/react-query": ">=5",
+    "@tanstack/react-router": "^1",
+    "@ts-rest/core": ">=3.51",
+    "@ts-rest/nest": ">=3.51",
+    "@ts-rest/react-query": ">=3.51",
+    "express": ">=5",
+    "react": ">=19",
+    "react-hook-form": ">=7"
+  },
+  "devDependencies": {
+    "@nestjs/common": "^11.1.11",
+    "@nestjs/testing": "^11.1.11",
+    "@repo/database": "workspace:*",
+    "@repo/domain-ui": "workspace:*",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@repo/ui": "workspace:*",
+    "@tanstack/react-query": "^5.0.0",
+    "@tanstack/react-router": "^1.158.0",
+    "@ts-rest/core": "^3.51.0",
+    "@ts-rest/nest": "^3.51.0",
+    "@ts-rest/react-query": "^3.51.0",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.2.0",
+    "eslint": "^9.39.2",
+    "express": "^5.2.1",
+    "lucide-react": "^0.460.0",
+    "react": "^19.2.0",
+    "react-hook-form": "^7.0.0",
+    "recharts": "^2.15.4",
+    "reflect-metadata": "^0.2.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "unplugin-swc": "^1.5.9",
+    "vitest": "^4.0.17"
+  }
+}

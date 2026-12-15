@@ -265,6 +265,27 @@ function overlayAloneOverrode(entry: KnobCatalogEntry, provenance: Map<string, K
   return files.length > 0 && files.every((file) => basename(file) === OVERLAY_FILE);
 }
 
+/** The generic option lines the overlay holds, read back from the eval. Without them a restarted control
+ *  center would measure those lines as removed and drop them from its next render. */
+function overlayOptions(
+  catalog: readonly KnobCatalogEntry[],
+  values: readonly KnobValue[],
+  provenance: readonly KnobProvenance[],
+): Record<string, string | number | boolean> {
+  const inOverlay = new Set(
+    provenance.filter((p) => p.files.some((file) => basename(file) === OVERLAY_FILE)).map((p) => p.path),
+  );
+  const valueOf = new Map(values.map((v) => [v.path, v.value]));
+  const out: Record<string, string | number | boolean> = {};
+  for (const { path, overrideFrom } of catalog) {
+    if (overrideFrom || !inOverlay.has(path) || RESERVED_OPTION_PREFIXES.some((prefix) => path.startsWith(prefix)))
+      continue;
+    const value = valueOf.get(path);
+    if (value !== null && value !== undefined) out[path] = value;
+  }
+  return out;
+}
+
 /** Every field a stack write can touch, so one pass over the patch can route each path without
  *  rebuilding the mirror per entry. */
 type Draft = {
@@ -556,6 +577,11 @@ export class OverlayStoreService implements OnModuleInit {
     return this.current().seeded ? pendingClasses(this.overlayEntries(), this.appliedSnapshot()) : [];
   }
 
+  /** The overlay paths those classes differ on. */
+  pendingPaths(): string[] {
+    return this.current().seeded ? pendingPaths(this.overlayEntries(), this.appliedSnapshot()) : [];
+  }
+
   private appliedSnapshot(): AppliedSnapshot {
     return readOrAdoptSnapshot(this.overlayEntries(), (e) =>
       this.log.warn(`could not write the adopted applied snapshot: ${getErrorMessage(e)}`),
@@ -840,7 +866,7 @@ export class OverlayStoreService implements OnModuleInit {
         zoneCapacity: j.labZoneCapacity ?? 0,
         zoneFiles: j.labZoneFiles ?? {},
         zoneTombstones: disabledZoneNames(j.fleet),
-        options: this.mirror?.options ?? {},
+        options: overlayOptions(catalog, values, provenance),
       };
       this.seededMtimeMs = this.overlayMtimeMs();
       // the baseline is taken now, so a destructive save made before the first read still reads as pending

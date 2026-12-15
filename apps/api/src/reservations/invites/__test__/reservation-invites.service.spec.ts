@@ -5,7 +5,7 @@ import type { CreateReservationInviteRequest, DeviceReservationInvite } from '@r
 import { BillingFrequency } from '@repo/database';
 import { ContractType } from '@repo/utils';
 import { ContextService } from 'src/common/context/context.service';
-import { EmailService } from 'src/email/email.service';
+import { EmailQueueService } from 'src/email/email-queue.service';
 import { InventoryRecord } from 'src/inventory/inventory.record';
 import { GateUnavailableError, HostPluginGateBus } from 'src/plugin-host/host-plugin-gate-bus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -58,7 +58,7 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
     organizationId: SUPPLIER_ORG,
     requireIdentity: { organizationId: SUPPLIER_ORG },
   };
-  const emailService = { send: { reservationInvite: vi.fn().mockResolvedValue(undefined) } };
+  const emailQueue = { enqueueBestEffort: vi.fn().mockResolvedValue(undefined) };
   const gateBus = { runGate: vi.fn().mockResolvedValue(undefined) };
 
   let service: ReservationInvitesService;
@@ -73,6 +73,7 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
       { id: DEVICE_ID, supplierId: SUPPLIER_ORG },
     ]);
     vi.spyOn(ReservationInviteRecord, 'createInviteWithDeviceLinks').mockResolvedValue({
+      id: 'invite-1',
       inviterEmail: dto.inviterEmail,
       inviteeEmail: dto.inviteeEmail,
       dateExpires: dto.dateExpires,
@@ -83,7 +84,7 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
       providers: [
         ReservationInvitesService,
         { provide: ContextService, useValue: contextService },
-        { provide: EmailService, useValue: emailService },
+        { provide: EmailQueueService, useValue: emailQueue },
         { provide: HostPluginGateBus, useValue: gateBus },
       ],
     }).compile();
@@ -101,7 +102,22 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
       supplierOrganizationId: SUPPLIER_ORG,
     });
     expect(ReservationInviteRecord.createInviteWithDeviceLinks).toHaveBeenCalled();
-    expect(emailService.send.reservationInvite).toHaveBeenCalled();
+    expect(emailQueue.enqueueBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'reservationInvite', emails: ['buyer@example.com'] }),
+      { jobId: 'reservation-invite-invite-1' },
+    );
+  });
+
+  it.each([null, ''])('does not enqueue when the invitee email is %j', async (inviteeEmail) => {
+    vi.spyOn(ReservationInviteRecord, 'createInviteWithDeviceLinks').mockResolvedValue({
+      id: 'invite-1',
+      inviterEmail: dto.inviterEmail,
+      inviteeEmail,
+      dateExpires: dto.dateExpires,
+    } as never);
+
+    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).resolves.toEqual(createdInvite);
+    expect(emailQueue.enqueueBestEffort).not.toHaveBeenCalled();
   });
 
   it('refuses a body device that differs from the path device before any lookup', async () => {
@@ -171,7 +187,9 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
       { id: 'invite-0' },
     ] as never);
 
-    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
     expect(ReservationInviteRecord.findActiveByDeviceForSupplierAggregates).toHaveBeenCalledWith(
       DEVICE_ID,
       SUPPLIER_ORG,
@@ -183,7 +201,9 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
     vi.spyOn(InventoryRecord, 'findAvailableForInviteById').mockResolvedValue(null);
     vi.spyOn(ReservationInviteRecord, 'findActiveByDeviceForSupplierAggregates').mockResolvedValue([]);
 
-    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 
   it('does not create the invite when the supplier is not billing-onboarded', async () => {
@@ -191,17 +211,21 @@ describe('ReservationInvitesService.createReservationInviteAsASupplyCustomer', (
       new LifecycleGateRejection('Complete billing onboarding before creating reservation invites'),
     );
 
-    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(LifecycleGateRejection);
+    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(
+      LifecycleGateRejection,
+    );
     expect(ReservationInviteRecord.createInviteWithDeviceLinks).not.toHaveBeenCalled();
-    expect(emailService.send.reservationInvite).not.toHaveBeenCalled();
+    expect(emailQueue.enqueueBestEffort).not.toHaveBeenCalled();
   });
 
   it('propagates GateUnavailableError when the circuit breaker is open', async () => {
     gateBus.runGate.mockRejectedValue(new GateUnavailableError('reservation.invite.authorize', 'commerce'));
 
-    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(GateUnavailableError);
+    await expect(service.createReservationInviteAsASupplyCustomer(DEVICE_ID, dto)).rejects.toBeInstanceOf(
+      GateUnavailableError,
+    );
     expect(ReservationInviteRecord.createInviteWithDeviceLinks).not.toHaveBeenCalled();
-    expect(emailService.send.reservationInvite).not.toHaveBeenCalled();
+    expect(emailQueue.enqueueBestEffort).not.toHaveBeenCalled();
   });
 
   it('does not run the billing gate when the devices are not the supplier', async () => {
@@ -222,7 +246,7 @@ describe('ReservationInvitesService.editReservationInviteAsASupplyCustomer', () 
     organizationId: SUPPLIER_ORG,
     requireIdentity: { organizationId: SUPPLIER_ORG },
   };
-  const emailService = { send: { reservationInvite: vi.fn().mockResolvedValue(undefined) } };
+  const emailQueue = { enqueueBestEffort: vi.fn().mockResolvedValue(undefined) };
   const gateBus = { runGate: vi.fn().mockResolvedValue(undefined) };
 
   let service: ReservationInvitesService;
@@ -252,7 +276,7 @@ describe('ReservationInvitesService.editReservationInviteAsASupplyCustomer', () 
       providers: [
         ReservationInvitesService,
         { provide: ContextService, useValue: contextService },
-        { provide: EmailService, useValue: emailService },
+        { provide: EmailQueueService, useValue: emailQueue },
         { provide: HostPluginGateBus, useValue: gateBus },
       ],
     }).compile();
@@ -374,7 +398,7 @@ describe('ReservationInvitesService scope-before-active ordering', () => {
       providers: [
         ReservationInvitesService,
         { provide: ContextService, useValue: contextService },
-        { provide: EmailService, useValue: {} },
+        { provide: EmailQueueService, useValue: {} },
         { provide: HostPluginGateBus, useValue: {} },
       ],
     }).compile();
@@ -441,9 +465,9 @@ describe('ReservationInvitesService scope-before-active ordering', () => {
     it('edit returns 404 for another org inactive invite', async () => {
       vi.spyOn(ReservationInviteRecord, 'findAggregateByIdUnscoped').mockResolvedValue(aggregate(inactive));
       const edit = vi.spyOn(ReservationInviteRecord, 'applyEditWithDeviceLinks');
-      await expect(
-        service.editReservationInviteAsASupplyCustomer('invite-1', editDto),
-      ).rejects.toThrow(NotFoundException);
+      await expect(service.editReservationInviteAsASupplyCustomer('invite-1', editDto)).rejects.toThrow(
+        NotFoundException,
+      );
       expect(edit).not.toHaveBeenCalled();
     });
 

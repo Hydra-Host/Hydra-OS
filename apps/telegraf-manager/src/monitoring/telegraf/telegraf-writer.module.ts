@@ -8,6 +8,7 @@ import { loadTelegrafManagerConfig } from '../../config/telegraf-manager.config'
 import { logWarning } from '../../logger';
 import { ZctrlProxyClient, undiciTransport } from '../../zctrl/zctrl-proxy.client';
 
+import { BaseConfWriter } from './base-conf';
 import { SnmpSecretStore } from './snmp-secret-store';
 import { TargetRegistry } from './target-registry';
 import { TargetsModule } from './targets.module';
@@ -17,9 +18,16 @@ import { TelegrafConfigWriterService } from './telegraf-config-writer.service';
 @Injectable()
 class TelegrafWriterRuntime implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly writer: TelegrafConfigWriterService;
+  private readonly baseConf: BaseConfWriter | null;
 
   constructor(registry: TargetRegistry, secrets: SnmpSecretStore) {
     const base = buildWriterConfig();
+    const settings = loadTelegrafManagerConfig();
+    const baseConf =
+      settings.base === null
+        ? null
+        : new BaseConfWriter(settings.base, settings.confGid, () => registry.zoneConfig()?.config ?? null);
+    this.baseConf = baseConf;
     // passphrases are fetched before each render so readiness and revision match the rendered file
     const fetchDevices = async () => {
       const devices = registry.listMonitored();
@@ -34,10 +42,12 @@ class TelegrafWriterRuntime implements OnApplicationBootstrap, OnApplicationShut
         snmp_secrets_revision: secrets.revision(),
       }),
       isReady: () => registry.isPrimed(),
+      beforeTick: baseConf === null ? undefined : async () => void (await baseConf.sync()),
     });
   }
 
-  onApplicationBootstrap(): void {
+  async onApplicationBootstrap(): Promise<void> {
+    await this.baseConf?.sync();
     // Fire-and-forget the render loop; never await it or AppModule boot would hang for its lifetime.
     void this.writer.start().catch((error) => logWarning(`telegraf writer loop crashed: ${getErrorMessage(error)}`));
   }

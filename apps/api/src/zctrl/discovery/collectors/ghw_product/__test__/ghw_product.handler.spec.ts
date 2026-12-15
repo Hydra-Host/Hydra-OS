@@ -36,6 +36,17 @@ describe('GhwProductHandler', () => {
     expect(parsed.product.sku).toBe('755258-B21');
   });
 
+  it('names the device model from the SMBIOS vendor and product name', async () => {
+    const parsed = handler.schema.parse({ product: { vendor: 'Supermicro', name: 'SYS-222GS-NB3OT-ALC' } });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.deviceModel).toEqual({ manufacturer: 'Supermicro', model: 'SYS-222GS-NB3OT-ALC' });
+  });
+
+  it('names no device model when the vendor is BIOS filler', async () => {
+    const mutation = await handler.handle(handler.schema.parse(fixture('happy')));
+    expect(mutation.deviceModel).toBeUndefined();
+  });
+
   it('rejects a malformed uuid (keeps sane identity)', () => {
     const out = handler.schema.safeParse({ product: { uuid: 'not-a-uuid' } });
     expect(out.success).toBe(false);

@@ -87,9 +87,8 @@ message SetupDeliverZoneFactsInput {
   // Nomad datacenter string for the zone controller's Nomad client.
   string nomad_datacenter = 3;
 
-  // Name of the per-zone JWT role used for workload identity; equals the
-  // AppRole role_id. Feeds create_from_role in the
-  // Nomad vault {} stanza.
+  // Name of the Vault JWT role a task logs in through when its job names no
+  // role. Feeds create_from_role in the Nomad vault {} stanza.
   string nomad_create_from_role = 4;
 
   // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
@@ -263,10 +262,183 @@ message SetupInspectNetworkConfigOutput {
   repeated string unmanaged_netplan_files = 4;
 }
 
+// --- setup.collectNetworkFacts ---------------------------------------------
+
+// Kind of one reported interface. The JSON wire carries the lowercase form
+// ("physical" | "bond" | "vlan" | "bridge" | "other"), as with SetupSecretKind.
+enum SetupNetworkInterfaceKind {
+  SETUP_NETWORK_INTERFACE_KIND_UNSPECIFIED = 0;
+
+  // A NIC with no virtual link type.
+  SETUP_NETWORK_INTERFACE_KIND_PHYSICAL = 1;
+  SETUP_NETWORK_INTERFACE_KIND_BOND = 2;
+  SETUP_NETWORK_INTERFACE_KIND_VLAN = 3;
+  SETUP_NETWORK_INTERFACE_KIND_BRIDGE = 4;
+
+  // Any other virtual link that is not host-only (for example a dummy link),
+  // including a VLAN priority tag (VLAN id outside 1 to 4094), which is
+  // reported with no vlan block.
+  SETUP_NETWORK_INTERFACE_KIND_OTHER = 5;
+}
+
+// Address family. The JSON wire carries "ipv4" | "ipv6".
+enum SetupIpFamily {
+  SETUP_IP_FAMILY_UNSPECIFIED = 0;
+  SETUP_IP_FAMILY_IPV4 = 1;
+  SETUP_IP_FAMILY_IPV6 = 2;
+}
+
+// How the host got an address. The JSON wire carries the lowercase form
+// ("static" | "dhcp4" | "autoconf" | "unknown_dynamic" | "floating"), as with
+// SetupSecretKind.
+// An interface carrying a `dhcp` default route should be rendered with DHCP enabled.
+enum SetupIpAddressOrigin {
+  SETUP_IP_ADDRESS_ORIGIN_UNSPECIFIED = 0;
+
+  // Configured by hand or by static network config.
+  SETUP_IP_ADDRESS_ORIGIN_STATIC = 1;
+
+  // IPv4 address of the interface's DHCP lease (systemd-networkd lease file).
+  SETUP_IP_ADDRESS_ORIGIN_DHCP4 = 2;
+
+  // IPv6 address from router advertisement, detected by the mngtmpaddr,
+  // temporary or stable-privacy address flags. A kernel_ra address protocol
+  // also counts, but only newer iproute2 reports it.
+  SETUP_IP_ADDRESS_ORIGIN_AUTOCONF = 3;
+
+  // Finite-lifetime address with no known source, an address on an interface
+  // whose lease file exists but cannot be read or parsed, an IPv4 address on an
+  // interface that carries a `dhcp` default route and has no lease file (a
+  // static address there is reported this way too), or an IPv6 /128
+  // `noprefixroute` address.
+  SETUP_IP_ADDRESS_ORIGIN_UNKNOWN_DYNAMIC = 4;
+
+  // An address the agent recognizes as managed at runtime, for example a VRRP
+  // virtual IP added by the host's VRRP service. Never render it as
+  // configuration. Runtime addresses that carry no marker are classified by the
+  // other rules.
+  SETUP_IP_ADDRESS_ORIGIN_FLOATING = 5;
+}
+
+// Input for setup.collectNetworkFacts. The operation is read-only: the agent
+// runs `ip -j` reads and reads DHCP lease files under /run/systemd/netif/leases/;
+// it changes nothing on the host. No input is needed beyond the failure detail level.
+//
+// Failures surface as OperationError. NETWORK_FACTS_COMMAND_FAILED: a required
+// `ip` read exited non-zero, timed out or could not start. NETWORK_FACTS_PARSE_FAILED:
+// an `ip` read returned output that is not the expected JSON list of objects.
+// A failed IPv6 route read is not an error; it reports no IPv6 routes.
+message SetupCollectNetworkFactsInput {
+  // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
+  // every setup input.
+  optional SetupFailureDetailLevel failure_detail_level = 15;
+}
+
+// One configured address on a reported interface.
+message SetupNetworkFactsAddress {
+  // Address with prefix length, e.g. "192.0.2.10/24".
+  string cidr = 1;
+
+  SetupIpFamily family = 2;
+
+  // How the host got the address. A consumer must render only STATIC addresses
+  // as configuration; every other origin (DHCP4, AUTOCONF, UNKNOWN_DYNAMIC,
+  // FLOATING) is host-learned, runtime-managed or unknown.
+  SetupIpAddressOrigin origin = 3;
+}
+
+// Bond details; present when the interface is a bond.
+message SetupNetworkFactsBond {
+  // Bonding mode as the kernel names it, e.g. "802.3ad".
+  string mode = 1;
+
+  // Names of the reported interfaces enslaved to this bond; unreported members
+  // are left out.
+  repeated string members = 2;
+}
+
+// VLAN details.
+message SetupNetworkFactsVlan {
+  // 802.1Q VLAN id (1 to 4094).
+  uint32 id = 1;
+
+  // Name of the reported interface the VLAN sits on.
+  string parent = 2;
+}
+
+message SetupNetworkFactsInterface {
+  // Kernel interface name, e.g. "eno1" or "bond0.121".
+  string name = 1;
+
+  // Permanent hardware address of a physical NIC, lowercase colon notation. A
+  // bond member reports its own address, not the bond's. Unset for bond, VLAN,
+  // bridge, tunnel and other logical links, and when no valid Ethernet address
+  // is known.
+  optional string mac = 2;
+
+  // Link MTU in bytes; 0 means the kernel reported none.
+  uint32 mtu = 3;
+
+  // Operational state as `ip` reports it, lowercased ("up", "down", ...).
+  string oper_state = 4;
+
+  SetupNetworkInterfaceKind kind = 5;
+
+  // The reported interface this one is enslaved to (bond, bridge, VRF or other
+  // master); unset when none or when the master is not a reported interface.
+  optional string master = 6;
+
+  // Present when kind is BOND.
+  optional SetupNetworkFactsBond bond = 7;
+
+  // Present when the VLAN id and parent are available and the parent is a
+  // reported interface.
+  optional SetupNetworkFactsVlan vlan = 8;
+
+  // Configured addresses. Link-local (scope link) addresses are left out.
+  repeated SetupNetworkFactsAddress addresses = 9;
+}
+
+message SetupNetworkFactsDefaultRoute {
+  // Next-hop address of the default route.
+  string gateway = 1;
+
+  // Interface the default route leaves through.
+  string interface = 2;
+
+  SetupIpFamily family = 3;
+
+  // Route metric; 0 when the kernel route carries none.
+  uint32 metric = 4;
+
+  // Route protocol as iproute2 names it ("dhcp", "ra", "static", "kernel",
+  // "boot", ...); a route added by plain `ip route add` is "boot". Never
+  // empty. A consumer must not recreate "dhcp" or "ra" routes as static routes.
+  string protocol = 5;
+}
+
+message SetupCollectNetworkFactsOutput {
+  // Interfaces of the host. Loopback and host-only virtual links (container,
+  // overlay, tunnel) are left out.
+  repeated SetupNetworkFactsInterface interfaces = 1;
+
+  // Default routes that leave through a reported interface; one entry per
+  // ECMP next hop.
+  repeated SetupNetworkFactsDefaultRoute default_routes = 2;
+}
+
 // --- setup.deliverNetworkConfig --------------------------------------------
 
 // Input for setup.deliverNetworkConfig — hub-rendered netplan YAML plus
-// zone-peer /etc/hosts lines. Delivery-only: no netplan writes unless `apply` is set.
+// boot-domain and zone-peer /etc/hosts lines. Delivery-only: no netplan writes unless `apply` is set.
+//
+// An applying request, single-file or two-stage, takes the agent's shared
+// trial claim, which firewall trials and periodic firewall jump repair also
+// hold. It fails with NETWORK_TRIAL_BUSY (transient: retry after a short
+// delay) while another holder has it, and with NETWORK_TRIAL_UNRESOLVED while
+// an earlier trial has not finished restoring. A trial that cannot restore fails once with
+// NETPLAN_TRIAL_RESTORE_FAILED (network state unknown or partial); the agent
+// retries the restore at its next start and sends no second response.
 //
 // Two-stage delivery: when `protected_netplan_yaml` is non-empty the hub has
 // split its render into file A (`netplan_yaml`: everything except the agent's
@@ -282,8 +454,9 @@ message SetupDeliverNetworkConfigInput {
   // With a non-empty protected_netplan_yaml this is file A.
   string netplan_yaml = 1;
 
-  // Rendered hosts lines ("10.0.0.5 peer-name") for the managed /etc/hosts
-  // block; may be empty (an empty list removes the managed block).
+  // Rendered boot-domain and zone-peer hosts lines for the managed /etc/hosts
+  // block, e.g. "127.0.0.1 boot.example.test alias.example.test" and
+  // "10.0.0.5 peer-name"; may be empty (an empty list removes the managed block).
   repeated string hosts_entries = 2;
 
   // false = stage only; true also installs the render to /etc/netplan and
@@ -353,12 +526,307 @@ message SetupNetworkConfigStep {
 }
 
 message SetupDeliverNetworkConfigOutput {
-  // True exactly when the delivered config converged on the host; failures
-  // surface as OperationError (the source Zod schema uses z.literal(true)).
+  // True exactly when the installed netplan is now the delivered config:
+  // install_netplan converged, or stage_b is confirmed or unchanged. False on
+  // a stage-only run (apply = false; nothing installed) and when stage_b
+  // reverted. Rejected payloads and apply errors surface as OperationError.
   bool applied = 1;
 
   // Ordered per-step report for operator visibility and no-op auditing.
   repeated SetupNetworkConfigStep steps = 2;
+}
+
+// --- setup.applyFirewall ---------------------------------------------------
+
+// What a matching rule does. The JSON wire carries the lowercase form
+// ("accept" | "drop" | "pass"). accept and drop are terminal: no later rule or
+// host chain sees the packet. pass renders as iptables RETURN: the packet goes
+// back to the built-in chain, where the host's own rules decide. Put a pass rule
+// before the rules it must take precedence over.
+enum SetupFirewallAction {
+  SETUP_FIREWALL_ACTION_UNSPECIFIED = 0;
+  SETUP_FIREWALL_ACTION_ACCEPT = 1;
+  SETUP_FIREWALL_ACTION_DROP = 2;
+  SETUP_FIREWALL_ACTION_PASS = 3;
+}
+
+// What a list does with traffic no rule matched. The JSON wire carries the
+// lowercase form ("pass" | "drop"). pass returns to the built-in chain
+// (iptables RETURN); there is deliberately no default accept.
+enum SetupFirewallDefaultAction {
+  SETUP_FIREWALL_DEFAULT_ACTION_UNSPECIFIED = 0;
+  SETUP_FIREWALL_DEFAULT_ACTION_PASS = 1;
+  SETUP_FIREWALL_DEFAULT_ACTION_DROP = 2;
+}
+
+// Layer-4 protocol a rule matches. The JSON wire carries the lowercase form
+// ("tcp" | "udp" | "icmp" | "any"); an omitted protocol means "any".
+enum SetupFirewallProtocol {
+  SETUP_FIREWALL_PROTOCOL_UNSPECIFIED = 0;
+  SETUP_FIREWALL_PROTOCOL_TCP = 1;
+  SETUP_FIREWALL_PROTOCOL_UDP = 2;
+  SETUP_FIREWALL_PROTOCOL_ICMP = 3;
+  SETUP_FIREWALL_PROTOCOL_ANY = 4;
+}
+
+// Inclusive port range; both ends 1..65535 and from <= to.
+message SetupFirewallPortRange {
+  uint32 from = 1;
+  uint32 to = 2;
+}
+
+// One port entry. The JSON wire carries a bare number for a single port and
+// {"from", "to"} for a range.
+message SetupFirewallPortSpec {
+  oneof spec {
+    uint32 port = 1;
+    SetupFirewallPortRange range = 2;
+  }
+}
+
+// One typed filter rule. The hub never sends shell text.
+message SetupFirewallRule {
+  SetupFirewallAction action = 1;
+
+  // Omitted means ANY.
+  SetupFirewallProtocol protocol = 2;
+
+  // Ports or ranges to match, any of them (1 to 16). Only with TCP or UDP.
+  // Omit the field to match every port; an empty list is rejected, because it
+  // would read as all ports.
+  repeated SetupFirewallPortSpec ports = 3;
+
+  // IPv4 or IPv6 CIDR. When both source and destination are set they must be
+  // the same IP family.
+  optional string source = 4;
+  optional string destination = 5;
+
+  // Linux interface names (1-15 of A-Za-z0-9_.-, no leading "-").
+  optional string in_interface = 6;
+
+  // Not allowed in incoming rules.
+  optional string out_interface = 7;
+
+  // Shown to operators only, never executed. At most 64 of A-Za-z0-9 _.:/-
+  optional string comment = 8;
+}
+
+// One IPv4 source network masqueraded when it leaves on out_interface.
+message SetupFirewallNatMasquerade {
+  string source = 1;
+  string out_interface = 2;
+
+  // IPv4 CIDR with a canonical prefix. Traffic whose destination is in this
+  // network is not masqueraded (iptables "! -d"). Omitted = no exclusion.
+  optional string exclude_destination = 3;
+}
+
+message SetupFirewallForwarding {
+  // true sets net.ipv4.ip_forward=1; false leaves it as it is. The agent never
+  // reads or writes an IPv6 forwarding sysctl.
+  bool ipv4 = 1;
+
+  reserved 2;
+  reserved "ipv6";
+}
+
+// Input for setup.applyFirewall: installs a hub-sent ruleset in the agent's own
+// chains BOSS-INPUT and BOSS-FORWARD (filter) and BOSS-POSTROUTING (nat), under a
+// snapshot + automatic-rollback trial.
+//
+// Placement: the agent keeps one jump to each chain at rule 1 of INPUT, FORWARD
+// and POSTROUTING, ahead of Docker and other iptables rules in the same chains.
+// It checks every 60 seconds, only while a ruleset is applied, and moves a
+// displaced jump back; a missing or empty agent chain is reported as a failed
+// state.
+//
+// Fixed baseline, ahead of the hub rules and not overridable: BOSS-INPUT accepts
+// loopback, ESTABLISHED/RELATED, ICMP and ICMPv6 echo requests from any source,
+// DHCP replies (UDP 67 to 68, IPv4 only), and IPv6 neighbour and router
+// discovery and DHCPv6 replies (IPv6 only).
+// BOSS-FORWARD accepts ESTABLISHED/RELATED.
+//
+// Traversal: hub rules follow the baseline, in order. A matching accept or drop
+// is terminal. A matching pass is not: it renders as RETURN and hands the packet
+// back to the built-in chain, so the host rules (NetBird, Docker and others)
+// decide; put it before the rules it must take precedence over. A packet no rule
+// matches gets the list default: drop discards it, pass returns to the built-in
+// chain the same way. The built-in chain's own rules and policy decide last. The
+// two hub lists therefore do not decide every packet.
+//
+// Families: a rule with no source or destination applies to IPv4 and IPv6; a
+// rule with an IPv4 or IPv6 network applies to that family only. Protocol ICMP is
+// ICMP for IPv4 and ICMPv6 for IPv6. nat_masquerade is IPv4 only. When ip6tables
+// is unusable the IPv6 half is skipped and the steps say so. There is no
+// outgoing list: the agent never changes OUTPUT.
+//
+// The protected interface is probed, not exempted. The trial proves only that
+// the agent opens a new outbound connection to the hub over it, not that
+// inbound, routed or other-interface traffic works.
+//
+// SSH access check: before any change, the dry run and the apply both run the
+// ssh_access step. It reads the live SSH sessions (established TCP connections
+// that a root-owned sshd process holds) and evaluates a NEW TCP connection from
+// each session peer to that port, on the interface the kernel routes the reply
+// to that peer through (an approximation of the arrival interface), against the
+// planned BOSS-INPUT: the fixed baseline, then incoming in order, then
+// incoming_default, and stops at the first rule that matches. The step is ok
+// when every session is accepted, and ok with a note when a pass rule or a pass
+// default leaves the packet to the host rules. It is failed when any session
+// would be dropped or when the sessions cannot be read. It is skipped when no
+// SSH session exists. A session whose local address the host no longer holds,
+// and that the kernel does not own either, is ignored and counted in the detail
+// (for example 2 stale SSH sessions ignored), and the step is skipped when
+// every session is stale. A connection is ignored as unauthenticated only when
+// every process that owns it is a pre-login sshd process and at least one of
+// them is the network child, sshd-auth, or a just-accepted or re-exec process:
+// the owner is sshd-auth, or its process title ends in [net], [accepted] or
+// [rexeced] (sshd and sshd-session). A privileged monitor (a title ending in
+// [priv]) counts as pre-login only beside such a process; a lone privileged
+// monitor, or a connection that only privileged monitors hold, is a live
+// session, because after login the monitor alone holds the socket while PAM
+// session setup runs. It is counted in the detail (for example 2 unauthenticated connections ignored) and never
+// named; the step is skipped when every connection is stale or unauthenticated.
+// A connection with any other owner, an owner with a post-auth title
+// (user@pts/N or user@notty), or a title that cannot be read is a live session.
+// A socket that is not root-owned (a non-zero uid in ss -e) is never counted as
+// held by sshd. A session of a port sshd no longer listens on is not ignored: a new
+// connection from its peer to each port sshd listens on now is evaluated
+// instead; for such a moved session the check uses the local address of the
+// session with each current sshd port; a specific ListenAddress is not
+// modelled. The step is failed when a session is on a port that a process other
+// than sshd holds, when a session exists and sshd listens on no port, or when a
+// socket owner that mentions sshd cannot be read. Outbound connections that
+// sshd holds for port forwarding are not sessions. The trial cannot catch this:
+// it proves only an outbound hub connection, and an ESTABLISHED/RELATED accept
+// keeps the open sessions alive until they end.
+//
+// The ssh_access detail names the matched rule by its 1-based position in
+// incoming, source, port and action only. A failed detail names up to five
+// affected session peers and ports (a failure to read the sessions names none);
+// an ok detail names no peer, only a count per matched rule; ignored stale and
+// unauthenticated connections are only counted, never named. A failure to read
+// the sessions gives its reason; when a session exists and sshd listens on no
+// port, it also gives the remedy.
+//
+// An apply whose ssh_access step failed is refused before the snapshot and
+// before any write, with FIREWALL_SSH_LOCKOUT, unless allow_ssh_lockout is true
+// (default false). With the override the apply proceeds and the ssh_access step
+// stays failed inside a successful result; its detail says the override was
+// used. A dry run (apply false) reports a failed ssh_access step in its normal
+// output and never returns FIREWALL_SSH_LOCKOUT: it predicts the refusal. The
+// boot re-apply of the confirmed ruleset and the periodic drift pass do not run
+// this check.
+//
+// Errors are stable codes. INVALID_INPUT, FIREWALL_TOOL_MISSING and
+// FIREWALL_SSH_LOCKOUT refuse the request and change nothing.
+// FIREWALL_TRIAL_BUSY changes nothing either. FIREWALL_TRIAL_UNRESOLVED changes
+// nothing, but reports that the restore of an earlier trial never finished: the
+// host state is unknown or partial until the agent recovers it.
+// FIREWALL_TRIAL_RESTORE_FAILED means the host state is unknown or partial. The
+// agent holds one shared claim for firewall trials, applying netplan requests
+// and periodic jump repair, so FIREWALL_TRIAL_BUSY is transient: retry after a
+// short delay. Any other code, including OPERATION_FAILED and TIMEOUT, means
+// the firewall state is unknown: check AgentRegistration fields 11-13 at the
+// next registration. The dispatch timeout must exceed trial_timeout_s plus a
+// margin that also covers the ssh_access check, which runs first and is bounded
+// at 20 seconds: a 15 second read deadline plus up to 5 seconds for a timed-out
+// command to be killed.
+// The input and the step names are closed sets: a new input field or enum value
+// needs the agents updated first, and a new step name needs the hub updated
+// first. The incoming list must contain at least one accept rule; pass rules do
+// not count.
+message SetupApplyFirewallInput {
+  // false = validate and report only; true installs the ruleset under the trial.
+  bool apply = 1;
+
+  // Seconds (30..600, default 120) the agent waits for a fresh hub connection
+  // over protected_interface before it rolls the ruleset back.
+  uint32 trial_timeout_s = 2;
+
+  // Hub-path interface the trial probes over. Probed, not exempted from the rules.
+  string protected_interface = 3;
+
+  // Traffic to this host, at most 512 rules, after the fixed BOSS-INPUT baseline.
+  repeated SetupFirewallRule incoming = 4;
+  SetupFirewallDefaultAction incoming_default = 5;
+
+  // Traffic routed through this host, at most 512 rules, after the fixed
+  // ESTABLISHED/RELATED accept.
+  repeated SetupFirewallRule routed = 6;
+  SetupFirewallDefaultAction routed_default = 7;
+
+  // At most 16 entries.
+  repeated SetupFirewallNatMasquerade nat_masquerade = 8;
+
+  SetupFirewallForwarding forwarding = 9;
+
+  // true lets an apply go on when the ssh_access step failed: a live SSH session
+  // would be dropped, or the sessions could not be read. Default false. Not part
+  // of the ruleset: it is left out of the digest and never persisted.
+  bool allow_ssh_lockout = 10;
+
+  // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
+  // every setup input.
+  optional SetupFailureDetailLevel failure_detail_level = 15;
+}
+
+// Outcome kind for one firewall step. The JSON wire carries the lowercase
+// form ("ok" | "skipped" | "confirmed" | "reverted" | "failed").
+enum SetupFirewallStepStatusKind {
+  SETUP_FIREWALL_STEP_STATUS_KIND_UNSPECIFIED = 0;
+
+  // The step completed.
+  SETUP_FIREWALL_STEP_STATUS_KIND_OK = 1;
+
+  // The step did not run (for example the trial when apply is false).
+  SETUP_FIREWALL_STEP_STATUS_KIND_SKIPPED = 2;
+
+  // The trial confirmed: the hub was reached over the new ruleset and it is kept.
+  SETUP_FIREWALL_STEP_STATUS_KIND_CONFIRMED = 3;
+
+  // The trial failed: the prior ruleset was restored. `detail` says why.
+  SETUP_FIREWALL_STEP_STATUS_KIND_REVERTED = 4;
+
+  // The step failed.
+  SETUP_FIREWALL_STEP_STATUS_KIND_FAILED = 5;
+}
+
+message SetupFirewallRuleCounts {
+  uint32 incoming = 1;
+  uint32 routed = 2;
+  uint32 nat = 3;
+}
+
+// Per-step outcome for setup.applyFirewall.
+message SetupFirewallStep {
+  // Stable step name: "validate", "ssh_access", "snapshot", "apply", "trial",
+  // "persist".
+  string step = 1;
+
+  SetupFirewallStepStatusKind status = 2;
+
+  // Optional human-readable note. May name chains, interfaces and tools; never
+  // secrets, rule text or host files. The ssh_access detail names the matched
+  // rule by its 1-based position in incoming, source, port and action only. A
+  // failed detail names up to five affected session peers and ports (a failure
+  // to read the sessions names none); an ok detail names no peer, only a count
+  // per matched rule; ignored stale and unauthenticated connections are only
+  // counted, never named. A failure to read the sessions gives its reason; when
+  // a session exists and sshd listens on no port, it also gives the remedy.
+  string detail = 3;
+}
+
+message SetupApplyFirewallOutput {
+  // True exactly when the ruleset is installed and confirmed on the host.
+  bool applied = 1;
+
+  // Rules in the plan per list, before family filtering: a rule may install in
+  // one family only. Zero when the apply failed or the trial reverted.
+  SetupFirewallRuleCounts rule_counts = 2;
+
+  // Ordered per-step report for operator visibility.
+  repeated SetupFirewallStep steps = 3;
 }
 
 // ---------------------------------------------------------------------------
@@ -386,11 +854,54 @@ message SetupDeliverNomadCertsInput {
   // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
   // every setup input.
   optional SetupFailureDetailLevel failure_detail_level = 15;
+
+  // The CA chain that signed the Nomad SERVERS, one PEM certificate per entry.
+  // Set when the leaf is issued by a CA the servers are not signed by (the hub
+  // root): the agent writes it as the Nomad ca_file, and writes after the leaf
+  // only the ca_chain entries that are not in it. Empty: ca_chain serves as
+  // both, as before.
+  repeated string server_ca_chain = 5;
 }
 
 message SetupDeliverNomadCertsOutput {
   // True exactly when the material was installed on the host. (The source
   // Zod schema uses z.literal(true); failures surface as OperationError.)
+  bool applied = 1;
+}
+
+// ---------------------------------------------------------------------------
+// setup.deliverZctrlTls
+// ---------------------------------------------------------------------------
+
+// Input for setup.deliverZctrlTls — the hub-issued TLS server certificate the
+// zone controller's nginx serves. The certificate's only name is brokkr.lan and
+// it is signed by a hub-held intermediate under the Brokkr Root. The agent
+// writes server.crt (leaf, then ca_chain) and server.key under
+// /etc/brokkr-bridge/tls and reloads nothing. Renewal re-delivers this job.
+message SetupDeliverZctrlTlsInput {
+  // Leaf certificate, PEM-encoded.
+  string certificate = 1;
+
+  // Private key for the leaf certificate, PEM-encoded. SECRET — rides only
+  // the agent channel and must never appear in logs or error strings.
+  string private_key = 2;
+
+  // Certificates above the leaf, one PEM certificate per entry, leaf-issuer
+  // first: the hub intermediate, then any intermediates up to the Brokkr Root.
+  repeated string ca_chain = 3;
+
+  // Expiry of the leaf certificate (ISO 8601). Re-delivered on the next
+  // reconnect once past half its lifetime, or via an explicit rotation.
+  string expires_at = 4;
+
+  // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
+  // every setup input.
+  optional SetupFailureDetailLevel failure_detail_level = 15;
+}
+
+message SetupDeliverZctrlTlsOutput {
+  // True exactly when the files were written on the host. (The source Zod
+  // schema uses z.literal(true); failures surface as OperationError.)
   bool applied = 1;
 }
 
@@ -457,8 +968,8 @@ message SetupBootstrapHostInput {
   // Nomad datacenter string for the zone controller's Nomad client.
   string nomad_datacenter = 3;
 
-  // Per-zone JWT role name; equals the AppRole role_id (immutable).
-  // Feeds create_from_role in the rendered vault {} stanza.
+  // Name of the Vault JWT role a task logs in through when its job names no
+  // role. Feeds create_from_role in the rendered vault {} stanza.
   string nomad_create_from_role = 4;
 
   // Canonical bare zone controller host name:
@@ -482,6 +993,12 @@ message SetupBootstrapHostInput {
 
   // Extra client meta entries rendered into the nomad.hcl meta {} block.
   map<string, string> client_meta = 10;
+
+  // The SSH user CA public key (one line) of the hub's environment: the Vault
+  // SSH CA. Public material. When set, the ssh-user-ca step makes sshd trust
+  // certificates of this CA for the one login account hydra-admin. Absent,
+  // the step reports skipped and leaves sshd as it is.
+  optional string ssh_user_ca_public_key = 11;
 
   // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
   // every setup input.

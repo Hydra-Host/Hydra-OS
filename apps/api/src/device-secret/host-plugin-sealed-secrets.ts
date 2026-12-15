@@ -12,6 +12,7 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   DeviceSecretKindSchema,
   deviceSecretWriteBodySchema,
+  INT4_MAX,
   refineZoneSecretMaterial,
   SecretActorSchema,
   StoredDeviceSecretPurposeSchema,
@@ -22,6 +23,9 @@ import { z } from 'zod';
 
 import { DeviceSecretAccessService } from './device-secret-access.service';
 
+// The plugin passes `version` in-process as a number, so this stays non-coercing unlike the `:version` path param.
+const SecretVersionInputSchema = z.number().int().positive().max(INT4_MAX);
+
 const WriteDeviceSecretInputSchema = deviceSecretWriteBodySchema(StoredDeviceSecretPurposeSchema, {
   deviceId: z.string().uuid(),
   actor: SecretActorSchema,
@@ -30,7 +34,7 @@ const WriteDeviceSecretInputSchema = deviceSecretWriteBodySchema(StoredDeviceSec
 const RequestRevealInputSchema = z.object({
   deviceId: z.string().uuid(),
   purpose: StoredDeviceSecretPurposeSchema,
-  version: z.number().int().positive(),
+  version: SecretVersionInputSchema,
   actor: SecretActorSchema,
 });
 
@@ -54,7 +58,7 @@ const WriteZoneSecretInputSchema = z
 const ZoneRevealRequestInputSchema = z.object({
   zoneId: z.string().uuid(),
   purpose: ZoneSecretPurposeSchema,
-  version: z.number().int().positive(),
+  version: SecretVersionInputSchema,
   actor: SecretActorSchema,
 });
 
@@ -124,7 +128,7 @@ export class HostPluginSealedSecrets implements PluginSealedSecrets {
       secret: input.secret,
       ifAbsent: input.ifAbsent === true,
     });
-    // the admin app writes zone SNMP defaults through this seam; the zone controllers read the default from its zone atom
+    // A host writer stores zone SNMP defaults through this seam; the zone controllers read the default from its zone atom.
     if (written.created && Object.values(ZONE_SNMP_PURPOSES).includes(purpose)) {
       await this.access.applyZoneSnmpDefault(input.zoneId, purpose, input.actor.userId);
     }

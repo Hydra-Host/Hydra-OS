@@ -100,7 +100,14 @@ describe('every declared class is reachable', () => {
 
 describe('applyClassFor — the advanced families', () => {
   it('classifies every writable behavioural fork the advanced page can hold', () => {
-    const forks = ['redisAcl.enable', 'vrrpSim.enable', 'spoke.watch', 'stack.fleetNodeCount', 'stack.docs.enable'];
+    const forks = [
+      'redisAcl.enable',
+      'vrrpSim.enable',
+      'ufmSim.enable',
+      'spoke.watch',
+      'stack.fleetNodeCount',
+      'stack.docs.enable',
+    ];
     expect(forks.filter((path) => applyClassFor(path) === null)).toEqual([]);
   });
 

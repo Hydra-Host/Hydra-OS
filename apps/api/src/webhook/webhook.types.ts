@@ -3,7 +3,6 @@ import { DeliveryStatus, WebhookDelivery, WebhookEventType } from '@repo/databas
 import * as dns from 'dns';
 import * as http from 'http';
 import * as https from 'https';
-import { createZodDto } from 'nestjs-zod';
 import * as net from 'net';
 import { BRAND_NAME } from 'src/common/branding';
 import * as stream from 'stream';
@@ -178,7 +177,7 @@ export const CreateWebhookSchema = z.object({
   isActive: z.boolean().default(true),
 });
 
-export class CreateWebhookDTO extends createZodDto(CreateWebhookSchema) {}
+export type CreateWebhookDTO = z.infer<typeof CreateWebhookSchema>;
 
 export const WebhookCreatedResponseSchema = z.object({
   id: z.string().uuid(),
@@ -196,7 +195,7 @@ export const UpdateWebhookSchema = z.object({
   events: z.array(z.nativeEnum(WebhookEventType)).min(1),
   isActive: z.boolean().optional(),
 });
-export class UpdateWebhookDTO extends createZodDto(UpdateWebhookSchema) {}
+export type UpdateWebhookDTO = z.infer<typeof UpdateWebhookSchema>;
 
 export const WebhookEventSchema = z.object({
   eventType: z.nativeEnum(WebhookEventType),

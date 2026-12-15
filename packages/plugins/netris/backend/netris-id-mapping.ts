@@ -15,6 +15,15 @@ interface RawSqlClient {
 
 const StoredIdSchema = z.object({ netrisId: z.number() });
 
+function insertSql(mapping: NetrisIdMapping): string {
+  const columns = [...mapping.keyColumns, mapping.idColumn];
+  const placeholders = columns.map((_, index) => `$${index + 1}`);
+  return (
+    `INSERT INTO ${mapping.table} (${columns.join(', ')}) VALUES (${placeholders.join(', ')}) ` +
+    `ON CONFLICT (${mapping.keyColumns.join(', ')})`
+  );
+}
+
 export async function storedNetrisId(
   db: RawSqlClient,
   mapping: NetrisIdMapping,
@@ -35,14 +44,30 @@ export async function recordNetrisId(
   key: readonly string[],
   netrisId: number,
 ): Promise<void> {
-  const columns = [...mapping.keyColumns, mapping.idColumn];
-  const placeholders = columns.map((_, index) => `$${index + 1}`);
+  await db.$executeRawUnsafe(`${insertSql(mapping)} DO NOTHING`, ...key, netrisId);
+}
+
+/** Stores the id for the key, replacing the one already there. The table must have an `updated_at` column. */
+export async function replaceNetrisId(
+  db: RawSqlClient,
+  mapping: NetrisIdMapping,
+  key: readonly string[],
+  netrisId: number,
+): Promise<void> {
   await db.$executeRawUnsafe(
-    `INSERT INTO ${mapping.table} (${columns.join(', ')}) VALUES (${placeholders.join(', ')}) ` +
-      `ON CONFLICT (${mapping.keyColumns.join(', ')}) DO NOTHING`,
+    `${insertSql(mapping)} DO UPDATE SET ${mapping.idColumn} = EXCLUDED.${mapping.idColumn}, updated_at = now()`,
     ...key,
     netrisId,
   );
+}
+
+export async function deleteNetrisId(
+  db: RawSqlClient,
+  mapping: NetrisIdMapping,
+  key: readonly string[],
+): Promise<void> {
+  const where = mapping.keyColumns.map((column, index) => `${column} = $${index + 1}`).join(' AND ');
+  await db.$executeRawUnsafe(`DELETE FROM ${mapping.table} WHERE ${where}`, ...key);
 }
 
 /** Finds a Netris object by its stored id, or by `fallbackName` when no id is stored, and then stores the id found. */

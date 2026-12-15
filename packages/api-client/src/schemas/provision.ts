@@ -217,7 +217,9 @@ export const DeploymentNameSchema = z
   .max(100, 'Deployment name must be at most 100 characters');
 
 export const provisionCommonFields = {
-  deploymentName: DeploymentNameSchema.describe('Name for the deployment, 1–100 characters once trimmed'),
+  deploymentName: DeploymentNameSchema.describe(
+    'Name for the deployment, 1–100 characters once trimmed; must be unique among the organization’s active deployments',
+  ),
   operatingSystem: OperatingSystemSlugSchema,
   sshKeyIds: z
     .array(z.string().uuid())

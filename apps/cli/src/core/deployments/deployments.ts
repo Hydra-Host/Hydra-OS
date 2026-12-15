@@ -38,6 +38,7 @@ export interface DeploymentDetail {
   isLocked: boolean;
   project: { id: string; name: string; isDefault: boolean } | null;
   provisionedDate: string;
+  lastProvision: { jobType: 'Provision' | 'Reprovision'; finishedAt: string } | null;
   rescueOs: string | null;
   specs: {
     os: string | null;
@@ -207,6 +208,7 @@ export async function getDeployment(client: CliApiClient, id: string): Promise<D
     isLocked: d.isLocked,
     project: d.project ? { id: d.project.id, name: d.project.name, isDefault: d.project.isDefault } : null,
     provisionedDate: d.customer.provisionedDate,
+    lastProvision: d.lastProvision ?? null,
     rescueOs: d.specs.current_rescue_operating_system_name ?? null,
     specs: {
       os: d.specs.operating_system ?? null,

@@ -12,7 +12,11 @@ import {
   type InterceptableCall,
   type TokenVerifierPort,
 } from '../auth.interceptor';
-import { DEFAULT_GRPC_SERVER_OPTIONS, type GrpcServerOptions } from '../grpc-server.service';
+import {
+  DEFAULT_GRPC_SERVER_OPTIONS,
+  type GrpcServerCredentialsLike,
+  type GrpcServerOptions,
+} from '../grpc-server.service';
 import {
   AGENT_SERVICE_RPC_TO_HANDLER,
   buildServiceImplementation,
@@ -27,7 +31,6 @@ import {
   type GrpcMetadataLike,
   type GrpcRuntimeBindings,
   type GrpcSendUnaryData,
-  type GrpcServerCredentialsLike,
   type GrpcServerDuplexStreamLike,
   type GrpcServerErrorLike,
   type GrpcServerLike,
@@ -136,6 +139,7 @@ function makeStubBindings(): GrpcRuntimeBindings & {
         cb(null, port);
       }
     },
+    createConnectionInjector: () => ({ injectConnection: () => undefined }),
     tryShutdown(cb: (err?: Error | null) => void): void {
       this.tryShutdownCalls += 1;
       if (this.hangTryShutdown) return;
@@ -890,10 +894,8 @@ describe('RenewTokenAck wire encoding', () => {
   });
 });
 
-// Integration test against real @grpc/grpc-js: verifies that the lazy 'data'/'end'/'error' listener
-// attachment in inboundMessages does not lose frames that arrive before the interceptor chain settles.
-// This pins the Node.js stream paused-mode contract (data buffered until a 'data' listener attaches)
-// against the actual grpc-js ServerDuplexStream, which the fake-based suite cannot exercise.
+// Real grpc-js: lazy listener attachment in inboundMessages loses no frame that arrives before the interceptors settle.
+// Pins the paused-mode contract (data buffered until a 'data' listener attaches) that the fakes cannot exercise.
 describe('inboundMessages lazy-attach — real grpc-js', () => {
   it('no ConsoleStream frame is lost when request frames arrive before the interceptor chain settles', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports

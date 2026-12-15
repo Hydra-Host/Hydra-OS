@@ -10,6 +10,7 @@ const envSchema = z
     LEADER_RENEW_INTERVAL_SECONDS: envInt(10),
     LEADER_HEARTBEAT_TIMEOUT_SECONDS: envInt(15),
     REGISTRY_TTL_SECONDS: envInt(120),
+    WAN_IP_CHECK_URLS: z.string().default(''),
   })
   // TTL must exceed renew interval + heartbeat timeout or leadership flaps; fail fast on a violating operator override.
   .superRefine((env, ctx) => {
@@ -31,6 +32,8 @@ export interface LeaderConfig {
   leaderRenewIntervalSeconds: number;
   leaderHeartbeatTimeoutSeconds: number;
   registryTtlSeconds: number;
+  // plain-text "what is my ip" endpoints tried in order; empty disables the wan address lookup
+  wanIpCheckUrls: string[];
   leaderKey: string;
   registryKeyPrefix: string;
 }
@@ -43,6 +46,9 @@ export function buildLeaderConfig(env: NodeJS.ProcessEnv = process.env): LeaderC
     leaderRenewIntervalSeconds: parsed.LEADER_RENEW_INTERVAL_SECONDS,
     leaderHeartbeatTimeoutSeconds: parsed.LEADER_HEARTBEAT_TIMEOUT_SECONDS,
     registryTtlSeconds: parsed.REGISTRY_TTL_SECONDS,
+    wanIpCheckUrls: parsed.WAN_IP_CHECK_URLS.split(',')
+      .map((url) => url.trim())
+      .filter(Boolean),
     leaderKey: 'bridge:leader',
     registryKeyPrefix: 'bridge:instance:',
   };

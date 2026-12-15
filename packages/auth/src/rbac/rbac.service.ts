@@ -215,7 +215,7 @@ export class RbacService {
 
     const permissionRecords = await this.resolvePermissionRecords(data.permissions);
 
-    return this.createCustomRoleUnderCapacityLock(
+    return this.createCustomRoleUnderCatalogLock(
       organizationId,
       {
         name: data.name,
@@ -265,7 +265,7 @@ export class RbacService {
       throw new BadRequestException(`Role slug "${slug}" already exists in this organization`);
     }
 
-    return this.createCustomRoleUnderCapacityLock(
+    return this.createCustomRoleUnderCatalogLock(
       organizationId,
       {
         name,
@@ -316,17 +316,8 @@ export class RbacService {
       this.assertRoleManageableBy(role, actorPermissions);
 
       if (data.name !== undefined && data.name !== role.name) {
-        const nameTaken = await tx.organizationMemberRole.findFirst({
-          where: {
-            ...visibleToOrganization(organizationId),
-            id: { not: roleId },
-            name: { equals: data.name, mode: 'insensitive' },
-          },
-          select: { id: true },
-        });
-        if (nameTaken) {
-          throw new BadRequestException(`Role name "${data.name}" is already in use`);
-        }
+        await this.lockCustomRoleCatalog(tx, organizationId);
+        await this.assertRoleNameAvailable(tx, organizationId, data.name, roleId);
       }
 
       if (data.permissions && permissionRecords) {
@@ -717,13 +708,38 @@ export class RbacService {
     });
   }
 
-  private async createCustomRoleUnderCapacityLock(
+  // Creates and renames take this lock, so the role count and the name check hold until the write commits.
+  private async lockCustomRoleCatalog(tx: Prisma.TransactionClient, organizationId: string): Promise<void> {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`custom_role_create:${organizationId}`}))`;
+  }
+
+  private async assertRoleNameAvailable(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    name: string,
+    exceptRoleId?: string,
+  ): Promise<void> {
+    const nameTaken = await tx.organizationMemberRole.findFirst({
+      where: {
+        ...visibleToOrganization(organizationId),
+        ...(exceptRoleId ? { id: { not: exceptRoleId } } : {}),
+        name: { equals: name, mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    if (nameTaken) {
+      throw new BadRequestException(`Role name "${name}" is already in use`);
+    }
+  }
+
+  private async createCustomRoleUnderCatalogLock(
     organizationId: string,
     data: Prisma.OrganizationMemberRoleUncheckedCreateInput,
     emit?: TransactionEmit,
   ) {
     const role = await this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`custom_role_create:${organizationId}`}))`;
+      await this.lockCustomRoleCatalog(tx, organizationId);
+      await this.assertRoleNameAvailable(tx, organizationId, data.name);
       const existingCount = await tx.organizationMemberRole.count({
         where: { organizationId, isSystem: false, archivedAt: null },
       });

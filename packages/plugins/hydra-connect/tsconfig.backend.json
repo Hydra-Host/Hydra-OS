@@ -6,12 +6,10 @@
     "composite": true,
     "lib": ["ES2022"],
     "tsBuildInfoFile": "./tsconfig.backend.tsbuildinfo",
-    "module": "commonjs",
-    "moduleResolution": "node",
     // Re-enable over nestjs.json's relaxation: zod inference collapses every
     // object property to optional without it.
     "strictNullChecks": true
   },
   "include": ["manifest.ts", "plugin.ts", "contract.ts", "api-schemas.ts", "schemas.ts", "backend/**/*.ts"],
-  "exclude": ["node_modules", "dist", "database", "backend/**/*.int.spec.ts"]
+  "exclude": ["node_modules", "dist", "database", "backend/**/__test__/**"]
 }

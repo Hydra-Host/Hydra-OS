@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { NetrisConfigSchema } from '../../schemas';
+import { ZoneEastWestNetworkType } from '@repo/database';
 
-const ENV_NAMES = ['NETRIS_API_URL', 'NETRIS_USERNAME', 'NETRIS_PASSWORD'];
+import { NetrisConfigSchema, NetrisNetworkTypeSchema } from '../../schemas';
+
+const ENV_NAMES = ['NETRIS_API_URL', 'NETRIS_USERNAME', 'NETRIS_PASSWORD', 'HYDRAOS_OPERATOR_ORG_ID'];
 
 describe('NetrisConfigSchema environment defaults', () => {
   beforeEach(() => {
@@ -33,6 +35,17 @@ describe('NetrisConfigSchema environment defaults', () => {
       allocationCidr: '172.16.0.0/12',
       subnetCidr: '172.16.0.0/21',
       gatewayIp: '172.16.0.1',
+      adminOrganizationId: '',
     });
+  });
+});
+
+describe('NetrisNetworkTypeSchema', () => {
+  it('lists every core east/west network type in lower case', () => {
+    expect([...NetrisNetworkTypeSchema.options].sort()).toEqual(
+      Object.values(ZoneEastWestNetworkType)
+        .map((type) => type.toLowerCase())
+        .sort(),
+    );
   });
 });

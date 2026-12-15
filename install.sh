@@ -443,6 +443,7 @@ explain_step_failure() {
 
   # devenv's strict_ports allocator refused a port during evaluation, so nothing started. Its own
   # --strict-ports=false advice is wrong here: the slot map is this repo's port contract.
+  # devenv's strict-ports wording; devenv/scripts/stack-restart-runner.sh retries on the same line, so reword both
   _esf_hit="$(grep -E 'Port [0-9]+ is already in use' "$_esf_slice" 2>/dev/null | head -n 1)"
   if [ -n "$_esf_hit" ]; then
     _esf_port="$(printf '%s\n' "$_esf_hit" | sed -n 's/.*Port \([0-9][0-9]*\) is already in use.*/\1/p')"

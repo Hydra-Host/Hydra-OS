@@ -26,6 +26,10 @@ export const PduSchema = z.object({
   outletCount: z.number().int().nullable().describe('Total switched outlets on the unit.'),
   ratedAmperage: z.number().int().nullable().describe('Total rated amperage at the inlet.'),
   voltageType: z.string().nullable().describe('Nominal voltage class (e.g. 120V, 208V, 240V, 400V).'),
+  switchable: z
+    .boolean()
+    .nullable()
+    .describe('Whether the PDU has a web UI that manages its outlets; null when unknown.'),
   ...DeviceCoreSchema.shape,
   deletedAt: z.coerce
     .date()
@@ -55,6 +59,11 @@ export const UpdatePduRequestSchema = DeviceCoreUpdateSchema.extend({
     .describe('Total rated amperage at the inlet.'),
   voltageType: PduVoltageTypeInputSchema.nullable().optional().describe('Nominal voltage class (e.g. 120V, 208V).'),
   powerStatus: PduPowerStatusSchema.nullable().optional().describe('Observed power state.'),
+  switchable: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe('Whether the PDU has a web UI that manages its outlets; null clears it to unknown.'),
 });
 export type UpdatePduRequest = z.infer<typeof UpdatePduRequestSchema>;
 

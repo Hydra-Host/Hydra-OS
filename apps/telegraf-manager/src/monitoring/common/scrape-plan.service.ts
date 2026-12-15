@@ -165,6 +165,8 @@ export const REDFISH_STATE_MAP: ValueMap = [
 
 export interface SensorProbe {
   url: string;
+  // the baseline Thermal probe: the simulator's sensor names need normalizing before extraction
+  simThermal?: true;
   extracts: readonly Extract[];
   tags: Readonly<Record<string, string>>;
 }
@@ -207,6 +209,7 @@ function baselineProbes(hints: VendorHints): SensorProbe[] {
   return [
     {
       url: `/redfish/v1/Chassis/${chassis}/Thermal${slash}`,
+      simThermal: true,
       extracts: [
         makeExtract('bmc_inlet_temperature_celsius', 'ReadingCelsius', {
           array: 'Temperatures',

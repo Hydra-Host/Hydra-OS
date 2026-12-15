@@ -11,6 +11,7 @@ const config = {
   subscriptionName: 'sub',
   databaseName: 'db',
   kek: 'a'.repeat(64),
+  adminOrganizationId: '',
 };
 
 function makeDb(mode: 'plan' | 'apply' = 'apply') {
@@ -41,7 +42,9 @@ describe('ZoneAclLedgerRepository', () => {
     const result = await repo.findByZoneId('zone-1');
 
     expect(result).toEqual(validRow);
-    const [sql, ...params] = db.$queryRawUnsafe.mock.calls[0];
+    const call = db.$queryRawUnsafe.mock.calls[0];
+    if (!call) throw new Error('expected one $queryRawUnsafe call');
+    const [sql, ...params] = call;
     expect(sql).toContain('WHERE zone_id = $1');
     expect(sql).toContain('plugin_rediscloud_zone_acl.zone_acl_ledger');
     expect(params).toEqual(['zone-1']);
@@ -61,7 +64,7 @@ describe('ZoneAclLedgerRepository', () => {
     const rows = await repo.listAll();
 
     expect(rows).toHaveLength(2);
-    expect(rows[1].state).toBe('torn_down');
+    expect(rows[1]?.state).toBe('torn_down');
   });
 
   it('findByZoneId parses a torn-down row with null ids and wrapped columns', async () => {
@@ -123,7 +126,9 @@ describe('ZoneAclLedgerRepository', () => {
       wrappedEncKey: 'wrapped-key',
     });
 
-    const [sql, ...params] = db.$executeRawUnsafe.mock.calls[0];
+    const call = db.$executeRawUnsafe.mock.calls[0];
+    if (!call) throw new Error('expected one $executeRawUnsafe call');
+    const [sql, ...params] = call;
     expect(sql).toContain('INSERT INTO plugin_rediscloud_zone_acl.zone_acl_ledger');
     expect(sql).toContain('ON CONFLICT (zone_id) DO UPDATE SET');
     expect(sql).toContain("state = 'active'");
@@ -143,7 +148,9 @@ describe('ZoneAclLedgerRepository', () => {
       wrappedEncKey: null,
     });
 
-    const [sql, ...params] = db.$executeRawUnsafe.mock.calls[0];
+    const call = db.$executeRawUnsafe.mock.calls[0];
+    if (!call) throw new Error('expected one $executeRawUnsafe call');
+    const [sql, ...params] = call;
     expect(sql).toContain('INSERT INTO plugin_rediscloud_zone_acl.zone_acl_ledger');
     expect(sql).toContain('ON CONFLICT (zone_id) DO UPDATE SET');
     expect(sql).toContain("state = 'active'");
@@ -163,7 +170,9 @@ describe('ZoneAclLedgerRepository', () => {
       }),
     ).resolves.toBe(true);
 
-    const [sql, ...params] = db.$executeRawUnsafe.mock.calls[0];
+    const call = db.$executeRawUnsafe.mock.calls[0];
+    if (!call) throw new Error('expected one $executeRawUnsafe call');
+    const [sql, ...params] = call;
     expect(sql).toContain('INSERT INTO plugin_rediscloud_zone_acl.zone_acl_ledger');
     expect(sql).toContain("VALUES ($1, NULL, $2, $3, $4, $5, 'pending')");
     expect(sql).toContain("state = 'pending'");
@@ -192,7 +201,9 @@ describe('ZoneAclLedgerRepository', () => {
 
     await repo.markTornDown('zone-1');
 
-    const [sql, ...params] = db.$executeRawUnsafe.mock.calls[0];
+    const call = db.$executeRawUnsafe.mock.calls[0];
+    if (!call) throw new Error('expected one $executeRawUnsafe call');
+    const [sql, ...params] = call;
     expect(sql).toContain("state = 'torn_down'");
     expect(sql).toContain('user_id = NULL');
     expect(sql).toContain('role_id = NULL');

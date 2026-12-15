@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "experimentalDecorators": false,
+    "outDir": "dist",
+    "rootDir": "src"
+  },
+  "include": ["src"],
+  "//": "src/rbac and src/role-evidence.ts compile as CommonJS for the Nest apps (tsconfig.rbac.json, tsconfig.role-evidence.json). Excluded here so the ESM build does not emit a dist/role-evidence.js file that collides with the CommonJS directory.",
+  "exclude": ["node_modules", "dist", "src/**/__test__/**", "src/**/*.test.ts", "src/rbac", "src/role-evidence.ts"]
+}

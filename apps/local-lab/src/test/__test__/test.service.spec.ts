@@ -6,7 +6,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { hubApiFetch, simDeviceUuid } from '../../common/hub-client';
-import { type Run, type RunSection } from '../../contract';
+import { type ApplyClass, type ConfigTree, type ConfigTreeEntry, type Run, type RunSection } from '../../contract';
 import { RedisConnectionsService } from '../../datastore/redis-connections.service';
 import { closeDb, getDb, getRunRow, insertRunRow, type RunInsert } from '../../db/db';
 import { RunLedgerService } from '../../ledger/run-ledger.service';
@@ -122,6 +122,10 @@ function makeDeps() {
   };
   const overlay = {
     planes: vi.fn(() => ({ vm: true, baremetal: false })),
+    configTree: vi.fn(
+      (): ConfigTree => ({ seeded: true, entries: [knobEntry('ufmSim.enable', 'false', 'rebind-recreate')] }),
+    ),
+    pendingPaths: vi.fn((): string[] => []),
   };
   const fleet = {
     nodeSeeds: vi.fn(() => [
@@ -143,6 +147,26 @@ function makeDeps() {
   };
   const connections = new RedisConnectionsService();
   return { runner, roster, pc, overlay, fleet, exec, pg, ledger, connections, createdRuns };
+}
+
+function knobEntry(path: string, value: string, applyClass: ApplyClass | null): ConfigTreeEntry {
+  return {
+    path,
+    label: path,
+    group: 'Networking',
+    description: path,
+    value,
+    default: 'false',
+    overridden: value !== 'false',
+    writable: true,
+    kind: 'bool',
+    choices: [],
+    danger: false,
+    applyClass,
+    definedIn: [],
+    secret: false,
+    portable: true,
+  };
 }
 
 function build(deps: ReturnType<typeof makeDeps>, ledger: unknown, runs: unknown): TestService {
@@ -313,6 +337,7 @@ describe('TestService.scenarios', () => {
     for (const s of scenarios) {
       expect(s).not.toHaveProperty('vitestFile');
       expect(s).not.toHaveProperty('live');
+      expect(s).not.toHaveProperty('requires');
     }
   });
 });
@@ -439,7 +464,7 @@ describe('TestService vm-plane gating', () => {
     const byId = new Map(svc.scenarios().map((s) => [s.id, s]));
 
     expect(byId.get('spoke-failover')?.disabled).toBe(true);
-    expect(byId.get('spoke-failover')?.disabledReason).toContain('vm plane is off');
+    expect(byId.get('spoke-failover')?.disabledReason).toBe('Requires the vm plane; it is off');
     expect(byId.get('spoke-resume')?.disabled).toBe(true);
     expect(byId.get('lifecycle-quick')?.disabled).toBeUndefined();
   });
@@ -490,6 +515,93 @@ describe('TestService vm-plane gating', () => {
     });
 
     expect(() => svc.start('lifecycle-quick')).toThrow(BadRequestException);
+  });
+});
+
+describe('TestService knob requirements', () => {
+  const ufmOn = (applyClass: ApplyClass | null = 'rebind-recreate'): ConfigTree => ({
+    seeded: true,
+    entries: [knobEntry('ufmSim.enable', 'true', applyClass)],
+  });
+
+  it('disables the UFM partition scenario while ufmSim.enable is off', () => {
+    const { svc } = makeService();
+    const scenario = svc.scenarios().find((s) => s.id === 'ufm-partition');
+    expect(scenario).toMatchObject({ destructive: true, pinNode: true, disabled: true });
+    expect(scenario?.disabledReason).toBe('Requires ufmSim.enable = true; set it on the Config page and apply');
+    expect(() => svc.start('ufm-partition', 0)).toThrow(BadRequestException);
+  });
+
+  it('enables it once the knob is on and applied, with the vm plane on', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue(ufmOn());
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabled).toBeUndefined();
+  });
+
+  it('keeps it disabled while the knob itself is saved but not applied', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue(ufmOn());
+    overlay.pendingPaths.mockReturnValue(['fleet.zones', 'ufmSim.enable']);
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabledReason).toBe(
+      'ufmSim.enable is saved but not applied yet; apply it first',
+    );
+  });
+
+  it('ignores another pending knob, even one in the same apply class', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue({
+      seeded: true,
+      entries: [
+        knobEntry('ufmSim.enable', 'true', 'rebind-recreate'),
+        knobEntry('network.data_mtu', '9000', 'rebind-recreate'),
+      ],
+    });
+    overlay.pendingPaths.mockReturnValue(['network.data_mtu']);
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabled).toBeUndefined();
+  });
+
+  it('says so when the tree cannot set the knob at all', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue({
+      seeded: true,
+      entries: [{ ...knobEntry('ufmSim.enable', 'false', 'rebind-recreate'), writable: false }],
+    });
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabledReason).toBe(
+      'Requires ufmSim.enable = true, a read-only knob in this tree; its description on the Config page says why',
+    );
+  });
+
+  it('reports a knob the stack config does not carry as unmet', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue({ seeded: true, entries: [] });
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabledReason).toContain('ufmSim.enable = true');
+  });
+
+  it('names an unloaded stack config instead of calling the knob off', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue({ seeded: false, entries: [] });
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabledReason).toBe(
+      'Requires ufmSim.enable = true; the stack config has not loaded yet',
+    );
+  });
+
+  it('checks requirements in order, so the vm plane is reported before the knob', () => {
+    const { svc, overlay } = makeService();
+    overlay.configTree.mockReturnValue(ufmOn());
+    overlay.planes.mockReturnValue({ vm: false, baremetal: true });
+    expect(svc.scenarios().find((s) => s.id === 'ufm-partition')?.disabledReason).toBe(
+      'Requires the vm plane; it is off',
+    );
+  });
+
+  it('blocks every scenario that declares a requirement, with a reason, on a stack that meets none', () => {
+    const { svc, overlay } = makeService();
+    overlay.planes.mockReturnValue({ vm: false, baremetal: true });
+    const gated = svc.scenarios().filter((s) => s.disabled === true);
+    expect(gated.map((s) => s.id)).toEqual(
+      expect.arrayContaining(['spoke-failover', 'spoke-resume', 'ufm-partition', 'vrrp-failover']),
+    );
+    expect(gated.every((s) => typeof s.disabledReason === 'string' && s.disabledReason.length > 0)).toBe(true);
   });
 });
 

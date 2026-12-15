@@ -71,7 +71,7 @@ describe('KnobsLayer', () => {
     const captured = await layer.capture({ markId: null, changeIds: [] });
     expect(captured.available).toBe(true);
     expect(captured.doc).toEqual({
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'StackKnobs',
       set: { 'telemetry.enable': 'true' },
     });
@@ -89,7 +89,7 @@ describe('KnobsLayer', () => {
     );
     const captured = await layer.capture({ markId: null, changeIds: [] });
     expect(captured.doc).toEqual({
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'StackKnobs',
       set: { 'telemetry.enable': 'true' },
     });
@@ -100,7 +100,7 @@ describe('KnobsLayer', () => {
     const p = port([entry('stackDefaults.spoke.BROKKR_LIVE_VERSION', '1.2.3')]);
     const layer = new KnobsLayer(p);
     const desired = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'StackKnobs',
       set: { 'stackDefaults.spoke.BROKKR_LIVE_VERSION': '1.2.4' },
     };
@@ -116,7 +116,7 @@ describe('KnobsLayer', () => {
     ]);
     const layer = new KnobsLayer(p);
     const desired = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'StackKnobs',
       set: { 'telemetry.enable': 'true', 'stackDefaults.spoke.LOG_LEVEL': 'debug' },
     };
@@ -141,7 +141,7 @@ describe('KnobsLayer', () => {
     const applied: ApplyAction[] = [];
     await new KnobsLayer(p).apply(
       {
-        apiVersion: 'brokkr.scenario/v1',
+        apiVersion: 'hydraos.scenario/v1',
         kind: 'StackKnobs',
         set: { 'telemetry.enable': 'true', 'stackDefaults.spoke.LOG_LEVEL': 'debug' },
       },
@@ -155,7 +155,7 @@ describe('KnobsLayer', () => {
     const p = port([entry('telemetry.enable', 'true', { applyClass: 'datastore-reset' })]);
     const applied: ApplyAction[] = [];
     await new KnobsLayer(p).apply(
-      { apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': 'true' } },
+      { apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': 'true' } },
       ctx(applied),
     );
     expect(p.writes).toEqual([]);
@@ -168,7 +168,7 @@ describe('KnobsLayer', () => {
       entry('stackDefaults.spoke.LOG_LEVEL', 'info', { applyClass: 'datastore-reset' }),
     ]);
     const layer = new KnobsLayer(p);
-    const knobs = (set: Record<string, string>) => ({ apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set });
+    const knobs = (set: Record<string, string>) => ({ apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set });
     expect((await layer.plan(knobs({ 'telemetry.enable': 'true' })))?.dataLoss).toBe(false);
     expect(
       (await layer.plan(knobs({ 'telemetry.enable': 'true', 'stackDefaults.spoke.LOG_LEVEL': 'debug' })))?.dataLoss,
@@ -178,14 +178,14 @@ describe('KnobsLayer', () => {
   it('refuses a path that is not portable', async () => {
     const layer = new KnobsLayer(port([entry('lan.mode', 'loopback', { portable: false })]));
     await expect(
-      layer.apply({ apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'lan.mode': 'direct' } }, ctx([])),
+      layer.apply({ apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'lan.mode': 'direct' } }, ctx([])),
     ).rejects.toThrow("'lan.mode' is slot- or host-specific");
   });
 
   it('refuses a secret path as a secret, not as a slot- or host-specific one', async () => {
     const layer = new KnobsLayer(port([entry('hub.apiKey', '***', { secret: true, portable: false })]));
     await expect(
-      layer.apply({ apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'hub.apiKey': 'sk' } }, ctx([])),
+      layer.apply({ apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'hub.apiKey': 'sk' } }, ctx([])),
     ).rejects.toThrow("'hub.apiKey' is a secret, which a bundle cannot carry");
   });
 
@@ -196,7 +196,7 @@ describe('KnobsLayer', () => {
     ]);
     const layer = new KnobsLayer(p);
     const desired = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'StackKnobs',
       set: { 'stackDefaults.spoke.LIFECYCLE_WORKER_CONCURRENCY': 5, 'telemetry.enable': true },
     };
@@ -212,7 +212,7 @@ describe('KnobsLayer', () => {
     const layer = new KnobsLayer(port([entry('telemetry.enable', 'false')]));
     for (const value of [{ on: true }, ['true']])
       await expect(
-        layer.plan({ apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': value } }),
+        layer.plan({ apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': value } }),
       ).rejects.toThrow('a knob value is a string, a number or a boolean');
   });
 
@@ -226,7 +226,7 @@ describe('KnobsLayer', () => {
       ]),
     );
     const items = await layer.checks({
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'StackKnobs',
       set: {
         'telemetry.enable': 'true',
@@ -247,9 +247,9 @@ describe('KnobsLayer', () => {
   it('refuses a knobs or pins document of another apiversion and names the accepted one', async () => {
     const p = port([entry('stackDefaults.spoke.BROKKR_LIVE_VERSION', '1.2.3')]);
     await expect(
-      new KnobsLayer(p).plan({ apiVersion: 'brokkr.scenario/v2', kind: 'StackKnobs', set: {} }),
-    ).rejects.toThrow('unsupported apiVersion brokkr.scenario/v2 for StackKnobs; this lab accepts brokkr.scenario/v1');
-    await expect(new PinsLayer(p).plan({ apiVersion: 'brokkr.scenario/v2', kind: 'Pins', set: {} })).rejects.toThrow(
+      new KnobsLayer(p).plan({ apiVersion: 'hydraos.scenario/v2', kind: 'StackKnobs', set: {} }),
+    ).rejects.toThrow('unsupported apiVersion hydraos.scenario/v2 for StackKnobs; this lab accepts hydraos.scenario/v1');
+    await expect(new PinsLayer(p).plan({ apiVersion: 'hydraos.scenario/v2', kind: 'Pins', set: {} })).rejects.toThrow(
       BundleError,
     );
   });
@@ -258,7 +258,7 @@ describe('KnobsLayer', () => {
     const setStackConfig = vi.fn(async () => ({ applied: [], rejected: [] }));
     const overlay = { configTree: () => ({ seeded: true, entries: [entry('telemetry.enable', 'false')] }), setStackConfig };
     await new KnobsLayer(new OverlayKnobPort(overlay)).apply(
-      { apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': 'true' } },
+      { apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': 'true' } },
       ctx([]),
     );
     expect(setStackConfig).toHaveBeenCalledWith({ entries: { 'telemetry.enable': 'true' } }, 'r');
@@ -267,7 +267,7 @@ describe('KnobsLayer', () => {
   it('snapshots the prior values of the paths it will change and restores them', async () => {
     const p = port([entry('telemetry.enable', null)]);
     const layer = new KnobsLayer(p);
-    const desired = { apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': 'true' } };
+    const desired = { apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': 'true' } };
     const snap = await layer.snapshot(desired);
     await layer.apply(desired, ctx([]));
     await layer.restore(snap, ctx([]));
@@ -277,7 +277,7 @@ describe('KnobsLayer', () => {
 
 describe('PinsLayer', () => {
   const LIVE = 'stackDefaults.spoke.BROKKR_LIVE_VERSION';
-  const pins = (set: Record<string, string>) => ({ apiVersion: 'brokkr.scenario/v1', kind: 'Pins', set });
+  const pins = (set: Record<string, string>) => ({ apiVersion: 'hydraos.scenario/v1', kind: 'Pins', set });
 
   it('captures a concrete version, excludes a moving alias and skips an unset pin', async () => {
     const concrete = await new PinsLayer(port([entry(LIVE, '1.2.3')])).capture();
@@ -300,23 +300,23 @@ describe('PinsLayer', () => {
     await layer.apply(desired, ctx([]));
     await layer.restore(snap, ctx([]));
 
-    expect(snap).toEqual({ apiVersion: 'brokkr.scenario/v1', kind: 'Pins', set: { [LIVE]: null } });
+    expect(snap).toEqual({ apiVersion: 'hydraos.scenario/v1', kind: 'Pins', set: { [LIVE]: null } });
     expect(p.writes).toEqual([{ [LIVE]: '1.2.3' }, { [LIVE]: null }]);
   });
 
   it('renders a boolean pin as text and refuses an object with the named rule', async () => {
     const p = port([entry(LIVE, null)]);
     const layer = new PinsLayer(p);
-    await layer.apply({ apiVersion: 'brokkr.scenario/v1', kind: 'Pins', set: { [LIVE]: true } }, ctx([]));
+    await layer.apply({ apiVersion: 'hydraos.scenario/v1', kind: 'Pins', set: { [LIVE]: true } }, ctx([]));
     expect(p.writes).toEqual([{ [LIVE]: 'true' }]);
     await expect(
-      layer.plan({ apiVersion: 'brokkr.scenario/v1', kind: 'Pins', set: { [LIVE]: { version: '1.2.3' } } }),
+      layer.plan({ apiVersion: 'hydraos.scenario/v1', kind: 'Pins', set: { [LIVE]: { version: '1.2.3' } } }),
     ).rejects.toThrow('a knob value is a string, a number or a boolean');
   });
 
   it('refuses to restore a snapshot that another layer wrote', async () => {
     const p = port([entry('telemetry.enable', 'true')]);
-    const knobsSnapshot = { apiVersion: 'brokkr.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': null } };
+    const knobsSnapshot = { apiVersion: 'hydraos.scenario/v1', kind: 'StackKnobs', set: { 'telemetry.enable': null } };
 
     await expect(new PinsLayer(p).restore(knobsSnapshot, ctx([]))).rejects.toThrow(/"expected": "Pins"/);
     expect(p.writes).toEqual([]);

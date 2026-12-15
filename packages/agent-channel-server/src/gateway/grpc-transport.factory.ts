@@ -3,13 +3,16 @@ import * as path from 'node:path';
 import { NIL_JOB_ID } from '../constants';
 import { agentChannelLog, type AgentChannelLogContext } from '../logging';
 
+import { startAlpnSplitListener, type AlpnSplitListener, type ConnectionInjectorLike } from './alpn-split-listener';
 import type { GrpcMetadata, InterceptableCall } from './auth.interceptor';
 import type {
+  GrpcServerCredentialsLike,
   GrpcServerOptions,
   GrpcTransportBindArgs,
   GrpcTransportFactory,
   GrpcTransportServer,
 } from './grpc-server.service';
+import { ReloadableTlsServerCredentials } from './tls-server-credentials';
 
 const logDebug = (message: string, ctx?: AgentChannelLogContext): void => {
   void agentChannelLog().debug(message, ctx);
@@ -42,12 +45,9 @@ const DEFAULT_PROTO_INCLUDE_DIRS = [
 export interface GrpcServerLike {
   addService(definition: GrpcServiceDefinitionLike, implementation: GrpcServiceImplementation): void;
   bindAsync(addr: string, creds: GrpcServerCredentialsLike, cb: (err: Error | null, port: number) => void): void;
+  createConnectionInjector(creds: GrpcServerCredentialsLike): ConnectionInjectorLike;
   tryShutdown(cb: (err?: Error | null) => void): void;
   forceShutdown(): void;
-}
-
-export interface GrpcServerCredentialsLike {
-  readonly _credentials: true;
 }
 
 export interface GrpcMethodDefinitionLike {
@@ -227,10 +227,8 @@ function buildStreamContext(
   };
 }
 
-// Turns the Duplex's readable side into the AsyncIterable the servicer consumes.
-// 'cancelled' is wired eagerly so a cancel during auth settles any parked next().
-// 'data'/'end'/'error' are attached lazily on first iteration — the stream stays in
-// paused (HTTP/2 flow-controlled) mode until then, bounding pre-auth buffer growth.
+// Turns the Duplex's readable side into the servicer's AsyncIterable; 'cancelled' is wired eagerly.
+// 'data'/'end'/'error' attach on first iteration, so the stream stays flow-controlled until auth settles.
 export function inboundMessages<TRequest>(call: {
   on(event: 'data', cb: (msg: TRequest) => void): void;
   on(event: 'end', cb: () => void): void;
@@ -625,17 +623,31 @@ export class GrpcTransportFactoryImpl implements GrpcTransportFactory {
     server.addService(serviceDefinition, implementation);
 
     const addr = `${args.bindHost}:${args.port}`;
-    await new Promise<number>((resolve, reject) => {
-      server.bindAsync(addr, this.bindings.insecureCreds(), (err, port) => {
-        if (err) reject(err);
-        else if (port === 0)
-          reject(new Error(`failed to bind gRPC AgentService listener to ${addr} (port already in use?)`));
-        else resolve(port);
+    // TLS credentials: this process ends TLS and splits h2 (gRPC) from HTTP/1.1 by ALPN.
+    let alpnListener: AlpnSplitListener | null = null;
+    if (args.credentials instanceof ReloadableTlsServerCredentials) {
+      alpnListener = await startAlpnSplitListener({
+        host: args.bindHost,
+        port: args.port,
+        credentials: args.credentials,
+        grpcInjector: server.createConnectionInjector(this.bindings.insecureCreds()),
+        ...(args.httpListener === undefined ? {} : { httpListener: args.httpListener }),
+        ...(args.onHttpDrop === undefined ? {} : { onDrop: args.onHttpDrop }),
       });
-    });
+    } else {
+      await new Promise<number>((resolve, reject) => {
+        server.bindAsync(addr, args.credentials ?? this.bindings.insecureCreds(), (err, port) => {
+          if (err) reject(err);
+          else if (port === 0)
+            reject(new Error(`failed to bind gRPC AgentService listener to ${addr} (port already in use?)`));
+          else resolve(port);
+        });
+      });
+    }
 
     return {
       close: async (closeOpts: { graceSeconds: number }): Promise<void> => {
+        alpnListener?.stop();
         await new Promise<void>((resolve) => {
           let settled = false;
           const settle = (): void => {

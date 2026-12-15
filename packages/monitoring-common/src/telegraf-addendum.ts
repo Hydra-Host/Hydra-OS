@@ -35,6 +35,12 @@ const ADDRESS_FIELDS: Readonly<Record<string, string>> = {
 
 const DURATION_RE = /^(\d+(\.\d+)?(ns|us|µs|ms|s|m|h))+$/;
 const DURATION_PART_RE = /(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)/g;
+
+/** Whether a string is a telegraf duration such as 30s or 1m30s. */
+export function isTelegrafDuration(value: string): boolean {
+  return DURATION_RE.test(value);
+}
+
 const UNIT_SECONDS: Readonly<Record<string, number>> = {
   ns: 1e-9,
   us: 1e-6,

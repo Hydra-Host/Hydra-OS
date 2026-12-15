@@ -21,7 +21,7 @@ import { ZctrlCommissioningService } from '../../lifecycle/commissioning.service
 import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440042';
 const PLAN_ID = 'plan-deploy-1';
@@ -123,6 +123,7 @@ describe('ZctrlResultsConsumer — deployment OS token promotion on deploy_os co
         { provide: DeviceRecordPublisher, useValue: publisher },
         { provide: DeviceSecretAuditService, useValue: { record: vi.fn().mockResolvedValue(undefined) } },
         { provide: 'LoggerServiceZctrlResultsConsumer', useValue: logger },
+        zctrlQueueServiceProvider(),
         { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },
       ],
     }).compile();

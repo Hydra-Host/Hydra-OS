@@ -6,6 +6,7 @@ import type { Zone } from '@repo/api-client';
 
 import { ResponsiveNavTabs } from '@repo/domain-ui/components/responsive-nav-tabs';
 import { ZoneMapFact } from '@repo/domain-ui/components/zone-map-fact';
+import { httpStatusOf, isNotFoundError } from '@repo/domain-ui/hooks/api-errors';
 import { tabHref } from '@repo/domain-ui/hooks/server-tabs';
 import { ButtonLink } from '@repo/ui/components/button-link';
 import { Card, CardContent } from '@repo/ui/components/card';
@@ -31,8 +32,11 @@ export class ZoneLoadError extends Error {
   }
 }
 
+// The loader and the layout query share the ['zone', zoneId] cache entry, so both use this retry policy.
+// httpStatusOf reads the status off a ZoneLoadError and off a ts-rest thrown response alike.
 export function shouldRetryZoneLoad(failureCount: number, error: unknown): boolean {
-  if (error instanceof ZoneLoadError && error.status >= 400 && error.status < 500) return false;
+  const status = httpStatusOf(error);
+  if (status !== undefined && status >= 400 && status < 500) return false;
   return failureCount < 3;
 }
 
@@ -63,9 +67,10 @@ function ZoneLayout() {
   const { zoneId } = Route.useParams();
   const hideHeader = useMatches().some((m) => m.staticData?.hideZoneHeader);
 
-  const { data, isPending } = tsr.getZoneById.useQuery({
+  const { data, isPending, error } = tsr.getZoneById.useQuery({
     queryKey: ['zone', zoneId],
     queryData: { params: { zoneId } },
+    retry: shouldRetryZoneLoad,
   });
   const zone = data?.status === 200 ? data.body : undefined;
 
@@ -86,7 +91,11 @@ function ZoneLayout() {
       ) : !zone ? (
         <Card>
           <CardContent className="py-8 text-center">
-            <p className="text-muted-foreground">Zone not found.</p>
+            {isNotFoundError(error) ? (
+              <p className="text-muted-foreground">Zone not found.</p>
+            ) : (
+              <p className="text-destructive">Failed to load this zone. Try refreshing the page.</p>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -108,10 +117,10 @@ function ZoneHeader({ zone }: { zone: Zone }) {
     queryKey: ['zone', zone.id, 'telemetry-settings'],
     queryData: { params: { zoneId: zone.id } },
   });
-  // the hub telemetry routes 404 when an edition runs zone telemetry from its admin app
+  // the hub telemetry routes 404 when an edition runs zone telemetry elsewhere
   const hubTelemetryOff = isRecord(telemetry.error) && telemetry.error.status === 404;
   const hostTabs = hubTelemetryOff ? ZONE_TABS.filter((tab) => tab.segment !== 'telemetry') : ZONE_TABS;
-  const pluginTabs = usePluginDetailTabs('zone');
+  const pluginTabs = usePluginDetailTabs('zone', zone.id);
   const tabs = [...hostTabs, ...pluginTabs];
   const active = resolveActiveDetailTab(pathname, basePath, hostTabs, pluginTabs);
 

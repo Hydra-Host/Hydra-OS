@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RedisService } from '../../common/redis/redis.service';
-import { performIpmiWithRetry } from '../../lifecycle-deploy/ipmi-operations';
 import { ContextLogger } from '../../logger/logger.service';
+import { performIpmiWithRetry } from '../ipmi-operations';
 
 import { buildPowerManagementDeps } from '../oob.module';
 
-vi.mock('../../lifecycle-deploy/ipmi-operations', () => ({
+vi.mock('../ipmi-operations', () => ({
   performIpmiWithRetry: vi.fn(async () => ({ result: 'success', response: '' })),
 }));
 

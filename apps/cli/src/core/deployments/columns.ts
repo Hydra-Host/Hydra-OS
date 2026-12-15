@@ -1,3 +1,4 @@
+import { deploymentProvisionFact } from '@repo/api-client';
 import type { TableColumn } from '../../tui/components/table-renderer.js';
 import { formatDate, formatSizeGB, formatStorageLine } from '../../ui/format.js';
 import type { DeploymentDetail, DeploymentListItem, DeploymentProject } from './deployments.js';
@@ -25,9 +26,17 @@ export function deploymentDetailFields(d: DeploymentDetail): { label: string; va
     { label: 'Location', value: d.location },
     { label: 'Locked', value: d.isLocked ? 'Yes' : 'No' },
     { label: 'Project', value: d.project ? `${d.project.name}${d.project.isDefault ? ' (default)' : ''}` : '—' },
-    { label: 'Provisioned', value: formatDate(d.provisionedDate) },
+    provisionField(d),
     ...(d.rescueOs ? [{ label: 'Rescue OS', value: d.rescueOs }] : []),
   ];
+}
+
+function provisionField(d: DeploymentDetail): { label: string; value: string } {
+  const fact = deploymentProvisionFact({
+    lastProvision: d.lastProvision,
+    customer: { provisionedDate: d.provisionedDate },
+  });
+  return { label: fact.label, value: fact.at === null ? '—' : formatDate(fact.at) };
 }
 
 export function deploymentComputeFields(d: DeploymentDetail): { label: string; value: string }[] {

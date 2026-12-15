@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 
 import { DnsApiProvider, type DnsApi } from '@repo/domain-ui/dns/dns-api';
-import { bodyFor, okBody } from '@repo/domain-ui/hooks/use-diagnostics-api';
+import { bodyFor, okBody } from '@repo/domain-ui/hooks/api-errors';
 
 import { tsr } from '~/lib/api';
 

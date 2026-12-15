@@ -12,6 +12,7 @@ export class PduPresenter {
       outletCount: data.pdu.outletCount,
       ratedAmperage: data.pdu.ratedAmperage,
       voltageType: data.pdu.voltageType,
+      switchable: data.pdu.switchable,
       ...presentDeviceCore(data, tags, cables),
       deletedAt: data.deletedAt,
       createdAt: data.createdAt,

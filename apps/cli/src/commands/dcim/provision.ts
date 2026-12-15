@@ -146,7 +146,7 @@ Examples:
             await p.select({
               message: 'Contract type',
               options: [
-                // Only Reserved Rolling until commerce billing can price the other terms.
+                // Only Reserved Rolling is accepted.
                 // { value: 'ON_DEMAND', label: 'On Demand', hint: 'Billed hourly, cancel any time' },
                 { value: 'RESERVED_ROLLING', label: 'Reserved Rolling', hint: 'Reserved with rolling renewal' },
                 // { value: 'INTERRUPTIBLE', label: 'Interruptible', hint: 'Lower price, may be interrupted' },

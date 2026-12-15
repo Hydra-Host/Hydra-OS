@@ -29,6 +29,7 @@ const fakeApi = (): DiagnosticsApi => ({
     health: (deviceId) => `/servers/${deviceId}/health`,
     prefix: () => null,
     zone: () => null,
+    server: () => '',
     zoneCommission: () => null,
   },
 });

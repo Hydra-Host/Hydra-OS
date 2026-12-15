@@ -19,7 +19,13 @@ import { LifecycleJobEventsResponseSchema, LifecycleJobSummarySchema } from '../
 import { LifecycleRequestResponseSchema } from '../schemas/lifecycle-requests';
 import { createPaginatedResponseSchema, PaginationQuerySchema } from '../schemas/pagination';
 import { type RouteMetadata } from './metadata';
-import { authedErrorResponses, authedRoleGatedErrorResponses, maintenanceGatedErrorResponses } from './responses';
+import {
+  authedErrorResponses,
+  authedRoleGatedErrorResponses,
+  DEPLOYMENT_NICKNAME_409_DESCRIPTION,
+  maintenanceGatedErrorResponses,
+  maintenanceGatedNamedDeploymentErrorResponses,
+} from './responses';
 
 const c = initContract();
 
@@ -61,9 +67,11 @@ export const deploymentsRoutes = c.router({
       ...authedErrorResponses,
       200: DeploymentSchema,
       404: ErrorResponseSchema,
+      409: ErrorResponseSchema.describe(DEPLOYMENT_NICKNAME_409_DESCRIPTION),
     },
     summary: 'Update deployment nickname',
-    description: 'Updates the customer-facing display name (nickname) for a deployment.',
+    description:
+      'Updates the customer-facing display name (nickname) for a deployment. The name must be unique among the organization’s active deployments.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -76,7 +84,7 @@ export const deploymentsRoutes = c.router({
       ...authedErrorResponses,
       200: DeploymentActionResponseSchema,
       404: ErrorResponseSchema,
-      ...maintenanceGatedErrorResponses,
+      ...maintenanceGatedNamedDeploymentErrorResponses,
     },
     summary: 'Reprovision deployment',
     description:
@@ -160,6 +168,7 @@ export const deploymentsRoutes = c.router({
       200: RescueModeActionResponseSchema,
       400: ErrorResponseSchema,
       404: ErrorResponseSchema,
+      ...maintenanceGatedErrorResponses,
     },
     summary: 'Activate rescue mode for device',
     description:
@@ -177,6 +186,7 @@ export const deploymentsRoutes = c.router({
       200: RescueModeActionResponseSchema,
       400: ErrorResponseSchema,
       404: ErrorResponseSchema,
+      ...maintenanceGatedErrorResponses,
     },
     summary: 'Deactivate rescue mode for device',
     description:

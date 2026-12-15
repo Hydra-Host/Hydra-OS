@@ -1,14 +1,21 @@
 // "The record" from the DEB / zone-service decoupling plan (phase 2):
 // per-zone bridge credentials, static secrets, and zone facts, DB-owned instead of terraform/Vault KV.
 
-// *Encrypted columns hold @repo/crypto AtRestEncryptor envelopes keyed by
-// ZONE_SECRETS_AT_REST_KEY; plaintext for these values is never persisted. Null = soft-revoked.
+// *Encrypted columns hold @repo/crypto AtRestEncryptor envelopes keyed by ZONE_SECRETS_AT_REST_KEY, except the three
+// redis*Encrypted columns, which ZONE_REDIS_CREDENTIAL_KEY keys. Plaintext is never persisted. Null = soft-revoked.
+
+// Where the zone controller jobs of a zone read their secrets from. VAULT = today's Vault `secret` reads.
+// NOMAD_VARIABLES = the hub seeds Nomad Variables and the job reads `nomadVar` only (no Vault policy needed).
+enum WorkloadSecretSource {
+  VAULT
+  NOMAD_VARIABLES
+}
 
 model ZoneBridgeSetup {
   zoneId String @id
 
-  // Vault AppRole login pair. roleId is immutable once set — the per-zone JWT
-  // role is named after it, and `nomad_create_from_role` is derived from it (never stored).
+  // Vault AppRole login pair. roleId is immutable once set: it is the handle for the
+  // Vault-side removal. `nomad_create_from_role` is a constant and is not derived from it.
   roleId            String  @unique
   secretIdEncrypted String?
 
@@ -18,8 +25,17 @@ model ZoneBridgeSetup {
   sshPublicKey           String // OpenSSH "ssh-ed25519 ..." line, canonical form ends with exactly one "\n"
   sshPrivateKeyEncrypted String? // OpenSSH PEM, encrypted at rest
 
-  // Which ZONE_SECRETS_AT_REST_KEY encrypted this row's columns — rotation must tell "old key"
-  // apart from "tampered" per row. No default: every writer must state the version.
+  // The zone's Redis credential, what the zone controller reads as REDIS_URL / REDIS_PREFIX / BRIDGE_AT_REST_KEY. Null
+  // until the hub provisions the zone's Redis ACL (or an operator runs the backfill); all three or none (a DB CHECK in
+  // the 20261125000100 migration), and none once revokedAt is set. Same AAD binding as the secrets above, but their own
+  // key, ZONE_REDIS_CREDENTIAL_KEY: the hub app can write them without the key that opens the secrets. keyVersion does
+  // not cover them. (The migration's own comment still says the at-rest key; the migration is not edited once written.)
+  redisUrlEncrypted           String?
+  redisPrefixEncrypted        String?
+  redisEncryptionKeyEncrypted String?
+
+  // Which ZONE_SECRETS_AT_REST_KEY encrypted this row's secret columns (not the Redis credential) — rotation must tell
+  // "old key" apart from "tampered" per row. No default: every writer must state the version.
   keyVersion Int
 
   // Zone facts the DEB reads from Vault login metadata today. nomadDatacenter holds ONE
@@ -27,6 +43,10 @@ model ZoneBridgeSetup {
   nomadNodePool   String
   nomadDatacenter String
   legacyZoneSlash String? // pre-decoupling "tenant/site/location" of imported zones; null for new zones
+
+  // Per-zone switch for the workload secret source. Existing and imported rows keep VAULT until their own migration;
+  // only a zone created with the hub gate on is stored as NOMAD_VARIABLES.
+  workloadSecretSource WorkloadSecretSource @default(VAULT)
 
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt

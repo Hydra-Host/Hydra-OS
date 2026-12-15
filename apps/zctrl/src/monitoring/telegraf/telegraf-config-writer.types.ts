@@ -1,23 +1,14 @@
 import type { DeviceMonitoringState, DeviceSnmpCredentials } from '@repo/monitoring-common';
 import type { BmcCredentials } from '../../common/bmc.types';
 
+export type { DiscoveryTiming } from '../monitoring.config';
+
 export interface ZctrlPartitionerPort {
   owns(deviceId: string): boolean;
 }
 
 export interface BmcCredentialsLookupPort {
   get(deviceId: string): Promise<BmcCredentials | null>;
-}
-
-export interface DiscoveryTiming {
-  activeDeviceRescanMs: number;
-  unresolvedRetryMs: number;
-  // null when the zone switched snmp collection off, which stops the probe too
-  snmpProbeMs: number | null;
-  stateRefreshMs: number;
-  stateTtlMs: number;
-  halfOpenCooldownMs: number;
-  targetRefreshMs: number;
 }
 
 export interface ActiveDevicesPort {

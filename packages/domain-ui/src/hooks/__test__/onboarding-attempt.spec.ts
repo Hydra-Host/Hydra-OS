@@ -288,7 +288,7 @@ describe('attemptState', () => {
     const state = attemptState(input({ events: waiting, now: STARTED_MS + ENRICH_CLIENT_TIMEOUT_MS + 1 }));
     expect(state).toEqual({
       kind: 'unknown',
-      message: 'No result 16m 0s after the attempt started',
+      message: 'No result 18m 0s after the attempt started',
       stillRunning: true,
     });
   });

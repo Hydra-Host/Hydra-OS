@@ -84,7 +84,7 @@ describe('forwardQuery (real loopback)', () => {
     });
     expect(response.equals(FAKE_RESPONSE)).toBe(true);
     expect(upstream.received).toHaveLength(1);
-    expect(upstream.received[0].equals(FAKE_QUERY)).toBe(true);
+    expect(upstream.received[0]?.equals(FAKE_QUERY)).toBe(true);
   });
 
   it('falls through to the second upstream when the first times out', async () => {
@@ -98,7 +98,7 @@ describe('forwardQuery (real loopback)', () => {
 
     expect(response.equals(FAKE_RESPONSE)).toBe(true);
     expect(ok.received).toHaveLength(1);
-    expect(ok.received[0].equals(FAKE_QUERY)).toBe(true);
+    expect(ok.received[0]?.equals(FAKE_QUERY)).toBe(true);
   });
 
   it('throws ForwardError when all upstreams fail', async () => {
@@ -113,7 +113,7 @@ describe('forwardQuery (real loopback)', () => {
     ).rejects.toThrow(ForwardError);
 
     expect(silent.received).toHaveLength(1);
-    expect(silent.received[0].equals(FAKE_QUERY)).toBe(true);
+    expect(silent.received[0]?.equals(FAKE_QUERY)).toBe(true);
   });
 
   it('worst-case latency is bounded by upstream count × timeout', async () => {
@@ -207,8 +207,9 @@ function replyFor(query: Buffer, opts: { txnId?: number; upperCaseName?: boolean
   reply.writeUInt16BE(0x8180, 2);
   if (opts.upperCaseName) {
     for (let i = 12; i < reply.length - 4; i++) {
-      if (reply[i] >= 0x61 && reply[i] <= 0x7a) {
-        reply[i] -= 0x20;
+      const byte = reply.readUInt8(i);
+      if (byte >= 0x61 && byte <= 0x7a) {
+        reply[i] = byte - 0x20;
       }
     }
   }
@@ -471,7 +472,7 @@ describe('forwardQuery (last-good upstream)', () => {
     const before = sentOrders.length;
     const second = await forwardQuery(query, opts);
     expect(second.equals(reply)).toBe(true);
-    expect(sentOrders[before][0]).toBe('3.3.3.3');
+    expect(sentOrders[before]?.[0]).toBe('3.3.3.3');
   });
 
   it('a fresh affinity restores declared order (last-good is per-affinity, not global)', async () => {
@@ -496,7 +497,7 @@ describe('forwardQuery (last-good upstream)', () => {
 
     const before = sentOrders.length;
     await forwardQuery(query, { upstreams, timeoutMs: 30, createSocket: makeSocket, affinity: { udp: -1, tcp: -1 } });
-    expect(sentOrders[before][0]).toBe('1.1.1.1');
+    expect(sentOrders[before]?.[0]).toBe('1.1.1.1');
   });
 
   it('a per-call affinity does not bias a later query that uses a different affinity', async () => {
@@ -609,7 +610,7 @@ describe('forwardQueryTcp', () => {
     expect(out.equals(reply)).toBe(true);
     expect(captured!.connectedTo).toBe('9.9.9.9');
     expect(captured!.writes).toHaveLength(1);
-    expect(captured!.writes[0].equals(frameMessage(query))).toBe(true);
+    expect(captured!.writes[0]?.equals(frameMessage(query))).toBe(true);
   });
 
   it('38: reassembles a reply delivered across two chunks', async () => {
@@ -720,7 +721,7 @@ describe('forwardQueryTcp', () => {
     await forwardQueryTcp(query, opts);
     const before = dialedPerCall.length;
     await forwardQueryTcp(query, opts);
-    expect(dialedPerCall[before][0]).toBe('3.3.3.3');
+    expect(dialedPerCall[before]?.[0]).toBe('3.3.3.3');
   });
 
   it('D7: a TCP success does not bias the next UDP query (per-transport affinity)', async () => {
@@ -757,7 +758,7 @@ describe('forwardQueryTcp', () => {
         });
       },
     });
-    expect(udpOrders[0][0]).toBe('1.1.1.1');
+    expect(udpOrders[0]?.[0]).toBe('1.1.1.1');
   });
 
   it('44: aborts an upstream that streams past the max TCP message size (heap-exhaustion guard) → ForwardError', async () => {
@@ -835,5 +836,101 @@ describe('forwardQueryTcp', () => {
 
     await expect(promise).rejects.toThrow(ForwardError);
     expect(captured!.destroyed).toBe(true);
+  });
+});
+
+describe('forwarder upstream selection and reply framing guards', () => {
+  it('skips an affinity index that names no upstream and dials only declared upstreams (udp)', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const reply = replyFor(query);
+    const dialed: string[] = [];
+    const affinity: UpstreamAffinity = { udp: 0.5, tcp: -1 };
+
+    const out = await forwardQuery(query, {
+      upstreams: ['1.1.1.1', '2.2.2.2'],
+      timeoutMs: 30,
+      affinity,
+      createSocket: () =>
+        new FakeSocket((sock, dest) => {
+          dialed.push(dest);
+          if (dest === '2.2.2.2') sock.emitMessage(reply, dest);
+        }),
+    });
+
+    expect(out.equals(reply)).toBe(true);
+    expect(dialed).toEqual(['1.1.1.1', '2.2.2.2']);
+    expect(affinity.udp).toBe(1);
+  });
+
+  it('rejects with ForwardError once every declared upstream failed after skipping an invalid affinity index (udp)', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const dialed: string[] = [];
+
+    await expect(
+      forwardQuery(query, {
+        upstreams: ['1.1.1.1'],
+        timeoutMs: 20,
+        affinity: { udp: 0.5, tcp: -1 },
+        createSocket: () =>
+          new FakeSocket((_sock, dest) => {
+            dialed.push(dest);
+          }),
+      }),
+    ).rejects.toThrow(ForwardError);
+    expect(dialed).toEqual(['1.1.1.1']);
+  });
+
+  it('skips an affinity index that names no upstream and dials only declared upstreams (tcp)', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const reply = replyFor(query);
+    const dialed: string[] = [];
+    const affinity: UpstreamAffinity = { udp: -1, tcp: 0.5 };
+
+    const out = await forwardQueryTcp(query, {
+      upstreams: ['1.1.1.1', '2.2.2.2'],
+      timeoutMs: 50,
+      affinity,
+      createTcpSocket: () =>
+        new FakeTcpSocket((sock, host) => {
+          dialed.push(host);
+          if (host === '2.2.2.2') sock.emitData(frameMessage(reply));
+          else sock.emitError(new Error('down'));
+        }),
+    });
+
+    expect(out.equals(reply)).toBe(true);
+    expect(dialed).toEqual(['1.1.1.1', '2.2.2.2']);
+    expect(affinity.tcp).toBe(1);
+  });
+
+  it('buffers an empty chunk and a split length prefix before resolving the reply (tcp)', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const reply = replyFor(query);
+    const framed = frameMessage(reply);
+
+    const out = await forwardQueryTcp(query, {
+      upstreams: ['9.9.9.9'],
+      timeoutMs: 100,
+      createTcpSocket: () =>
+        new FakeTcpSocket((sock) => {
+          sock.emitData(Buffer.alloc(0));
+          sock.emitData(framed.subarray(0, 1));
+          sock.emitData(framed.subarray(1));
+        }),
+    });
+
+    expect(out.equals(reply)).toBe(true);
+  });
+
+  it('rejects a framed reply shorter than a DNS header → ForwardError (tcp)', async () => {
+    const query = buildQuery('example.com', 0x1234);
+
+    await expect(
+      forwardQueryTcp(query, {
+        upstreams: ['9.9.9.9'],
+        timeoutMs: 100,
+        createTcpSocket: () => new FakeTcpSocket((sock) => sock.emitData(frameMessage(Buffer.from([0x12, 0x34])))),
+      }),
+    ).rejects.toThrow(ForwardError);
   });
 });

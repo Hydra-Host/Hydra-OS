@@ -34,7 +34,7 @@ const UNMEASURED_WITH_UUID = {
   resolve_pxe_macs: { measured: false, macs: [], systemUuid: SYSTEM_UUID, reason: 'Redfish lists no host NIC MAC' },
 };
 const POWER_ON = { verify_power_on: { verified: true, powered_on_at_ms: POWERED_ON_AT_MS } };
-const BUDGET_MS = 180_000;
+const BUDGET_MS = 300_000;
 
 beforeEach(installZoneCrypto);
 afterEach(clearZoneCrypto);
@@ -45,7 +45,7 @@ function makePower(state = 'on') {
 }
 
 describe('WaitForDhcpOfferStep', () => {
-  it('completes on a zone-controller decision for a measured mac and publishes the 180 s deadline', async () => {
+  it('completes on a zone-controller decision for a measured mac and publishes the 300 s deadline', async () => {
     const store = new FakeMarkerStore();
     store.hashes.set(dhcpPxeDecision(MAC), decisionHash('offered', POWERED_ON_AT_MS + 5_000, 'PROXY'));
     const wait = makeWait();

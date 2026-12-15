@@ -59,14 +59,15 @@ function build(
       organizationId: 'org-1',
     }),
   };
+  const tx = {};
+  const prisma = { $transaction: vi.fn((fn: (client: unknown) => unknown) => fn(tx)) };
   const rbac = {
     assertOrdinaryMemberActionAllowed: vi.fn(),
     assignRoleToMember: vi.fn(),
+    withOwnerLock: vi.fn((_organizationId: string, fn: (client: unknown) => unknown) => prisma.$transaction(fn)),
   };
   const eventBus = { emit: vi.fn() };
   const eventLog = { recordInTransaction: vi.fn() };
-  const tx = {};
-  const prisma = { $transaction: vi.fn((fn: (client: unknown) => unknown) => fn(tx)) };
   const logger = { log: vi.fn() };
   const service = new OrganizationMembershipsService(
     repo as never,
@@ -101,6 +102,30 @@ describe('OrganizationMembershipsService', () => {
     expect(repo.delete).toHaveBeenCalledWith('member-1', expect.anything());
     expect(eventBus.emit).toHaveBeenCalledWith('member.removed', expect.objectContaining({ userId: 'target' }));
     expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('actor@example.com'));
+  });
+
+  it('checks the removal policy against the member as read under the owner lock', async () => {
+    const { service, repo, rbac, tx } = build();
+    const promoted = { id: 'member-1', userId: 'target', assignedRole: { ...assignedRole, name: 'Owner' } };
+    repo.findByIdAndOrganizationId.mockResolvedValueOnce({ id: 'member-1', userId: 'target', assignedRole });
+    repo.findByIdAndOrganizationId.mockResolvedValueOnce(promoted);
+
+    await service.removeOrganizationMembership('member-1');
+
+    expect(rbac.withOwnerLock).toHaveBeenCalledWith('org-1', expect.any(Function));
+    expect(repo.findByIdAndOrganizationId).toHaveBeenLastCalledWith('member-1', 'org-1', tx);
+    expect(rbac.assertOrdinaryMemberActionAllowed).toHaveBeenCalledWith(expect.anything(), promoted);
+  });
+
+  it('returns 404 when the member is removed before the owner lock is held', async () => {
+    const { service, repo } = build();
+    repo.findByIdAndOrganizationId.mockResolvedValueOnce({ id: 'member-1', userId: 'target', assignedRole });
+    repo.findByIdAndOrganizationId.mockResolvedValueOnce(null);
+
+    await expect(service.removeOrganizationMembership('member-1')).rejects.toMatchObject({
+      status: HttpStatus.NOT_FOUND,
+    });
+    expect(repo.delete).not.toHaveBeenCalled();
   });
 
   it('propagates removal-policy rejection without deleting or emitting', async () => {

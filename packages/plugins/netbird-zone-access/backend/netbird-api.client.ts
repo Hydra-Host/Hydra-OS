@@ -1,8 +1,6 @@
 import { getPluginConfigToken } from '@hydrahost/plugin-sdk';
-import { HttpService } from '@nestjs/axios';
 import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { AxiosError, type AxiosRequestConfig, type RawAxiosRequestHeaders } from 'axios';
-import { firstValueFrom } from 'rxjs';
+import { joinUrl, OutboundRequestError, requestJson, TRANSIENT_TRANSPORT_CODES } from '@repo/utils/outbound-http';
 import { z, ZodError } from 'zod';
 
 import {
@@ -40,13 +38,24 @@ const MAX_BACKOFF_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 60_000;
 const NON_IDEMPOTENT_METHODS = new Set(['POST', 'PATCH', 'PUT']);
 
+type NetbirdMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
+interface NetbirdRequest<T extends z.ZodType> {
+  method?: NetbirdMethod;
+  url?: string;
+  data?: object;
+  schema: T;
+}
+
 function backoff(baseMs: number, attempt: number): number {
   return Math.min(baseMs * 2 ** (attempt - 1), MAX_BACKOFF_MS);
 }
 
 function retryAfterMs(header: unknown): number | undefined {
   if (typeof header !== 'string' || header.trim() === '') return undefined;
-  const seconds = Number(header);
+  // fetch joins a repeated header with ", ", and the first Retry-After is the one that counts.
+  const [first = ''] = header.split(', ', 1);
+  const seconds = first.trim() === '' ? Number.NaN : Number(first);
   const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(header) - Date.now();
   return Number.isFinite(ms) ? Math.max(ms, 0) : undefined;
 }
@@ -98,10 +107,9 @@ const routerBody = (peerGroupId: string) => ({
 
 @Injectable()
 export class NetbirdApiClient {
-  private readonly baseHeaders: RawAxiosRequestHeaders;
+  private readonly baseHeaders: Record<string, string>;
 
   constructor(
-    private readonly httpService: HttpService,
     @Inject(NETBIRD_CONFIG_TOKEN)
     private readonly config: NetbirdZoneAccessConfig,
   ) {
@@ -112,35 +120,19 @@ export class NetbirdApiClient {
     };
   }
 
-  async request<T extends z.ZodType>(
-    cfg: Pick<AxiosRequestConfig, 'method' | 'url' | 'data' | 'params' | 'headers'> & {
-      schema: T;
-    },
-  ): Promise<z.infer<T>> {
-    const { method, url, schema, params, data, headers } = cfg;
-    const verb = (method ?? 'GET').toUpperCase();
+  async request<T extends z.ZodType>({ method, url, data, schema }: NetbirdRequest<T>): Promise<z.infer<T>> {
+    const verb = method ?? 'GET';
     if (verb !== 'GET' && isPlanMode(this.config)) {
       throw new NetbirdPlanModeException(`NetBird ${verb} ${url ?? ''}`);
     }
 
-    const requestConfig: AxiosRequestConfig = {
-      headers: { ...this.baseHeaders, ...headers },
-      baseURL: this.config.apiBaseUrl,
-      timeout: REQUEST_TIMEOUT_MS,
-      method,
-      url,
-      params,
-      data,
-    };
-
     let lastError: unknown;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
-        const response = await firstValueFrom(this.httpService.request(requestConfig));
-        return schema.parse(response.data);
+        return schema.parse(await this.send(method, url, data));
       } catch (error) {
         lastError = error;
-        const delay = attempt < MAX_ATTEMPTS ? this.retryDelay(error, method, attempt) : undefined;
+        const delay = attempt < MAX_ATTEMPTS ? this.retryDelay(error, verb, attempt) : undefined;
         if (delay === undefined) break;
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
@@ -149,21 +141,29 @@ export class NetbirdApiClient {
     return this.throwHttpException(lastError);
   }
 
-  private retryDelay(error: unknown, method: AxiosRequestConfig['method'], attempt: number): number | undefined {
-    if (error instanceof AxiosError && error.response?.status === 429) {
-      const retryAfter = retryAfterMs(error.response.headers['retry-after']);
+  private async send(method: NetbirdMethod | undefined, url: string | undefined, data: object | undefined) {
+    const response = await requestJson(joinUrl(this.config.apiBaseUrl, url), {
+      method,
+      headers: this.baseHeaders,
+      body: data === undefined ? undefined : JSON.stringify(data),
+      timeoutMs: REQUEST_TIMEOUT_MS,
+    });
+    return response.data;
+  }
+
+  private retryDelay(error: unknown, verb: NetbirdMethod, attempt: number): number | undefined {
+    if (error instanceof OutboundRequestError && error.response?.status === 429) {
+      const retryAfter = retryAfterMs(error.response.headers?.get('retry-after'));
       if (retryAfter === undefined) return backoff(RATE_LIMIT_BACKOFF_MS, attempt);
       return retryAfter <= MAX_RETRY_AFTER_MS ? retryAfter : undefined;
     }
-    return this.isRetryable(error, method) ? backoff(RETRY_BACKOFF_MS, attempt) : undefined;
+    return this.isRetryable(error, verb) ? backoff(RETRY_BACKOFF_MS, attempt) : undefined;
   }
 
-  private isRetryable(error: unknown, method: AxiosRequestConfig['method']): boolean {
-    if (!(error instanceof AxiosError)) return false;
-    if (NON_IDEMPOTENT_METHODS.has((method ?? 'GET').toUpperCase())) return false;
-    if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT' || error.code === 'ECONNRESET') {
-      return true;
-    }
+  private isRetryable(error: unknown, verb: NetbirdMethod): boolean {
+    if (!(error instanceof OutboundRequestError)) return false;
+    if (NON_IDEMPOTENT_METHODS.has(verb)) return false;
+    if (error.code !== undefined && TRANSIENT_TRANSPORT_CODES.has(error.code)) return true;
     const status = error.response?.status;
     return status !== undefined && status >= 500 && status <= 599;
   }
@@ -175,7 +175,7 @@ export class NetbirdApiClient {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
-    if (error instanceof AxiosError) {
+    if (error instanceof OutboundRequestError) {
       const status = error.response?.status;
       const data = error.response?.data;
       // NetBird returns 404 for a missing resource, but 400 with a "not found" body for a missing group.

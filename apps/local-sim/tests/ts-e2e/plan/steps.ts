@@ -48,6 +48,14 @@ import {
   planCompletedStepCount,
   runningSpokes,
 } from '../spoke-ha';
+import {
+  clusterRetired,
+  deviceIbGuids,
+  guidsStillListed,
+  latestMembership,
+  missingFullMembers,
+  readSimUfm,
+} from '../ufm-sim';
 import { VMClient, userForSlug } from '../vm-client';
 import type { PlanContext, Step } from './types';
 
@@ -839,6 +847,81 @@ const spokeResumeStep: Step = {
 };
 
 // ---------------------------------------------------------------------------
+// Verification steps — UFM partition (simulated UFM, devenv/modules/ufm-sim.nix)
+// ---------------------------------------------------------------------------
+
+const UFM_POLL = { timeout: 180_000, interval: 3_000 };
+
+const UfmScratchSchema = z.object({ pkey: z.string(), guids: z.array(z.string()), clusterId: z.string() });
+
+const verifyUfmPartitionStep: Step = {
+  id: 'verify-ufm-partition',
+  label: 'Verify UFM partition membership',
+  parseParams() {},
+  async run(ctx) {
+    await readSimUfm();
+    const guids = await deviceIbGuids(ctx.hubDb, ctx.deviceId);
+    expect(guids.length, 'the device has no mlx5_* InfiniBand GUID; re-seed with the UFM sim on').toBeGreaterThan(0);
+
+    const row = await pollUntil(
+      () => latestMembership(ctx.hubDb, ctx.deviceId),
+      (r) => r?.status === 'applied',
+      UFM_POLL,
+    );
+    expect(row?.status, `plugin_ufm.membership of ${ctx.deviceId}: ${JSON.stringify(row)}`).toBe('applied');
+    if (row === null) return;
+    expect([...row.guids].sort(), 'the plugin recorded other GUIDs than the device carries').toEqual([...guids].sort());
+
+    const state = await pollUntil(readSimUfm, (s) => missingFullMembers(s, row.pkey, guids).length === 0, UFM_POLL);
+    expect(
+      missingFullMembers(state, row.pkey, guids),
+      `GUIDs that are not full, index0 members of ${row.pkey} in ufm-sim`,
+    ).toEqual([]);
+    ctx.scratch.ufm = { pkey: row.pkey, guids, clusterId: row.cluster_id };
+    step(`verify-ufm-partition: ${guids.length} GUID(s) full/index0 in ${row.pkey}`, {
+      metadata: { pkey: row.pkey, guids },
+    });
+  },
+};
+
+const verifyUfmReleasedStep: Step = {
+  id: 'verify-ufm-released',
+  label: 'Verify UFM partition released',
+  parseParams() {},
+  async run(ctx) {
+    await readSimUfm();
+    const recorded = UfmScratchSchema.safeParse(ctx.scratch.ufm);
+    const row = await latestMembership(ctx.hubDb, ctx.deviceId);
+    const guids = recorded.success ? recorded.data.guids : await deviceIbGuids(ctx.hubDb, ctx.deviceId);
+
+    const state = await pollUntil(readSimUfm, (s) => guidsStillListed(s, guids).length === 0, UFM_POLL);
+    expect(guidsStillListed(state, guids), 'GUIDs still listed in a ufm-sim partition after the rental ended').toEqual(
+      [],
+    );
+    expect(
+      row,
+      `no plugin_ufm.membership row for ${ctx.deviceId}: the rental never reached the ufm plugin, so there is no release to verify`,
+    ).not.toBeNull();
+    if (row === null) return;
+
+    const released = await pollUntil(
+      () => latestMembership(ctx.hubDb, ctx.deviceId),
+      (r) => r?.status === 'released',
+      UFM_POLL,
+    );
+    expect(released?.status, `plugin_ufm.membership of ${ctx.deviceId}: ${JSON.stringify(released)}`).toBe('released');
+    const clusterId = recorded.success ? recorded.data.clusterId : row.cluster_id;
+    const retired = await pollUntil(
+      () => clusterRetired(ctx.hubDb, clusterId),
+      (r) => r === true,
+      UFM_POLL,
+    );
+    expect(retired, `Cluster ${clusterId} of partition ${row.pkey} was not retired`).toBe(true);
+    step(`verify-ufm-released: ${guids.length} GUID(s) gone from ${row.pkey}, cluster retired`);
+  },
+};
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 
@@ -855,3 +938,5 @@ register(defineStep(verifyCloudInitStep));
 register(defineStep(ipxeCustomStep));
 register(defineStep(spokeFailoverStep));
 register(defineStep(spokeResumeStep));
+register(defineStep(verifyUfmPartitionStep));
+register(defineStep(verifyUfmReleasedStep));

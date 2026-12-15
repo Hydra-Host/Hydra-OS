@@ -53,7 +53,7 @@ describe('AsnRecord', () => {
       const result = await AsnRecord.listPaginated({ page: 1 });
       expect(mockDelegate.findMany).toHaveBeenCalledWith({
         where: { organizationId: orgId },
-        orderBy: [{ asn: 'asc' }],
+        orderBy: [{ asn: 'asc' }, { id: 'asc' }],
         skip: 0,
         take: 50,
         include,

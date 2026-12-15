@@ -158,18 +158,11 @@ describe('buildAuthClient staff hostname wiring', () => {
     Object.defineProperty(prismaClient, 'user', { value: { findUnique: vi.fn().mockResolvedValue(null) } });
     Object.defineProperty(prismaClient, 'member', { value: { findMany: vi.fn().mockResolvedValue([]) } });
     const contextService = { onStaffHost: false, requestFields: vi.fn(() => ({})), requestId: null };
-    const emailService = {
-      canDeliver: () => true,
-      send: {
-        passwordReset: vi.fn(async () => {}),
-        emailVerification: vi.fn(async () => {}),
-        existingAccountSignUp: vi.fn(async () => {}),
-        signUpCode: vi.fn(async () => {}),
-      },
-    };
+    const emailService = { canDeliver: () => true };
     const authClient = buildAuthClient(
       prismaClient,
       emailService,
+      { enqueue: vi.fn(async () => {}) },
       null,
       { provision: vi.fn(async () => {}) },
       { recordBestEffort: vi.fn(async () => {}) } as never,

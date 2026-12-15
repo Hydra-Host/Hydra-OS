@@ -145,7 +145,7 @@ function harness(opts: { sessionOnly?: boolean; apiKey?: boolean; nullNames?: bo
     getRoleById: vi.fn().mockResolvedValue(roleSummary),
   };
   const eventBus = { emit: vi.fn() };
-  const emailService = { send: { organizationInvite: vi.fn().mockResolvedValue(undefined) } };
+  const emailQueue = { enqueueBestEffort: vi.fn().mockResolvedValue(undefined) };
   const eventLog = {
     recordInTransaction: vi.fn().mockResolvedValue(undefined),
     record: vi.fn().mockResolvedValue(undefined),
@@ -154,7 +154,7 @@ function harness(opts: { sessionOnly?: boolean; apiKey?: boolean; nullNames?: bo
   const service = new OrganizationInvitationsService(
     contextService,
     rbacService as never,
-    emailService as never,
+    emailQueue as never,
     eventBus as never,
     repository as never,
     membershipsRepository as never,

@@ -9,6 +9,7 @@ import {
   NotificationListSchema,
   NotificationPreferencesSchema,
   NotificationSchema,
+  NotificationThreadListSchema,
   NotificationUnreadCountQuerySchema,
   NotificationUnreadCountSchema,
 } from '../schemas/notifications';
@@ -28,7 +29,22 @@ export const notificationsRoutes = c.router({
     },
     summary: 'List in-app notifications',
     description:
-      'Returns one page of inbox rows for the authenticated session user, newest first, one per server-action thread, as { data, meta } like other paginated lists (page, pageSize, search over title and body). Optional organizationId includes org-scoped rows for that org plus unscoped rows. Session auth only. This route previously returned a bare array of notifications.',
+      'Returns one page of inbox rows for the authenticated session user, newest first, one per server-action thread (with earlierCount for superseded thread items and nullable severity/details metadata), as { data, meta } like other paginated lists (page, pageSize, sort on createdAt/title/type, search over title and body, optional unreadOnly or status/severity filters). Optional organizationId includes org-scoped rows for that org plus unscoped rows. Session auth only.',
+    metadata: { visibility: 'public' } satisfies RouteMetadata,
+  },
+
+  listNotificationThread: {
+    method: 'GET',
+    path: '/notifications/:id/thread',
+    pathParams: NotificationIdParamsSchema,
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      200: NotificationThreadListSchema,
+      404: ErrorResponseSchema,
+    },
+    summary: 'List earlier updates in a notification thread',
+    description:
+      'Returns earlier visible notifications that share a thread with the specified notification, newest first. Returns 404 if the notification does not belong to the authenticated session user. Session auth only.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -86,7 +102,7 @@ export const notificationsRoutes = c.router({
     },
     summary: 'Get notification delivery preferences',
     description:
-      'Returns whether the authenticated session user receives in-app notifications and notification emails. A user who has never saved a preference receives both. Session auth only.',
+      'Returns whether the authenticated session user receives in-app notifications and which emailMode applies (all, urgent_only, or off; replaces the earlier email boolean). A user who has never saved a preference receives all notifications on both channels. Session auth only.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -100,7 +116,7 @@ export const notificationsRoutes = c.router({
     },
     summary: 'Update notification delivery preferences',
     description:
-      'Sets whether the authenticated session user receives in-app notifications and notification emails. Applies to notifications sent after the change. Session auth only.',
+      'Sets whether the authenticated session user receives in-app notifications and which emailMode applies (all, urgent_only, or off; replaces the earlier email boolean). Requires the full { inApp, emailMode } payload and applies to notifications sent after the change. Session auth only.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 });

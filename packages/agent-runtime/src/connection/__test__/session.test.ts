@@ -8,6 +8,8 @@ vi.mock('../../dispatch/dispatcher', () => ({
 
 import { setLogSink, type AgentConfig, type BufferedEntry } from '@repo/agent-channel-client';
 import {
+  FirewallFailure,
+  FirewallState,
   HostsEntrySchema,
   ServerMessageSchema,
   SessionAcceptedSchema,
@@ -197,6 +199,73 @@ describe('runSession registration facts', () => {
     });
     expect(connected).toMatchObject({ netbirdConnected: true });
     expect(Reflect.get(unknown, 'netbirdConnected')).toBeUndefined();
+  });
+
+  describe('firewall fact', () => {
+    const firewallOf = (registration: unknown) =>
+      registration as { firewallState?: number; firewallFailure?: number; firewallRulesetDigest?: string };
+    const DIGEST = 'a'.repeat(64);
+
+    it('sends state and digest for an applied ruleset', async () => {
+      const registration = firewallOf(
+        await registerWith({
+          ...runtime,
+          collectRegistrationFacts: async () => ({ firewall: { state: 'applied', digest: DIGEST } }),
+        }),
+      );
+      expect(registration).toMatchObject({ firewallState: FirewallState.APPLIED, firewallRulesetDigest: DIGEST });
+      expect(registration.firewallFailure).toBeUndefined();
+    });
+
+    it('sends the failure reason, with and without a digest', async () => {
+      const unusable = firewallOf(
+        await registerWith({
+          ...runtime,
+          collectRegistrationFacts: async () => ({ firewall: { state: 'failed', failure: 'input_unusable' } }),
+        }),
+      );
+      expect(unusable).toMatchObject({
+        firewallState: FirewallState.FAILED,
+        firewallFailure: FirewallFailure.INPUT_UNUSABLE,
+      });
+      expect(unusable.firewallRulesetDigest).toBeUndefined();
+      const restore = firewallOf(
+        await registerWith({
+          ...runtime,
+          collectRegistrationFacts: async () => ({
+            firewall: { state: 'failed', failure: 'restore_failed', digest: DIGEST },
+          }),
+        }),
+      );
+      expect(restore).toMatchObject({ firewallFailure: FirewallFailure.RESTORE_FAILED, firewallRulesetDigest: DIGEST });
+    });
+
+    it('maps apply_failed to APPLY_FAILED and keeps the digest of the ruleset that should be enforced', async () => {
+      const applyFailed = firewallOf(
+        await registerWith({
+          ...runtime,
+          collectRegistrationFacts: async () => ({
+            firewall: { state: 'failed', failure: 'apply_failed', digest: DIGEST },
+          }),
+        }),
+      );
+      expect(applyFailed).toMatchObject({
+        firewallState: FirewallState.FAILED,
+        firewallFailure: FirewallFailure.APPLY_FAILED,
+        firewallRulesetDigest: DIGEST,
+      });
+    });
+
+    it('sends none with no digest, and leaves every firewall field unset when nothing is collected', async () => {
+      const none = firewallOf(
+        await registerWith({ ...runtime, collectRegistrationFacts: async () => ({ firewall: { state: 'none' } }) }),
+      );
+      expect(none.firewallState).toBe(FirewallState.NONE);
+      expect(none.firewallRulesetDigest).toBeUndefined();
+      const untracked = firewallOf(await registerWith({ ...runtime, collectRegistrationFacts: async () => ({}) }));
+      expect(untracked.firewallState).toBeUndefined();
+      expect(untracked.firewallFailure).toBeUndefined();
+    });
   });
 
   it('re-evaluates the collector on every session attempt', async () => {

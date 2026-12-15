@@ -23,18 +23,17 @@ export const BooleanQueryParamSchema = z
   .transform((value) => value === true || value === 'true' || value === '1')
   .describe('Boolean filter. Accepts true/false or the strings "true"/"false"/"1"/"0".');
 
-const IPXE_ALLOWED_PROTOCOLS = ['http:', 'https:'];
+const HTTP_URL_PROTOCOLS = ['http:', 'https:'];
+export function isHttpUrl(value: string): boolean {
+  try {
+    return HTTP_URL_PROTOCOLS.includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+}
+
 export const IpxeBootUrlSchema = z
   .string()
   .url()
-  .refine(
-    (value) => {
-      try {
-        return IPXE_ALLOWED_PROTOCOLS.includes(new URL(value).protocol);
-      } catch {
-        return false;
-      }
-    },
-    { message: 'iPXE boot URL must use the http or https scheme' },
-  )
+  .refine(isHttpUrl, { message: 'iPXE boot URL must use the http or https scheme' })
   .describe('Custom iPXE script URL for network boot. Must be an http or https URL.');

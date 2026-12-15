@@ -24,6 +24,8 @@ export interface RedisTransportConnectionConfig {
   db?: number;
   tls?: RedisTlsOptions;
   maxRetriesPerRequest: null;
+  keepAlive: number;
+  socketTimeout: number;
 }
 
 function parseRedisUrl(url: string): URL | null {
@@ -82,6 +84,14 @@ export function createRedisConnectionConfig({
   return { url, ...(tls ? { tls } : {}) };
 }
 
+// a command on a silently dropped socket waits out the kernel's ~16 minute retransmission timeout;
+// probing an idle socket after 30s finds the drop before a command lands on it
+const REDIS_KEEPALIVE_MS = 30_000;
+
+// keepalive does not probe while a command is unacknowledged, so a reply this late replaces the socket;
+// must stay above the 10s a healthy BullMQ worker blocks for
+const REDIS_SOCKET_TIMEOUT_MS = 15_000;
+
 export function createRedisTransportConnectionConfig({
   redisUrl,
   redisCaCert,
@@ -111,5 +121,7 @@ export function createRedisTransportConnectionConfig({
     ...(Number.isNaN(db) ? {} : { db }),
     ...(tls ? { tls } : {}),
     maxRetriesPerRequest: null,
+    keepAlive: REDIS_KEEPALIVE_MS,
+    socketTimeout: REDIS_SOCKET_TIMEOUT_MS,
   };
 }

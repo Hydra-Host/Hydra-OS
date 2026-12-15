@@ -1,4 +1,3 @@
-import { HttpModule } from '@nestjs/axios';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { BaseApiClient } from 'src/common/base-api-client';
@@ -8,12 +7,11 @@ import { ThrottlerExceptionFilter } from './errors/throttler-exception.filter';
 import { ValidationException } from './errors/validation-exception.error';
 
 @Module({
-  imports: [HttpModule, ConfigModule],
+  imports: [ConfigModule],
   providers: [BaseApiClient, LoggingMiddleware, HttpExceptionFilter, ValidationException, ThrottlerExceptionFilter],
   exports: [
     BaseApiClient,
     LoggingMiddleware,
-    HttpModule,
     ConfigModule,
     HttpExceptionFilter,
     ValidationException,

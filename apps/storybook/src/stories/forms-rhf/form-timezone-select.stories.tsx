@@ -9,7 +9,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'Timezone dropdown bound via `control`. A thin wrapper over `FormSelect` whose options come from `Intl.supportedValuesOf("timeZone")` plus `UTC`, `Etc/UTC`, `GMT` and `Etc/GMT`, which that list omits (exported as `TIMEZONE_OPTIONS`). The form value is an IANA zone id like `"America/Sao_Paulo"`. `label` defaults to "Timezone".',
+          'Searchable timezone field bound via `control`. Options come from `Intl.supportedValuesOf("timeZone")` plus `UTC`, `Etc/UTC`, `GMT` and `Etc/GMT`, which that list omits (exported as `TIMEZONE_OPTIONS`). The trigger shows the English zone name and city, such as "Central Time — Chicago"; the row description shows the abbreviation and IANA id, such as "CST/CDT · America/Chicago". Search matches the name, city, abbreviation, and id. The form value stays the IANA id, for example `"America/Sao_Paulo"`. `label` defaults to "Timezone".',
       },
     },
   },

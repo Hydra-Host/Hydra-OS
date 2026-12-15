@@ -72,7 +72,7 @@ describe('CircuitRecord', () => {
       expect(mockDelegate.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { organizationId: orgId },
-          orderBy: [{ cid: 'asc' }],
+          orderBy: [{ cid: 'asc' }, { id: 'asc' }],
           skip: 0,
           take: 50,
         }),

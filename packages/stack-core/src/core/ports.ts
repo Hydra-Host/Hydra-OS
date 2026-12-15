@@ -11,6 +11,8 @@
 // deliberately mirror the proto messages so a gRPC implementation is a thin
 // translation layer.
 
+import type { LoggerPort } from '@repo/utils';
+
 import type { Executor } from './schema.js';
 
 /** Mirrors proto Scope: PER_HOST (bash/docker) vs PER_ROLE (ansible/terraform). */
@@ -128,12 +130,7 @@ export interface Dispatcher {
   dispatchEvent?(group: EventDispatch): Promise<StepResult[]>;
 }
 
-export interface Logger {
-  debug(msg: string, meta?: Record<string, unknown>): void;
-  info(msg: string, meta?: Record<string, unknown>): void;
-  warn(msg: string, meta?: Record<string, unknown>): void;
-  error(msg: string, meta?: Record<string, unknown>): void;
-}
+export type Logger = LoggerPort;
 
 export interface Clock {
   now(): number;

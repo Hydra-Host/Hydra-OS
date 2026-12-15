@@ -69,6 +69,7 @@ import { isTeeRequested } from '../lifecycle/tee-requested';
 import { PluginZctrlResultRouter } from '../plugin-sagas/plugin-zctrl-result-router';
 import { RenderRequestDispatcher } from '../render-request/render-request-dispatcher.service';
 import { renderRequestSchema } from '../types/render-request.types';
+import { ZctrlQueueService } from './zctrl-queue.service';
 import {
   type JobCompletedData,
   deviceHealthDataSchema,
@@ -132,9 +133,6 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
   private readonly resultsRejected = getTelemetryMeter('brokkr-hub').createCounter('brokkr.bridge_results.rejected', {
     description: 'Zone controller results rejected by inbound trust gates, by reason',
   });
-  private readonly queueJobs = getTelemetryMeter('brokkr-hub').createObservableGauge('brokkr.queue.jobs', {
-    description: 'BullMQ job counts by queue and state',
-  });
 
   // Set in onApplicationBootstrap, never an arrow field: forwardRef params make Nest Object.assign a fresh instance
   // onto a placeholder, so a field arrow's `this` is the discarded copy whose resultsQueue is never set.
@@ -144,6 +142,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     @Inject(REDIS_CONFIG) private readonly redisConfig: RedisTransportConnectionConfig,
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     private readonly prisma: PrismaClient,
+    private readonly zctrlQueue: ZctrlQueueService,
     private readonly discoveryIngress: DiscoveryIngressService,
     private readonly networkScanService: ZctrlNetworkScanService,
     private readonly deviceTestRunsService: DeviceTestRunsService,
@@ -208,7 +207,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
         this.logger.debug(`queue.jobs gauge: failed to read results inbox counts: ${getErrorMessage(error)}`);
       }
     };
-    this.queueJobs.addCallback(this.observeResultsQueue);
+    this.zctrlQueue.addQueueJobsCallback(this.observeResultsQueue);
 
     this.logger.log(
       `Zone controller results consumer started (prefix=${RESULTS_PREFIX}, redis=${this.redisConfig.host}:${this.redisConfig.port})`,
@@ -217,7 +216,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
   async onModuleDestroy() {
     if (this.observeResultsQueue) {
-      this.queueJobs.removeCallback(this.observeResultsQueue);
+      this.zctrlQueue.removeQueueJobsCallback(this.observeResultsQueue);
       this.observeResultsQueue = null;
     }
     if (this.resultsQueue) {
@@ -747,7 +746,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
       // OS is now on disk → release the brokkr-discovery boot override so the post-deploy reboot boots
       // installed_os off disk instead of looping back into Hydra OS Live, then republish (rescue_os=null).
-      await this.clearDeploymentRescueOs(data.device_id);
+      await this.clearDeploymentRescueOs(data.device_id, data.plan_id);
       await this.republishDeviceRecord(data.device_id, data.plan_id, 'deploy_os complete');
       // requireJobRow: an uncorrelated plan must not revoke the installed OS's token.
       const promoteGate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, {
@@ -834,6 +833,13 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       select: { id: true },
     });
     if (!device && !SYSTEM_SAGA_NAMES.has(data.saga_name)) {
+      if (data.saga_name === 'power_status' && data.device_id === data.plan_id) {
+        this.logger.debug(
+          `BMC credential check finished (plan=${data.plan_id}, status=${data.status}); it runs before a device exists`,
+          data.plan_id,
+        );
+        return;
+      }
       this.logger.warn(
         `No live Device matches id ${data.device_id} for ${data.saga_name} saga (plan=${data.plan_id}); dropping job.completed`,
         data.plan_id,
@@ -1008,18 +1014,23 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
   }
 
-  private async clearDeploymentRescueOs(deviceId: string): Promise<void> {
+  private async clearDeploymentRescueOs(deviceId: string, planId: string): Promise<void> {
     const deployment = await this.prisma.deployment.findFirst({
       where: { server: { deviceId }, endDate: null },
       orderBy: { startDate: 'desc' },
       select: { id: true },
     });
-    if (deployment) {
-      await this.prisma.deployment.update({
-        where: { id: deployment.id },
-        data: { rescueLayerId: null },
-      });
+    if (!deployment) {
+      this.logger.warn(
+        `deploy_os complete for device ${deviceId} found no active deployment; nothing to clear and the republish renders installed_os/rescue_os null, so the post-deploy boot falls back to the live OS`,
+        planId,
+      );
+      return;
     }
+    await this.prisma.deployment.update({
+      where: { id: deployment.id },
+      data: { rescueLayerId: null },
+    });
   }
 
   // a renter rescue boots the live os without the agent token, so no phone-home moves the status off Starting

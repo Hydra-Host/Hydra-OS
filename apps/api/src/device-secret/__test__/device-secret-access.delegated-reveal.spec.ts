@@ -192,4 +192,18 @@ describe('delegated device-secret reveal', () => {
       BadRequestException,
     );
   });
+
+  it('rejects a reveal for a version past the int4 column before auditing or queueing it', async () => {
+    await expect(
+      ctx.binding.requestDeviceSecretReveal({
+        deviceId: DEVICE_ID,
+        purpose: 'MGMT_ADMIN',
+        version: 2147483648,
+        actor: ACTOR,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(ctx.audit.record).not.toHaveBeenCalled();
+    expect(ctx.zctrlQueue.enqueueSagaJob).not.toHaveBeenCalled();
+  });
 });

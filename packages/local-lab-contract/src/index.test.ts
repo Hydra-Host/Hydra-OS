@@ -121,6 +121,10 @@ const EXPECTED_ROUTES = [
   'resyncStorage',
   'verifyStorage',
   'listAuditEvents',
+  'getUfmSim',
+  'addUfmFault',
+  'clearUfmFaults',
+  'setUfmCreateConflict',
 ];
 
 describe('local-lab contract', () => {
@@ -202,7 +206,8 @@ describe('local-lab contract', () => {
   it('controlService has no 404 response', () => {
     const route = contract.controlService;
     if (!isAppRoute(route)) throw new Error('controlService not a route');
-    expect(route.responses[404]).toBeUndefined();
+    const responses: Record<number, unknown> = route.responses;
+    expect(responses[404]).toBeUndefined();
   });
 
   it('powerMachine, discoverMachine, and resetMachine declare a 409 in-flight response', () => {
@@ -547,7 +552,7 @@ describe('local-lab contract', () => {
 
   it('FleetConfigSchema requires effective_ip/effective_bmc_ip on each node', () => {
     const good = fleetConfig([fleetNode({ effective_ip: '192.168.200.10', effective_bmc_ip: '192.168.105.10' })]);
-    expect(FleetConfigSchema.parse(good).nodes[0].effective_ip).toBe('192.168.200.10');
+    expect(FleetConfigSchema.parse(good).nodes[0]?.effective_ip).toBe('192.168.200.10');
     expect(() => FleetConfigSchema.parse(fleetConfig([fleetNode()]))).toThrow();
   });
 

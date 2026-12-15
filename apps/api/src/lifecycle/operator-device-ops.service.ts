@@ -6,7 +6,7 @@ import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { ZctrlInventoryCollectionService } from 'src/zctrl/lifecycle/inventory-collection.service';
 
 // Operator equivalents of `DeploymentsService`'s customer-facing discovery/GPU validation/rescue
-// actions, keyed by deviceId and unscoped by tenant — the caller (operator-lifecycle plugin) gates on instance-operator identity.
+// actions, keyed by deviceId and unscoped by tenant — the caller gates on instance-operator identity.
 @Injectable()
 export class OperatorDeviceOpsService {
   constructor(

@@ -10,7 +10,6 @@
   },
   "devDependencies": {
     "@repo/local-lab-contract": "workspace:*",
-    "@repo/utils": "workspace:*",
     "@prisma/adapter-pg": "^7.3.0",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.19.3",
@@ -19,5 +18,8 @@
     "js-yaml": "^4.3.0",
     "vitest": "^4.0.17",
     "zod": "^3.24.0"
+  },
+  "dependencies": {
+    "@repo/utils": "workspace:*"
   }
 }

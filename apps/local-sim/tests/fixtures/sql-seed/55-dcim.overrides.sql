@@ -2026,14 +2026,25 @@ VALUES ('5dc36522-09a0-5ceb-867a-cc46a0f28591', 'Power', 'power', '#64748b', '00
 ON CONFLICT ("organizationId", name) DO UPDATE SET
     id = EXCLUDED.id, slug = EXCLUDED.slug, color = EXCLUDED.color, "updatedAt" = NOW();
 INSERT INTO "Tag" (id, name, slug, color, "organizationId", "updatedAt")
-VALUES ('ed26328e-1881-5ef1-b480-81e0e17eaa1f', 'OOB', 'oob', '#78716c', '00000000-0000-0000-0000-000000000000', NOW())
-ON CONFLICT ("organizationId", name) DO UPDATE SET
-    id = EXCLUDED.id, slug = EXCLUDED.slug, color = EXCLUDED.color, "updatedAt" = NOW();
-INSERT INTO "Tag" (id, name, slug, color, "organizationId", "updatedAt")
 VALUES ('d5a00e19-075c-55ec-ac7d-2913eef7b404', 'Cabling', 'cabling', '#f59e0b', '00000000-0000-0000-0000-000000000000',
     NOW())
 ON CONFLICT ("organizationId", name) DO UPDATE SET
     id = EXCLUDED.id, slug = EXCLUDED.slug, color = EXCLUDED.color, "updatedAt" = NOW();
+UPDATE "Tag" SET id = 'a2eebe51-e82e-5a68-bf2a-bb5247a0a440', "organizationId" = NULL, "updatedAt" = NOW()
+WHERE id = 'ed26328e-1881-5ef1-b480-81e0e17eaa1f'
+    AND NOT EXISTS (SELECT 1 FROM "Tag" WHERE "organizationId" IS NULL AND (name = 'OOB' OR slug = 'oob'));
+INSERT INTO "Tag" (id, name, slug, color, "organizationId", "updatedAt")
+VALUES ('a2eebe51-e82e-5a68-bf2a-bb5247a0a440', 'OOB', 'oob', '#78716c', NULL, NOW())
+ON CONFLICT (slug) WHERE "organizationId" IS NULL DO UPDATE SET
+    id = EXCLUDED.id, name = EXCLUDED.name, color = EXCLUDED.color, "updatedAt" = NOW();
+INSERT INTO "Tag" (id, name, slug, color, "organizationId", "updatedAt")
+VALUES ('610bbcad-86fd-52a7-9e1d-8ab75428ad03', 'OOB Upstream', 'oob-upstream', '#a8a29e', NULL, NOW())
+ON CONFLICT (slug) WHERE "organizationId" IS NULL DO UPDATE SET
+    id = EXCLUDED.id, name = EXCLUDED.name, color = EXCLUDED.color, "updatedAt" = NOW();
+INSERT INTO "Tag" (id, name, slug, color, "organizationId", "updatedAt")
+VALUES ('beaa2bd3-3182-5dd4-bdd8-366af312f304', 'Bridge Primary', 'bridge-primary', '#71717a', NULL, NOW())
+ON CONFLICT (slug) WHERE "organizationId" IS NULL DO UPDATE SET
+    id = EXCLUDED.id, name = EXCLUDED.name, color = EXCLUDED.color, "updatedAt" = NOW();
 INSERT INTO "TagAssignment" ("tagId", "objectType", "objectId")
 VALUES ('8bd4299b-b85d-5aa5-9e07-0e0e07d527cf', 'DEVICE'::"TagObjectType", '00000000-0000-0000-0000-000000000001')
 ON CONFLICT ("tagId", "objectType", "objectId") DO NOTHING;
@@ -2059,7 +2070,7 @@ INSERT INTO "TagAssignment" ("tagId", "objectType", "objectId")
 VALUES ('5dc36522-09a0-5ceb-867a-cc46a0f28591', 'DEVICE'::"TagObjectType", 'fd2c9ff0-1c21-5a9b-b377-36f2922e13f0')
 ON CONFLICT ("tagId", "objectType", "objectId") DO NOTHING;
 INSERT INTO "TagAssignment" ("tagId", "objectType", "objectId")
-VALUES ('ed26328e-1881-5ef1-b480-81e0e17eaa1f', 'DEVICE'::"TagObjectType", '8f1c3dfa-3d74-54aa-bf73-c771ee40a963')
+VALUES ('a2eebe51-e82e-5a68-bf2a-bb5247a0a440', 'DEVICE'::"TagObjectType", '8f1c3dfa-3d74-54aa-bf73-c771ee40a963')
 ON CONFLICT ("tagId", "objectType", "objectId") DO NOTHING;
 INSERT INTO "TagAssignment" ("tagId", "objectType", "objectId")
 VALUES ('749088ab-9b03-5328-9a0d-fb54060543fb', 'DEVICE'::"TagObjectType", '00000000-0000-0000-0000-000000008000')

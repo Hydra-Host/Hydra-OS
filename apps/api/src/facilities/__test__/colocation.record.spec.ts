@@ -49,7 +49,7 @@ describe('ColocationRecord', () => {
     expect(colocation.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { facilityId: 'f-1', deletedAt: null },
-        orderBy: [{ name: 'asc' }],
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take: 50,
         include: listInclude,
       }),

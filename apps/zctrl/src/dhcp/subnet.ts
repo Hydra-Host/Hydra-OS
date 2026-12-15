@@ -118,10 +118,17 @@ export class Subnet {
     }
 
     const mask = ipToInt(config.subnetMask);
-    // Reservations-only pools have start=0, which would make networkInt=0 and NAK every
-    // on-subnet renewal; derive the network from serverId when a range isn't set.
+    // Reservations-only pools have start=0, which would make networkInt=0 and NAK every on-subnet
+    // renewal; derive the network from serverId, or from the CIDR for a relayed subnet (no serverId).
     const firstPool = this.pools[0];
-    const netSource = config.serverId !== '' ? ipToInt(config.serverId) : firstPool !== undefined ? firstPool.start : 0;
+    const netSource =
+      config.serverId !== ''
+        ? ipToInt(config.serverId)
+        : config.cidr
+          ? ipToInt(config.cidr.split('/')[0])
+          : firstPool !== undefined
+            ? firstPool.start
+            : 0;
     this.networkInt = (netSource & mask) >>> 0;
     this.broadcastInt = (this.networkInt | (~mask >>> 0)) >>> 0;
     // IPv4 masks are contiguous, so prefix length = leading-1-bit count = clz32(~mask).

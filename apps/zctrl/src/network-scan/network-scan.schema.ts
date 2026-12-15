@@ -1,8 +1,11 @@
-import { isIP } from 'node:net';
-
 import { z } from 'zod';
 
-import { ipv4ToInt } from '@repo/utils';
+import { ipv4ToInt, isIpv4, isIpv6 } from '@repo/utils';
+
+function ipFamily(value: string): 0 | 4 | 6 {
+  if (isIpv4(value)) return 4;
+  return isIpv6(value) ? 6 : 0;
+}
 
 function isValidIpv4Netmask(s: string): boolean {
   const val = ipv4ToInt(s);
@@ -31,11 +34,11 @@ function isValidIpv4Hostmask(s: string): boolean {
 export function isCidr(value: string): boolean {
   const slashIdx = value.indexOf('/');
   if (slashIdx === -1) {
-    return isIP(value) !== 0;
+    return ipFamily(value) !== 0;
   }
   const host = value.slice(0, slashIdx);
   const prefix = value.slice(slashIdx + 1);
-  const family = isIP(host);
+  const family = ipFamily(host);
   if (family === 0) return false;
   if (/^\d+$/.test(prefix)) {
     const bits = Number(prefix);

@@ -27,6 +27,7 @@ import {
 import type { ServerTab } from '@repo/domain-ui/hooks/server-tabs';
 import type { ServerColumnDef } from '@repo/domain-ui/hooks/use-server-table';
 import type { FilterFieldConfig } from '@repo/ui/hooks/use-filters';
+import { pduWebUiUrl } from '@repo/utils';
 import { keepPreviousData, type QueryClient } from '@tanstack/react-query';
 import { linkOptions, type LinkOptions } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -64,6 +65,8 @@ export interface DeviceRoleConfig<D extends RoleDevice> {
   extraFilterFields: FilterFieldConfig[];
   /** `SummaryRow`s of the role card on the Overview tab and in the side panel. */
   facts(device: D): ReactNode;
+  /** The device's own web UI, linked from its primary IPv4 in place of the IP address page. */
+  webUiUrl?(device: D): string | null;
   useList(query: RoleListQuery): RoleList<D>;
   useItem(deviceId: string): { item: D | null; isPending: boolean };
   load(queryClient: QueryClient, deviceId: string): Promise<D | null>;
@@ -202,6 +205,7 @@ export const PDU_ROLE: DeviceRoleConfig<Pdu> = {
   roleColumn: textColumn<Pdu>('Outlets', outletSummary),
   extraFilterFields: [],
   facts: (device) => <PduFacts {...device} />,
+  webUiUrl: pduWebUiUrl,
   extraTabs: [{ name: 'SNMP Credentials', segment: 'snmp-credentials' }],
   useList: (query) => {
     const result = tsr.listPdus.useQuery({

@@ -1,8 +1,20 @@
-// Characterizes sleep() as a shared-helper candidate: it always resolves, never rejects, and an abort
+// Characterizes sleep(): unlike the @repo/utils sleep it resolves, never rejects, on abort, and an abort
 // cuts the wait short without leaving a timer or listener behind.
+import { getEventListeners } from 'node:events';
+
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveOnAbort, sleep } from '../abortable';
+
+const reasons: [string, (controller: AbortController) => void][] = [
+  ['no reason', (controller) => controller.abort()],
+  ['an Error reason', (controller) => controller.abort(new Error('stop'))],
+  ['a string reason', (controller) => controller.abort('stop')],
+];
+
+function abortListeners(signal: AbortSignal): number {
+  return getEventListeners(signal, 'abort').length;
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -32,15 +44,16 @@ describe('sleep', () => {
     await expect(done).resolves.toBeUndefined();
   });
 
-  it('resolves immediately and arms no timer when the signal is already aborted', async () => {
+  it.each(reasons)('resolves immediately and arms no timer when already aborted with %s', async (_label, abort) => {
     const controller = new AbortController();
-    controller.abort();
+    abort(controller);
 
     await expect(sleep(60_000, controller.signal)).resolves.toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
+    expect(abortListeners(controller.signal)).toBe(0);
   });
 
-  it('resolves early on abort and clears its timer', async () => {
+  it.each(reasons)('resolves early and clears its timer when aborted mid-wait with %s', async (_label, abort) => {
     const controller = new AbortController();
     let settled = false;
     const done = sleep(60_000, controller.signal).then(() => {
@@ -49,10 +62,12 @@ describe('sleep', () => {
 
     await vi.advanceTimersByTimeAsync(10);
     expect(settled).toBe(false);
-    controller.abort();
+    expect(abortListeners(controller.signal)).toBe(1);
+    abort(controller);
     await done;
     expect(settled).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
+    expect(abortListeners(controller.signal)).toBe(0);
   });
 
   it('detaches its abort listener when the delay elapses first', async () => {
@@ -63,6 +78,37 @@ describe('sleep', () => {
     await vi.advanceTimersByTimeAsync(100);
     await done;
     expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+    expect(abortListeners(controller.signal)).toBe(0);
+  });
+
+  it('has no late effect when the signal aborts after the delay resolved it', async () => {
+    const controller = new AbortController();
+    const done = sleep(100, controller.signal);
+
+    await vi.advanceTimersByTimeAsync(100);
+    await expect(done).resolves.toBeUndefined();
+    expect(() => controller.abort()).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(done).resolves.toBeUndefined();
+  });
+
+  it('raises no unhandled rejection when an unobserved sleep is aborted', async () => {
+    vi.useRealTimers();
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const controller = new AbortController();
+      void sleep(60_000, controller.signal);
+      controller.abort(new Error('stop'));
+      const preAborted = new AbortController();
+      preAborted.abort('stop');
+      void sleep(60_000, preAborted.signal);
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+
+    expect(unhandled).not.toHaveBeenCalled();
   });
 
   it('treats a zero delay as a timer tick, not a synchronous return', async () => {

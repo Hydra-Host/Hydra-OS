@@ -1,6 +1,7 @@
 import { type Provider, type Type } from '@nestjs/common';
 
 import { RedisService } from '../common/redis/redis.service.js';
+import { getLeaderConfig } from '../leader-election/leader-election.config.js';
 import type {
   InterfaceEntry,
   InterfaceEnumerator,
@@ -8,6 +9,7 @@ import type {
   VersionInfo,
 } from '../leader-election/leader-election.service.js';
 import { OsNetworkInterfaceEnumerator } from '../leader-election/local-interface-enumerator.js';
+import { lookupWanIp } from '../leader-election/wan-ip-lookup.js';
 import { DEFAULT_HYDRAOS_LIVE_VERSION } from '../sync/sync.config.js';
 import { getZctrlVersion } from '../zctrl-status/zctrl.config.js';
 
@@ -58,7 +60,10 @@ export const leaderCacheProvider: Provider = {
 
 export const leaderInterfaceEnumeratorProvider: Provider = {
   provide: LEADER_INTERFACE_ENUMERATOR,
-  useFactory: (): InterfaceEnumerator => new OsNetworkInterfaceEnumerator(),
+  useFactory: (): InterfaceEnumerator =>
+    new OsNetworkInterfaceEnumerator(undefined, (localAddress) =>
+      lookupWanIp(getLeaderConfig().wanIpCheckUrls, localAddress),
+    ),
 };
 
 export function buildLeaderElectionVersionInfo(env: NodeJS.ProcessEnv = process.env): () => VersionInfo {

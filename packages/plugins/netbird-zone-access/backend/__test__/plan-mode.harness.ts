@@ -1,6 +1,5 @@
 import type { PluginDb, PluginRedisClient } from '@hydrahost/plugin-sdk';
-import { HttpService } from '@nestjs/axios';
-import axios from 'axios';
+import { onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 
 import type { NetbirdZoneAccessConfig } from '../../schemas';
@@ -173,20 +172,18 @@ export function planModeHarness(config: NetbirdZoneAccessConfig = PLANNING) {
   const netbirdWrites: string[] = [];
   const dbWrites: string[] = [];
 
-  const http = new HttpService(
-    axios.create({
-      adapter: async (request) => {
-        const method = (request.method ?? 'get').toUpperCase();
-        const url = request.url ?? '';
-        if (method !== 'GET') {
-          netbirdWrites.push(`${method} ${url}`);
-          throw new Error(`NetBird ${method} ${url} reached the network`);
-        }
-        netbirdReads.push(url);
-        return { data: netbirdRead(url), status: 200, statusText: 'OK', headers: {}, config: request };
-      },
-    }),
-  );
+  const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const target = new URL(input instanceof Request ? input.url : input);
+    const method = init?.method ?? 'GET';
+    const url = `${target.pathname}${target.search}`;
+    if (method !== 'GET') {
+      netbirdWrites.push(`${method} ${url}`);
+      throw new Error(`NetBird ${method} ${url} reached the network`);
+    }
+    netbirdReads.push(url);
+    return Response.json(netbirdRead(url));
+  });
+  onTestFinished(() => fetchSpy.mockRestore());
 
   const db: PluginDb = {
     $queryRawUnsafe: async <T>(query: string, ...values: unknown[]): Promise<T> => {
@@ -202,7 +199,7 @@ export function planModeHarness(config: NetbirdZoneAccessConfig = PLANNING) {
     },
   };
 
-  const netbird = new NetbirdApiClient(http, config);
+  const netbird = new NetbirdApiClient(config);
   const state = new HydraOsStateReader(db);
   const ledger = new LedgerRepository(db);
   const keys = new ZctrlSetupKeyRepository(db);

@@ -1,4 +1,5 @@
 {
   "extends": "./tsconfig.json",
+  "include": ["plugin.ts", "contract.ts", "schemas.ts", "config.d.ts", "backend/**/*.ts"],
   "exclude": ["node_modules", "dist", "**/__test__/**"]
 }

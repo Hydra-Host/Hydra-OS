@@ -1,3 +1,5 @@
+export const DEPLOYMENT_KEY_PREFIX = ['deployment'] as const;
+export const deploymentQueryKey = (deploymentId: string) => ['deployment', deploymentId] as const;
 export const DEPLOYMENT_PROJECTS_KEY = ['deployment-projects'] as const;
 export const LIFECYCLE_JOBS_KEY = ['lifecycle-jobs'] as const;
 

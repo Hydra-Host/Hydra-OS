@@ -23,6 +23,13 @@ vi.mock('@repo/layers', async (importOriginal) => ({
   hydrateCustomizationCatalogs: vi.fn(async () => undefined),
 }));
 
+const TX = { $executeRaw: vi.fn() };
+const registryClient = {
+  deployment: {},
+  deploymentProject: {},
+  $transaction: (fn: (tx: typeof TX) => unknown) => fn(TX),
+};
+
 const saveSpies = new WeakMap<object, MockInstance>();
 function buildRecord(overrides: Partial<typeof mockDeploymentProject> = {}) {
   const record = DeploymentProjectRecord.fromRow({
@@ -36,10 +43,10 @@ function buildRecord(overrides: Partial<typeof mockDeploymentProject> = {}) {
 describe('DeploymentsProjectsService', () => {
   let service: DeploymentsProjectsService;
   let mockLogger: Mocked<LoggerService>;
-  const mockContext = { requirePermission: vi.fn() };
+  const mockContext = { requirePermission: vi.fn(), organizationId: mockSupplyOrganization.id };
 
   beforeEach(async () => {
-    ActiveRecordRegistry.configureForTest({ deployment: {}, deploymentProject: {} }, () => ({
+    ActiveRecordRegistry.configureForTest(registryClient, () => ({
       organizationId: mockSupplyOrganization.id,
       permissions: new Set<string>(['deployment-project:read']),
     }));
@@ -72,7 +79,7 @@ describe('DeploymentsProjectsService', () => {
     const createProjectDto = { name: 'New Project' };
 
     it('throws PermissionContextRequiredError when no request context is bound', async () => {
-      ActiveRecordRegistry.configureForTest({ deployment: {}, deploymentProject: {} }, null);
+      ActiveRecordRegistry.configureForTest(registryClient, null);
       const createSpy = vi.spyOn(DeploymentProjectRecord, 'createForCaller');
 
       await expect(service.createProject({ name: 'X', isDefault: true })).rejects.toThrow(
@@ -89,7 +96,7 @@ describe('DeploymentsProjectsService', () => {
 
       const result = await service.createProject(createProjectDto);
 
-      expect(createForCallerSpy).toHaveBeenCalledWith({ name: 'New Project', isDefault: false });
+      expect(createForCallerSpy).toHaveBeenCalledWith({ name: 'New Project', isDefault: false }, TX);
       expect(mockContext.requirePermission).toHaveBeenCalledWith('deployment-project', 'create');
       expect(result.id).toBe(mockDeploymentProject.id);
     });
@@ -101,7 +108,7 @@ describe('DeploymentsProjectsService', () => {
 
       await service.createProject({ ...createProjectDto, name: '  New Project  ' });
 
-      expect(createForCallerSpy).toHaveBeenCalledWith({ name: 'New Project', isDefault: false });
+      expect(createForCallerSpy).toHaveBeenCalledWith({ name: 'New Project', isDefault: false }, TX);
     });
 
     it('rethrows the original error on failure', async () => {
@@ -276,7 +283,7 @@ describe('DeploymentsProjectsService', () => {
     };
 
     it('throws PermissionContextRequiredError when no request context is bound', async () => {
-      ActiveRecordRegistry.configureForTest({ deployment: {}, deploymentProject: {} }, null);
+      ActiveRecordRegistry.configureForTest(registryClient, null);
 
       await expect(service.updateProject(updateProjectDto)).rejects.toThrow(PermissionContextRequiredError);
     });
@@ -312,9 +319,9 @@ describe('DeploymentsProjectsService', () => {
       const result = await service.updateProject({ ...updateProjectDto, data: { isDefault: true } });
 
       expect(existingDefaultRecord.data.isDefault).toBe(false);
-      expect(saveSpies.get(existingDefaultRecord)).toHaveBeenCalled();
+      expect(saveSpies.get(existingDefaultRecord)).toHaveBeenCalledWith({ tx: TX });
       expect(record.data.isDefault).toBe(true);
-      expect(saveSpies.get(record)).toHaveBeenCalled();
+      expect(saveSpies.get(record)).toHaveBeenCalledWith({ tx: TX });
       expect(result.isDefault).toBe(true);
     });
 
@@ -471,6 +478,59 @@ describe('DeploymentsProjectsService', () => {
       vi.spyOn(DeploymentProjectRecord, 'moveDeployments').mockRejectedValue(new Error('Database error'));
 
       await expect(service.moveDeploymentsToProject(moveDto)).rejects.toThrow('Database error');
+    });
+  });
+
+  describe('default project lock', () => {
+    const lockKey = `deployment_project_default:${mockSupplyOrganization.id}`;
+    const firstCall = (spy: MockInstance) => spy.mock.invocationCallOrder[0];
+
+    beforeEach(() => {
+      TX.$executeRaw.mockClear();
+    });
+
+    it('locks the organization before a create writes', async () => {
+      const createSpy = vi
+        .spyOn(DeploymentProjectRecord, 'createForCaller')
+        .mockResolvedValue({ ...mockDeploymentProject, deployments: [] });
+
+      await service.createProject({ name: 'New Project' });
+
+      expect(TX.$executeRaw.mock.calls.map((call) => call[1])).toEqual([lockKey]);
+      expect(firstCall(TX.$executeRaw)).toBeLessThan(firstCall(createSpy));
+    });
+
+    it('locks the organization before an update reads the project', async () => {
+      const record = buildRecord();
+      const readSpy = vi.spyOn(DeploymentProjectRecord, 'findActiveById').mockResolvedValue(record);
+      vi.spyOn(DeploymentProjectRecord, 'findActiveAggregateById').mockResolvedValue({
+        ...mockDeploymentProject,
+        deployments: [],
+      });
+
+      await service.updateProject({ projectId: mockDeploymentProject.id, data: { name: 'Renamed' } });
+
+      expect(TX.$executeRaw.mock.calls.map((call) => call[1])).toEqual([lockKey]);
+      expect(firstCall(TX.$executeRaw)).toBeLessThan(firstCall(readSpy));
+      expect(readSpy).toHaveBeenCalledWith(mockDeploymentProject.id, TX);
+      expect(saveSpies.get(record)).toHaveBeenCalledWith({ tx: TX });
+    });
+
+    it('locks the organization before a delete reads the default flag', async () => {
+      const aggregate = { ...mockProjectWithDeployments, isDefault: false, deployments: [] };
+      const record = buildRecord({ isDefault: false });
+      const readSpy = vi.spyOn(DeploymentProjectRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
+      vi.spyOn(DeploymentProjectRecord, 'findActiveAggregates').mockResolvedValue([
+        aggregate,
+        { ...mockProjectWithDeployments, id: 'other-project' },
+      ]);
+      vi.spyOn(DeploymentProjectRecord, 'fromRow').mockReturnValueOnce(record);
+
+      await service.deleteProject({ projectId: mockDeploymentProject.id });
+
+      expect(TX.$executeRaw.mock.calls.map((call) => call[1])).toEqual([lockKey]);
+      expect(firstCall(TX.$executeRaw)).toBeLessThan(firstCall(readSpy));
+      expect(saveSpies.get(record)).toHaveBeenCalledWith({ tx: TX });
     });
   });
 });

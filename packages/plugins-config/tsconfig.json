@@ -1,14 +1,15 @@
 {
   "extends": "@repo/typescript-config/nestjs.json",
   "compilerOptions": {
-    "outDir": "./dist",
     "declaration": true,
     "module": "esnext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "emitDecoratorMetadata": false
+    "emitDecoratorMetadata": false,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
-  "include": ["src", "vitest.config.ts"],
+  "include": ["src", "vitest.config.ts", "fixtures/**/*.d.ts", "../../hydraos.config.example.ts"],
   "exclude": ["node_modules", "dist"]
 }

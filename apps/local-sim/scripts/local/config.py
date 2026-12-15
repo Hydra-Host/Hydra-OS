@@ -5,11 +5,12 @@ from __future__ import annotations
 import os
 import platform
 import sys
+import uuid
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Final, Literal
 
-from pydantic import BeforeValidator, Field, computed_field
+from pydantic import AfterValidator, BeforeValidator, Field, computed_field
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -415,6 +416,45 @@ class RuntimeSettings(BaseSettings):
     """TTL for Bridge Redis device-record cache entries. Defaults to 24h."""
 
 
+def _blank_to_none(value: object) -> object:
+    """devenv exports these only while the knob is on, and an exported-but-empty value means unset."""
+    if isinstance(value, str):
+        stripped = value.strip()
+        return stripped or None
+    return value
+
+
+def _true_or_false(value: object) -> object:
+    """Same rule and test table as ufmSimEnabled in apps/local-lab/src/ufm/ufm-sim.service.ts."""
+    stripped = _blank_to_none(value)
+    if stripped is None:
+        return False
+    if isinstance(stripped, str):
+        if stripped.lower() not in ("true", "false"):
+            raise ValueError(f"must be true or false, not {stripped!r}")
+        return stripped.lower() == "true"
+    return stripped
+
+
+def _uuid_str(value: str | None) -> str | None:
+    return None if value is None else str(uuid.UUID(value))
+
+
+class UfmSimSettings(BaseSettings):
+    """The simulated UFM, as ``devenv/modules/ufm-sim.nix`` exports it (``UFM_SIM_*``) while
+    ``ufmSim.enable`` is on. While the knob is off, only ``UFM_SIM_ENABLED=false`` is exported."""
+
+    model_config = _config(env_prefix="UFM_SIM_")
+
+    enabled: Annotated[bool, BeforeValidator(_true_or_false), Field(default=False)]
+    """``UFM_SIM_ENABLED``: the seed types the ufm zone INFINIBAND / BROKKR and names each VM's IB port
+    ``mlx5_0``; off, it converges both back to the plain sim (``sql-seed/54-infiniband.py``)."""
+
+    zone_id: Annotated[str | None, BeforeValidator(_blank_to_none), AfterValidator(_uuid_str), Field(default=None)]
+    """``UFM_SIM_ZONE_ID`` (``ufmSim.zoneId``): the zone the ufm plugin manages. Unset means the
+    primary sim zone, the module's own default."""
+
+
 class Settings(BaseSettings):
     """Root settings model — composes the per-domain sub-models above."""
 
@@ -427,6 +467,7 @@ class Settings(BaseSettings):
     sim: Annotated[SimSettings, Field(default_factory=lambda: SimSettings())]
     stores: Annotated[StoresSettings, Field(default_factory=lambda: StoresSettings())]
     runtime: Annotated[RuntimeSettings, Field(default_factory=lambda: RuntimeSettings())]
+    ufm_sim: Annotated[UfmSimSettings, Field(default_factory=lambda: UfmSimSettings())]
 
 
 @lru_cache(maxsize=1)

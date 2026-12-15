@@ -11,14 +11,14 @@ import {
 } from '../gpu-validation.service';
 import type { HfCacheConfig } from '../hf-cache.config';
 
-function makeService(hf: HfCacheConfig = { endpoint: null, token: null }) {
+function makeService(hf: HfCacheConfig = { endpoint: null, token: null }, zoneRunnerTag: string | null = null) {
   const enqueueResult = vi.fn<GpuValidationResultProducer['enqueueResult']>().mockResolvedValue(true);
   const dispatch = vi.fn<GpuValidationDispatchFn>().mockResolvedValue({});
   const logger: GpuValidationServiceLogger = {
     info: vi.fn().mockResolvedValue(undefined),
     warning: vi.fn().mockResolvedValue(undefined),
   };
-  const service = new GpuValidationService('job-1', dispatch, { enqueueResult }, logger, hf);
+  const service = new GpuValidationService('job-1', dispatch, { enqueueResult }, logger, hf, zoneRunnerTag);
   return { service, enqueueResult, dispatch, logger };
 }
 
@@ -172,6 +172,37 @@ describe('GpuValidationService.run', () => {
       },
       { jobId: 'job-1', timeoutS: 1800 + 1800 + 160 },
     );
+  });
+
+  // a deploy with an empty tag renders GPUVAL_RUNNER_TAG="", which must run the hub's tag and not `gpuval-runner:`
+  it.each([
+    ['1.0.3-rc1 ', 'gpuval-runner:1.0.3-rc1'],
+    ['  ', 'gpuval-runner:v1.0.0'],
+  ])('takes the zone tag from GPUVAL_RUNNER_TAG=%j, a blank one meaning the tag the hub sends', async (env, image) => {
+    const { dispatch, enqueueResult, logger } = makeService();
+    vi.stubEnv('GPUVAL_RUNNER_TAG', env);
+    const service = new GpuValidationService('job-1', dispatch, { enqueueResult }, logger, {
+      endpoint: null,
+      token: null,
+    });
+    vi.unstubAllEnvs();
+    dispatch.mockRejectedValue(new Error('stop'));
+
+    await service.run(RUN_ARGS);
+
+    expect(dispatch.mock.calls[0]?.[2]).toMatchObject({ runner_image: `brokkr.lan:5000/project/${image}` });
+  });
+
+  it("runs the zone's runner tag instead of the release the hub pins", async () => {
+    const { service, dispatch, logger } = makeService(undefined, 'latest-abc123');
+    dispatch.mockRejectedValue(new Error('stop'));
+
+    await service.run(RUN_ARGS);
+
+    expect(dispatch.mock.calls[0]?.[2]).toMatchObject({
+      runner_image: 'brokkr.lan:5000/project/gpuval-runner:latest-abc123',
+    });
+    expect(loggedText(logger)).toContain('gpuval-runner:latest-abc123');
   });
 
   it('leaves the selection and the GPU count out when the hub sent none', async () => {

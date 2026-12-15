@@ -6,6 +6,7 @@ import { intToIpv4, ipv4ToInt, netmaskToPrefix } from '@repo/utils';
 import type { InterfaceEntry, InterfaceEnumerator } from './leader-election.service';
 
 type ListInterfaces = () => NodeJS.Dict<NetworkInterfaceInfo[]>;
+type LookupWanIp = (localAddress: string) => Promise<string | null>;
 
 const SKIP_PREFIXES = ['docker', 'br-', 'veth'];
 const PROC_NET_ROUTE = '/proc/net/route';
@@ -55,8 +56,14 @@ export function parseRouteTable(
   routeTable: string,
   ifaceAddrs: Record<string, Array<{ ip: string; prefix: number }>>,
   ifaceMac: Record<string, string>,
-): { defaultGateways: Map<string, string>; routedEntries: InterfaceEntry[] } {
+): {
+  defaultGateways: Map<string, string>;
+  routedEntries: InterfaceEntry[];
+  wanRoute: { iface: string; gateway: string } | null;
+} {
   const defaultGateways = new Map<string, string>();
+  let wanRoute: { iface: string; gateway: string } | null = null;
+  let wanMetric = Infinity;
   const routedEntries: InterfaceEntry[] = [];
   const seenSubnets = new Set<string>();
 
@@ -68,6 +75,11 @@ export function parseRouteTable(
     if (destHex === '00000000' && gatewayHex !== '00000000') {
       const gw = hexToIpv4(gatewayHex);
       if (gw && !defaultGateways.has(iface)) defaultGateways.set(iface, gw);
+      const metric = parseInt(fields[6] ?? '', 10);
+      if (gw && metric < wanMetric) {
+        wanRoute = { iface, gateway: gw };
+        wanMetric = metric;
+      }
       continue;
     }
 
@@ -98,7 +110,7 @@ export function parseRouteTable(
 
   // Matchers take the first containing entry, so the longest prefix must come first.
   routedEntries.sort((a, b) => parseInt(b.subnet.split('/')[1], 10) - parseInt(a.subnet.split('/')[1], 10));
-  return { defaultGateways, routedEntries };
+  return { defaultGateways, routedEntries, wanRoute };
 }
 
 async function readRouteTable(): Promise<string> {
@@ -110,7 +122,13 @@ async function readRouteTable(): Promise<string> {
 }
 
 export class OsNetworkInterfaceEnumerator implements InterfaceEnumerator {
-  constructor(private readonly listInterfaces: ListInterfaces = networkInterfaces) {}
+  // looked up once per inside address, so a heartbeat never waits on the internet again
+  private wan: { localAddress: string; ip: string | null } | null = null;
+
+  constructor(
+    private readonly listInterfaces: ListInterfaces = networkInterfaces,
+    private readonly lookupWanIp?: LookupWanIp,
+  ) {}
 
   async enumerate(): Promise<InterfaceEntry[]> {
     const ifaces = this.listInterfaces();
@@ -146,13 +164,27 @@ export class OsNetworkInterfaceEnumerator implements InterfaceEnumerator {
 
     const routeTable = await readRouteTable();
     if (routeTable) {
-      const { defaultGateways, routedEntries } = parseRouteTable(routeTable, ifaceAddrs, ifaceMac);
+      const { defaultGateways, routedEntries, wanRoute } = parseRouteTable(routeTable, ifaceAddrs, ifaceMac);
 
       for (const entry of entries) {
         const gw = defaultGateways.get(entry.iface);
         if (!gw) continue;
         const prefixLen = parseInt(entry.subnet.split('/')[1], 10);
         if (ipv4Network(gw, prefixLen) === entry.subnet) entry.gateway = gw;
+      }
+      const wanEntry =
+        wanRoute &&
+        entries.find(
+          (e) =>
+            e.iface === wanRoute.iface &&
+            ipv4Network(wanRoute.gateway, parseInt(e.subnet.split('/')[1], 10)) === e.subnet,
+        );
+      if (wanEntry && this.lookupWanIp) {
+        if (this.wan?.localAddress !== wanEntry.ip) {
+          this.wan = { localAddress: wanEntry.ip, ip: await this.lookupWanIp(wanEntry.ip) };
+        }
+        // an interface that holds the public address itself has no NAT to report
+        if (this.wan.ip && this.wan.ip !== wanEntry.ip) wanEntry.wan_ip = this.wan.ip;
       }
       entries.push(...routedEntries);
     }

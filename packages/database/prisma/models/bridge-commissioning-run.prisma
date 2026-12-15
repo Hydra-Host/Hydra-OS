@@ -1,0 +1,56 @@
+// What started a commissioning run: the on-connect bundle, an operator re-run, or a rotation.
+enum BridgeCommissioningTrigger {
+  ON_CONNECT
+  RERUN
+  ROTATION
+}
+
+// Terminal verdict. INTERRUPTED = the agent session dropped while the run was still open.
+enum BridgeCommissioningOutcome {
+  COMPLETE
+  FAILED
+  INTERRUPTED
+}
+
+/// One commissioning (setup-bundle) run against a bridge: statuses and reasons only, never
+/// payloads. `jobs` holds one job snapshot per pass in wire shape, in order (bounded history).
+/// No FK on bridgeId: history must survive bridge deletion like the cert-issuance audit.
+model BridgeCommissioningRun {
+  id            String                        @id @db.Uuid
+  bridgeId      String
+  trigger       BridgeCommissioningTrigger
+  startedAt     DateTime
+  endedAt       DateTime?
+  outcome       BridgeCommissioningOutcome?
+  delivered     Int                           @default(0)
+  skipped       Int                           @default(0)
+  failed        Int                           @default(0)
+  failureReason String?
+  interruptedAt DateTime?
+  agentVersion  String?
+  bundleSha     String?
+  correlationId String?
+  jobs          Json                          @default("[]")
+  events        BridgeCommissioningRunEvent[]
+  createdAt     DateTime                      @default(now())
+  updatedAt     DateTime                      @updatedAt
+
+  @@index([bridgeId, startedAt(sort: Desc)])
+}
+
+/// Append-only narration of a run (job status changes and run verdicts). Progress lines fold
+/// into the run's bounded `jobs` history instead of growing this table.
+model BridgeCommissioningRunEvent {
+  id        String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId     String                 @db.Uuid
+  run       BridgeCommissioningRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  seq       Int
+  type      String
+  operation String?
+  status    String?
+  reason    String?
+  steps     Json?
+  ts        DateTime
+
+  @@index([runId, seq])
+}

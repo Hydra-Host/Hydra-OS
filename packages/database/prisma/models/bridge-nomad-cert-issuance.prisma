@@ -1,14 +1,22 @@
-// What prompted a Nomad mTLS certificate issuance for a bridge.
+// Which certificate an issuance row records: the Nomad mTLS client certificate or the zone controller nginx server certificate.
+enum BridgeCertPurpose {
+  NOMAD_MTLS
+  ZCTRL_TLS
+}
+
+// What prompted a certificate issuance for a zone controller.
 enum BridgeNomadCertTrigger {
   ON_CONNECT
   ROTATION
 }
 
-// Append-only audit + renewal source for hub-issued Nomad mTLS client certs — serial/fingerprint/
-// expiry, NEVER key material. Newest row per bridge drives reuse; no-FK ids survive bridge/zone deletion.
+// Append-only audit + renewal source for hub-issued certs (Nomad mTLS client, and the zone controller nginx server cert,
+// told apart by `purpose`) — serial/fingerprint/expiry, NEVER key material. Newest row per zone controller and purpose drives
+// reuse; no-FK ids survive zone controller and zone deletion.
 model BridgeNomadCertIssuance {
   id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   bridgeId             String
+  purpose              BridgeCertPurpose      @default(NOMAD_MTLS)
   zoneId               String
   serialNumber         String
   fingerprintSha256    String
@@ -20,7 +28,12 @@ model BridgeNomadCertIssuance {
   // BridgeAgentToken.rotationGeneration active at issuance; a newer generation (host re-minted,
   // typically reinstalled) makes the row non-reusable. Null on rows that predate the column.
   credentialGeneration Int?
+  // HubX509Ca.id of the hub CA that signed the cert; null for Vault-issued rows (no FK, history outlives the CA row).
+  issuerCaId           String?
+  // SHA-256 (hex) of the Nomad server CA chain delivered with a hub-signed cert;
+  // a different current chain makes the row non-reusable. Null for Vault-issued rows.
+  serverCaChainSha256  String?
   createdAt            DateTime               @default(now())
 
-  @@index([bridgeId, issuedAt(sort: Desc)])
+  @@index([bridgeId, purpose, issuedAt(sort: Desc)])
 }

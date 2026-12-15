@@ -26,6 +26,13 @@ describe('buildLeaderConfig — defaults', () => {
 });
 
 describe('buildLeaderConfig — overrides', () => {
+  it('splits WAN_IP_CHECK_URLS on commas and leaves the lookup off when unset', () => {
+    expect(buildLeaderConfig({}).wanIpCheckUrls).toEqual([]);
+    expect(
+      buildLeaderConfig({ WAN_IP_CHECK_URLS: ' https://a.example , https://b.example/ip,' }).wanIpCheckUrls,
+    ).toEqual(['https://a.example', 'https://b.example/ip']);
+  });
+
   it('honors BRIDGE_HOSTNAME for instance_id', () => {
     const config = buildLeaderConfig({ BRIDGE_HOSTNAME: 'my-custom-zctrl' });
     expect(config.instanceId).toBe('my-custom-zctrl');

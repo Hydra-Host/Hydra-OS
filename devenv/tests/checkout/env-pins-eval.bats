@@ -134,6 +134,16 @@ print("ok")
   run devenv eval zoneCrypto.bridgeAtRestKey
   [ "$status" -ne 0 ]
   [[ "$output" == *"may not be pinned"* ]]
+
+  write_pins '"zoneCrypto.zoneSecretsAtRestKey" = "probe";'
+  run devenv eval zoneCrypto.zoneSecretsAtRestKey
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"may not be pinned"* ]]
+
+  write_pins '"zoneCrypto.zoneRedisCredentialKey" = "probe";'
+  run devenv eval zoneCrypto.zoneRedisCredentialKey
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"may not be pinned"* ]]
 }
 
 @test "the published refusal list carries every branch the refusal has, not just the flags" {

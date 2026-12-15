@@ -212,7 +212,7 @@ function ServerHeader({ device }: { device: Server }) {
     device,
     'networking',
   );
-  const pluginTabs = usePluginDetailTabs('device');
+  const pluginTabs = usePluginDetailTabs('device', deviceId);
   const tabs = [...hostTabs, ...pluginTabs];
   const active =
     resolveActiveDetailTab(pathname, basePath, hostTabs, pluginTabs) ??

@@ -73,7 +73,7 @@ describe('PrefixListRecord', () => {
       expect(mockDelegate.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { organizationId: orgId },
-          orderBy: [{ name: 'asc' }],
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip: 0,
           take: 50,
         }),
@@ -161,7 +161,7 @@ describe('PrefixListRecord', () => {
       await PrefixListRecord.listPaginated({ sort: 'family:desc' });
 
       expect(mockDelegate.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ orderBy: [{ family: 'desc' }, { name: 'asc' }] }),
+        expect.objectContaining({ orderBy: [{ family: 'desc' }, { name: 'asc' }, { id: 'asc' }] }),
       );
     });
 
@@ -170,7 +170,9 @@ describe('PrefixListRecord', () => {
 
       await PrefixListRecord.listPaginated({ sort: 'description:asc' });
 
-      expect(mockDelegate.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ name: 'asc' }] }));
+      expect(mockDelegate.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+      );
     });
   });
 

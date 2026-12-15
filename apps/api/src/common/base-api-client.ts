@@ -1,20 +1,52 @@
-import { HttpService } from '@nestjs/axios';
 import { HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { hostOf, isSandbox, sleep } from '@repo/utils';
-import { AxiosError, AxiosRequestConfig, RawAxiosRequestHeaders } from 'axios';
-import * as qs from 'qs';
-import { firstValueFrom } from 'rxjs';
+import { hostOf, isRecord, isSandbox, sleep } from '@repo/utils';
+import { encodeRfc3986, OutboundRequestError, requestJson, TRANSIENT_TRANSPORT_CODES } from '@repo/utils/outbound-http';
 import { LoggerService } from 'src/logger/logger.service';
 import { z, ZodError } from 'zod';
 import { SandboxOutboundBlockedException } from './errors/sandbox-outbound-blocked.exception';
 
+type QueryParams = Record<string, unknown>;
+
+interface ApiRequest<T> {
+  method?: string;
+  url?: string;
+  /** Sent as JSON; a string goes out as it is. */
+  data?: unknown;
+  params?: QueryParams;
+  headers?: Record<string, string>;
+  schema: T;
+  retryNonIdempotent?: boolean;
+}
+
+const ABSOLUTE_URL = /^([a-z][a-z\d+\-.]*:)?\/\//i;
+
+// An array repeats its key and a nested object takes brackets: the query format of the upstream APIs.
+function queryPairs(key: string, value: unknown): string[] {
+  if (value === undefined) return [];
+  if (Array.isArray(value)) return value.flatMap((item: unknown) => queryPairs(key, item));
+  if (value instanceof Date) return [`${encodeRfc3986(key)}=${encodeRfc3986(value.toISOString())}`];
+  if (isRecord(value)) return Object.entries(value).flatMap(([name, item]) => queryPairs(`${key}[${name}]`, item));
+  return [`${encodeRfc3986(key)}=${encodeRfc3986(value === null ? '' : String(value))}`];
+}
+
+function serializeQuery(params: QueryParams): string {
+  return Object.entries(params)
+    .flatMap(([key, value]) => queryPairs(key, value))
+    .join('&');
+}
+
+function joinUrl(baseUrl: string, path: string | undefined): string {
+  if (!path) return baseUrl;
+  if (ABSOLUTE_URL.test(path)) return path;
+  return `${baseUrl.replace(/\/?\/$/, '')}/${path.replace(/^\/+/, '')}`;
+}
+
 @Injectable()
 export class BaseApiClient {
   protected baseUrl: string;
-  protected headers: RawAxiosRequestHeaders;
-  protected params?: AxiosRequestConfig['params'];
-  protected readonly httpService: HttpService;
+  protected headers: Record<string, string>;
+  protected params?: QueryParams;
   protected readonly configService: ConfigService;
   constructor(protected readonly logger: LoggerService) {}
 
@@ -24,18 +56,17 @@ export class BaseApiClient {
   private static readonly MAX_BACKOFF_MS = 30_000;
 
   private static readonly NON_IDEMPOTENT_METHODS = new Set(['POST', 'PATCH']);
+  private static readonly WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH']);
 
   private get className(): string {
     return this.constructor.name;
   }
 
   private isRetryable(error: unknown, method: string | undefined, retryNonIdempotent: boolean): boolean {
-    if (!(error instanceof AxiosError)) return false;
+    if (!(error instanceof OutboundRequestError)) return false;
     const status = error.response?.status;
     const transient =
-      error.code === 'ECONNABORTED' ||
-      error.code === 'ETIMEDOUT' ||
-      error.code === 'ECONNRESET' ||
+      (error.code !== undefined && TRANSIENT_TRANSPORT_CODES.has(error.code)) ||
       status === 429 ||
       status === 502 ||
       status === 503 ||
@@ -50,36 +81,21 @@ export class BaseApiClient {
     return Math.min(BaseApiClient.RETRY_BACKOFF_MS * Math.pow(2, attempt - 1), BaseApiClient.MAX_BACKOFF_MS);
   }
 
-  protected async request<T extends z.ZodType<any, any>>(
-    config: Pick<AxiosRequestConfig, 'method' | 'url' | 'data' | 'params' | 'headers' | 'httpsAgent'> & {
-      schema: T;
-      retryNonIdempotent?: boolean;
-    },
-  ): Promise<z.infer<T>> {
-    const { method, url, schema, params, data, headers, httpsAgent, retryNonIdempotent = false } = config;
+  protected async request<T extends z.ZodType<any, any>>(config: ApiRequest<T>): Promise<z.infer<T>> {
+    const { method, url, schema, params, data, headers, retryNonIdempotent = false } = config;
     if (isSandbox(process.env)) throw new SandboxOutboundBlockedException(hostOf(this.baseUrl));
     const startTime = Date.now();
     this.logger.log(`[REQUEST] {${url}, ${method}} → ${this.baseUrl}`);
 
-    const requestConfig: AxiosRequestConfig = {
-      headers: { ...this.headers, ...headers },
-      baseURL: this.baseUrl,
-      paramsSerializer: (params) => qs.stringify(params, { arrayFormat: 'repeat' }),
-      timeout: BaseApiClient.REQUEST_TIMEOUT,
-      method,
-      url,
-      params: { ...this.params, ...params },
-      data,
-    };
-
-    if (httpsAgent) {
-      requestConfig.httpsAgent = httpsAgent;
-    }
-
     let lastError: unknown;
     for (let attempt = 1; attempt <= BaseApiClient.MAX_RETRIES; attempt++) {
       try {
-        const response = await firstValueFrom(this.httpService.request(requestConfig));
+        const response = await requestJson(this.targetUrl(url, { ...this.params, ...params }), {
+          method,
+          headers: this.requestHeaders(method, headers, data),
+          body: BaseApiClient.encodeBody(data),
+          timeoutMs: BaseApiClient.REQUEST_TIMEOUT,
+        });
 
         this.logger.debug(
           `[RESPONSE] {${url}, ${method}, ${response.status}} bytes=${JSON.stringify(response.data)?.length ?? 0}`,
@@ -105,13 +121,44 @@ export class BaseApiClient {
     return this.returnHttpException(lastError);
   }
 
+  private targetUrl(path: string | undefined, params: QueryParams): string {
+    const target = new URL(joinUrl(this.baseUrl, path));
+    const query = serializeQuery(params);
+    if (query) target.search += `${target.search ? '&' : '?'}${query}`;
+    target.hash = '';
+    return target.href;
+  }
+
+  private requestHeaders(
+    method: string | undefined,
+    headers: Record<string, string> | undefined,
+    data: unknown,
+  ): Headers {
+    const merged = new Headers(this.headers);
+    for (const [name, value] of Object.entries(headers ?? {})) merged.set(name, value);
+    if (merged.has('content-type')) return merged;
+    if (data !== undefined && data !== null && typeof data !== 'string') {
+      merged.set('content-type', 'application/json');
+    } else if (BaseApiClient.WRITE_METHODS.has((method ?? 'GET').toUpperCase())) {
+      // A write that names no type has always gone out as a form, so the upstream APIs keep seeing that.
+      merged.set('content-type', 'application/x-www-form-urlencoded');
+    }
+    return merged;
+  }
+
+  private static encodeBody(data: unknown): string | undefined {
+    if (data === undefined || data === null) return undefined;
+    return typeof data === 'string' ? data : JSON.stringify(data);
+  }
+
   private logRequestError(error: unknown) {
     if (error instanceof ZodError) {
       this.logger.error(`${this.className} response failed Zod validation: \n${this.formatZodErrors(error)}`);
-    } else if (error instanceof AxiosError) {
+    } else if (error instanceof OutboundRequestError) {
       if (error.response) {
         // never log the raw upstream body — it can carry secrets/PII; surface only status + a known scalar message
-        const detail = error.response.data?.error?.message;
+        const { data } = error.response;
+        const detail = isRecord(data) && isRecord(data.error) ? data.error.message : undefined;
         this.logger.error(
           `${this.className} request failed: status=${error.response.status}` +
             (typeof detail === 'string' ? ` message=${detail}` : ''),
@@ -129,7 +176,7 @@ export class BaseApiClient {
   }
 
   private returnHttpException(error: unknown): never {
-    if (error instanceof AxiosError && error.response) {
+    if (error instanceof OutboundRequestError && error.response) {
       if (error.response.status === 404) {
         throw new NotFoundException('Requested resource not found in external service');
       }

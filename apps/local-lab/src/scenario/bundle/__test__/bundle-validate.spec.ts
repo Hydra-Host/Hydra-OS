@@ -23,11 +23,11 @@ function bundleWith(extra: Record<string, string>) {
   return readBundle(dir);
 }
 
-const steps = (body: string[]) => ['apiVersion: brokkr.scenario/v1', 'kind: Steps', 'steps:', ...body].join('\n');
+const steps = (body: string[]) => ['apiVersion: hydraos.scenario/v1', 'kind: Steps', 'steps:', ...body].join('\n');
 
 const manifestWithLayers = (layers: string) =>
   [
-    'apiVersion: brokkr.scenario/v1',
+    'apiVersion: hydraos.scenario/v1',
     'kind: Scenario',
     'id: unit',
     'version: 1.0.0',
@@ -37,9 +37,9 @@ const manifestWithLayers = (layers: string) =>
     `baseline: { layers: [${layers}] }`,
   ].join('\n');
 
-const knobs = (value: string) => `apiVersion: brokkr.scenario/v1\nkind: StackKnobs\nset:\n  telemetry.enable: '${value}'\n`;
+const knobs = (value: string) => `apiVersion: hydraos.scenario/v1\nkind: StackKnobs\nset:\n  telemetry.enable: '${value}'\n`;
 
-const V = 'brokkr.scenario/v1';
+const V = 'hydraos.scenario/v1';
 const PIN = 'stackDefaults.spoke.BROKKR_LIVE_VERSION';
 const KNOB_TYPE = 'a knob value is a string, a number or a boolean';
 const FLEET_NODE = {
@@ -118,7 +118,7 @@ describe('validateBundle', () => {
     const report = validateBundle(
       bundleWith({
         'scenario.yaml': [
-          'apiVersion: brokkr.scenario/v1',
+          'apiVersion: hydraos.scenario/v1',
           'kind: Scenario',
           'id: unit',
           'version: 1.0.0',
@@ -127,7 +127,7 @@ describe('validateBundle', () => {
           'authoredOn: { commit: abc, date: 2026-10-17 }',
           'baseline: { layers: [knobs] }',
         ].join('\n'),
-        'baseline/stack.yaml': 'apiVersion: brokkr.scenario/v1\nkind: StackKnobs\nset:\n  ports.redis: "1"\n',
+        'baseline/stack.yaml': 'apiVersion: hydraos.scenario/v1\nkind: StackKnobs\nset:\n  ports.redis: "1"\n',
         'steps.yaml': steps(['  - step: lab.request', '    with: { route: deleteEverything }']),
       }),
       ctx,
@@ -166,7 +166,7 @@ describe('validateBundle', () => {
       bundleWith({
         'scenario.yaml': manifestWithLayers('knobs'),
         'baseline/stack.yaml':
-          'apiVersion: brokkr.scenario/v1\nkind: StackKnobs\nset:\n  ports.redis: "1"\n  netris.air.token: x\n',
+          'apiVersion: hydraos.scenario/v1\nkind: StackKnobs\nset:\n  ports.redis: "1"\n  netris.air.token: x\n',
       }),
       ctx,
     );
@@ -181,7 +181,7 @@ describe('validateBundle', () => {
       bundleWith({
         'scenario.yaml': manifestWithLayers('knobs'),
         'baseline/stack.yaml':
-          'apiVersion: brokkr.scenario/v1\nkind: StackKnobs\nset:\n  lan.mode: loopback\n  netris.air.token: x\n',
+          'apiVersion: hydraos.scenario/v1\nkind: StackKnobs\nset:\n  lan.mode: loopback\n  netris.air.token: x\n',
       }),
       { ...ctx, knob: (path) => [...KNOBS, knobEntry('lan.mode', { portable: false })].find((k) => k.path === path) },
     );
@@ -250,7 +250,7 @@ describe('validateBundle', () => {
     const report = validateBundle(
       bundleWith({
         'steps.yaml': [
-          'apiVersion: brokkr.scenario/v1',
+          'apiVersion: hydraos.scenario/v1',
           'kind: Steps',
           "target: { select: '${{ steps.a.ok }}' }",
           'steps:',
@@ -285,7 +285,7 @@ describe('validateBundle', () => {
     const report = validateBundle(
       bundleWith({
         'scenario.yaml': manifestWithLayers('zones'),
-        'baseline/zones.yaml': "apiVersion: brokkr.scenario/v1\nkind: Zones\nzones:\n  - name: '${{ env.foo }}'\n",
+        'baseline/zones.yaml': "apiVersion: hydraos.scenario/v1\nkind: Zones\nzones:\n  - name: '${{ env.foo }}'\n",
       }),
       ctx,
     );
@@ -318,9 +318,9 @@ describe('validateBundle', () => {
   });
 
   it('blocks a layer document of another apiVersion with the message a run would give', () => {
-    const doc = { apiVersion: 'brokkr.scenario/v0', kind: 'StackKnobs', set: {} };
+    const doc = { apiVersion: 'hydraos.scenario/v0', kind: 'StackKnobs', set: {} };
     expect(validateBundle(bundleWithLayers({ ...WELL_FORMED, knobs: doc }), ctx).errors).toEqual([
-      'baseline knobs: unsupported apiVersion brokkr.scenario/v0 for StackKnobs; this lab accepts brokkr.scenario/v1',
+      'baseline knobs: unsupported apiVersion hydraos.scenario/v0 for StackKnobs; this lab accepts hydraos.scenario/v1',
     ]);
   });
 
@@ -330,7 +330,7 @@ describe('validateBundle', () => {
       ctx,
     );
     expect(report.errors).toEqual([
-      'baseline pins: unsupported apiVersion undefined for Pins; this lab accepts brokkr.scenario/v1',
+      'baseline pins: unsupported apiVersion undefined for Pins; this lab accepts hydraos.scenario/v1',
     ]);
   });
 

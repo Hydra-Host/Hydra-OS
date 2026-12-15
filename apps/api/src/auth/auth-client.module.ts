@@ -13,8 +13,13 @@ import { ContextService } from 'src/common/context/context.service';
 import { getErrorMessage } from 'src/common/error-utils';
 import { BYPASS_MIN_PASSWORD_LENGTH, resolveAuthBypassPolicy } from 'src/common/local-simulation';
 import { STAFF_HOST, type StaffHost } from 'src/common/staff-host';
+import { EmailQueueService } from 'src/email/email-queue.service';
 import { EmailModule } from 'src/email/email.module';
 import { EmailService } from 'src/email/email.service';
+import {
+  OTP_OUTBOUND_EMAIL_JOB_OPTIONS,
+  PASSWORD_RESET_OUTBOUND_EMAIL_JOB_OPTIONS,
+} from 'src/email/outbound-email.types';
 import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogWrite } from 'src/event-log/event-log.types';
 import { MembershipCoreModule } from 'src/organizations/membership-core.module';
@@ -51,10 +56,9 @@ const expiresAtUtc = (expiresIn: number) => new Date(Date.now() + expiresIn * 10
 
 // The OTP callback only hands the plugin the address; the greeting name and human-readable expiry
 // are looked up/derived here. Extracted so both can be tested without booting better-auth.
-export function buildSendVerificationOtp(
-  prismaClient: PrismaClient,
-  emailService: { send: Pick<EmailService['send'], 'emailVerification'> },
-) {
+type AuthEmailQueue = Pick<EmailQueueService, 'enqueue'>;
+
+export function buildSendVerificationOtp(prismaClient: PrismaClient, emailQueue: AuthEmailQueue) {
   return async ({
     email,
     otp,
@@ -73,33 +77,54 @@ export function buildSendVerificationOtp(
       return;
     }
     const user = await prismaClient.user.findUnique({ where: { email }, select: { firstName: true } });
-    await emailService.send.emailVerification({
-      email,
-      code: otp,
-      firstName: user?.firstName || 'there',
-      expirationDate: expiresAtUtc(expiresIn),
-    });
+    await emailQueue.enqueue(
+      {
+        kind: 'emailVerification',
+        email,
+        code: otp,
+        firstName: user?.firstName || 'there',
+        expirationDate: expiresAtUtc(expiresIn),
+      },
+      OTP_OUTBOUND_EMAIL_JOB_OPTIONS,
+    );
   };
 }
 
-export function buildSendExistingAccountNotice(emailService: {
-  send: Pick<EmailService['send'], 'existingAccountSignUp'>;
-}) {
+export function buildSendExistingAccountNotice(emailQueue: AuthEmailQueue) {
   return async ({ user }: { user: { email: string; name: string } }) => {
-    await emailService.send.existingAccountSignUp({
+    await emailQueue.enqueue({
+      kind: 'existingAccountSignUp',
       email: user.email,
       firstName: user.name?.split(' ')[0] || 'there',
     });
   };
 }
 
-export function buildSendSignUpCode(emailService: { send: Pick<EmailService['send'], 'signUpCode'> }) {
+export function buildSendResetPassword(emailQueue: AuthEmailQueue, env: NodeJS.ProcessEnv = process.env) {
+  return async ({ user, url }: { user: { email: string; name: string }; url: string }) => {
+    await emailQueue.enqueue(
+      {
+        kind: 'passwordReset',
+        email: user.email,
+        firstName: user.name?.split(' ')[0] || 'there',
+        url: toWebOriginResetLink(url, env),
+      },
+      PASSWORD_RESET_OUTBOUND_EMAIL_JOB_OPTIONS,
+    );
+  };
+}
+
+export function buildSendSignUpCode(emailQueue: AuthEmailQueue) {
   return async ({ email, code, expiresIn }: { email: string; code: string; expiresIn: number }) => {
-    await emailService.send.signUpCode({
-      email,
-      code,
-      expirationDate: expiresAtUtc(expiresIn),
-    });
+    await emailQueue.enqueue(
+      {
+        kind: 'signUpCode',
+        email,
+        code,
+        expirationDate: expiresAtUtc(expiresIn),
+      },
+      OTP_OUTBOUND_EMAIL_JOB_OPTIONS,
+    );
   };
 }
 
@@ -197,10 +222,8 @@ export function deriveSsoDiscoveryTrustedOrigins(env: NodeJS.ProcessEnv = proces
 
 export function buildAuthClient(
   prismaClient: PrismaClient,
-  emailService: {
-    canDeliver: EmailService['canDeliver'];
-    send: Pick<EmailService['send'], 'passwordReset' | 'emailVerification' | 'existingAccountSignUp' | 'signUpCode'>;
-  },
+  emailService: { canDeliver: EmailService['canDeliver'] },
+  emailQueue: AuthEmailQueue,
   sessionCache: SecondaryStorage | null,
   ssoProvisioning: Pick<SsoProvisioningService, 'provision'>,
   eventLogService: EventLogService,
@@ -229,20 +252,13 @@ export function buildAuthClient(
     relaxEmailVerification: bypass.relaxEmailVerification,
     allowUnverifiedSignUp,
     isEmailDeliveryAvailable: () => emailService.canDeliver(),
-    sendSignUpCode: buildSendSignUpCode(emailService),
+    sendSignUpCode: buildSendSignUpCode(emailQueue),
     relaxRateLimit: bypass.relaxRateLimit,
     ssoSecretPepper: getSsoSecretPepper(),
     ssoProvisionUser: (data) => ssoProvisioning.provision(data),
-    sendResetPassword: async ({ user, url }) => {
-      const firstName = user.name?.split(' ')[0] || 'there';
-      await emailService.send.passwordReset({
-        email: user.email,
-        firstName,
-        url: toWebOriginResetLink(url),
-      });
-    },
-    sendExistingAccountNotice: buildSendExistingAccountNotice(emailService),
-    sendVerificationOtp: buildSendVerificationOtp(prismaClient, emailService),
+    sendResetPassword: buildSendResetPassword(emailQueue),
+    sendExistingAccountNotice: buildSendExistingAccountNotice(emailQueue),
+    sendVerificationOtp: buildSendVerificationOtp(prismaClient, emailQueue),
     onSignIn: buildOnSignIn(eventLogService, contextService, ssoProviders),
     staffHost:
       staffHost === null
@@ -283,6 +299,7 @@ export function buildAuthClient(
       inject: [
         PrismaClient,
         EmailService,
+        EmailQueueService,
         'AUTH_SESSION_CACHE',
         SsoProvisioningService,
         EventLogService,

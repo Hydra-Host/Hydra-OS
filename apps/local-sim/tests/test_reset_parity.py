@@ -3,12 +3,15 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from local.prisma_schema import hub_prisma_schema, quoted_sql_identifiers, sql_schema_violations
+from local.seed.infiniband import UFM_PORT_NAME
 
 _APPS = Path(__file__).resolve().parents[2]
 PY_RESET = _APPS / "local-sim" / "scripts" / "local" / "reset_device.py"
 TS_RESET = _APPS / "local-lab" / "src" / "fleet" / "fleet-reset.service.ts"
 TS_SAGA_TOPOLOGY = _APPS / "local-lab" / "src" / "queues" / "saga-topology.ts"
+TS_UFM_SIM_HELPERS = _APPS / "local-sim" / "tests" / "ts-e2e" / "ufm-sim.ts"
 
 _PY_TOP_LEVEL = r"(?=^(?:def |class |@|#|[A-Za-z_]))"
 _BAREMETAL_BRANCH = "\n    if bm:"
@@ -104,6 +107,15 @@ def test_typescript_reset_sql_matches_hub_prisma_schema():
     assert not violations, f"{TS_RESET.name} drifted from the hub prisma schema:\n  " + "\n  ".join(violations)
 
 
+def test_ufm_release_sql_names_hub_columns_that_exist_in_both_resets():
+    py = _py_region(r"^def _ufm_memberships") + _py_region(r"^def _deprovision_job")
+    ts = _ts_method("ufmMemberships") + _ts_method("deprovisionJob")
+    for name, sql in ((PY_RESET.name, py), (TS_RESET.name, ts)):
+        assert '"Deployment"' in sql and '"LifecycleJob"' in sql, f"{name} no longer reads the hub tables"
+        violations = sql_schema_violations(sql)
+        assert not violations, f"{name} ufm release drifted from the hub prisma schema:\n  " + "\n  ".join(violations)
+
+
 def test_baremetal_only_reset_stays_scoped_to_interface_ip_cleanup():
     shared, baremetal = _py_postgres_shared_and_baremetal_regions()
     extra_tables = (quoted_sql_identifiers(baremetal) - quoted_sql_identifiers(shared)) & hub_prisma_schema().tables
@@ -153,3 +165,148 @@ def test_redis_key_shapes_match_between_python_and_typescript():
         f"redis key drift — python-only: {sorted(python_keys - typescript_keys)}, "
         f"typescript-only: {sorted(typescript_keys - python_keys)}"
     )
+
+
+# The ufm release protocol is written twice (this reset and the control center's), against a status set the ufm
+# plugin owns; these pins make a change in any one copy fail until the others follow (hydrabot, !1446).
+TS_UFM_REPOSITORY = _APPS.parent / "packages" / "plugins" / "ufm" / "backend" / "ufm-partition.repository.ts"
+_needs_ufm_plugin = pytest.mark.skipif(
+    not TS_UFM_REPOSITORY.is_file(), reason="packages/plugins/ufm is absent (public-mirror tree)"
+)
+
+
+def _members(pattern: str, source: str) -> list[str]:
+    match = re.search(pattern, source, re.S | re.M)
+    assert match, f"no match for {pattern!r}"
+    members = _LITERAL_MEMBER.findall(match.group(1))
+    assert members, f"{pattern!r} matched an empty list"
+    return members
+
+
+@_needs_ufm_plugin
+def test_ufm_holding_statuses_match_the_plugin_in_both_resets():
+    plugin = _members(r"const HOLDING_STATUSES[^=]*=\s*\[(.*?)\]", TS_UFM_REPOSITORY.read_text())
+    python = _members(r"^_UFM_HOLDING_STATUSES\s*=\s*\((.*?)\)", _py_source())
+    typescript = _members(r"const UFM_HOLDING_STATUSES\s*=\s*\[(.*?)\]", _ts_source())
+    assert "released" not in plugin, "a released membership holds no GUIDs"
+    assert python == plugin, f"reset_device.py drifted from the ufm plugin: {python} != {plugin}"
+    assert typescript == plugin, f"fleet-reset.service.ts drifted from the ufm plugin: {typescript} != {plugin}"
+
+
+def test_ufm_release_protocol_constants_match_between_python_and_typescript():
+    py, ts = _py_source(), _ts_source()
+    assert _members(r"^_JOB_FAILED_PHASES\s*=\s*\((.*?)\)", py) == _members(
+        r"const JOB_FAILED_PHASES\s*=\s*\[(.*?)\]", ts
+    )
+    terminal = re.search(r"const TERMINAL[^=]*=\s*\{(.*?)\}", ts, re.S)
+    assert terminal, "fleet-reset.service.ts lost its TERMINAL map"
+    ended = re.findall(r"(\w+):\s*true", terminal.group(1))
+    py_ended_src = re.search(r"^_JOB_ENDED\s*=\s*\((.*?)\)", py, re.M).group(1)
+    py_ended = _LITERAL_MEMBER.findall(py_ended_src)
+    if "*_JOB_FAILED_PHASES" in py_ended_src:
+        py_ended += _members(r"^_JOB_FAILED_PHASES\s*=\s*\((.*?)\)", py)
+    assert sorted(py_ended) == sorted(ended), f"reset_device.py _JOB_ENDED {py_ended} != TERMINAL {ended}"
+    py_timeout = float(re.search(r"^_UFM_RELEASE_TIMEOUT_S\s*=\s*([\d.]+)", py, re.M).group(1))
+    py_poll = float(re.search(r"^_UFM_RELEASE_POLL_S\s*=\s*([\d.]+)", py, re.M).group(1))
+    ts_timeout = int(re.search(r"ufmReleaseTimeoutMs\s*=\s*([\d_]+)", ts).group(1).replace("_", ""))
+    ts_poll = int(re.search(r"ufmReleasePollMs\s*=\s*([\d_]+)", ts).group(1).replace("_", ""))
+    assert (py_timeout * 1000, py_poll * 1000) == (ts_timeout, ts_poll)
+
+
+def _ts_function_sql(name: str, source: str) -> str:
+    match = re.search(rf"(?:async function |async ){name}\(.*?`([^`]*)`", source, re.S)
+    assert match, f"no SQL found in {name}"
+    return " ".join(match.group(1).split())
+
+
+@_needs_ufm_plugin
+def test_scenario_guid_selection_matches_the_plugin():
+    plugin = _ts_function_sql("infinibandGuids", TS_UFM_REPOSITORY.read_text())
+    scenario = _ts_function_sql("deviceIbGuids", TS_UFM_SIM_HELPERS.read_text())
+    for fragment in ("name LIKE 'mlx5\\\\_%' ESCAPE '\\\\'", "\"linkType\" = 'INFINIBAND'", '"deletedAt" IS NULL'):
+        assert fragment in plugin, f"the plugin's infinibandGuids lost {fragment!r}"
+    assert scenario == plugin, f"ufm-sim.ts deviceIbGuids drifted from the plugin:\n  {scenario}\n  {plugin}"
+
+
+def _like_to_regex(pattern: str, escape: str) -> str:
+    out, chars = [], iter(pattern)
+    for ch in chars:
+        if ch == escape:
+            out.append(re.escape(next(chars)))
+        else:
+            out.append({"%": ".*", "_": "."}.get(ch, re.escape(ch)))
+    return "".join(out)
+
+
+@_needs_ufm_plugin
+def test_seeded_port_name_passes_the_plugin_guid_filter():
+    sql = _ts_function_sql("infinibandGuids", TS_UFM_REPOSITORY.read_text()).replace("\\\\", "\\")
+    like = re.search(r"name LIKE '([^']*)' ESCAPE '([^']*)'", sql)
+    assert like, "the plugin's infinibandGuids no longer filters by name"
+    assert re.fullmatch(_like_to_regex(like.group(1), like.group(2)), UFM_PORT_NAME), (
+        f"the seed's {UFM_PORT_NAME!r} fails the plugin's name LIKE '{like.group(1)}'"
+    )
+    assert not re.fullmatch(_like_to_regex(like.group(1), like.group(2)), "mlx5x0")
+
+
+def test_ufm_release_protocol_reads_and_calls_the_same_things_in_both_resets():
+    # the python reset escapes the quotes of its single-quoted SQL strings
+    py, ts = _py_source().replace("\\'", "'"), _ts_source()
+    for fragment in (
+        "/api/v1/deployments/",
+        "/deprovision",
+        "FROM plugin_ufm.membership m",
+        'LEFT JOIN "Deployment" d ON d.id = m.deployment_id',
+        "m.deployment_id, m.device_id, m.status, m.last_error, m.last_plan_id",
+        "\"jobType\" = 'Deprovision'",
+        "m.status = 'released'",
+    ):
+        assert fragment in py, f"reset_device.py lost {fragment!r}"
+        assert fragment in ts, f"fleet-reset.service.ts lost {fragment!r}"
+
+
+# The protocol's steps in the order both copies run them: (what it is, python marker, typescript marker).
+_UFM_RELEASE_STEPS = (
+    ("read the holding memberships", "m.status = ANY", "m.status = ANY"),
+    ("read the released ones", "m.status = 'released'", "m.status = 'released'"),
+    ("look for an in-flight deprovision job", "_deprovision_job(", "this.deprovisionJob("),
+    ("refuse a holding membership of an ended deployment", "if not m.deployment_open", "!m.deployment_open"),
+    ("sign in to the hub", "client.sign_in()", "hubApiSignIn("),
+    ("end the rental", "client.deprovision(", "'DELETE'"),
+    ("retry a 409 until the deadline", "code == 409 and now() < deadline", "code === 409 && Date.now() < deadline"),
+    (
+        "fail on a release that failed under a new plan",
+        'r.status == "release_failed" and r.last_plan_id != plan_before',
+        "r.status === 'release_failed' && r.last_plan_id !== planBefore",
+    ),
+    (
+        "fail on a failed or aborted deprovision job",
+        "job.phase not in _JOB_FAILED_PHASES",
+        "JOB_FAILED_PHASES.includes",
+    ),
+    (
+        "finish once nothing holds and no job runs",
+        "if not pending and not running",
+        "pending.length === 0 && running.length === 0",
+    ),
+    ("give up at the deadline", "now() >= deadline", "Date.now() >= deadline"),
+)
+
+
+def _in_order(source: str, markers: list[str]) -> list[str]:
+    """The markers not found after the previous one: empty when all appear, in this order."""
+    at, missing = 0, []
+    for marker in markers:
+        found = source.find(marker, at)
+        if found == -1:
+            missing.append(marker)
+        else:
+            at = found + len(marker)
+    return missing
+
+
+def test_ufm_release_protocol_runs_its_steps_in_the_same_order_in_both_resets():
+    py = _py_region(r"^def _release_ufm_memberships\(")
+    ts = _ts_method("releaseUfmMemberships")
+    assert _in_order(py, [p for _, p, _ in _UFM_RELEASE_STEPS]) == [], "reset_device.py moved or lost a step"
+    assert _in_order(ts, [t for _, _, t in _UFM_RELEASE_STEPS]) == [], "fleet-reset.service.ts moved or lost a step"

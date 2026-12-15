@@ -12,6 +12,7 @@ import psycopg
 import pytest
 from local.derived import sim_device_uuid
 from local.process_utils import run
+from local.zones import zone_uuid
 from psycopg import conninfo, sql
 
 _DSN = os.environ.get("HUB_DATABASE_URL")
@@ -25,7 +26,7 @@ pytestmark = [
 ]
 
 _SQL_SEED = Path(__file__).resolve().parents[1] / "sql-seed"
-_GENERATORS = ("45-zone.py", "50-devices.py", "51-commissioning-devices.py", "55-dcim.py")
+_GENERATORS = ("45-zone.py", "50-devices.py", "51-commissioning-devices.py", "54-infiniband.py", "55-dcim.py")
 _ORG_ID = "00000000-0000-0000-0000-000000000000"
 _SERVER = sim_device_uuid(0)
 _COMMISSION = sim_device_uuid(1)
@@ -75,6 +76,10 @@ def seed_files(tmp_path, monkeypatch) -> list[Path]:
     fleet.write_text(_FLEET)
     monkeypatch.setenv("LOCAL_FLEET_PATH", str(fleet))
     monkeypatch.setenv("SIM_HOST_ARCH", "amd64")
+    return _generate(tmp_path)
+
+
+def _generate(tmp_path: Path) -> list[Path]:
     cfg.get_settings.cache_clear()
     files = []
     for gen in _GENERATORS:
@@ -169,3 +174,40 @@ def test_concurrent_notify_and_zone_applies_complete_without_a_deadlock(scratch_
             _, stderr = proc.communicate(timeout=120)
             assert proc.returncode == 0, stderr
             assert "deadlock detected" not in stderr
+
+
+def _ib_state(dsn: str) -> tuple[list[tuple[str, str]], tuple | None]:
+    with psycopg.connect(dsn) as conn:
+        ports = conn.execute(
+            'SELECT name, guid FROM "Interface" WHERE "deviceId" = %s AND "linkType" = \'INFINIBAND\' '
+            'AND "deletedAt" IS NULL ORDER BY name',
+            (_SERVER,),
+        ).fetchall()
+        zone = _one(
+            conn,
+            'SELECT "eastWestNetworkType"::text, "infinibandPartitionManager"::text FROM "Zone" WHERE id = %s',
+            (zone_uuid(0),),
+        )
+    return ports, zone
+
+
+def test_the_ufm_sim_knob_converges_both_ways_on_a_reseed(scratch_db, tmp_path, monkeypatch):
+    off = [("ib0", "0x525400bc00010000")], (None, None)
+    on = [("mlx5_0", "5254:00bc:0001:0000")], ("INFINIBAND", "BROKKR")
+    fleet = tmp_path / "fleet.yml"
+    fleet.write_text(_FLEET)
+    monkeypatch.setenv("LOCAL_FLEET_PATH", str(fleet))
+    monkeypatch.setenv("SIM_HOST_ARCH", "amd64")
+
+    for enabled, expected in ((False, off), (True, on), (False, off), (True, on)):
+        monkeypatch.setenv("UFM_SIM_ENABLED", str(enabled).lower())
+        assert _apply(scratch_db, _generate(tmp_path)) == {}
+        assert _ib_state(scratch_db) == expected
+
+    with psycopg.connect(scratch_db) as conn:
+        retired = conn.execute(
+            'SELECT name, count(*) FROM "Interface" WHERE "deviceId" = %s AND "linkType" = \'INFINIBAND\' '
+            'AND "deletedAt" IS NOT NULL GROUP BY name ORDER BY name',
+            (_SERVER,),
+        ).fetchall()
+    assert retired == [("ib0", 2), ("mlx5_0", 1)]

@@ -1,8 +1,4 @@
-// Source of truth for the firewall feature's shapes: the planner produces
-// these, builders.ts serializes them, the admin contract mirrors them in Zod.
-//
-// Rules are dialect-agnostic — no CLI syntax is baked in, so one ruleset
-// serializes to either `ufw` or raw `iptables`.
+// Source of truth for the firewall shapes (planner makes, builders.ts serializes); rules carry no CLI syntax.
 
 /** Command dialect a ruleset is serialized to. */
 export type FirewallFormat = 'ufw' | 'iptables';
@@ -13,11 +9,7 @@ export type FirewallDirection = 'in' | 'out';
 export type FirewallDefaultDirection = 'incoming' | 'outgoing' | 'routed';
 export type FirewallPolicy = 'allow' | 'deny';
 
-/**
- * Discriminated on `kind` so the UI can group rules and a future executor can
- * validate them without re-parsing a shell string. `comment` is operator-facing
- * rationale; ufw stores it on the rule, the raw variants only display it.
- */
+/** Discriminated on `kind`, so the UI and executors need not re-parse shell; `comment` is operator-facing rationale. */
 export type FirewallRule =
   // `ufw allow <name>` — a named application profile (e.g. OpenSSH).
   | { kind: 'named'; action: FirewallAction; name: string; comment?: string }
@@ -43,8 +35,8 @@ export type FirewallRule =
       proto?: FirewallProto;
       comment?: string;
     }
-  // `ufw route <action> in on <inIface> out on <outIface>` — forwarding rule.
-  | { kind: 'route'; action: FirewallAction; inIface: string; outIface: string; comment?: string }
+  // `ufw route <action> in on <inIface> [out on <outIface>]` — forwarding rule; no outIface matches any egress.
+  | { kind: 'route'; action: FirewallAction; inIface: string; outIface?: string; comment?: string }
   // `ufw default <policy> <direction>` — chain default policy.
   | { kind: 'default'; direction: FirewallDefaultDirection; policy: FirewallPolicy }
   // Flush to a clean slate before applying (`ufw --force reset`).
@@ -55,10 +47,8 @@ export type FirewallRule =
   | { kind: 'enable' }
   // `sysctl -w <key>=<value>` (+ persisted) — kernel forwarding toggle.
   | { kind: 'sysctl'; key: string; value: string; comment?: string }
-  // NAT/FORWARD rule ufw can't express; serialized delete-then-add to stay
-  // idempotent. `insertAt` inserts at that 1-based chain position instead of
-  // appending — required for FORWARD, which docker populates and whose policy
-  // docker forces to DROP, so an appended accept never runs.
+  // NAT/FORWARD rule ufw can't express, delete-then-add. `insertAt` is a 1-based chain position: FORWARD needs it,
+  // as docker forces its policy to DROP and an appended accept never runs.
   | { kind: 'iptables'; table?: string; chain: string; rule: string; insertAt?: number; comment?: string }
   // Any other raw shell command.
   | { kind: 'shell'; command: string; comment?: string }

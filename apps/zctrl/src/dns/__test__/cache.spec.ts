@@ -415,7 +415,7 @@ function firstAnswerTtl(packet: Buffer): number {
   const skip = (offset: number): number => {
     let cursor = offset;
     for (;;) {
-      const len = packet[cursor];
+      const len = packet.readUInt8(cursor);
       if ((len & 0xc0) === 0xc0) return cursor + 2;
       if (len === 0) return cursor + 1;
       cursor += 1 + len;

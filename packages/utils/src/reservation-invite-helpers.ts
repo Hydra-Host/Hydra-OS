@@ -96,8 +96,5 @@ export const NOTICE_PERIOD_UNIT_OPTIONS: { label: string; value: NoticePeriodUni
   { label: 'Days', value: 'days' },
 ];
 
-/**
- * Serializes invite writes for one server across the hub and the admin panel. Both MUST call this —
- * a Postgres advisory lock only serializes byte-identical keys, so a second literal reopens the race.
- */
+/** Serializes invite writes for one server. Every writer MUST use this key; a second literal reopens the race. */
 export const reservationInviteLockKey = (serverId: string): string => `reservation_invite:${serverId}`;

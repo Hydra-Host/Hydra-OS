@@ -1,7 +1,13 @@
 import { ConflictException, HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord, TenantContextRequiredError } from '@repo/active-record';
+import {
+  ActiveRecordRegistry,
+  createActiveRecord,
+  parsePersistedRow,
+  TenantContextRequiredError,
+} from '@repo/active-record';
 import type {
   CommissionServerRequest,
+  OperatorServer,
   ServersQuery,
   UpdateListingRequest,
   UpdateServerInfoRequest,
@@ -24,6 +30,7 @@ import {
 import type { PaginatedResult, PaginationQuery } from '@repo/database/pagination';
 import { buildPaginatedResponse, paginateQuery } from '@repo/database/pagination';
 import {
+  attachDevicePrimaryIps,
   attachLatestHealthRuns,
   deviceCoreInclude,
   DeviceCoreRowSchema,
@@ -34,12 +41,14 @@ import {
   isDiagnosticLogsFilterValue,
   loadDeviceIdsByDiagnosticLogsState,
   narrowsByDeviceFilters,
+  type PrimaryIpSlotFks,
   ServerSpecHelper,
+  withoutPrimaryIpSlots,
 } from '@repo/device-domain';
 import { TagAssignmentRepository } from '@repo/tags';
 import { isIP } from 'node:net';
 import { buildDeviceCorePatch, checkDeviceCoreUpdate, type DeviceCoreChange } from 'src/common/device-core-patch.util';
-import { devicesPaginationConfig } from 'src/devices/baremetal.pagination';
+import { devicesPaginationConfig, operatorServersPaginationConfig } from 'src/devices/baremetal.pagination';
 import { z } from 'zod';
 
 const baremetalAggregateInclude = {
@@ -181,6 +190,30 @@ export function parseGpuModelSortDirection(sort: unknown): 'asc' | 'desc' | unde
   return dir === 'desc' ? 'desc' : 'asc';
 }
 
+const operatorServerSelect = {
+  id: true,
+  name: true,
+  zone: { select: { name: true } },
+  gpus: { select: { model: true }, orderBy: { index: 'asc' } },
+} satisfies Prisma.DeviceSelect;
+
+const OperatorServerRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  zone: z.object({ name: z.string() }).nullable(),
+  gpus: z.array(z.object({ model: z.string() })),
+});
+
+function toOperatorServer(row: z.infer<typeof OperatorServerRowSchema>): OperatorServer {
+  return {
+    id: row.id,
+    name: row.name,
+    zoneName: row.zone?.name ?? null,
+    gpuModel: row.gpus[0]?.model ?? null,
+    gpuCount: row.gpus.length,
+  };
+}
+
 /** Fleet Stage sentinel: every Device.status (suppresses default ACTIVE baseline). */
 export const DEVICE_STATUS_ALL_OPTION = 'All';
 
@@ -320,6 +353,13 @@ export class BaremetalRecord extends createActiveRecord(BaremetalPersistenceSche
     return this.set(buildDeviceCorePatch({ nickname }));
   }
 
+  static async findOperatorServerPage(query: PaginationQuery): Promise<PaginatedResult<OperatorServer>> {
+    const page = await paginateQuery<unknown>(this._unscopedDelegate(), query, operatorServersPaginationConfig, {
+      select: operatorServerSelect,
+    });
+    return { ...page, data: page.data.map((row) => toOperatorServer(OperatorServerRowSchema.parse(row))) };
+  }
+
   static async findPaginated(
     query: ServersQuery,
     opts?: { decommissioned?: boolean },
@@ -451,13 +491,33 @@ export class BaremetalRecord extends createActiveRecord(BaremetalPersistenceSche
     }
 
     const result = await paginateQuery<BaremetalAggregate>(
-      this._paginationDelegate<BaremetalAggregate>({ includeDeleted: opts.decommissioned }),
+      BaremetalRecord.listDelegate(opts.decommissioned),
       query,
       devicesPaginationConfig,
       { where },
     );
     await BaremetalRecord.hydrate(result.data);
     return result;
+  }
+
+  /** The list's pagination delegate: the page's primary-IP slots load in one batch, not a nested include per slot. */
+  private static listDelegate(includeDeleted: boolean): {
+    findMany: (args: object) => Promise<BaremetalAggregate[]>;
+    count: (args: object) => Promise<number>;
+  } {
+    const delegate = this._looseDelegate(undefined, { includeDeleted });
+    const { include } = this._withExtensionInclude({}) as { include: Record<string, unknown> };
+    const listInclude = withoutPrimaryIpSlots(include);
+    return {
+      findMany: async (args) => {
+        const rows = (await delegate.findMany({ ...args, include: listInclude })) as PrimaryIpSlotFks[];
+        await attachDevicePrimaryIps(ActiveRecordRegistry.client, rows);
+        return rows.map(
+          (row) => parsePersistedRow(BaremetalPersistenceSchema, row, 'device') as unknown as BaremetalAggregate,
+        );
+      },
+      count: async (args) => (await delegate.count(args)) as number,
+    };
   }
 
   /** SQL-order the filtered ids, then hydrate — nested to-many scalars can't live in `sortableFields`. */
@@ -485,9 +545,7 @@ export class BaremetalRecord extends createActiveRecord(BaremetalPersistenceSche
       return buildPaginatedResponse([], ids.length, query, devicesPaginationConfig.defaultPageSize);
     }
 
-    const rows = await this._paginationDelegate<BaremetalAggregate>({
-      includeDeleted: opts.decommissioned,
-    }).findMany({ where: { id: { in: pageIds } } });
+    const rows = await BaremetalRecord.listDelegate(opts.decommissioned).findMany({ where: { id: { in: pageIds } } });
     const byId = new Map(rows.map((row) => [row.id, row]));
     const data: BaremetalAggregate[] = [];
     for (const id of pageIds) {

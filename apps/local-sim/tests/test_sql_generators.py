@@ -95,6 +95,8 @@ def test_operator_api_key_generator_emits_hashed_key(monkeypatch):
     assert mod.DEFAULT_LOCAL_KEY not in sql.replace(mod.DEFAULT_LOCAL_KEY[:6], "", 1)
     assert mod.hashed_key(mod.DEFAULT_LOCAL_KEY) in sql
     assert "NOT EXISTS" in sql
+    assert '"rateLimitEnabled", "operatorScopeGranted", "createdAt"' in sql
+    assert "true, false, true, NOW(), NOW()" in sql
 
 
 def test_operator_api_key_generator_honors_env_override(monkeypatch):
@@ -117,6 +119,13 @@ def test_devices_generator_emits_one_device_per_node_idempotently(fixture_fleet)
     assert 'INSERT INTO "StorageDrive"' in sql
     assert sql.lstrip().startswith("-- GENERATED")
     assert sql.rstrip().endswith("COMMIT;")
+
+
+def test_devices_generator_assigns_a_monitoring_name_only_to_unnamed_servers(fixture_fleet):
+    sql = _load("50-devices.py").generate()
+    expected = _seeded_server_count(fixture_fleet)
+    assert sql.count('SET "internalName" = next_device_internal_name("zoneId", \'cpu\')') == expected
+    assert sql.count('AND "internalName" IS NULL;') == expected
 
 
 def test_devices_generator_seeds_sol_config_for_serial_console(fixture_fleet):
@@ -148,6 +157,113 @@ def test_devices_generator_seeds_hardware_inventory(fixture_fleet):
     assert "'BIOS'::\"FirmwareType\"" in sql and "'BMC'::\"FirmwareType\"" in sql
     assert "'ib0'" in sql and "'INFINIBAND'::\"InterfaceLinkType\"" in sql
     assert "virtio_net" in sql and "speed" in sql
+
+
+def test_zone_generator_never_types_the_zone(fixture_fleet, monkeypatch):
+    monkeypatch.setenv("UFM_SIM_ENABLED", "true")
+    cfg.get_settings.cache_clear()
+    sql = _load("45-zone.py").generate()
+    assert '"eastWestNetworkType"' not in sql
+    assert '"infinibandPartitionManager"' not in sql
+
+
+def test_ufm_sim_settings_read_the_module_exports(monkeypatch):
+    monkeypatch.setenv("UFM_SIM_ENABLED", " TRUE ")
+    monkeypatch.setenv("UFM_SIM_ZONE_ID", f" {zone_uuid(2).upper()} ")
+    ufm = cfg.UfmSimSettings()
+    assert ufm.enabled is True
+    assert ufm.zone_id == zone_uuid(2)
+
+
+def test_ufm_sim_settings_default_off_and_treat_blank_as_unset(monkeypatch):
+    assert cfg.UfmSimSettings().enabled is False
+    assert cfg.UfmSimSettings().zone_id is None
+    monkeypatch.setenv("UFM_SIM_ENABLED", "")
+    monkeypatch.setenv("UFM_SIM_ZONE_ID", "  ")
+    assert cfg.UfmSimSettings().enabled is False
+    assert cfg.UfmSimSettings().zone_id is None
+    monkeypatch.setenv("UFM_SIM_ENABLED", "false")
+    assert cfg.UfmSimSettings().enabled is False
+
+
+@pytest.mark.parametrize(("var", "value"), [("UFM_SIM_ENABLED", "maybe"), ("UFM_SIM_ZONE_ID", "zone-one")])
+def test_ufm_sim_settings_reject_a_malformed_export(monkeypatch, var, value):
+    monkeypatch.setenv(var, value)
+    with pytest.raises(ValidationError):
+        cfg.UfmSimSettings()
+
+
+def test_devices_generator_names_the_ib_port_mlx5_0_for_the_ufm_sim(fixture_fleet, monkeypatch):
+    monkeypatch.setenv("UFM_SIM_ENABLED", "true")
+    cfg.get_settings.cache_clear()
+    sql = _load("50-devices.py").generate()
+    expected = _seeded_server_count(fixture_fleet)
+    assert "'ib0', 'INFINIBAND_HDR'" not in sql
+    assert sql.count("VALUES (gen_random_uuid(), 'mlx5_0', 'INFINIBAND_HDR'") == expected
+    assert "'5254:00bc:0001:0000'" in sql
+
+
+def _retired_ib_port(sql: str) -> str:
+    match = re.search(r"AND name = '([^']+)'\n    AND description = 'Sim InfiniBand / RDMA port'", sql)
+    assert match
+    return match.group(1)
+
+
+def test_infiniband_generator_with_the_knob_off_retires_mlx5_0_and_untypes_every_zone(fixture_fleet_multi):
+    sql = _load("54-infiniband.py").generate()
+    assert _retired_ib_port(sql) == "mlx5_0"
+    assert 'SET "eastWestNetworkType" = NULL, "infinibandPartitionManager" = NULL' in sql
+    assert f"WHERE id IN ('{zone_uuid(0)}', '{zone_uuid(1)}')" in sql
+    assert "IS DISTINCT FROM" not in sql
+
+
+def test_infiniband_generator_with_the_knob_on_retires_ib0_and_types_only_the_primary_zone(
+    fixture_fleet_multi, monkeypatch
+):
+    monkeypatch.setenv("UFM_SIM_ENABLED", "true")
+    cfg.get_settings.cache_clear()
+    sql = _load("54-infiniband.py").generate()
+    assert _retired_ib_port(sql) == "ib0"
+    typing = sql[sql.index("-- simulated UFM on") :]
+    assert "'INFINIBAND'::\"ZoneEastWestNetworkType\"" in typing
+    assert "'BROKKR'::\"ZoneInfinibandPartitionManager\"" in typing
+    assert f"WHERE id = '{zone_uuid(0)}'" in typing
+    assert "IS DISTINCT FROM" in typing
+    assert f"WHERE id IN ('{zone_uuid(1)}')" in sql
+
+
+def test_infiniband_generator_types_the_zone_ufm_sim_nix_names(fixture_fleet_multi, monkeypatch):
+    monkeypatch.setenv("UFM_SIM_ENABLED", "true")
+    monkeypatch.setenv("UFM_SIM_ZONE_ID", zone_uuid(1))
+    cfg.get_settings.cache_clear()
+    sql = _load("54-infiniband.py").generate()
+    assert f"WHERE id = '{zone_uuid(1)}'" in sql
+    assert f"WHERE id IN ('{zone_uuid(0)}')" in sql
+
+
+def test_infiniband_generator_types_no_zone_for_an_id_the_fleet_lacks(fixture_fleet_multi, monkeypatch):
+    monkeypatch.setenv("UFM_SIM_ENABLED", "true")
+    monkeypatch.setenv("UFM_SIM_ZONE_ID", zone_uuid(7))
+    cfg.get_settings.cache_clear()
+    sql = _load("54-infiniband.py").generate()
+    assert "-- simulated UFM on" not in sql
+    assert f"WHERE id IN ('{zone_uuid(0)}', '{zone_uuid(1)}')" in sql
+
+
+def test_infiniband_generator_retires_only_seeded_server_ports(fixture_fleet):
+    import yaml
+
+    nodes = yaml.safe_load(fixture_fleet.read_text())["nodes"]
+    sql = _load("54-infiniband.py").generate()
+    for i, node in enumerate(nodes):
+        assert (f"'{sim_device_uuid(i)}'" in sql) == node.get("seed_as_server", True)
+
+
+def test_ib_guid_matches_the_plugin_and_discovery_forms():
+    from local.seed.infiniband import ib_guid
+
+    assert ib_guid("52:54:00:BC:00:01", sysfs=False) == "0x525400bc00010000"
+    assert ib_guid("52:54:00:bc:00:01", sysfs=True) == "5254:00bc:0001:0000"
 
 
 def test_devices_generator_serial_wwn_derive_from_ipmi_mac(fixture_fleet):
@@ -659,6 +775,10 @@ def _tag_ids(sql: str) -> set[str]:
     return set(re.findall(r"INSERT INTO \"Tag\" \([^)]*\)\s+VALUES \('([0-9a-f-]{36})'", sql))
 
 
+def _org_tag_upserts(sql: str) -> list[str]:
+    return [s for s in re.findall(r'INSERT INTO "Tag" [^;]+;', sql) if '"organizationId" IS NULL' not in s]
+
+
 def test_tag_ids_are_org_scoped(fixture_fleet, monkeypatch):
     dcim = _load("55-dcim.py")
     ids = {}
@@ -666,7 +786,7 @@ def test_tag_ids_are_org_scoped(fixture_fleet, monkeypatch):
         monkeypatch.setenv("SIM_HYDRAHOST_ORG_ID", org)
         cfg.get_settings.cache_clear()
         sql = dcim.generate()
-        ids[org] = _tag_ids(sql)
+        ids[org] = _tag_ids("".join(_org_tag_upserts(sql)))
         assert dcim.did(f"tag:{org}:Compute") in ids[org]
 
     first, second = ids.values()
@@ -676,12 +796,52 @@ def test_tag_ids_are_org_scoped(fixture_fleet, monkeypatch):
 
 def test_tag_upsert_moves_an_existing_row_onto_the_org_scoped_id(fixture_fleet):
     sql = _load("55-dcim.py").generate()
-    upserts = re.findall(r'INSERT INTO "Tag" [^;]+;', sql)
+    upserts = _org_tag_upserts(sql)
 
     assert upserts
     for statement in upserts:
         assert 'ON CONFLICT ("organizationId", name) DO UPDATE SET' in statement
         assert "id = EXCLUDED.id" in statement
+
+
+def test_dcim_generator_seeds_the_bridge_role_tags_as_global_like_prod(fixture_fleet, monkeypatch):
+    """The hub matches these slugs on bridge interfaces/prefixes, and prod holds them as global tags; an org-scoped
+    copy would not be the tag DCC or an operator assigns, so name, slug and NULL org must all match prod."""
+    dcim = _load("55-dcim.py")
+    expected = {"OOB": "oob", "OOB Upstream": "oob-upstream", "Bridge Primary": "bridge-primary"}
+    ids = {}
+    for org in ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"):
+        monkeypatch.setenv("SIM_HYDRAHOST_ORG_ID", org)
+        cfg.get_settings.cache_clear()
+        sql = dcim.generate()
+        org_upserts = _org_tag_upserts(sql)
+        globals_ = [s for s in re.findall(r'INSERT INTO "Tag" [^;]+;', sql) if s not in org_upserts]
+        assert len(globals_) == len(expected)
+        for statement in globals_:
+            name, slug, org_value = re.search(
+                r"VALUES \('[0-9a-f-]{36}', '([^']+)', '([^']+)', '#[0-9a-f]{6}', (\w+)", statement
+            ).groups()
+            assert expected[name] == slug
+            assert org_value == "NULL"
+            assert 'ON CONFLICT (slug) WHERE "organizationId" IS NULL DO UPDATE SET' in statement
+        assert "'OOB'" not in "".join(org_upserts)
+        ids[org] = _tag_ids("".join(globals_))
+    assert len({frozenset(v) for v in ids.values()}) == 1
+
+
+def test_dcim_generator_adopts_the_old_org_scoped_oob_before_upserting_the_global(fixture_fleet):
+    """A sim DB seeded before OOB went global holds it under the org id; converting that row in place keeps its
+    assignments and leaves one OOB tag, which only works if the UPDATE runs before the global insert claims the slug."""
+    dcim = _load("55-dcim.py")
+    sql = dcim.generate()
+    old_id, new_id = _tag_id(dcim, "OOB"), dcim.did("tag:global:OOB")
+
+    adopt = sql.index(f'UPDATE "Tag" SET id = \'{new_id}\', "organizationId" = NULL')
+    assert f"WHERE id = '{old_id}'" in sql[adopt:]
+    assert adopt < sql.index(f"VALUES ('{new_id}', 'OOB'")
+    conserver = dcim.did(f"device:{dcim.CONSERVER}")
+    assert f"VALUES ('{new_id}', 'DEVICE'::\"TagObjectType\", '{conserver}')" in sql
+    assert f"VALUES ('{old_id}'" not in sql
 
 
 def test_dcim_generator_links_the_transit_session_to_its_circuit(fixture_fleet):
@@ -2272,6 +2432,7 @@ def _assert_golden(name: str, sql: str) -> None:
         ("50-devices.py", _OVERRIDES_FLEET, "50-devices.overrides.sql"),
         ("51-commissioning-devices.py", _OVERRIDES_FLEET, "51-commissioning-devices.overrides.sql"),
         ("52-baremetal-devices.py", _BAREMETAL_FLEET, "52-baremetal-devices.baremetal.sql"),
+        ("54-infiniband.py", _FIXTURE_FLEET_MULTI.read_text(), "54-infiniband.multi-zone.sql"),
         ("55-dcim.py", _OVERRIDES_FLEET, "55-dcim.overrides.sql"),
     ],
 )

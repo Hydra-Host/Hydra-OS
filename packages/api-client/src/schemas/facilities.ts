@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isHttpUrl } from './common';
 import { SupportContactSchema } from './contacts';
 import { PaginationQuerySchema, createPaginatedResponseSchema } from './pagination';
 import { FacilitySummarySchema } from './summaries';
@@ -28,16 +29,7 @@ export const CreateFacilityRequestSchema = z.object({
     .string()
     .trim()
     .url()
-    .refine(
-      (value) => {
-        try {
-          return ['http:', 'https:'].includes(new URL(value).protocol);
-        } catch {
-          return false;
-        }
-      },
-      { message: 'Website must use the http or https scheme' },
-    )
+    .refine(isHttpUrl, { message: 'Website must use the http or https scheme' })
     .nullable()
     .optional()
     .describe('Operator website URL'),

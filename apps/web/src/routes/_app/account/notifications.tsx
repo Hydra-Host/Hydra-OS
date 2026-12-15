@@ -1,16 +1,30 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import {
+  DEFAULT_NOTIFICATION_PREFERENCES,
+  NotificationPreferencesSchema,
+  type NotificationEmailMode,
+  type NotificationPreferences,
+} from '@repo/api-client';
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@repo/ui/components/card';
+import { FormCheckbox } from '@repo/ui/form/form-checkbox';
+import { FormSelect } from '@repo/ui/form/form-select';
+import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
+import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import { Bell } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 
-import type { NotificationPreferences } from '@repo/api-client';
-import { DEFAULT_NOTIFICATION_PREFERENCES, NotificationPreferencesSchema } from '@repo/api-client';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@repo/ui/components/card';
-import { FormCheckbox } from '@repo/ui/form/form-checkbox';
-import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
-import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 import { tsr } from '~/lib/api';
+import { notificationKeys } from '~/lib/notifications';
+
+const EMAIL_DELIVERY_OPTIONS: ReadonlyArray<{ label: string; value: NotificationEmailMode }> = [
+  { label: 'All notifications', value: 'all' },
+  { label: 'Urgent & warnings only', value: 'urgent_only' },
+  { label: 'Off', value: 'off' },
+];
+
+const FALLBACK_PREFERENCES: NotificationPreferences = { ...DEFAULT_NOTIFICATION_PREFERENCES };
 
 export const Route = createFileRoute('/_app/account/notifications')({
   staticData: { breadcrumb: 'Notifications' },
@@ -22,7 +36,7 @@ export function NotificationSettingsPage() {
   const queryClient = useQueryClient();
 
   const preferencesQuery = tsr.getNotificationPreferences.useQuery({
-    queryKey: ['notifications', 'preferences'],
+    queryKey: notificationKeys.preferences,
     queryData: {},
   });
   const preferences = preferencesQuery.data?.status === 200 ? preferencesQuery.data.body : undefined;
@@ -32,19 +46,19 @@ export function NotificationSettingsPage() {
   const { mutateAsync, isPending } = tsr.updateNotificationPreferences.useMutation({
     meta: { successMessage: 'Notification settings saved' },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] });
+      await queryClient.invalidateQueries({ queryKey: notificationKeys.preferences });
     },
   });
 
   const form = useForm<NotificationPreferences>({
     resolver: zodResolver(NotificationPreferencesSchema),
-    values: preferences ?? { ...DEFAULT_NOTIFICATION_PREFERENCES },
+    values: preferences ?? FALLBACK_PREFERENCES,
   });
 
-  const allOff = !form.watch('inApp') && !form.watch('email');
+  const allOff = !form.watch('inApp') && form.watch('emailMode') === 'off';
 
-  const onSubmit = async (data: NotificationPreferences) => {
-    await mutateAsync({ body: data });
+  const onSubmit = async (values: NotificationPreferences) => {
+    await mutateAsync({ body: values });
   };
 
   return (
@@ -67,14 +81,15 @@ export function NotificationSettingsPage() {
             control={form.control}
             name="inApp"
             label="In-app"
-            description="Show notifications in the bell."
+            description="Show notifications in the bell and inbox."
             disabled={!preferences}
           />
-          <FormCheckbox
+          <FormSelect
             control={form.control}
-            name="email"
+            name="emailMode"
             label="Email"
-            description="Send an email for the same notifications."
+            options={EMAIL_DELIVERY_OPTIONS}
+            description="Choose which notifications also send an email."
             disabled={!preferences}
           />
           {preferences && allOff ? (

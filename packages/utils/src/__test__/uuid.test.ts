@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { uuidVariants } from '..';
 
 const CANONICAL = '9824ba56-e2b5-5aac-a051-9c545ac4df92';

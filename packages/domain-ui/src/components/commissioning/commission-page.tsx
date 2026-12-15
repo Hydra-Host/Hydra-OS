@@ -1,9 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Filter } from 'lucide-react';
+import { Filter, Sheet } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
-import type { CommissioningActionResponse, CommissioningDeviceInput, ScannedDevice } from '@repo/api-client';
+import type {
+  CommissioningActionResponse,
+  CommissioningDeviceInput,
+  CommissioningProgressItem,
+  ScannedDevice,
+} from '@repo/api-client';
 
 import { Button } from '@repo/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/card';
@@ -18,7 +23,7 @@ import { BOOT_CODE, bootCodeSpec, unwrapErrorMessage } from '@repo/utils';
 import { z } from 'zod';
 
 import { attemptState, type OnboardingState } from '../../hooks/onboarding-attempt';
-import { diagnosticsKeys } from '../../hooks/use-diagnostics-api';
+import { diagnosticsKeys, useDiagnosticsApi } from '../../hooks/use-diagnostics-api';
 import { OnboardingAttemptPanel } from '../onboarding-attempt-panel';
 import { useNow } from '../saga-step-timeline';
 import { ServerCommissionIcon } from '../server-commission-icon';
@@ -39,9 +44,10 @@ import {
   identityKey,
   isActiveStatus,
   liveOsOverride,
+  matchedProgressItem,
   mergeDevices,
+  pluralize,
   readStored,
-  sameBmc,
   ScansSchema,
   SECONDARY_FILTER_IDS,
   SECONDARY_FILTERS,
@@ -57,6 +63,7 @@ import {
   commissionRowState,
   countByStage,
   isAttemptInFlight,
+  PENDING_COMMISSION_STATE,
   scannedRowState,
   stageOf,
   type UnifiedRow,
@@ -64,6 +71,7 @@ import {
 import { ScanPanel } from './scan-panel';
 import { parseFilterList, serializeFilterList, type CommissionSearch, type StageId } from './search';
 import { StageStrip } from './stage-strip';
+import { TabularPasteDialog } from './tabular-paste-dialog';
 import { useCommissionProgress } from './use-commission-progress';
 import { useEnrichAttempts, useZoneReadinessFindings } from './use-enrich-attempts';
 import { useScan } from './use-scan';
@@ -85,6 +93,7 @@ export function CommissionPage({
 }) {
   const queryClient = useQueryClient();
   const api = useCommissioningApi();
+  const { hrefs } = useDiagnosticsApi();
 
   const local = storageFor('local');
   const session = storageFor('session');
@@ -114,7 +123,11 @@ export function CommissionPage({
   );
   const [validatingKeys, setValidatingKeys] = useState<Set<string>>(new Set());
   const [startingKeys, setStartingKeys] = useState<Set<string>>(new Set());
+  const [commissionedKeys, setCommissionedKeys] = useState<Set<string>>(new Set());
+  const [acknowledgedIds, setAcknowledgedIds] = useState<Set<string>>(new Set());
   const [credsPrompt, setCredsPrompt] = useState<CredentialsPrompt | null>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [parsedCount, setParsedCount] = useState<number | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [manufacturerByIdentity, setManufacturerByIdentity] = useState<Record<string, string>>(() =>
     readStored(local, manufacturerKey, StringByKeySchema, {}),
@@ -266,18 +279,47 @@ export function CommissionPage({
     });
   }, [devices, getCreds]);
 
-  const scannedBmc = useCallback(
-    (d: ScannedDevice) => ({ bmcMac: d.bmcMac || getCreds(deviceKey(d)).bmcMac, bmcIp: d.bmcIp }),
-    [getCreds],
-  );
+  // a bmc mac the operator entered counts as the scan's own, so a row that knew only its ip still pairs by mac
+  const progressByKey = useMemo(() => {
+    const paired = new Map<string, CommissioningProgressItem>();
+    for (const d of devices) {
+      const key = deviceKey(d);
+      const item = matchedProgressItem({ bmcMac: d.bmcMac || getCreds(key).bmcMac, bmcIp: d.bmcIp }, progressItems);
+      if (item !== undefined) paired.set(key, item);
+    }
+    return paired;
+  }, [devices, getCreds, progressItems]);
   const scannedDevices = useMemo(
-    () => devices.filter((d) => !progressItems.some((item) => sameBmc(scannedBmc(d), item))),
-    [devices, scannedBmc, progressItems],
+    () => devices.filter((d) => !progressByKey.has(deviceKey(d))),
+    [devices, progressByKey],
   );
+
+  // the pending mark ends when the hub reports progress, so a later cancel or rescan shows the device as scanned again
+  useEffect(() => {
+    setCommissionedKeys((prev) => {
+      const arrived = [...progressByKey.keys()].filter((key) => prev.has(key));
+      if (arrived.length === 0) return prev;
+      const next = new Set(prev);
+      for (const key of arrived) next.delete(key);
+      return next;
+    });
+  }, [progressByKey, commissionedKeys]);
 
   const { rows, attemptStateById } = useMemo(() => {
     const states = new Map<string, { state: OnboardingState; device: ScannedDevice }>();
-    const scanned: UnifiedRow[] = scannedDevices.map((device) => {
+    const progressRow = (item: CommissioningProgressItem): UnifiedRow => {
+      const status = deriveCommissioningStatus(item, now);
+      return { kind: 'progress', key: item.deviceId, item, status, state: commissionRowState(item, status) };
+    };
+    // a commissioned device turns into its progress row where it stands, and an acknowledged one leaves at the click
+    const placed = new Set<string>();
+    const inPlace: UnifiedRow[] = devices.flatMap((device): UnifiedRow[] => {
+      const item = progressByKey.get(deviceKey(device));
+      if (item !== undefined) {
+        if (placed.has(item.deviceId)) return [];
+        placed.add(item.deviceId);
+        return acknowledgedIds.has(item.deviceId) ? [] : [progressRow(item)];
+      }
       const key = deviceKey(device);
       const attempt = attempts.attemptFor(key);
       let state: OnboardingState | null = null;
@@ -294,28 +336,43 @@ export function CommissionPage({
       } else if (startingKeys.has(key)) {
         state = { kind: 'starting' };
       }
-      return {
-        kind: 'scanned',
-        key,
-        device,
-        attemptId: attempt?.jobId ?? null,
-        state: scannedRowState({
+      return [
+        {
+          kind: 'scanned',
+          key,
           device,
-          attempt: state,
-          attemptEndedAt: attempt?.job?.completedAt ?? null,
-          validatedAt: validatedAtByKey[key] ?? null,
-          scannedAt: scannedAt ?? loadedAt,
-        }),
-      };
+          attemptId: attempt?.jobId ?? null,
+          state: commissionedKeys.has(key)
+            ? PENDING_COMMISSION_STATE
+            : scannedRowState({
+                device,
+                attempt: state,
+                attemptEndedAt: attempt?.job?.completedAt ?? null,
+                validatedAt: validatedAtByKey[key] ?? null,
+                scannedAt: scannedAt ?? loadedAt,
+              }),
+        },
+      ];
     });
-    const progress: UnifiedRow[] = [...progressItems]
+    const rest = progressItems
+      .filter((item) => !placed.has(item.deviceId) && !acknowledgedIds.has(item.deviceId))
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
-      .map((item) => {
-        const status = deriveCommissioningStatus(item, now);
-        return { kind: 'progress', key: item.deviceId, item, status, state: commissionRowState(item, status) };
-      });
-    return { rows: [...scanned, ...progress], attemptStateById: states };
-  }, [scannedDevices, progressItems, attempts, findings, now, startingKeys, validatedAtByKey, scannedAt, loadedAt]);
+      .map(progressRow);
+    return { rows: [...inPlace, ...rest], attemptStateById: states };
+  }, [
+    devices,
+    progressByKey,
+    progressItems,
+    acknowledgedIds,
+    commissionedKeys,
+    attempts,
+    findings,
+    now,
+    startingKeys,
+    validatedAtByKey,
+    scannedAt,
+    loadedAt,
+  ]);
 
   const openAttempt = useCallback((jobId: string) => setSearch({ attempt: jobId }), [setSearch]);
 
@@ -473,7 +530,8 @@ export function CommissionPage({
       const res = await commissionMutation.mutateAsync([buildPayload(d)]);
       if (res.success) {
         toast.success(res.message);
-        setDevices((prev) => prev.filter((x) => deviceKey(x) !== key));
+        setCommissionedKeys((prev) => new Set(prev).add(key));
+        // if the hub drops the device unseen, the row must not come back ready to commission again
         setValidatedAt(key, null);
         refetchProgress();
       } else {
@@ -494,29 +552,43 @@ export function CommissionPage({
     call: () => Promise<CommissioningActionResponse>,
     onSuccess?: () => void,
   ) => {
+    let succeeded = false;
     try {
       const res = await call();
       toast[res.success ? 'success' : 'error'](res.message);
+      succeeded = res.success;
       if (res.success) onSuccess?.();
     } catch (err) {
       toast.error(unwrapErrorMessage(err, fallback));
     }
     refetchProgress();
+    return succeeded;
   };
 
   const progressActions = {
-    acknowledge: (deviceId: string) => {
+    acknowledge: async (deviceId: string) => {
+      // opened in the click itself: a tab opened after the request settles can be blocked as a popup
+      window.open(hrefs.server(deviceId), '_blank', 'noopener');
+      setAcknowledgedIds((prev) => new Set(prev).add(deviceId));
       const item = progressItems.find((p) => p.deviceId === deviceId);
-      return runProgressAction(
+      const acknowledged = await runProgressAction(
         'Failed to acknowledge',
         () => api.acknowledge(zoneId, deviceId),
         () => {
           if (!item) return;
-          const keys = new Set(devices.filter((d) => sameBmc(scannedBmc(d), item)).map(deviceKey));
+          const keys = new Set(
+            [...progressByKey].filter(([, paired]) => paired.deviceId === deviceId).map(([key]) => key),
+          );
           setDevices((prev) => prev.filter((d) => !keys.has(deviceKey(d))));
           for (const key of keys) setValidatedAt(key, null);
         },
       );
+      if (acknowledged) return;
+      setAcknowledgedIds((prev) => {
+        const next = new Set(prev);
+        next.delete(deviceId);
+        return next;
+      });
     },
     cancel: (deviceId: string) => {
       const item = progressItems.find((p) => p.deviceId === deviceId);
@@ -626,27 +698,28 @@ export function CommissionPage({
 
   return (
     <div className="space-y-6">
-      <StageStrip counts={counts} active={search.stage} onToggle={toggleStage} />
-      <ZoneBootReadinessCard zoneId={zoneId} />
-      <ScanPanel
-        managementSubnets={managementSubnets}
-        scanSubnets={scanSubnets}
-        onToggleSubnet={(subnet) => setSelectedSubnets(toggleSubnet(selectedSubnets, managementSubnets, subnet))}
-        onScan={startSelectedScan}
-        scanDisabledReason={scanDisabledReason}
-        scanInProgress={scanInProgress}
-        customSubnet={customSubnet}
-        onCustomSubnetChange={setCustomSubnet}
-        onAddSubnet={addManagementSubnetFn === undefined ? undefined : addManagementSubnet}
-        addPending={createPrefixMutation.isPending}
-        run={run}
-        progress={progress}
-        summary={summary}
-        scanError={scanError}
-        hasScannedRows={scannedDevices.length > 0}
-        onRescanSubnet={rescanSubnet}
-        onAbandon={abandonScan}
-      />
+      <div className="grid gap-6 *:only:col-span-full lg:grid-cols-2">
+        <ZoneBootReadinessCard zoneId={zoneId} />
+        <ScanPanel
+          managementSubnets={managementSubnets}
+          scanSubnets={scanSubnets}
+          onToggleSubnet={(subnet) => setSelectedSubnets(toggleSubnet(selectedSubnets, managementSubnets, subnet))}
+          onScan={startSelectedScan}
+          scanDisabledReason={scanDisabledReason}
+          scanInProgress={scanInProgress}
+          customSubnet={customSubnet}
+          onCustomSubnetChange={setCustomSubnet}
+          onAddSubnet={addManagementSubnetFn === undefined ? undefined : addManagementSubnet}
+          addPending={createPrefixMutation.isPending}
+          run={run}
+          progress={progress}
+          summary={summary}
+          scanError={scanError}
+          hasScannedRows={scannedDevices.length > 0}
+          onRescanSubnet={rescanSubnet}
+          onAbandon={abandonScan}
+        />
+      </div>
       <Card>
         <CardHeader className="flex flex-row items-start justify-between space-y-0">
           <div className="space-y-1.5">
@@ -657,9 +730,13 @@ export function CommissionPage({
             <CardDescription>Enter BMC credentials, enrich, validate, then commission.</CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-muted-foreground text-xs">
-              {visibleRows.length} of {rows.length} devices
-            </span>
+            {parsedCount !== null && (
+              <span className="text-muted-foreground text-xs">Parsed {pluralize(parsedCount, 'device')}</span>
+            )}
+            <Button variant="outline" size="sm" onClick={() => setPasteOpen(true)}>
+              <Sheet className="mr-1 h-3.5 w-3.5" />
+              Paste Spreadsheet
+            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" aria-label="Filter devices">
@@ -683,6 +760,7 @@ export function CommissionPage({
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          <StageStrip counts={counts} active={search.stage} onToggle={toggleStage} />
           {!scanError && scanWarning && (
             <div className="rounded-md bg-amber-500/10 p-4 text-sm whitespace-pre-line text-amber-700 dark:text-amber-400">
               {scanWarning}
@@ -731,6 +809,17 @@ export function CommissionPage({
           )}
         </CardContent>
       </Card>
+      <TabularPasteDialog
+        open={pasteOpen}
+        onOpenChange={setPasteOpen}
+        devices={scannedDevices}
+        getCreds={getCreds}
+        onApply={(patches, parsedDevices) => {
+          for (const [key, patch] of Object.entries(patches)) setCred(key, patch);
+          setParsedCount(parsedDevices);
+          toast.success(`Filled details for ${pluralize(Object.keys(patches).length, 'server')} from the pasted rows`);
+        }}
+      />
     </div>
   );
 }

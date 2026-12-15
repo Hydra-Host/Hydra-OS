@@ -299,6 +299,54 @@ message AgentRegistration {
   optional bool nomad_certs_present = 9;
 
   optional bool netbird_connected = 10;
+
+  // Whether this host enforces a firewall ruleset the hub delivered with
+  // setup.applyFirewall, as the agent knows it at registration. Unset means the
+  // agent does not track it (device agents, older builds). This is the latest
+  // state the agent knows: the boot re-apply of its last confirmed ruleset sets
+  // it, and a later setup.applyFirewall updates it.
+  optional FirewallState firewall_state = 11;
+
+  // Why firewall_state is FAILED. Unset for NONE and APPLIED.
+  optional FirewallFailure firewall_failure = 12;
+
+  // sha256 (64 lowercase hex characters) of the UTF-8 bytes of the canonical JSON
+  // of the last confirmed ruleset: compact JSON of the setup.applyFirewall input
+  // after schema defaults, keys sorted recursively, absent optional fields
+  // omitted, array order kept, without `apply`, `trial_timeout_s`,
+  // `allow_ssh_lockout` and `failure_detail_level`. Set for APPLIED, and for
+  // FAILED when the confirmed ruleset could be read; a digest next to FAILED is
+  // the ruleset the host should enforce, not one it enforces. Unset for NONE and
+  // for FAILED with INPUT_UNUSABLE.
+  optional string firewall_ruleset_digest = 13;
+}
+
+// Enforcement state of the hub-delivered firewall ruleset on the host.
+enum FirewallState {
+  FIREWALL_STATE_UNSPECIFIED = 0;
+
+  // The host never confirmed a ruleset; the agent changes no firewall rule.
+  FIREWALL_STATE_NONE = 1;
+
+  // The last confirmed ruleset was applied.
+  FIREWALL_STATE_APPLIED = 2;
+
+  // A ruleset was expected and is not (fully) enforced. See FirewallFailure.
+  FIREWALL_STATE_FAILED = 3;
+}
+
+enum FirewallFailure {
+  FIREWALL_FAILURE_UNSPECIFIED = 0;
+
+  // Applying the confirmed ruleset failed, or the agent later found its chains
+  // missing or empty. Live rules may be partial or absent.
+  FIREWALL_FAILURE_APPLY_FAILED = 1;
+
+  // The persisted ruleset is unreadable, corrupt or fails validation; nothing was applied.
+  FIREWALL_FAILURE_INPUT_UNUSABLE = 2;
+
+  // Restoring the rules from an interrupted trial failed; the host firewall state is unknown.
+  FIREWALL_FAILURE_RESTORE_FAILED = 3;
 }
 
 // ServerMessage — the oneof yielded by the OpenSession server-stream.

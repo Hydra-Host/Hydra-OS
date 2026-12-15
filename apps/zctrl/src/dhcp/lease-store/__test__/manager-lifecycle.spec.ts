@@ -66,6 +66,8 @@ function makeAtom(): DhcpAtomValue {
     nextServer: null,
     ipxeBuildTarget: null,
     relay: null,
+    proxyAllowedMacs: [],
+    proxyPeerAuthoritative: false,
   };
 }
 

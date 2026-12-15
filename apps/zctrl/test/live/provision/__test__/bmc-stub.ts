@@ -1,4 +1,4 @@
-import type { CreateRedfishServiceFn } from '../../../../src/lifecycle-deploy/redfish-operations';
+import type { CreateRedfishServiceFn } from '../../../../src/oob/redfish-operations';
 import {
   discoverTeeHandlerWith,
   type FakeBmcRequest,

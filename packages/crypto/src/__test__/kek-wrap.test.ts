@@ -32,7 +32,7 @@ describe('kek-wrap', () => {
   it('rejects a tampered blob', () => {
     const key = deriveKekWrappingKey(KEK, INFO_LABEL);
     const raw = Buffer.from(wrapWithKek(key, randomBytes(48), AAD), 'base64');
-    raw[raw.length - 1] ^= 0xff;
+    raw.writeUInt8(raw.readUInt8(raw.length - 1) ^ 0xff, raw.length - 1);
     expect(() => unwrapWithKek(key, raw.toString('base64'), AAD)).toThrow();
   });
 });

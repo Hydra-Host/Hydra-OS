@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Navigate, Outlet, useLocation, useMatches, useNavigate } from '@tanstack/react-router';
 import { BadgeCheck, Check, LayoutDashboard, Loader2, LogOut, Palette, Plus, Settings2 } from 'lucide-react';
 import * as React from 'react';
-import { useLayoutEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { useSession } from '@repo/auth/client';
 import { ApiMonitorContext, BottomBar, useApiMonitorProvider } from '@repo/ui/bottom-bar';
@@ -34,11 +34,11 @@ import { RouteError } from '~/components/route-error';
 import { SsoSessionRequiredNotice, useSsoSessionRefused } from '~/components/sso-session-required-notice';
 import { ORGANIZATIONS_QUERY } from '~/hooks/organizations-query';
 import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
-import { useIsInstanceOperator } from '~/hooks/use-is-instance-operator';
 import { useNavView } from '~/hooks/use-nav-view';
 import { usePermissions } from '~/hooks/use-permissions';
 import { useRequiresTwoFactorSetup } from '~/hooks/use-requires-two-factor-setup';
 import { useSignOutToLogin } from '~/hooks/use-sign-out-to-login';
+import { useViewerAudienceFacts } from '~/hooks/use-viewer-audience-facts';
 import { tsr } from '~/lib/api';
 import { isLocalSimulationEnabled } from '~/lib/env';
 import { getLandingRoute } from '~/lib/landing-route';
@@ -46,6 +46,7 @@ import { getDocsUrl } from '~/lib/runtime-config';
 import { sanitizeRedirect } from '~/lib/safe-redirect';
 import { PluginSlot, publicRedirectFromPluginAppMount, usePluginRegistry } from '~/plugin-host';
 import { buildPluginSections, resolvePluginNav } from '~/plugin-host/build-plugin-sections';
+import { useLocationReplace } from '~/plugin-host/use-location-replace';
 
 export const Route = createFileRoute('/_app')({
   component: AppLayout,
@@ -68,11 +69,9 @@ function AppLayout() {
     location.pathname,
     location.searchStr,
     pluginRegistry.publicRoutes,
+    pluginRegistry.routes,
   );
-  useLayoutEffect(() => {
-    if (!publicPluginHref) return;
-    window.location.replace(publicPluginHref);
-  }, [publicPluginHref]);
+  useLocationReplace(publicPluginHref);
   if (publicPluginHref) {
     return (
       <div className="flex min-h-svh flex-col items-center justify-center">
@@ -237,12 +236,12 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
   const pluginRegistry = usePluginRegistry();
   const { can, isLoading: isLoadingPermissions } = usePermissions();
   const sidebarNavEntries = pluginRegistry.slots.get('sidebar-nav') ?? [];
-  const { isInstanceOperator, isPending: isOperatorPending } = useIsInstanceOperator();
-  const operatorNav = resolvePluginNav(sidebarNavEntries, can, isLoadingPermissions, isInstanceOperator);
+  const { isOperatorAudience, isPending: isAudiencePending } = useViewerAudienceFacts();
+  const operatorNav = resolvePluginNav(sidebarNavEntries, can, isLoadingPermissions, isOperatorAudience);
   const navViewAvailable = operatorNav.available;
   const { view: navView, setView: setNavView } = useNavView(
     navViewAvailable,
-    isOperatorPending || (isInstanceOperator && isLoadingPermissions),
+    isAudiencePending || (isOperatorAudience && isLoadingPermissions),
   );
   const pluginSections =
     navView === 'operator'
@@ -253,6 +252,7 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
     docsUrl: getDocsUrl(),
     pluginSections,
     view: navView,
+    isOperatorAudience,
   });
 
   return (
@@ -285,7 +285,7 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
             <NotificationsBell organizationId={activeOrgId} />
             <ThemeSelector />
           </div>
-          <div className="hidden md:block">
+          <div className="hidden lg:block">
             <AppSearchTrigger />
           </div>
           <DropdownMenu>
@@ -293,9 +293,9 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
               <button
                 type="button"
                 aria-label="Organization and account menu"
-                className="border-border-dim text-text-dim hover:text-text-primary hover:bg-accent/10 relative flex h-9 items-center gap-2.5 rounded-md border px-2.5 font-mono text-sm font-medium transition-colors"
+                className="border-border-dim text-text-dim hover:text-text-primary hover:bg-accent/10 relative flex h-9 min-w-0 items-center gap-2.5 rounded-md border px-2.5 font-mono text-sm font-medium transition-colors"
               >
-                <span className="hidden truncate sm:inline">
+                <span className="hidden max-w-36 truncate sm:inline lg:max-w-56">
                   {activeOrg?.name || 'No Organization'}
                   {activeOrg?.role ? ` · ${activeOrg.role}` : ''}
                 </span>
@@ -466,7 +466,8 @@ function AppBreadcrumbs({ sections }: { sections: NavSection[] }) {
   const crumbs = matches.flatMap((match) => {
     const breadcrumb = match.staticData?.breadcrumb;
     if (!breadcrumb) return [];
-    const value = typeof breadcrumb === 'function' ? breadcrumb(match.loaderData) : breadcrumb;
+    const loaderData = match.status === 'notFound' ? undefined : match.loaderData;
+    const value = typeof breadcrumb === 'function' ? breadcrumb(loaderData) : breadcrumb;
     const items = typeof value === 'string' ? [{ label: value, path: match.pathname }] : value;
     return items.map((item, index) => ({ id: `${match.id}:${index}`, ...item }));
   });

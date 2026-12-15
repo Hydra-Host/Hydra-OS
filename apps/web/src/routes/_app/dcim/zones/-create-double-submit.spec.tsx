@@ -8,7 +8,16 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const { createZone } = vi.hoisted(() => ({ createZone: vi.fn() }));
 
 vi.mock('~/lib/api', () => ({
-  tsr: { createZone: { useMutation: () => ({ mutateAsync: createZone, isPending: false }) } },
+  tsr: {
+    getOrganizationContacts: {
+      useQuery: () => ({
+        data: { status: 200, body: { contacts: [] } },
+        isPending: false,
+        isError: false,
+      }),
+    },
+    createZone: { useMutation: () => ({ mutateAsync: createZone, isPending: false }) },
+  },
 }));
 vi.mock('~/components/address-autocomplete', () => ({ AddressAutocomplete: () => null }));
 vi.mock('@hookform/resolvers/zod', () => ({

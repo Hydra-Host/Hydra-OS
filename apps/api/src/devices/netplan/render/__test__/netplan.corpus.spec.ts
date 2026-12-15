@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { renderNetworkPlan } from '../../network-plan';
+import { renderNetworkPlanResult } from '../../network-plan';
 import { CORPUS_PHASES, expectedNetplan, findCorpusLeaks, loadCorpus } from './corpus-fixture';
 
 // Each fixture is a real device's context, anonymized, with the exact netplan it must render to. corpus/README.md
@@ -14,7 +14,7 @@ describe('netplan corpus', () => {
 
   describe.each(corpus)('$name', ({ fixture }) => {
     it.each(CORPUS_PHASES)('renders the %s netplan exactly', (phase) => {
-      expect(renderNetworkPlan(fixture.context, phase)).toBe(expectedNetplan(fixture, phase));
+      expect(renderNetworkPlanResult(fixture.context, phase).yaml).toBe(expectedNetplan(fixture, phase));
     });
   });
 });

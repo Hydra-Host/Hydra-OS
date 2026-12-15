@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from local import daemons
+from local.bmc_metrics import ipmi_sim_emu
 
 
 def _fake_settings(tmp_path: Path) -> types.SimpleNamespace:
@@ -68,6 +69,7 @@ def test_start_ipmi_sim_renders_lanconf_and_launches_via_helper(tmp_path, monkey
     daemons.start_ipmi_sim(_node("gpu-1"), "192.168.105.10", console_port=9300)
 
     lan = (s.state.ipmi_sim_dir_for("gpu-1") / "lan.conf").read_text()
+    assert (s.state.ipmi_sim_dir_for("gpu-1") / "sim.emu").read_text() == ipmi_sim_emu()
     assert "addr 192.168.105.10 623" in lan
     assert "ipmi-sim-chassisctl.py /usr/bin/virsh gpu-1 qemu:///system" in lan
     assert 'sol "telnet:127.0.0.1:9300" 115200' in lan

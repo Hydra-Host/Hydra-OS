@@ -130,7 +130,9 @@ describe('IpxeModule wiring IPXE_INVENTORY_TRIGGER seals zctrl-local jobs', () =
     expect(planId).toEqual(expect.any(String));
     expect(persistInitialPlan).toHaveBeenCalledWith(planId, 'inventory_collection', 'device-1', expect.any(String));
     expect(queue.added).toHaveLength(1);
-    const { data, opts } = queue.added[0];
+    const [added] = queue.added;
+    if (added === undefined) throw new Error('expected one queued job');
+    const { data, opts } = added;
     expect(data.__bridge_local).toBe(true);
     expect(data.__bridge_local_ts).toMatch(/^\d+$/);
     expect(data).not.toHaveProperty('__bridge_local_sig');
@@ -162,7 +164,7 @@ describe('IpxeModule wiring IPXE_INVENTORY_TRIGGER seals zctrl-local jobs', () =
     await trigger('device-1', 'job-2');
 
     expect(queue.added).toHaveLength(1);
-    expect(queue.added[0].opts.jobId).toBe('device-1-inventory_collection-ipxe');
+    expect(queue.added[0]?.opts.jobId).toBe('device-1-inventory_collection-ipxe');
 
     await moduleRef.close();
   });

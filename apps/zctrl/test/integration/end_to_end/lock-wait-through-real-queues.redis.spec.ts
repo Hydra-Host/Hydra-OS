@@ -112,8 +112,10 @@ async function waitForJobState(
 ): Promise<Job<Record<string, unknown>>> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const job = await queue.getJob(jobId);
-    if (job !== undefined && (await job.getState()) === expected) return job;
+    if ((await queue.getJobState(jobId)) === expected) {
+      const job = await queue.getJob(jobId);
+      if (job !== undefined) return job;
+    }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
   const job = await queue.getJob(jobId);

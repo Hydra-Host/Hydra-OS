@@ -32,6 +32,8 @@ export interface PortRow {
   name: string;
   device: { id: string; name: string; role: DeviceRole | null; zoneId: string | null } | null;
   circuit: { id: string; cid: string; termSide: CircuitTerminationSide } | null;
+  /** Set only for an outlet on a PDU. */
+  pdu?: { switchable: boolean | null; primaryIp4: { id: string; address: string } | null };
 }
 
 /** `supplierId: null` is the operator scope: no tenant pin. */
@@ -87,6 +89,18 @@ const portSelect = {
 const onDevice = (rows: Array<{ id: string; name: string; device: PortRow['device'] }>): PortRow[] =>
   rows.map((row) => ({ ...row, circuit: null }));
 
+// Same query, so a far-end PDU's web UI link costs no extra round trip.
+const outletSelect = {
+  ...portSelect,
+  device: {
+    select: {
+      ...portSelect.device.select,
+      pdu: { select: { switchable: true } },
+      primaryIp4: { select: { id: true, address: true } },
+    },
+  },
+} as const;
+
 /** Ports of one termination type among `ids` on the supplier's devices; circuit sides on its circuits. */
 export async function findPortRows(
   client: PortClient,
@@ -109,8 +123,15 @@ export async function findPortRows(
       return onDevice(await client.consoleServerPort.findMany({ where, select: portSelect }));
     case CableTerminationType.POWER_PORT:
       return onDevice(await client.powerPort.findMany({ where, select: portSelect }));
-    case CableTerminationType.POWER_OUTLET:
-      return onDevice(await client.powerOutlet.findMany({ where, select: portSelect }));
+    case CableTerminationType.POWER_OUTLET: {
+      const outlets = await client.powerOutlet.findMany({ where, select: outletSelect });
+      return outlets.map(({ device: { pdu, primaryIp4, ...device }, ...row }) => ({
+        ...row,
+        device,
+        circuit: null,
+        ...(pdu && { pdu: { switchable: pdu.switchable, primaryIp4 } }),
+      }));
+    }
     case CableTerminationType.FRONT_PORT:
       return onDevice(await client.frontPort.findMany({ where, select: portSelect }));
     case CableTerminationType.REAR_PORT:
@@ -212,6 +233,7 @@ export function toConnection<D>(end: FarEnd | undefined, pickDevice: (device: Co
           port: { id: farPort.id, name: farPort.name, type: far.terminationType },
           device: farPort.device && pickDevice(farPort.device),
           circuit: farPort.circuit,
+          ...(farPort.pdu && { pdu: farPort.pdu }),
         }
       : null;
   return {

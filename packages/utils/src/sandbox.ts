@@ -19,6 +19,11 @@ export const SANDBOX_REFUSED_KEYS = [
   'RADAR_SECRET_KEY',
   'NOMAD_TOKEN',
   'NETRIS_PASSWORD',
+  'BRIDGE_GITLAB_READ_DEPLOY_TOKEN',
+  'ZCTRL_TELEGRAF_REMOTE_WRITE_PASSWORD',
+  'ZCTRL_HF_TOKEN',
+  // Signs the admin relay on the shared Redis. A sandbox has its own Redis and no relay; the live key must never reach one.
+  'ADMIN_RELAY_HMAC_KEY',
 ] as const;
 
 /** Datastores a sandbox must have; the Nomad spec points them at the instance's own copies. */

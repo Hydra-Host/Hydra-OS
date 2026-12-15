@@ -4,7 +4,6 @@ import {
   AgentServicer,
   ConnectionRegistry,
   Readiness,
-  SUPPORTED_PROTOCOL_VERSION,
   buildEndpoints,
   type AgentRegistrationRequest,
   type AgentServicerDeps,
@@ -13,6 +12,7 @@ import {
   type ServicerContextLike,
   type ZctrlSnapshot,
 } from '@repo/agent-channel-server';
+import { PROTOCOL_VERSION } from '@repo/zctrl-agent-protocol';
 
 import { hostsEntriesForPeer } from '../topology-broadcaster.service';
 
@@ -40,7 +40,7 @@ function abortContext(): { context: ServicerContextLike } {
 
 function regReq(): AgentRegistrationRequest {
   return {
-    protocolVersion: SUPPORTED_PROTOCOL_VERSION,
+    protocolVersion: PROTOCOL_VERSION,
     deviceId: 'dev-1',
     agentVersion: '1.0.0',
     readiness: Readiness.READINESS_READY,

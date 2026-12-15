@@ -10,8 +10,6 @@ import {
   type TierThresholds,
 } from '@repo/monitoring-common';
 
-import type { DiscoveryTiming } from './telegraf/telegraf-config-writer.types';
-
 const STRICT_INT_PATTERN = /^\s*[+-]?\d+(?:_\d+)*\s*$/;
 
 function parseStrictInt(name: string, value: string): number {
@@ -92,6 +90,17 @@ const SNMP_ALLOWED_AUTH_PROTOCOLS: ReadonlyArray<string> = Object.freeze([
 const SNMP_ALLOWED_PRIV_PROTOCOLS: ReadonlyArray<string> = Object.freeze(['DES', 'AES128', 'AES256']);
 
 const SNMP_ALLOWED_SECURITY_LEVELS: ReadonlyArray<string> = Object.freeze(['noAuthNoPriv', 'authNoPriv', 'authPriv']);
+
+export interface DiscoveryTiming {
+  activeDeviceRescanMs: number;
+  unresolvedRetryMs: number;
+  // null when the zone switched snmp collection off, which stops the probe too
+  snmpProbeMs: number | null;
+  stateRefreshMs: number;
+  stateTtlMs: number;
+  halfOpenCooldownMs: number;
+  targetRefreshMs: number;
+}
 
 export interface TelegrafManagerPublisherConfig {
   // Null disables the push (zone-controller-writer mode); otherwise the co-located manager's base URL.

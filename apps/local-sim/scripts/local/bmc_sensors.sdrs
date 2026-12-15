@@ -1,0 +1,67 @@
+# Main SDR repository for ipmi_sim. ipmitool sensor list reads this repository
+# (the MC stays no-device-sdrs). Rebuild bmc_sensors.sdr.hex with:
+#   sdrcomp -r -o /tmp/bmc_sensors.sdr bmc_sensors.sdrs
+
+sdr type 1
+ sensor_owner_id 0x20
+ sensor_owner_lun 0
+ channel_number 0
+ sensor_number 1
+ entity_id system_board
+ entity_instance 1
+ sensor_type Temperature
+ init_scanning true
+ init_sensor_type true
+ default_sensor_scan_on true
+ event_reading_type_code 1
+ analog_data_format unsigned
+ rate_unit none
+ modifier_unit none
+ percentage false
+ base_unit degrees_C
+ modifier_unit_code unspecified
+ linearization linear
+ m 1
+ tolerance 0
+ b 0
+ accuracy 1
+ accuracy_exp 0
+ sensor_direction input
+ r_exp 0
+ b_exp 0
+ sensor_maximum 127
+ sensor_minimum 0
+ id_string "System Temp"
+endsdr
+
+sdr type 1
+ sensor_owner_id 0x20
+ sensor_owner_lun 0
+ channel_number 0
+ sensor_number 2
+ entity_id processor
+ entity_instance 1
+ sensor_type Other_Units_Based_Sensor
+ init_scanning true
+ init_sensor_type true
+ default_sensor_scan_on true
+ event_reading_type_code 1
+ analog_data_format unsigned
+ rate_unit none
+ modifier_unit none
+ percentage true
+ base_unit unspecified
+ modifier_unit_code unspecified
+ linearization linear
+ m 1
+ tolerance 0
+ b 0
+ accuracy 1
+ accuracy_exp 0
+ sensor_direction input
+ r_exp 0
+ b_exp 0
+ sensor_maximum 100
+ sensor_minimum 0
+ id_string "CPU Utilization"
+endsdr

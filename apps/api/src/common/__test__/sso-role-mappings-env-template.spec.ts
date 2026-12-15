@@ -11,7 +11,18 @@ import { hasTemplate, nomadDir, readTemplateIfPresent } from './env-template-tes
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 const MAPPINGS_LINE = /^HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS='(.+)'$/gm;
-const HUB_ROLE_KEYS = { 'hydraos.admin': 'admin', 'hydraos.operator': 'operator', 'hydraos.reader': 'reader' };
+const SYSTEM_ROLE_KEYS = { 'hydraos.admin': 'admin', 'hydraos.operator': 'operator', 'hydraos.reader': 'reader' };
+const SYSTEM_ROLE_SLUGS = MAIN_APP_SYSTEM_ROLES.map((role) => role.slug);
+
+function templateRoleMappings(rendered: string | undefined): Record<string, string> {
+  const config = parseOperatorSsoEnv({
+    HYDRAOS_OPERATOR_ORG_ID: ORG_ID,
+    HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: rendered,
+  });
+  if (config === null) throw new Error('the template renders no role mappings');
+  expect(config).toMatchObject({ mode: 'mappings', organizationId: ORG_ID });
+  return config.roleMappings;
+}
 
 const renderedMappings = (template: string) => [...template.matchAll(MAPPINGS_LINE)].map((match) => match[1]);
 
@@ -29,14 +40,12 @@ describe.skipIf(!hasTemplate('brokkr.env.tpl'))('SSO role mappings of nomad/brok
   const template = readTemplateIfPresent('brokkr.env.tpl');
   const rendered = renderedMappings(template);
 
-  it('renders the three hub role keys once, as a JSON object that the seed accepts', () => {
+  it('renders the hub role keys once, as a JSON object that the seed accepts and that holds the three system role keys', () => {
     expect(rendered).toHaveLength(1);
-    expect(
-      parseOperatorSsoEnv({ HYDRAOS_OPERATOR_ORG_ID: ORG_ID, HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: rendered[0] }),
-    ).toEqual({ mode: 'mappings', organizationId: ORG_ID, roleMappings: HUB_ROLE_KEYS });
+    expect(templateRoleMappings(rendered[0])).toMatchObject(SYSTEM_ROLE_KEYS);
   });
 
-  it('maps each key to a system role that is not owner-capable', () => {
+  it('maps each system role key to a system role that is not owner-capable', () => {
     const ownerCapable = (slug: string) => {
       const role = MAIN_APP_SYSTEM_ROLES.find((candidate) => candidate.slug === slug);
       expect(role, slug).toBeDefined();
@@ -44,8 +53,20 @@ describe.skipIf(!hasTemplate('brokkr.env.tpl'))('SSO role mappings of nomad/brok
     };
 
     expect(ownerCapable('owner')).toBe(true);
-    for (const slug of Object.values(HUB_ROLE_KEYS)) {
+    for (const slug of Object.values(SYSTEM_ROLE_KEYS)) {
       expect(ownerCapable(slug), slug).toBe(false);
+    }
+  });
+
+  it('maps each other key to a custom role slug of its own name, which no system role holds', () => {
+    const mappings = templateRoleMappings(rendered[0]);
+    const toSystemRole = Object.entries(mappings).filter(([, slug]) => SYSTEM_ROLE_SLUGS.includes(slug));
+    const toCustomRole = Object.entries(mappings).filter(([, slug]) => !SYSTEM_ROLE_SLUGS.includes(slug));
+
+    expect(Object.fromEntries(toSystemRole)).toEqual(SYSTEM_ROLE_KEYS);
+    expect(toCustomRole).toHaveLength(1);
+    for (const [claimValue, slug] of toCustomRole) {
+      expect(claimValue, slug).toBe(`hydraos.${slug}`);
     }
   });
 

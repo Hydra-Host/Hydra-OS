@@ -19,7 +19,7 @@ export class HostPluginIdentityBinder implements PluginIdentityBinder {
     @Inject(RbacResolverService)
     private readonly rbacResolver: Pick<RbacResolverService, 'resolveEffectivePermissions'>,
     @Inject(OperatorAudienceService)
-    private readonly operatorAudience: Pick<OperatorAudienceService, 'isOperatorAudience'>,
+    private readonly operatorAudience: Pick<OperatorAudienceService, 'resolvesOperatorScope'>,
   ) {}
 
   async bindVerifiedApiKey(key: PluginVerifiedApiKey): Promise<void> {

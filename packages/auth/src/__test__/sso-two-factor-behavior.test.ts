@@ -2,6 +2,7 @@ import { sso } from '@better-auth/sso';
 import type { SsoProvider } from '@repo/database';
 import { createPrismaClient } from '@repo/database';
 import { rejectSsoRequiredPasswordAuth } from '@repo/sso';
+import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { describe, expect, it, vi } from 'vitest';
 import { createAuthClient, isMainAppOwnerCapableRole } from '../index';
 import { MAIN_APP_PERMISSIONS } from '../rbac/main-app-permissions';
@@ -22,6 +23,14 @@ const providerFixture = (): SsoProvider => ({
   domainVerificationToken: 'token-1',
   domainVerifiedAt: new Date(),
   domainSupersededAt: null,
+  rolesClaimName: null,
+  strict: false,
+  breakGlassUserId: null,
+  demoteOnMissingClaim: false,
+  sessionsValidFrom: new Date(),
+  lastRoleSyncVerifiedAt: null,
+  lastRoleSyncClaimValue: null,
+  lastRoleSyncResolvedRoleId: null,
   createdAt: new Date(),
   updatedAt: new Date(),
 });
@@ -54,7 +63,8 @@ const buildPrisma = ({
 const installedAuth = () => createAuthClient({ prismaClient: buildPrisma() });
 
 const twoFactorChallenges = async (auth: ReturnType<typeof installedAuth>, path: string): Promise<boolean> => {
-  const context = await auth.$context;
+  const options: BetterAuthOptions = auth.options;
+  const context = await betterAuth(options).$context;
   return (auth.options.plugins ?? [])
     .flatMap((plugin) => (plugin.id === 'two-factor' ? plugin.hooks.after : []))
     .some((hook) => hook.matcher({ path, context }));

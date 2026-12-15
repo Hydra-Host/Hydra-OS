@@ -1,10 +1,30 @@
 import { HttpException } from '@nestjs/common';
 import { DeploymentSchema } from '@repo/api-client';
-import { AdminLifecycleRequestStatus, AdminLifecycleRequestType, LayerKind } from '@repo/database';
+import {
+  AdminLifecycleRequestStatus,
+  AdminLifecycleRequestType,
+  JobType,
+  LayerKind,
+  LifecycleJobPhase,
+} from '@repo/database';
 import { mockDeploymentLifecycleActionWithUser } from 'src/prisma/fixtures';
 import { describe, expect, it } from 'vitest';
 import { DeploymentPresenter } from '../deployment.presenter';
+import type { DeploymentAggregate } from '../types/deployments.types';
 import { createMockDeploymentAggregate } from './fixtures';
+
+function installJob(
+  over: Partial<DeploymentAggregate['lifecycleJobs'][number]> = {},
+): DeploymentAggregate['lifecycleJobs'][number] {
+  return {
+    id: 'job-1',
+    jobType: JobType.Provision,
+    phase: LifecycleJobPhase.COMPLETED,
+    createdAt: new Date('2023-01-02T00:00:00.000Z'),
+    updatedAt: new Date('2023-01-02T01:00:00.000Z'),
+    ...over,
+  };
+}
 
 describe('DeploymentPresenter', () => {
   describe('toResponse', () => {
@@ -38,6 +58,7 @@ describe('DeploymentPresenter', () => {
         deviceId: aggregate.server.device.id,
         location: 'North America',
         status: { value: 'provisioned', label: 'Provisioned' },
+        lastProvision: null,
         powerStatus: { value: 'Running', label: 'Running' },
         scheduledInterruptionTime: '2023-01-01T00:00:00.000Z',
         role: { slug: 'Server' },
@@ -185,16 +206,50 @@ describe('DeploymentPresenter', () => {
     it('surfaces "awaiting approval" when a DEFERRED lifecycle job is present', () => {
       const aggregate = createMockDeploymentAggregate({
         server: { lifecycleStatus: 'INVENTORY' } as any,
-        lifecycleJobs: [{ id: 'job-1' }] as any,
+        lifecycleJobs: [installJob({ id: 'job-1', phase: LifecycleJobPhase.DEFERRED })],
       });
       const result = DeploymentPresenter.toResponse(aggregate);
       expect(result.status).toEqual({ value: 'awaiting_approval', label: 'Awaiting approval' });
     });
 
+    it('reports the newest completed install and labels an open reprovision', () => {
+      const aggregate = createMockDeploymentAggregate({
+        server: { lifecycleStatus: 'PROVISIONING' } as any,
+        lifecycleJobs: [
+          installJob({
+            id: 'running',
+            jobType: JobType.Reprovision,
+            phase: LifecycleJobPhase.AWAITING_PHONE_HOME,
+            createdAt: new Date('2023-06-02T00:00:00.000Z'),
+            updatedAt: new Date('2023-06-02T00:10:00.000Z'),
+          }),
+          installJob({
+            id: 'failed-later',
+            jobType: JobType.Reprovision,
+            phase: LifecycleJobPhase.FAILED,
+            createdAt: new Date('2023-05-15T00:00:00.000Z'),
+            updatedAt: new Date('2023-05-15T02:00:00.000Z'),
+          }),
+          installJob({
+            id: 'done',
+            jobType: JobType.Reprovision,
+            phase: LifecycleJobPhase.COMPLETED,
+            createdAt: new Date('2023-05-01T00:00:00.000Z'),
+            updatedAt: new Date('2023-05-01T01:00:00.000Z'),
+          }),
+        ],
+      });
+
+      const result = DeploymentPresenter.toResponse(aggregate);
+
+      expect(result.status).toEqual({ value: 'provisioning', label: 'Reprovisioning' });
+      expect(result.lastProvision).toEqual({ jobType: 'Reprovision', finishedAt: '2023-05-01T01:00:00.000Z' });
+    });
+
     it('awaiting-approval takes precedence over the device-derived status', () => {
       const aggregate = createMockDeploymentAggregate({
         server: { lifecycleStatus: 'PROVISIONED' } as any,
-        lifecycleJobs: [{ id: 'job-1' }] as any,
+        lifecycleJobs: [installJob({ id: 'job-1', phase: LifecycleJobPhase.DEFERRED })],
       });
       expect(DeploymentPresenter.toResponse(aggregate).status.value).toBe('awaiting_approval');
     });

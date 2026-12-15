@@ -6,9 +6,9 @@ import { getTelemetryMeter } from '@repo/telemetry';
 
 import { BOOT_CODE, BOOT_CODES } from '@repo/utils';
 import { getErrorMessage } from '../common/error-utils.js';
+import type { BackgroundService } from '../core/lifecycle.port.js';
 import { getLeaderService } from '../leader-election/leader-election.service.js';
 import { logDebug, logError, logInfo, logWarning } from '../logger/logger.service.js';
-import type { BackgroundService } from '../startup/orchestrator.js';
 import { type NetworkInterface, selfInterfaces, selfPrimary } from '../zctrl-network/self-network.js';
 
 import { DHCP_SERVER_PORT, LIMITED_BROADCAST, type ReplyTarget, sendReply } from './broadcast-socket.js';
@@ -1063,7 +1063,7 @@ export class DhcpServerService implements BackgroundService {
       }
       case 'afpacket-unicast': {
         const ps = ingressInfo !== null ? this.packetSockets.get(ingressInfo.ifname) : undefined;
-        if (ps === undefined) {
+        if (ingressInfo === null || ps === undefined) {
           // Fallback: AF_PACKET socket disappeared between route decision and send — dgram broadcast.
           this.sendDgramBroadcastFallback(dgramSocket, result, jobId);
           break;
@@ -1093,7 +1093,7 @@ export class DhcpServerService implements BackgroundService {
       }
       case 'afpacket-broadcast': {
         const ps = ingressInfo !== null ? this.packetSockets.get(ingressInfo.ifname) : undefined;
-        if (ps === undefined) {
+        if (ingressInfo === null || ps === undefined) {
           this.sendDgramBroadcastFallback(dgramSocket, result, jobId);
           break;
         }

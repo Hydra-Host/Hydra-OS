@@ -31,6 +31,7 @@ export interface PaginationConfig {
   /** A single path matches exactly; a list of paths matches when any of them does (either-side foreign keys). */
   filterFields?: Record<string, string | string[]>;
   sortableFields?: Record<string, string | { field: string; nullsLast: boolean }>;
+  /** The paginator appends `{ id: 'asc' }` unless a term already has a top-level `id`, so the model needs a unique `id` scalar. */
   defaultSort?: Array<{ field: string; direction: 'asc' | 'desc' }>;
   defaultPageSize?: number;
   advancedFilterFields?: Record<string, AdvancedFilterFieldConfig>;
@@ -301,7 +302,7 @@ export function resolveQueryFilters(
 }
 
 // Prisma passes contains/equals values to ILIKE unescaped, so % _ \ are escaped to match literally.
-function escapeLikePattern(value: string): string {
+export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');
 }
 
@@ -403,7 +404,7 @@ function buildPaginationArgs(
     if (orderBy.length === 0) {
       orderBy = defaultSort.map(toOrderBy);
     } else {
-      // Non-unique user sort isn't a total order — offset pagination could skip/dup rows across pages; append uncovered default tie-breakers (they end in a unique key).
+      // Non-unique user sort isn't a total order — offset pagination could skip/dup rows across pages; append uncovered default tie-breakers.
       for (const term of defaultSort) {
         if (!parsed.usedFields.has(term.field)) {
           orderBy.push(toOrderBy(term));
@@ -412,6 +413,11 @@ function buildPaginationArgs(
     }
   } else {
     orderBy = defaultSort.map(toOrderBy);
+  }
+
+  // Without a unique last key the order among tied rows is unspecified, so offset pages can skip or repeat them.
+  if (!orderBy.some((entry) => Object.prototype.hasOwnProperty.call(entry, 'id'))) {
+    orderBy.push({ id: 'asc' });
   }
 
   const whereConditions: Record<string, unknown>[] = [];
@@ -583,8 +589,8 @@ function deepMergeWhere(base: Record<string, unknown>, pagination: Record<string
 
 export async function paginateQuery<T>(
   delegate: {
-    findMany(args: Record<string, unknown>): Promise<unknown[]>;
-    count(args: Record<string, unknown>): Promise<number>;
+    findMany(args?: Record<string, unknown>): Promise<unknown[]>;
+    count(args?: Record<string, unknown>): Promise<number>;
   },
   query: PaginationQuery,
   config: PaginationConfig,

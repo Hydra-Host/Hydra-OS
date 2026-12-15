@@ -8,11 +8,16 @@ import { ssoStaffRuleFor } from '../../common/authz/__test__/staff-rule-test-hel
 import { OperatorAudienceService, type SessionFacts } from '../../common/authz/operator-audience';
 import { DesignationOperatorPolicy } from '../../common/authz/operator-policy';
 import { NoStaffPolicy, type StaffCandidate } from '../../common/authz/staff-policy';
-import type { ContextService } from '../../common/context/context.service';
+import { ContextService } from '../../common/context/context.service';
 import { DeploymentProjectRecord } from '../../deployments/deployment-project.record';
 import { OrganizationsService } from '../organizations.service';
 
 const { Owner, Member } = OrganizationMembershipRole;
+
+const ALL_ORGANIZATIONS = [
+  { id: 'org-demand', name: 'Demand' },
+  { id: 'org-supply', name: 'Supply' },
+];
 
 function build(opts: {
   callerRole?: OrganizationMembershipRole;
@@ -24,6 +29,8 @@ function build(opts: {
   operatorAudience?: Pick<OperatorAudienceService, 'isOperatorAudience'>;
   sessionOnlyFacts?: SessionFacts;
   onStaffHost?: boolean;
+  isOperatorAudience?: boolean;
+  supplyOrganizations?: { id: string; name: string; devicesAsSupplier: { id: string }[] }[];
 }) {
   const repo = {
     listMembershipsForUser: vi.fn().mockResolvedValue(opts.memberships ?? []),
@@ -35,6 +42,8 @@ function build(opts: {
     findMembership: vi.fn().mockResolvedValue(opts.membership ?? null),
     findActiveSessions: vi.fn().mockResolvedValue([]),
     setActiveOrganizationForAllSessions: vi.fn().mockResolvedValue(undefined),
+    findAllActiveOrganizations: vi.fn().mockResolvedValue(ALL_ORGANIZATIONS),
+    findSupplyOrganizationsWithDeviceCount: vi.fn().mockResolvedValue(opts.supplyOrganizations ?? []),
   };
   const ctx = {
     role: opts.callerRole ?? Owner,
@@ -42,9 +51,11 @@ function build(opts: {
     userId: 'u1',
     sessionOnlyFacts: opts.sessionOnlyFacts,
     onStaffHost: opts.onStaffHost ?? false,
+    isOperatorAudience: opts.isOperatorAudience ?? false,
     requirePermission: vi.fn((_resource: string, _action: string) => {
       if ((opts.callerRole ?? Owner) === Member) throw new ForbiddenException('missing permission');
     }),
+    requireOperatorPermission: ContextService.prototype.requireOperatorPermission,
     buildAuditPayload: vi.fn(() => ({ triggeredBy: 'u1', triggeredByEmail: 'a@example.com', organizationId: 'org-1' })),
     actorFields: vi.fn(() => ({
       actorType: 'UI',
@@ -71,6 +82,7 @@ function build(opts: {
   };
   const prisma = {
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn({ $executeRaw: vi.fn() })),
+    contact: { findMany: vi.fn().mockResolvedValue([]) },
   };
   const eventLog = { recordInTransaction: vi.fn().mockResolvedValue(undefined) };
   const service = new OrganizationsService(
@@ -86,7 +98,7 @@ function build(opts: {
     eventLog as never,
     logger as never,
   );
-  return { service, repo, logger, ctx, eventLog, membershipsRepo };
+  return { service, repo, logger, ctx, eventLog, membershipsRepo, prisma };
 }
 
 describe('OrganizationsService.listForUser — permission audience of each membership', () => {
@@ -118,7 +130,13 @@ describe('OrganizationsService.listForUser — permission audience of each membe
 
   function membership(organizationId: string, isInstanceOperator: boolean, assignedRoleId: string) {
     return {
-      organization: { id: organizationId, name: organizationId, tenantType: TenantType.DemandCustomer, logo: null, isInstanceOperator },
+      organization: {
+        id: organizationId,
+        name: organizationId,
+        tenantType: TenantType.DemandCustomer,
+        logo: null,
+        isInstanceOperator,
+      },
       assignedRoleId,
       assignedRole: { id: assignedRoleId, name: assignedRoleId, slug: assignedRoleId, rolePermissions: [] },
       isDefaultOrg: false,
@@ -340,5 +358,81 @@ describe('OrganizationsService.setActiveOrganization — cross-org membership ch
     });
     expect(sessionCache.delete).toHaveBeenCalledWith('tok-1');
     expect(logger.warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('OrganizationsService.listForOperator — operator audience and admin.organizations:read', () => {
+  const SUPPLY_ORGANIZATIONS = [
+    { id: 'org-supply', name: 'Supply', devicesAsSupplier: [{ id: 'device-1' }] },
+    { id: 'org-supply-empty', name: 'Supply empty', devicesAsSupplier: [] },
+  ];
+
+  it('refuses a caller outside the operator audience before it checks a permission or reads a row', async () => {
+    const { service, repo, ctx } = build({ isOperatorAudience: false });
+
+    await expect(service.listForOperator('all')).rejects.toThrow(new ForbiddenException('Operator access required'));
+    expect(ctx.requirePermission).not.toHaveBeenCalled();
+    expect(repo.findAllActiveOrganizations).not.toHaveBeenCalled();
+    expect(repo.findSupplyOrganizationsWithDeviceCount).not.toHaveBeenCalled();
+  });
+
+  it('refuses an operator-audience caller that does not hold admin.organizations:read and reads no row', async () => {
+    const { service, repo, ctx } = build({ isOperatorAudience: true, callerRole: Member });
+
+    await expect(service.listForOperator('all')).rejects.toThrow(ForbiddenException);
+    expect(ctx.requirePermission).toHaveBeenCalledExactlyOnceWith('admin.organizations', 'read');
+    expect(repo.findAllActiveOrganizations).not.toHaveBeenCalled();
+    expect(repo.findSupplyOrganizationsWithDeviceCount).not.toHaveBeenCalled();
+  });
+
+  it('lists every live organization for type all and when no type is given', async () => {
+    const { service, ctx } = build({ isOperatorAudience: true });
+
+    await expect(service.listForOperator('all')).resolves.toEqual(ALL_ORGANIZATIONS);
+    await expect(service.listForOperator()).resolves.toEqual(ALL_ORGANIZATIONS);
+    expect(ctx.requirePermission).toHaveBeenCalledWith('admin.organizations', 'read');
+  });
+
+  it('lists each supply organization as id and name for type supply', async () => {
+    const { service } = build({ isOperatorAudience: true, supplyOrganizations: SUPPLY_ORGANIZATIONS });
+
+    await expect(service.listForOperator('supply')).resolves.toEqual([
+      { id: 'org-supply', name: 'Supply' },
+      { id: 'org-supply-empty', name: 'Supply empty' },
+    ]);
+  });
+
+  it('lists only the supply organizations that supply a device for type supplyWithDevices', async () => {
+    const { service } = build({ isOperatorAudience: true, supplyOrganizations: SUPPLY_ORGANIZATIONS });
+
+    await expect(service.listForOperator('supplyWithDevices')).resolves.toEqual([{ id: 'org-supply', name: 'Supply' }]);
+  });
+});
+
+describe('OrganizationsService.listContacts', () => {
+  it('returns contacts for the current organization', async () => {
+    const { service, prisma } = build({});
+    const contact = {
+      id: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+      name: 'Jo',
+      title: null,
+      email: 'jo@acme.test',
+      phone: null,
+    };
+    prisma.contact.findMany.mockResolvedValue([contact]);
+
+    await expect(service.listContacts()).resolves.toEqual({ contacts: [contact] });
+    expect(prisma.contact.findMany).toHaveBeenCalledWith({
+      where: { organizationId: 'org-1', deletedAt: null },
+      select: { id: true, name: true, title: true, email: true, phone: true },
+      orderBy: { name: 'asc' },
+    });
+  });
+
+  it('rejects a caller without organization read', async () => {
+    const { service, prisma } = build({ callerRole: Member });
+
+    await expect(service.listContacts()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.contact.findMany).not.toHaveBeenCalled();
   });
 });

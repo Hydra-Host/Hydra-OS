@@ -18,7 +18,7 @@ const TEMPLATE_NAMES = [
 ] as const;
 
 function writeJsonEchoTemplates(dir: string): void {
-  const bodies: Record<string, string> = {
+  const bodies: Record<(typeof TEMPLATE_NAMES)[number], string> = {
     'brokkr_live.ipxe.njk':
       '{"arch":{{ arch | dump }},"platform":{{ platform | dump }},' +
       '"bridge_url":{{ bridge_url | dump }},' +

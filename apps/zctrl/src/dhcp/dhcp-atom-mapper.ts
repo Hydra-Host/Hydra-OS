@@ -138,7 +138,7 @@ function atomToSubnetConfig(
         );
         continue;
       }
-      dhcpOptions.push({ code: opt.code, value: encoded, force: false });
+      dhcpOptions.push({ code: opt.code, value: encoded, force: opt.force === true });
     } catch (error) {
       logger.warn(`DHCP option ${opt.code}: encoding failed, skipping: ${getErrorMessage(error)}`);
     }

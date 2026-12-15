@@ -1,5 +1,8 @@
+import type { RequestListener } from 'node:http';
+
 import { NIL_JOB_ID } from '../constants';
 import { agentChannelLog, type AgentChannelLogContext } from '../logging';
+import type { AlpnSplitListenerOptions } from './alpn-split-listener';
 
 import { AgentServicer } from './agent.servicer';
 import { DeviceAuthInterceptor } from './auth.interceptor';
@@ -41,7 +44,8 @@ export const DEFAULT_GRPC_SERVER_OPTIONS: GrpcServerOptions = {
   soReuseport: SO_REUSEPORT,
 };
 
-// Transport contract: auth interceptor MUST be installed first; listener is insecure — nginx terminates TLS.
+// Transport contract: auth interceptor MUST be installed first. The listener is plaintext h2c unless the caller passes
+// server credentials; then it serves TLS itself.
 export interface GrpcTransportServer {
   close(opts: { graceSeconds: number }): Promise<void>;
 }
@@ -49,12 +53,23 @@ export interface GrpcTransportServer {
 /** @deprecated Compatibility alias for in-flight consumers; use GrpcTransportServer. */
 export type GrpcServerHandle = GrpcTransportServer;
 
+/** Opaque server credentials: grpc-js `ServerCredentials` as the transport sees them. */
+export interface GrpcServerCredentialsLike {
+  readonly _credentials: true;
+}
+
 export interface GrpcTransportBindArgs {
   readonly bindHost: string;
   readonly port: number;
   readonly options: GrpcServerOptions;
   readonly interceptors: readonly DeviceAuthInterceptor[];
   readonly servicer: AgentServicer;
+  /** Server credentials to bind with. Omitted: plaintext HTTP/2 (h2c), the behaviour before TLS was added. */
+  readonly credentials?: GrpcServerCredentialsLike;
+  /** Answers the HTTP/1.1 requests that arrive on the TLS port. Only used with `ReloadableTlsServerCredentials`, the credentials that share the port between h2 and HTTP/1.1; other credentials ignore it. Omitted: they answer 404. */
+  readonly httpListener?: RequestListener;
+  /** Called when the HTTP/1.1 side drops a socket for a deadline or a cap. Same scope as `httpListener`. */
+  readonly onHttpDrop?: AlpnSplitListenerOptions['onDrop'];
 }
 
 export interface GrpcTransportFactory {
@@ -153,6 +168,12 @@ export class GrpcServerService implements AgentChannelLifecycle {
     internalPort: number;
     internalHost?: string;
     jobId?: string;
+    /** Serve TLS with these credentials. Omitted: plaintext h2c, for a proxy that terminates TLS or for loopback. */
+    credentials?: GrpcServerCredentialsLike;
+    /** See {@link GrpcTransportBindArgs.httpListener}. */
+    httpListener?: RequestListener;
+    /** See {@link GrpcTransportBindArgs.onHttpDrop}. */
+    onHttpDrop?: AlpnSplitListenerOptions['onDrop'];
   }): Promise<GrpcTransportServer> {
     const bindHost = opts.internalHost ?? DEFAULT_BIND_HOST;
     const port = opts.internalPort;
@@ -167,9 +188,13 @@ export class GrpcServerService implements AgentChannelLifecycle {
       options,
       interceptors,
       servicer,
+      ...(opts.credentials === undefined ? {} : { credentials: opts.credentials }),
+      ...(opts.httpListener === undefined ? {} : { httpListener: opts.httpListener }),
+      ...(opts.onHttpDrop === undefined ? {} : { onHttpDrop: opts.onHttpDrop }),
     });
 
-    logInfo(`gRPC server listening on ${bindHost}:${port} (plaintext; TLS terminated by nginx)`, {
+    const mode = opts.credentials === undefined ? 'plaintext h2c; TLS, if any, is terminated upstream' : 'TLS';
+    logInfo(`gRPC server listening on ${bindHost}:${port} (${mode})`, {
       appClassName: APP_CLASS_NAME,
       jobId: opts.jobId ?? NIL_JOB_ID,
     });

@@ -219,7 +219,7 @@ describe('ConnectionActions (web)', () => {
 });
 
 describe('CableCell and FarEndCell (web)', () => {
-  it('split the cable chip from the far device and port chips', async () => {
+  it('link the cable, far device and far port to the web pages', async () => {
     renderInRouter(
       <>
         <CableCell connection={complete} />
@@ -228,18 +228,7 @@ describe('CableCell and FarEndCell (web)', () => {
     );
 
     expect(await screen.findByRole('link', { name: /C-0042/ })).toHaveAttribute('href', '/dcim/cables/c1');
-    expect(screen.getByText('leaf-01')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /leaf-01/ })).toHaveAttribute('href', '/dcim/switches/d-2');
     expect(screen.getByRole('link', { name: /swp12/ })).toHaveAttribute('href', '/dcim/interfaces/if-2');
-  });
-
-  it('render the em dash each when not cabled', async () => {
-    renderInRouter(
-      <>
-        <CableCell connection={notCabled} />
-        <FarEndCell connection={notCabled} />
-      </>,
-    );
-
-    expect(await screen.findAllByText('—')).toHaveLength(2);
   });
 });

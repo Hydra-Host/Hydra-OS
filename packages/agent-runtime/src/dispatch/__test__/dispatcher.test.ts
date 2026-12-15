@@ -299,6 +299,17 @@ describe('dispatcher error codes', () => {
     expect(response.error?.details).toEqual({ truncated: true, details_json_length: expect.any(Number) });
   });
 
+  it('carries the details of a CodedOperationError that supplies them', async () => {
+    const response = await failureFor(
+      new CodedOperationError('TRIAL_PENDING', 'a trial is pending', { deadline: '2026-11-12T19:00:00.000Z' }),
+    );
+    expect(response.error).toEqual({
+      code: 'TRIAL_PENDING',
+      message: 'a trial is pending',
+      details: { deadline: '2026-11-12T19:00:00.000Z' },
+    });
+  });
+
   it('still maps a plain Error to OPERATION_FAILED with stderr details', async () => {
     const err = Object.assign(new Error('boom'), { stderr: 'bad things' });
     const response = await failureFor(err);

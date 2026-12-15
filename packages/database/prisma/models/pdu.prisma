@@ -20,6 +20,8 @@ model Pdu {
   ratedAmperage Int?
   // 120V | 208V | 240V | 400V (placeholder string)
   voltageType   String?
+  // Has a web UI that manages outlets. Null = unknown.
+  switchable    Boolean?
 
   // Observed power state. Null = unknown (never reported by the bridge/BMC).
   powerStatus PduPowerStatus?

@@ -16,7 +16,9 @@
   // per-checkout paths: hashing an absolute path gives every worktree its own cache keys.
   // VITEST_MAX_WORKERS: set by the Unit Tests and Integration Tests jobs in .gitlab-ci.yml; caps the
   // vitest fork pool. Pass-through, not globalEnv, so a change never re-keys cached test outputs.
+  // CI: the executed install suites fail instead of skip when a tool is missing and CI is set.
   "globalPassThroughEnv": [
+    "CI",
     "pnpm_config_verify_deps_before_run",
     "SSL_CERT_FILE",
     "LOCAL_FLEET_PATH",
@@ -209,16 +211,17 @@
     },
     "test": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
-      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL"],
-      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"]
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"]
     },
     "@repo/database#test": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate", "@repo/database#build"],
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"]
     },
-    // the deploy drift specs under apps/api/src/common/__test__ read the job specs and env templates of nomad/,
-    // three terraform files, the ops taskfile and one deploy guide; without these inputs a change there replays a cached pass.
+    // the deploy drift specs under apps/api/src/common/__test__ read the job specs and env templates of nomad/, the lint scripts of scripts/ci,
+    // the terraform files that name the same values (load-balancer.tf, variables.tf, zone-secrets.tf, tfvars/, admin-oidc.tf), the ops and common-stub taskfiles and one deploy guide;
+    // without these inputs a change there replays a cached pass. .gitlab-ci.yml derives the affected filter from this list (.turbo-root-inputs).
     "api#test": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL"],
@@ -226,10 +229,17 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/nomad/**",
+        "$TURBO_ROOT$/scripts/ci/nomad-lint.sh",
+        "$TURBO_ROOT$/scripts/ci/hub-sourced-vars.sh",
         "$TURBO_ROOT$/terraform/admin-oidc.tf",
         "$TURBO_ROOT$/terraform/load-balancer.tf",
+        "$TURBO_ROOT$/terraform/modules/traefik-hosts/**",
+        "$TURBO_ROOT$/terraform/variables.tf",
+        "$TURBO_ROOT$/terraform/zone-secrets.tf",
+        "$TURBO_ROOT$/terraform/tfvars/**",
         "$TURBO_ROOT$/terraform-config/sso.tf",
         "$TURBO_ROOT$/taskfiles/ops.yml",
+        "$TURBO_ROOT$/taskfiles/common-stub.yml",
         "$TURBO_ROOT$/docs/architecture/staff-group.md"
       ]
     },

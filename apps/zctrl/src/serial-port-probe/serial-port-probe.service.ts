@@ -2,32 +2,36 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable, Optional } from '@nestjs/common';
 
-import { isRecord } from '@repo/utils';
+import { isRecord, sleep } from '@repo/utils';
 import type { OperationName, OperationOutput } from '@repo/zctrl-agent-protocol';
 
 import type { LoggerLike } from '../logger/logger.service';
 
 import { buildResolved } from './serial-port-helpers';
+import {
+  AGENT_COLLECT_TIMEOUT_S,
+  AGENT_SETTLE_MS,
+  overallGuard,
+  PROBE_SOL_WARMUP_S,
+  solProbeTimeout,
+  writeTimeout,
+} from './serial-port-probe-budget';
+import { activeCandidates, emptyResult, type SerialPortProbeResult } from './serial-port-probe-result';
 
-export const AGENT_COLLECT_TIMEOUT_S = 20.0;
-export const PROBE_SOL_WARMUP_S = 2.0;
-export const AGENT_SETTLE_MS = 1500;
-export const PER_PORT_WRITE_BUDGET_S = 12.0;
-export const WRITE_BASE_OVERHEAD_S = 5.0 + AGENT_SETTLE_MS / 1000.0;
-export const SOL_GRACE_S = 5.0;
-export const OVERALL_GRACE_S = 10.0;
-
-export function writeTimeout(numCandidates: number): number {
-  return WRITE_BASE_OVERHEAD_S + PER_PORT_WRITE_BUDGET_S * Math.max(numCandidates, 1);
-}
-
-export function solProbeTimeout(writeTimeoutS: number): number {
-  return PROBE_SOL_WARMUP_S + writeTimeoutS + SOL_GRACE_S;
-}
-
-export function overallGuard(solProbeTimeoutS: number): number {
-  return AGENT_COLLECT_TIMEOUT_S + solProbeTimeoutS + OVERALL_GRACE_S;
-}
+export {
+  AGENT_COLLECT_TIMEOUT_S,
+  AGENT_SETTLE_MS,
+  OVERALL_GRACE_S,
+  overallGuard,
+  PER_PORT_WRITE_BUDGET_S,
+  PROBE_SOL_WARMUP_S,
+  SOL_GRACE_S,
+  solProbeTimeout,
+  WRITE_BASE_OVERHEAD_S,
+  writeTimeout,
+} from './serial-port-probe-budget';
+export { activeCandidates, emptyResult } from './serial-port-probe-result';
+export type { SerialPortProbeResult } from './serial-port-probe-result';
 
 export type DispatchFn = <N extends OperationName>(
   deviceId: string,
@@ -41,49 +45,6 @@ export class SerialPortProbeError extends Error {
     super(message);
     this.name = 'SerialPortProbeError';
   }
-}
-
-export interface SerialPortProbeResult {
-  port: string | null;
-  baud: unknown;
-  source: string;
-  confirmed: boolean;
-  notes: string[];
-  candidates: string[];
-  error?: string;
-  matched_at_seconds?: number | null;
-  agent_writes?: unknown;
-  probe_duration_seconds?: number | null;
-  write_error?: string;
-  probe_error?: string;
-}
-
-export function emptyResult(error: string, options?: { candidates?: string[] | null }): SerialPortProbeResult {
-  return {
-    port: null,
-    baud: null,
-    source: 'none',
-    confirmed: false,
-    notes: [],
-    candidates: options?.candidates ?? [],
-    error,
-  };
-}
-
-export function activeCandidates(detectedPorts: Record<string, unknown>): string[] {
-  const out: string[] = [];
-  for (const [name, info] of Object.entries(detectedPorts)) {
-    if (
-      info !== null &&
-      typeof info === 'object' &&
-      !Array.isArray(info) &&
-      (info as Record<string, unknown>)['hardware_status'] === 'active' &&
-      (info as Record<string, unknown>)['physically_accessible'] !== false
-    ) {
-      out.push(name);
-    }
-  }
-  return out;
 }
 
 export interface SolProbeMatch {
@@ -126,11 +87,6 @@ interface ProbeArgs {
   bmcPort?: number;
 }
 
-const DEFAULT_SLEEP = (ms: number): Promise<void> =>
-  new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-
 @Injectable()
 export class SerialPortProbeService {
   private readonly jobId: string;
@@ -146,7 +102,7 @@ export class SerialPortProbeService {
     this.solService = deps.solService ?? null;
     this.dispatchFn = deps.dispatchFn ?? null;
     this.logger = deps.logger ?? null;
-    this.sleepFn = deps.sleep ?? DEFAULT_SLEEP;
+    this.sleepFn = deps.sleep ?? sleep;
   }
 
   private async logWarning(message: string): Promise<void> {

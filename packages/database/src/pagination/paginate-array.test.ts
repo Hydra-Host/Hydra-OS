@@ -171,3 +171,56 @@ describe('paginateArray with strict list filters', () => {
     expect(page.data.map((item) => item.id)).toEqual([2]);
   });
 });
+
+describe('paginateArray: id tiebreak', () => {
+  type Contact = { id: string; name: string; createdAt: Date; zone: { id: string } };
+  const sameInstant = new Date('2026-01-01T00:00:00.000Z');
+  const contacts: Contact[] = ['a', 'b', 'c', 'd'].map((id) => ({
+    id,
+    name: 'ops',
+    createdAt: sameInstant,
+    zone: { id: `z-${'dcba'.indexOf(id)}` },
+  }));
+  const contactConfig: PaginationConfig = {
+    searchableFields: [],
+    sortableFields: { name: 'name', createdAt: 'createdAt', id: 'id', zoneId: 'zone.id' },
+    defaultSort: [{ field: 'createdAt', direction: 'asc' }],
+    defaultPageSize: 2,
+  };
+
+  it.each([
+    ['the default sort', {}],
+    ['a user sort', { sort: 'name:desc' }],
+  ])('walks every tied item exactly once under %s when the source order changes between pages', (_label, sort) => {
+    const first = paginateArray([...contacts], { ...sort, page: 1 }, contactConfig);
+    const second = paginateArray([...contacts].reverse(), { ...sort, page: 2 }, contactConfig);
+
+    expect([...first.data, ...second.data].map((contact) => contact.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('keeps an explicit id term in its own direction', () => {
+    const result = paginateArray(contacts, { sort: 'id:desc', pageSize: 10 }, contactConfig);
+    expect(result.data.map((contact) => contact.id)).toEqual(['d', 'c', 'b', 'a']);
+  });
+
+  it('treats a nested relation id as non-unique and still breaks ties by the item id', () => {
+    const tiedZone = contacts.map((contact) => ({ ...contact, zone: { id: 'z-1' } }));
+    const result = paginateArray([...tiedZone].reverse(), { sort: 'zoneId:asc', pageSize: 10 }, contactConfig);
+    expect(result.data.map((contact) => contact.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it('leaves id-less items in their input order', () => {
+    const metricNames = ['node_load1', 'dcgm_gpu_temp', 'node_cpu_seconds_total'];
+    expect(paginateArray(metricNames, {}, { searchableFields: [], defaultPageSize: 10 }).data).toEqual(metricNames);
+
+    const regions = [{ name: 'us-west' }, { name: 'eu-central' }];
+    const byName: PaginationConfig = { searchableFields: [], sortableFields: { name: 'name' }, defaultPageSize: 10 };
+    expect(paginateArray(regions, { sort: 'name:asc' }, byName).data).toEqual([regions[1], regions[0]]);
+  });
+
+  it('does not reorder a tied item that lacks an id against one that has it', () => {
+    const mixed = [{ name: 'ops' }, { id: 'b', name: 'ops' }, { id: 'a', name: 'ops' }];
+    const byName: PaginationConfig = { searchableFields: [], sortableFields: { name: 'name' }, defaultPageSize: 10 };
+    expect(paginateArray(mixed, { sort: 'name:asc' }, byName).data).toEqual([mixed[0], mixed[2], mixed[1]]);
+  });
+});

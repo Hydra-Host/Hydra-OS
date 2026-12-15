@@ -11,6 +11,7 @@ export interface SnmpTableField {
   oid: string;
   is_tag?: boolean;
   conversion?: string | null;
+  drop_when_negative?: boolean;
 }
 
 /** Synthesises row labels (e.g. "Bank 3") from the SNMP index for tables with no name column; `replacement` uses telegraf `${n}` group refs. */
@@ -25,6 +26,7 @@ export interface SnmpTable {
   fields: SnmpTableField[];
   /** Set only for tables with NO name column; drives a rendered processors.regex block. */
   row_label?: RowLabelFromIndex;
+  unit_row?: string;
 }
 
 export interface PduSnmpProfile {
@@ -149,8 +151,6 @@ const APC: PduSnmpProfile = {
   detect_oid: APC_OUTLET_COUNT_OID,
   fields: [
     { name: 'uptime_seconds', oid: '1.3.6.1.2.1.1.3.0', conversion: 'float(2)' },
-    { name: 'outlet_count', oid: APC_OUTLET_COUNT_OID },
-    { name: 'phase_count', oid: '1.3.6.1.4.1.318.1.1.12.1.9.0' },
     { name: 'total_power_watts', oid: '1.3.6.1.4.1.318.1.1.12.1.16.0' },
   ],
   tables: [
@@ -158,6 +158,7 @@ const APC: PduSnmpProfile = {
       name: 'pdu_inlet',
       index_as_tag: true,
       fields: [
+        { name: 'status', oid: '1.3.6.1.4.1.318.1.1.26.4.3.1.4' },
         { name: 'power_watts', oid: '1.3.6.1.4.1.318.1.1.26.4.3.1.5', conversion: 'float(-1)' },
         { name: 'power_va', oid: '1.3.6.1.4.1.318.1.1.26.4.3.1.6', conversion: 'float(-1)' },
         { name: 'energy_wh', oid: '1.3.6.1.4.1.318.1.1.26.4.3.1.9' },
@@ -169,29 +170,34 @@ const APC: PduSnmpProfile = {
       name: 'pdu_phase',
       index_as_tag: true,
       fields: [
+        { name: 'module', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.2', is_tag: true },
+        { name: 'number', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.3', is_tag: true },
+        { name: 'status', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.4' },
         { name: 'current_amps', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.5', conversion: 'float(1)' },
-        { name: 'voltage_volts', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.6' },
-        { name: 'power_watts', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.7', conversion: 'float(-1)' },
-        { name: 'power_va', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.8', conversion: 'float(-1)' },
-        { name: 'power_factor_percent', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.9' },
-        { name: 'energy_wh', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.10' },
+        { name: 'voltage_volts', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.6', drop_when_negative: true },
+        {
+          name: 'power_watts',
+          oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.7',
+          conversion: 'float(-1)',
+          drop_when_negative: true,
+        },
+        { name: 'power_va', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.8', conversion: 'float(-1)', drop_when_negative: true },
+        { name: 'power_factor_percent', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.9', drop_when_negative: true },
+        { name: 'current_max_amps', oid: '1.3.6.1.4.1.318.1.1.26.6.3.1.10', conversion: 'float(1)' },
       ],
-      row_label: { pattern: '^(\\d+)\\.(\\d+)$', replacement: 'Unit ${1} Phase ${2}' },
-    },
-    {
-      name: 'pdu_outlet',
-      index_as_tag: true,
-      fields: [
-        { name: 'current_amps', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.5', conversion: 'float(1)' },
-        { name: 'power_watts', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.6' },
-      ],
-      row_label: { pattern: '^(\\d+)\\.(\\d+)$', replacement: 'U${1}-Outlet ${2}' },
+      unit_row: 'Phase',
     },
     {
       name: 'pdu_branch',
       index_as_tag: true,
-      fields: [{ name: 'current_amps', oid: '1.3.6.1.4.1.318.1.1.12.2.3.1.1.2', conversion: 'float(1)' }],
-      row_label: { pattern: '^(\\d+)$', replacement: 'Bank ${1}' },
+      fields: [
+        { name: 'module', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.2', is_tag: true },
+        { name: 'number', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.3', is_tag: true },
+        { name: 'status', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.4' },
+        { name: 'current_amps', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.5', conversion: 'float(1)' },
+        { name: 'current_max_amps', oid: '1.3.6.1.4.1.318.1.1.26.8.3.1.6', conversion: 'float(1)' },
+      ],
+      unit_row: 'Bank',
     },
     {
       name: 'pdu_sensor',

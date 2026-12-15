@@ -1,6 +1,5 @@
 import { getPluginConfigToken } from '@hydrahost/plugin-sdk';
 import { PLUGIN_OPERATOR_ADMIN_ORG, PluginOperatorGuard } from '@hydrahost/plugin-sdk/nest';
-import { HttpModule } from '@nestjs/axios';
 import { type FactoryProvider, Module } from '@nestjs/common';
 
 import type { NetbirdZoneAccessConfig } from '../schemas';
@@ -26,7 +25,6 @@ export const NETBIRD_OPERATOR_ADMIN_ORG_PROVIDER: FactoryProvider<string> = {
 };
 
 @Module({
-  imports: [HttpModule],
   controllers: [NetbirdZoneAccessController],
   providers: [
     NetbirdApiClient,

@@ -14,7 +14,7 @@ export async function getPluginStatus(client: CliApiClient, hubUrl: string): Pro
   if (result.status === 200) return result.body;
   if (result.status === 403) {
     throw new Error(
-      'This hub shows plugin status only to the instance operator. Log in with an account whose active organization is the operator organization: brokkr login',
+      'This hub shows plugin status only to the instance operator and staff. Log in with an account whose active organization is the operator organization, or with a staff account: brokkr login',
     );
   }
   // a hub older than the route answers 404, a status that the contract does not list

@@ -32,6 +32,7 @@ import {
   type Customizations,
   type DiskLayouts,
   type DiskLayoutSelection,
+  type FleetPlanes,
   type LayerCatalog,
   type PostTestEvent,
   type ResultStatus,
@@ -118,14 +119,17 @@ function caseStatus(raw: string): ResultStatus {
   }
 }
 
+/** A fleet plane that must be on, or a knob that must hold a value the stack has applied. */
+type ScenarioRequirement = { plane: keyof FleetPlanes } | { knob: string; value: string };
+
 interface ScenarioDef extends TestScenario {
   vitestFile: string;
   live?: boolean;
+  /** What the stack must run for the scenario to be offered, checked in order. */
+  requires?: ScenarioRequirement[];
 }
 
 const TS_E2E = 'tests/ts-e2e';
-
-const VM_ONLY_SCENARIOS = new Set(['vrrp-failover', 'spoke-failover', 'spoke-resume']);
 
 const SCENARIOS: ScenarioDef[] = [
   {
@@ -261,6 +265,7 @@ const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'spoke-failover',
+    requires: [{ plane: 'vm' }],
     label: 'Spoke: failover',
     description:
       'With >=2 spokes (HA replicas of one zone), provision a node, detect the spoke working the saga, then kill it. Another spoke on the shared BullMQ queue must pick the job up (stalled-job redelivery + device-lock TTL) and reach PROVISIONED, then end-rental to INVENTORY. Requires >=2 HA spoke replicas (fails fast otherwise). Live, slow + destructive.',
@@ -271,6 +276,7 @@ const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'spoke-resume',
+    requires: [{ plane: 'vm' }],
     label: 'Spoke: restart-resume',
     description:
       'With >=2 spokes, provision a node, detect the spoke working the saga, then restart it mid-work. The saga must resume from its Redis-persisted plan (no restart-from-zero) and still reach PROVISIONED, then end-rental to INVENTORY. Requires >=2 HA spoke replicas (fails fast otherwise). Live, slow + destructive.',
@@ -281,6 +287,7 @@ const SCENARIOS: ScenarioDef[] = [
   },
   {
     id: 'vrrp-failover',
+    requires: [{ plane: 'vm' }],
     label: 'VRRP: VIP failover',
     description:
       'Drives the real VrrpReconcilerService against live Redis via the ip shim: leader binds the VIP, follower binds nothing, failover moves it to the new leader, a cleared atom releases it. Live, non-destructive (own zone prefix + temp state, no real interfaces touched).',
@@ -288,6 +295,17 @@ const SCENARIOS: ScenarioDef[] = [
     destructive: false,
     live: true,
     vitestFile: `${TS_E2E}/vrrp-failover.test.ts`,
+  },
+  {
+    id: 'ufm-partition',
+    requires: [{ plane: 'vm' }, { knob: 'ufmSim.enable', value: 'true' }],
+    label: 'UFM partition',
+    description:
+      'With the simulated UFM on, provision a node in the InfiniBand sim zone and assert its mlx5 GUIDs are full, index0 members of the P_Key the hub allocated, as ufm-sim lists them; then end the rental and assert the GUIDs are gone from every partition, the membership is released and the cluster retired. Live, slow + destructive.',
+    pinNode: true,
+    destructive: true,
+    live: true,
+    vitestFile: `${TS_E2E}/plan.test.ts`,
   },
 ];
 
@@ -312,15 +330,34 @@ export class TestService {
   }
 
   scenarios(): TestScenario[] {
-    return SCENARIOS.map(({ vitestFile, live, ...pub }) => ({ ...pub, ...(this.vmOnlyBlock(pub.id) ?? {}) }));
+    return SCENARIOS.map(({ vitestFile, live, requires, ...pub }) => ({
+      ...pub,
+      ...(this.availabilityBlock(pub.id) ?? {}),
+    }));
   }
 
-  private vmOnlyBlock(scenarioId: string): { disabled: true; disabledReason: string } | null {
-    if (!VM_ONLY_SCENARIOS.has(scenarioId) || this.overlay.planes().vm) return null;
-    return {
-      disabled: true,
-      disabledReason: 'Requires the VM simulator fleet (multi-spoke HA / VRRP); the vm plane is off',
-    };
+  private availabilityBlock(scenarioId: string): { disabled: true; disabledReason: string } | null {
+    for (const requirement of SCENARIOS.find((sc) => sc.id === scenarioId)?.requires ?? []) {
+      const reason = this.blockFor(requirement);
+      if (reason !== null) return { disabled: true, disabledReason: reason };
+    }
+    return null;
+  }
+
+  private blockFor(req: ScenarioRequirement): string | null {
+    if ('plane' in req) return this.overlay.planes()[req.plane] ? null : `Requires the ${req.plane} plane; it is off`;
+    const tree = this.overlay.configTree();
+    if (!tree.seeded) return `Requires ${req.knob} = ${req.value}; the stack config has not loaded yet`;
+    const entry = tree.entries.find((e) => e.path === req.knob);
+    if (entry?.value !== req.value) {
+      return entry?.writable === false
+        ? `Requires ${req.knob} = ${req.value}, a read-only knob in this tree; its description on the Config page says why`
+        : `Requires ${req.knob} = ${req.value}; set it on the Config page and apply`;
+    }
+    if (this.overlay.pendingPaths().includes(req.knob)) {
+      return `${req.knob} is saved but not applied yet; apply it first`;
+    }
+    return null;
   }
 
   planCatalog() {
@@ -556,7 +593,7 @@ export class TestService {
     const sc = SCENARIOS.find((s) => s.id === scenarioId);
     if (!sc) throw new NotFoundException(`unknown test scenario '${scenarioId}'`);
     if (sc.disabled) throw new BadRequestException(sc.disabledReason ?? `scenario '${scenarioId}' is disabled`);
-    const blocked = this.vmOnlyBlock(sc.id);
+    const blocked = this.availabilityBlock(sc.id);
     if (blocked) throw new BadRequestException(blocked.disabledReason);
 
     let target = nodeIndex;

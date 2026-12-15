@@ -72,12 +72,24 @@ export const ListVariablesParamsSchema = z.object({
 });
 export type ListVariablesParams = z.infer<typeof ListVariablesParamsSchema>;
 
+export const DeleteVariableParamsSchema = GetVariableParamsSchema;
+export type DeleteVariableParams = z.infer<typeof DeleteVariableParamsSchema>;
+
 export const PutVariableParamsSchema = z.object({
   path: z.string(),
   items: z.record(z.string()),
   namespace: z.string().optional(),
 });
 export type PutVariableParams = z.infer<typeof PutVariableParamsSchema>;
+
+export const PutVariableCasParamsSchema = PutVariableParamsSchema.extend({
+  /** ModifyIndex the write is conditional on; 0 means create-only. */
+  cas: z.number().int().nonnegative(),
+});
+export type PutVariableCasParams = z.infer<typeof PutVariableCasParamsSchema>;
+
+/** Outcome of a check-and-set write; neither arm carries Items, so no stored value outlives the call. */
+export type PutVariableCasResult = { status: 'written'; modifyIndex?: number } | { status: 'conflict' };
 
 export const NomadDispatchJobResponseSchema = z.object({
   DispatchedJobID: z.string(),

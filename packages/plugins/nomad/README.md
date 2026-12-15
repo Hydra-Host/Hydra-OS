@@ -135,7 +135,34 @@ passing the guard is not enough. A caller whose role lacks the key gets a 403:
 | --------------- | ------------------------------------------------------------ |
 | `nomad:inspect` | validate, plan, status, logs, allocs, job, nodes, var-exists |
 | `nomad:run`     | dispatch                                                     |
-| `nomad:manage`  | submit, stop, var-upsert                                     |
+| `nomad:manage`  | submit, stop, var-upsert, var-merge, var-delete              |
+
+`var-upsert` replaces the stored Items of a Variable wholesale and is not
+check-and-set, so it drops a key that another writer added. Use `var-merge` for
+any Variable with more than one writer. `var-delete` removes one Variable by path
+and answers `deleted`, `absent` (nothing was stored) or `error`. Nomad answers 204 for
+a delete of an absent Variable, so the plugin reads first to tell the two apart. It
+is internal: the hub calls it, and it needs the same fail-closed route guard as the
+other Variable writes.
+
+The Nomad token the plugin uses needs `destroy` on Variables, as well as `read`
+and `write`, because `var-delete` removes a Variable. Grant it in the
+`brokkr-bridge` namespace for the paths the hub deletes: `nomad/jobs/*` (the
+task and job-wide Variables of a deleted zone) and
+`brokkr-bridge/*/application/bridge/ssh` (the legacy per-zone copy). Without
+`destroy` every delete answers `error`; the hub reports each one by path (see the
+admin API README, "Cleanup of per-zone Variables"), and the zone delete or the
+seed still succeeds. `var-merge` reads the Variable, sets
+only the keys you send, and writes with check-and-set on the `ModifyIndex` it
+read (create-only when the Variable is absent). On a conflict it re-reads and
+retries, up to 5 attempts and never starting an attempt after 15 s. The 15 s also
+bound each request: the read and the write carry the time that is left and are
+aborted when it runs out. A write aborted that way may or may not have been
+applied, and the error says so. With
+`keepExisting` a key that is already stored keeps its value, so a generated
+secret is never rotated, and a stored key whose value differs from the one you
+sent is named in `driftedKeys` and left as stored. The response carries a status
+and key names (`changedKeys`, `driftedKeys`). It never carries a value.
 
 Owner, Admin and the Operator system role hold all three. Member and custom
 roles do not unless they are granted the keys.

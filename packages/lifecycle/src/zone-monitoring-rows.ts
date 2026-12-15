@@ -2,7 +2,7 @@ import type { Prisma, PrismaClient } from '@repo/database';
 
 export type ZoneMonitoringPrisma = Pick<PrismaClient, 'zoneMonitoring' | '$transaction'>;
 
-// the one write path for zone telemetry settings, shared by the hub and admin-api; a cleared setting has no row
+// the one write path for zone telemetry settings, shared by every writer; a cleared setting has no row
 export async function writeZoneMonitoringRows(
   prisma: ZoneMonitoringPrisma,
   zoneId: string,

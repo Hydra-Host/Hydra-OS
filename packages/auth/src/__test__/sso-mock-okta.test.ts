@@ -10,7 +10,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAuthClient } from '../index';
 import { createFakeOidcProvider } from './fixtures/fake-oidc-provider';
-import { buildDatabase, cookieHeader, ORIGIN, type Tables } from './sso-fake-database';
+import { buildDatabase, cookieHeader, ORIGIN, tableRows, type Tables } from './sso-fake-database';
 
 const PEPPER = 'test-pepper-test-pepper-test-pepper';
 // Generic placeholder matching a real Okta custom authorization server's issuer shape, e.g.
@@ -175,9 +175,9 @@ describe('okta (real discovery document shape, fully compliant)', () => {
     expect(callback.headers.get('location')).toBe(`${ORIGIN}/`);
 
     expect(tables.user).toHaveLength(1);
-    expect(tables.user[0]).toMatchObject({ email: 'ada@acme-okta.test', name: 'Ada Oktagon' });
-    const account = tables.account.find((row) => row['providerId'] === PROVIDER_ID);
-    expect(account).toMatchObject({ userId: tables.user[0]?.['id'] });
+    expect(tables.user?.[0]).toMatchObject({ email: 'ada@acme-okta.test', name: 'Ada Oktagon' });
+    const account = tables.account?.find((row) => row['providerId'] === PROVIDER_ID);
+    expect(account).toMatchObject({ userId: tables.user?.[0]?.['id'] });
 
     restore();
   });
@@ -201,7 +201,7 @@ describe('okta (real discovery document shape, fully compliant)', () => {
     const buildRoleMappingProvisionUser = (tables: Tables): SsoProvisionUser => {
       return async ({ userId, organizationId, claims }) => {
         const [roleId] = resolveMappedRoleIds(claims, ROLES_CLAIM_NAME, ROLE_MAPPINGS);
-        tables.member.push({
+        tableRows(tables, 'member').push({
           id: crypto.randomUUID(),
           userId,
           organizationId,
@@ -259,7 +259,7 @@ describe('okta (real discovery document shape, fully compliant)', () => {
       const restore = provider.install();
       const discovered = await discover(ROLE_ISSUER);
 
-      tables.ssoProvider.push({
+      tableRows(tables, 'ssoProvider').push({
         id: 'provider-okta-roles-1',
         providerId: ROLE_PROVIDER_ID,
         issuer: ROLE_ISSUER,
@@ -302,7 +302,7 @@ describe('okta (real discovery document shape, fully compliant)', () => {
       expect(callback.headers.get('location')).not.toContain('error');
       expect(tables.user).toHaveLength(1);
       expect(tables.member).toHaveLength(1);
-      expect(tables.member[0]).toMatchObject({ organizationId: 'org-1', assignedRoleId: ADMIN_ROLE_ID });
+      expect(tables.member?.[0]).toMatchObject({ organizationId: 'org-1', assignedRoleId: ADMIN_ROLE_ID });
 
       restore();
     });

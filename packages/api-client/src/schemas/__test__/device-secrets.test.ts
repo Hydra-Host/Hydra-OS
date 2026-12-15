@@ -1,6 +1,7 @@
 import { DeviceSecretPurpose } from '@repo/database/enums';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { contract } from '../../contract';
 import {
   DeviceSecretAuditEventSchema,
   DeviceSecretKindSchema,
@@ -279,5 +280,23 @@ describe('refineZoneSecretMaterial', () => {
     it('leaves the non-SNMP-role purposes kind-free, since the dcc stores them as USER', () => {
       expect(kindedIssuePaths({ purpose: 'SNMP_DEFAULT', kind: 'USER', secret: { community: 'zbx' } })).toEqual([]);
     });
+  });
+});
+
+describe('hub device-secret reveal version bounds', () => {
+  const revealParams = (version: string) =>
+    contract.requestDeviceSecretReveal.pathParams.safeParse({ deviceId: DEVICE_ID, purpose: 'BMC', version });
+
+  it.each(['2147483648', '99999999999999999999'])(
+    'rejects version %s past the int4 column before it reaches the database',
+    (version) => {
+      expect(revealParams(version).success).toBe(false);
+    },
+  );
+
+  it('accepts the largest version the int4 column holds', () => {
+    const result = revealParams('2147483647');
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.version).toBe(2147483647);
   });
 });

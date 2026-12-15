@@ -84,7 +84,7 @@ export type ZoneControllerStartupStatus = z.infer<typeof ZoneControllerStartupSt
 
 export const ZoneControllerZoneDeployResultSchema = z.object({
   zoneId: z.string().describe('Zone ID that was targeted by the deploy'),
-  operation: z.string().describe('Deploy operation performed (bootstrap | networks | services | etc.)'),
+  operation: z.string().describe('Deploy operation performed (bootstrap | services | etc.)'),
   status: z.enum(['success', 'failed', 'pending']).describe('Overall per-zone deploy outcome'),
   validate: ZoneControllerDeployValidateResultSchema.describe('Result of the Nomad validation step'),
   plan: ZoneControllerDeployPlanResultSchema.describe('Result of the Nomad plan step'),
@@ -96,6 +96,12 @@ export const ZoneControllerZoneDeployResultSchema = z.object({
   startup: ZoneControllerStartupStatusSchema.nullable()
     .optional()
     .describe('Startup status populated by the later status poll, null if not yet observed'),
+  sharedVariableChangedKeys: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Key names this deploy changed in the shared bridge env Variable; present only when the merge rewrote it, and then every zone bridge-services job re-renders (names only, never values)',
+    ),
 });
 
 export type ZoneControllerZoneDeployResult = z.infer<typeof ZoneControllerZoneDeployResultSchema>;

@@ -35,6 +35,12 @@ vi.mock('../../logger/logger.service.js', async (importOriginal) => {
 
 const POLL_MS = 1000;
 
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no element at index ${index}`);
+  return item;
+}
+
 function makeRuntimeConfig(overrides: Partial<DhcpRuntimeConfig> = {}): DhcpRuntimeConfig {
   return {
     leaderPollMs: POLL_MS,
@@ -99,8 +105,7 @@ function discoverWire(mac: string, opts: { giaddr?: string } = {}): Buffer {
   head[2] = 6;
   head.writeUInt32BE(0x3903f326, 4);
   if (opts.giaddr) {
-    const [a, b, c, d] = opts.giaddr.split('.').map((octet) => Number.parseInt(octet, 10));
-    Buffer.from([a, b, c, d]).copy(head, 24);
+    ipToBuffer(opts.giaddr).copy(head, 24);
   }
   macToBytes(mac).copy(head, 28);
   head.writeUInt32BE(MAGIC_COOKIE, 236);
@@ -116,8 +121,7 @@ function pxeWire(messageType: number, opts: { ciaddr?: string } = {}): Buffer {
   head[2] = 6;
   head.writeUInt32BE(0x3903f326, 4);
   if (opts.ciaddr) {
-    const [a, b, c, d] = opts.ciaddr.split('.').map((o) => Number.parseInt(o, 10));
-    Buffer.from([a, b, c, d]).copy(head, 12);
+    ipToBuffer(opts.ciaddr).copy(head, 12);
   }
   macToBytes('00:0b:82:01:fc:42').copy(head, 28);
   head.writeUInt32BE(MAGIC_COOKIE, 236);
@@ -131,8 +135,7 @@ function renewalWire(mac: string, ciaddr: string): Buffer {
   head[1] = 1;
   head[2] = 6;
   head.writeUInt32BE(0x3903f326, 4);
-  const [a, b, c, d] = ciaddr.split('.').map((o) => Number.parseInt(o, 10));
-  Buffer.from([a, b, c, d]).copy(head, 12);
+  ipToBuffer(ciaddr).copy(head, 12);
   macToBytes(mac).copy(head, 28);
   head.writeUInt32BE(MAGIC_COOKIE, 236);
   return Buffer.concat([head, Buffer.from([OPT_MESSAGE_TYPE, 1, DHCPREQUEST, OPT_END])]);
@@ -147,6 +150,7 @@ function serverIdFromOffer(packet: Buffer): string {
     if (code === OPT_SERVER_ID && len === 4) {
       return `${packet[offset + 2]}.${packet[offset + 3]}.${packet[offset + 4]}.${packet[offset + 5]}`;
     }
+    if (len === undefined) return '';
     offset += 2 + len;
   }
   return '';
@@ -249,16 +253,16 @@ describe('DhcpServerService hot-standby answer-gating', () => {
     await flush();
 
     expect(sockets.length).toBeGreaterThanOrEqual(1);
-    expect(sockets[0].bind).toHaveBeenCalledWith(67, '0.0.0.0', expect.any(Function));
-    expect(sockets[0].setBroadcast).toHaveBeenCalledWith(true);
+    expect(at(sockets, 0).bind).toHaveBeenCalledWith(67, '0.0.0.0', expect.any(Function));
+    expect(at(sockets, 0).setBroadcast).toHaveBeenCalledWith(true);
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
 
     const sent = sentReply(sockets, replySockets);
     expect(totalSends(sockets, replySockets)).toBe(1);
-    expect(sent.send.mock.calls[0][1]).toBe(68);
-    expect(sent.send.mock.calls[0][2]).toBe(LIMITED_BROADCAST);
+    expect(sent.send.mock.calls[0]?.[1]).toBe(68);
+    expect(sent.send.mock.calls[0]?.[2]).toBe(LIMITED_BROADCAST);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -271,11 +275,11 @@ describe('DhcpServerService hot-standby answer-gating', () => {
     const start = service.start('job-1');
     await flush();
     expect(sockets.length).toBeGreaterThanOrEqual(1);
-    expect(sockets[0].bind).toHaveBeenCalledWith(67, '0.0.0.0', expect.any(Function));
+    expect(at(sockets, 0).bind).toHaveBeenCalledWith(67, '0.0.0.0', expect.any(Function));
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
-    expect(sockets[0].send).not.toHaveBeenCalled();
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    expect(at(sockets, 0).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -288,7 +292,7 @@ describe('DhcpServerService hot-standby answer-gating', () => {
 
     const start = service.start('job-1');
     await flush();
-    const socket = sockets[0];
+    const socket = at(sockets, 0);
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
     socket.emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
@@ -350,7 +354,7 @@ describe('DhcpServerService hot-standby answer-gating', () => {
     expect(loadAll).toHaveBeenCalledTimes(1);
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
     expect(totalSends(sockets, replySockets)).toBe(1);
 
     service.stop('job-1');
@@ -366,14 +370,14 @@ describe('DhcpServerService hot-standby answer-gating', () => {
     await flush();
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
     const resetSpy = vi.spyOn(DhcpEngine.prototype, 'resetLeaseState');
 
     leader = false;
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
     expect(resetSpy).toHaveBeenCalledTimes(1);
-    expect(sockets[0].close).not.toHaveBeenCalled();
+    expect(at(sockets, 0).close).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -400,8 +404,8 @@ describe('DhcpServerService hot-standby answer-gating', () => {
     expect(sockets.length).toBeGreaterThanOrEqual(1);
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
-    expect(serverIdFromOffer(sentReply(sockets, replySockets).send.mock.calls[0][0])).toBe('10.0.0.1');
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    expect(serverIdFromOffer(sentReply(sockets, replySockets).send.mock.calls[0]?.[0])).toBe('10.0.0.1');
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -431,8 +435,8 @@ describe('DhcpServerService hot-standby answer-gating', () => {
     await flush();
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(Buffer.from([1, 2, 3]), rinfo);
-    expect(sockets[0].send).not.toHaveBeenCalled();
+    at(sockets, 0).emitMessage(Buffer.from([1, 2, 3]), rinfo);
+    expect(at(sockets, 0).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -647,7 +651,7 @@ describe('DhcpServerService PXE-03 silent-leader-death failover', () => {
     await vi.advanceTimersByTimeAsync(LEADER_TTL_MS - POLL_MS);
     await flush();
     expect(redis.isLeader()).toBe(false);
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
     expect(totalSends(sockets, replySockets)).toBe(0);
 
     await vi.advanceTimersByTimeAsync(POLL_MS);
@@ -656,7 +660,7 @@ describe('DhcpServerService PXE-03 silent-leader-death failover', () => {
     const elapsedMs = Date.now();
     expect(elapsedMs).toBeLessThanOrEqual(LEADER_TTL_MS + POLL_MS);
 
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
     expect(totalSends(sockets, replySockets)).toBe(1);
 
     service.stop('job-1');
@@ -1023,18 +1027,18 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     await flush();
 
     expect(replySockets).toHaveLength(2);
-    expect(replySockets[0].bind).toHaveBeenCalledWith(67, '10.0.0.1', expect.any(Function));
-    expect(replySockets[1].bind).toHaveBeenCalledWith(67, '172.16.0.1', expect.any(Function));
-    expect(replySockets[0].setBroadcast).toHaveBeenCalledWith(true);
+    expect(at(replySockets, 0).bind).toHaveBeenCalledWith(67, '10.0.0.1', expect.any(Function));
+    expect(at(replySockets, 1).bind).toHaveBeenCalledWith(67, '172.16.0.1', expect.any(Function));
+    expect(at(replySockets, 0).setBroadcast).toHaveBeenCalledWith(true);
 
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
 
-    expect(yiaddrOf(replySockets[0].send.mock.calls[0][0])).toBe('10.0.0.10');
-    expect(replySockets[0].send).toHaveBeenCalledTimes(1);
-    expect(replySockets[0].send.mock.calls[0][1]).toBe(68);
-    expect(replySockets[0].send.mock.calls[0][2]).toBe(LIMITED_BROADCAST);
-    expect(sockets[0].send).not.toHaveBeenCalled();
-    expect(replySockets[1].send).not.toHaveBeenCalled();
+    expect(yiaddrOf(at(replySockets, 0).send.mock.calls[0]?.[0])).toBe('10.0.0.10');
+    expect(at(replySockets, 0).send).toHaveBeenCalledTimes(1);
+    expect(at(replySockets, 0).send.mock.calls[0]?.[1]).toBe(68);
+    expect(at(replySockets, 0).send.mock.calls[0]?.[2]).toBe(LIMITED_BROADCAST);
+    expect(at(sockets, 0).send).not.toHaveBeenCalled();
+    expect(at(replySockets, 1).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1067,12 +1071,12 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     const start = service.start('job-1');
     await flush();
     expect(replySockets).toHaveLength(2);
-    expect(replySockets[1].bind).toHaveBeenCalledWith(67, '203.0.113.1', expect.any(Function));
+    expect(at(replySockets, 1).bind).toHaveBeenCalledWith(67, '203.0.113.1', expect.any(Function));
 
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
-    expect(yiaddrOf(replySockets[0].send.mock.calls[0][0])).toBe('10.0.0.10');
-    expect(replySockets[1].send).not.toHaveBeenCalled();
-    expect(sockets[0].send).not.toHaveBeenCalled();
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    expect(yiaddrOf(at(replySockets, 0).send.mock.calls[0]?.[0])).toBe('10.0.0.10');
+    expect(at(replySockets, 1).send).not.toHaveBeenCalled();
+    expect(at(sockets, 0).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1093,13 +1097,13 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     expect(replySockets).toHaveLength(2);
 
     const unicast: dgram.RemoteInfo = { address: '10.0.0.10', port: 68, family: 'IPv4', size: 0 };
-    sockets[0].emitMessage(renewalWire('00:0b:82:01:fc:42', '10.0.0.10'), unicast);
+    at(sockets, 0).emitMessage(renewalWire('00:0b:82:01:fc:42', '10.0.0.10'), unicast);
 
-    expect(sockets[0].send).toHaveBeenCalledTimes(1);
-    expect(sockets[0].send.mock.calls[0][1]).toBe(68);
-    expect(sockets[0].send.mock.calls[0][2]).toBe('10.0.0.10');
-    expect(replySockets[0].send).not.toHaveBeenCalled();
-    expect(replySockets[1].send).not.toHaveBeenCalled();
+    expect(at(sockets, 0).send).toHaveBeenCalledTimes(1);
+    expect(at(sockets, 0).send.mock.calls[0]?.[1]).toBe(68);
+    expect(at(sockets, 0).send.mock.calls[0]?.[2]).toBe('10.0.0.10');
+    expect(at(replySockets, 0).send).not.toHaveBeenCalled();
+    expect(at(replySockets, 1).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1120,13 +1124,13 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     expect(replySockets).toHaveLength(2);
 
     const unicast: dgram.RemoteInfo = { address: '10.0.0.10', port: 68, family: 'IPv4', size: 0 };
-    replySockets[0].emitMessage(renewalWire('00:0b:82:01:fc:42', '10.0.0.10'), unicast);
+    at(replySockets, 0).emitMessage(renewalWire('00:0b:82:01:fc:42', '10.0.0.10'), unicast);
 
-    expect(replySockets[0].send).toHaveBeenCalledTimes(1);
-    expect(replySockets[0].send.mock.calls[0][1]).toBe(68);
-    expect(replySockets[0].send.mock.calls[0][2]).toBe('10.0.0.10');
-    expect(sockets[0].send).not.toHaveBeenCalled();
-    expect(replySockets[1].send).not.toHaveBeenCalled();
+    expect(at(replySockets, 0).send).toHaveBeenCalledTimes(1);
+    expect(at(replySockets, 0).send.mock.calls[0]?.[1]).toBe(68);
+    expect(at(replySockets, 0).send.mock.calls[0]?.[2]).toBe('10.0.0.10');
+    expect(at(sockets, 0).send).not.toHaveBeenCalled();
+    expect(at(replySockets, 1).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1149,8 +1153,8 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
-    expect(replySockets[0].close).toHaveBeenCalledTimes(1);
-    expect(replySockets[1].close).toHaveBeenCalledTimes(1);
+    expect(at(replySockets, 0).close).toHaveBeenCalledTimes(1);
+    expect(at(replySockets, 1).close).toHaveBeenCalledTimes(1);
   });
 
   it('refreshes send sockets on reconcile: binds an appeared interface, closes a vanished one', async () => {
@@ -1185,13 +1189,13 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
     expect(replySockets).toHaveLength(2);
-    expect(replySockets[1].bind).toHaveBeenCalledWith(67, '172.16.0.1', expect.any(Function));
+    expect(at(replySockets, 1).bind).toHaveBeenCalledWith(67, '172.16.0.1', expect.any(Function));
 
     ifaces = [iface('eth0', '10.0.0.1')];
     await vi.advanceTimersByTimeAsync(POLL_MS);
     await flush();
-    expect(replySockets[1].close).toHaveBeenCalledTimes(1);
-    expect(replySockets[0].close).not.toHaveBeenCalled();
+    expect(at(replySockets, 1).close).toHaveBeenCalledTimes(1);
+    expect(at(replySockets, 0).close).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1314,7 +1318,7 @@ describe('DhcpServerService PROXY socket ordering edge-cases (atoms-based)', () 
     );
     const bound67 = sockets.filter((s) => s.bind.mock.calls.some((c) => c[0] === 67));
     expect(bound67.length).toBe(1);
-    expect(bound67[0].close).not.toHaveBeenCalled();
+    expect(at(bound67, 0).close).not.toHaveBeenCalled();
     expect(hydrateSpy).toHaveBeenCalledTimes(1);
     expect(bound4011.at(-1)!.close).not.toHaveBeenCalled();
 
@@ -1538,12 +1542,12 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
 
     expect([...packetSockets.keys()]).toEqual(['eth0']);
     const rinfo = { address: relayAgentIp, port: 67, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire(CLIENT_MAC, { giaddr: relayAgentIp }), rinfo);
+    at(sockets, 0).emitMessage(discoverWire(CLIENT_MAC, { giaddr: relayAgentIp }), rinfo);
 
     const sent = sentReply(sockets, replySockets);
-    expect(yiaddrOf(sent.send.mock.calls[0][0] as Buffer)).toBe('10.20.0.10');
-    expect(sent.send.mock.calls[0][1]).toBe(67);
-    expect(sent.send.mock.calls[0][2]).toBe(relayAgentIp);
+    expect(yiaddrOf(sent.send.mock.calls[0]?.[0] as Buffer)).toBe('10.20.0.10');
+    expect(sent.send.mock.calls[0]?.[1]).toBe(67);
+    expect(sent.send.mock.calls[0]?.[2]).toBe(relayAgentIp);
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1572,13 +1576,13 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
     await flush();
 
     const rinfo: dgram.RemoteInfo = { address: relayAgentIp, port: 67, family: 'IPv4', size: 0 };
-    replySockets[0].emitMessage(discoverWire(CLIENT_MAC, { giaddr: relayAgentIp }), rinfo);
+    at(replySockets, 0).emitMessage(discoverWire(CLIENT_MAC, { giaddr: relayAgentIp }), rinfo);
 
-    expect(replySockets[0].send).toHaveBeenCalledTimes(1);
-    expect(yiaddrOf(replySockets[0].send.mock.calls[0][0])).toBe('10.20.0.10');
-    expect(replySockets[0].send.mock.calls[0][1]).toBe(67);
-    expect(replySockets[0].send.mock.calls[0][2]).toBe(relayAgentIp);
-    expect(sockets[0].send).not.toHaveBeenCalled();
+    expect(at(replySockets, 0).send).toHaveBeenCalledTimes(1);
+    expect(yiaddrOf(at(replySockets, 0).send.mock.calls[0]?.[0])).toBe('10.20.0.10');
+    expect(at(replySockets, 0).send.mock.calls[0]?.[1]).toBe(67);
+    expect(at(replySockets, 0).send.mock.calls[0]?.[2]).toBe(relayAgentIp);
+    expect(at(sockets, 0).send).not.toHaveBeenCalled();
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1594,11 +1598,11 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
 
     const eth0 = packetSockets.get('eth0')!;
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.10', port: 68, family: 'IPv4', size: 0 };
-    replySockets[0].emitMessage(renewalWire(CLIENT_MAC, '10.0.0.10'), rinfo);
+    at(replySockets, 0).emitMessage(renewalWire(CLIENT_MAC, '10.0.0.10'), rinfo);
 
     expect(eth0.sent.length + totalSends(sockets, replySockets)).toBe(1);
-    expect(replySockets[0].send).toHaveBeenCalledTimes(1);
-    expect(replySockets[0].send.mock.calls[0][2]).toBe('10.0.0.10');
+    expect(at(replySockets, 0).send).toHaveBeenCalledTimes(1);
+    expect(at(replySockets, 0).send.mock.calls[0]?.[2]).toBe('10.0.0.10');
 
     service.stop('job-1');
     await expect(start).resolves.toBeUndefined();
@@ -1712,7 +1716,7 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
     const eth0 = packetSockets.get('eth0')!;
     eth0.inject({ ifindex: ETH0_IFINDEX, srcMac: macToBytes(CLIENT_MAC), frame: clientFrame(wire) });
     const rinfo = { address: '10.9.9.9', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(wire, rinfo);
+    at(sockets, 0).emitMessage(wire, rinfo);
     await flush();
 
     expect(eth0.sent.length + totalSends(sockets, replySockets)).toBe(1);
@@ -1776,7 +1780,7 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
     expect(packetSockets.has('eth1')).toBe(false);
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:aa:bb:cc:dd:01'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:aa:bb:cc:dd:01'), rinfo);
 
     expect(totalSends(sockets, replySockets)).toBe(1);
 
@@ -1836,10 +1840,10 @@ describe('DhcpServerService zctrl-only + renumber + per-subnet source IP', () =>
 
     expect(service.getServerId()).toBe('10.0.0.5');
     expect(sockets.length).toBeGreaterThanOrEqual(1);
-    expect(sockets[0].bind).toHaveBeenCalledWith(67, '0.0.0.0', expect.any(Function));
+    expect(at(sockets, 0).bind).toHaveBeenCalledWith(67, '0.0.0.0', expect.any(Function));
 
     const rinfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
-    sockets[0].emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
+    at(sockets, 0).emitMessage(discoverWire('00:0b:82:01:fc:42'), rinfo);
     expect(totalSends(sockets, replySockets)).toBe(1);
 
     service.stop('job-1');
@@ -2048,15 +2052,15 @@ describe('DhcpServerService zctrl-only + renumber + per-subnet source IP', () =>
           [
             'prefix-1',
             makeAtom({
-              subnet: `${currentIfaces[0].ip.split('.').slice(0, 3).join('.')}.0/24`,
+              subnet: `${at(currentIfaces, 0).ip.split('.').slice(0, 3).join('.')}.0/24`,
               pools: [
                 {
-                  start: `${currentIfaces[0].ip.split('.').slice(0, 3).join('.')}.10`,
-                  end: `${currentIfaces[0].ip.split('.').slice(0, 3).join('.')}.20`,
+                  start: `${at(currentIfaces, 0).ip.split('.').slice(0, 3).join('.')}.10`,
+                  end: `${at(currentIfaces, 0).ip.split('.').slice(0, 3).join('.')}.20`,
                 },
               ],
-              routers: [currentIfaces[0].ip],
-              dnsServers: [currentIfaces[0].ip],
+              routers: [at(currentIfaces, 0).ip],
+              dnsServers: [at(currentIfaces, 0).ip],
             }),
           ],
         ]),

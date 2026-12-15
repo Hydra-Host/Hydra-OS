@@ -20,11 +20,18 @@ const wholeNumber = z.string().regex(/^\d*$/, 'Must be a whole number, or empty 
 
 const POWER_OPTIONS = powerStatusOptions(PduPowerStatusSchema);
 
+const SWITCHABLE_OPTIONS = [
+  { label: 'Unknown', value: '' },
+  { label: 'Yes', value: 'true' },
+  { label: 'No', value: 'false' },
+];
+
 const editSchema = deviceCoreFormSchema.extend({
   outletCount: wholeNumber,
   ratedAmperage: wholeNumber,
   voltageType: PduVoltageTypeFormInputSchema,
   powerStatus: z.union([z.literal(''), PduPowerStatusSchema]),
+  switchable: z.enum(['', 'true', 'false']),
 });
 
 type EditFormData = z.infer<typeof editSchema>;
@@ -52,6 +59,7 @@ function formValues(device: Pdu): EditFormData {
     ratedAmperage: device.ratedAmperage != null ? String(device.ratedAmperage) : '',
     voltageType: device.voltageType ?? '',
     powerStatus: device.powerStatus ?? '',
+    switchable: device.switchable === null ? '' : device.switchable ? 'true' : 'false',
   };
 }
 
@@ -70,6 +78,7 @@ function PduEditForm({ device }: { device: Pdu }) {
         ratedAmperage: toNumber(formData.ratedAmperage),
         voltageType: formData.voltageType || null,
         powerStatus: formData.powerStatus === '' ? null : formData.powerStatus,
+        switchable: formData.switchable === '' ? null : formData.switchable === 'true',
       },
     });
     await edit.saved();
@@ -86,6 +95,13 @@ function PduEditForm({ device }: { device: Pdu }) {
       />
       <FormInput control={form.control} name="voltageType" label="Voltage" description="e.g. 120V, 208V, 240V." />
       <FormSelect control={form.control} name="powerStatus" label="Power status" options={POWER_OPTIONS} />
+      <FormSelect
+        control={form.control}
+        name="switchable"
+        label="Switchable"
+        options={SWITCHABLE_OPTIONS}
+        description="Has a web UI that manages its outlets; links the primary IPv4 to it."
+      />
     </DeviceEditForm>
   );
 }

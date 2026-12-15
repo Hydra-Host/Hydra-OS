@@ -1,8 +1,11 @@
+import { DEVICE_METADATA_UPDATED } from '@repo/api-client';
 import { useDeviceEventInvalidation } from '@repo/domain-ui/hooks/use-device-event-invalidation';
 import { useDeviceEventStream } from '@repo/domain-ui/hooks/use-device-event-stream';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useCallback } from 'react';
+
+import { DEPLOYMENT_KEY_PREFIX, DEPLOYMENT_PROJECTS_KEY, deploymentQueryKey } from '~/lib/query-keys';
 
 export function useDeploymentEvents(deploymentId: string) {
   const queryClient = useQueryClient();
@@ -11,8 +14,8 @@ export function useDeploymentEvents(deploymentId: string) {
   useDeviceEventInvalidation({
     deploymentId,
     onMetadata: useCallback(() => {
-      queryClient.invalidateQueries({ queryKey: ['deployment', deploymentId] });
-      queryClient.invalidateQueries({ queryKey: ['deployment-projects'] });
+      queryClient.invalidateQueries({ queryKey: deploymentQueryKey(deploymentId) });
+      queryClient.invalidateQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
       router.invalidate();
     }, [deploymentId, queryClient, router]),
   });
@@ -23,10 +26,16 @@ export function useDeploymentListEvents() {
   const router = useRouter();
 
   useDeviceEventStream(
-    useCallback(() => {
-      queryClient.invalidateQueries({ queryKey: ['deployment-projects'] });
-      router.invalidate();
-    }, [queryClient, router]),
+    useCallback(
+      (frame) => {
+        if (frame.type === DEVICE_METADATA_UPDATED) {
+          queryClient.invalidateQueries({ queryKey: DEPLOYMENT_KEY_PREFIX });
+        }
+        queryClient.invalidateQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
+        router.invalidate();
+      },
+      [queryClient, router],
+    ),
   );
 }
 

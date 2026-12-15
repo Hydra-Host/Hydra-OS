@@ -199,7 +199,7 @@ const BASE_NETWORK = {
   domain: 'lab.test',
   bmc_cidr: '192.168.105.0/24',
 };
-const evalSeedJson =(extra: Record<string, unknown> = {}): string => {
+const evalSeedJson = (extra: Record<string, unknown> = {}): string => {
   const { envPins, ...rest } = extra;
   const pins =
     envPins && !Array.isArray(envPins)
@@ -1113,7 +1113,9 @@ describe('OverlayStoreService.setStackConfig — applied/rejected reporting', ()
     const { overlay } = await setupWithRoot();
     const res = await overlay.setStackConfig({ entries: { 'ports.redis': '9082' } });
 
-    expect(res.rejected).toEqual([{ path: 'ports.redis', reason: 'not-coercible', detail: 'port 9082 is already spoke gRPC' }]);
+    expect(res.rejected).toEqual([
+      { path: 'ports.redis', reason: 'not-coercible', detail: 'port 9082 is already spoke gRPC' },
+    ]);
   });
 
   it('lets two editable ports swap in one save', async () => {
@@ -1997,6 +1999,18 @@ describe('OverlayStoreService — pending is the overlay measured against the ap
     expect(overlay.pendingClasses()).toEqual([]);
   });
 
+  it('names the pending path, not the rest of its class', async () => {
+    const { overlay } = await setupWithRoot();
+    await overlay.setStackConfig({
+      entries: { 'stackDefaults.hub.LOG_LEVEL': 'warn', 'stackDefaults.hub.AUTH_BYPASS_ENABLED': 'true' },
+    });
+    applyEverything(overlay);
+    await overlay.setStackConfig({ entries: { 'stackDefaults.hub.LOG_LEVEL': 'info' } });
+
+    expect(overlay.pendingClasses()).toEqual(['reload-hub']);
+    expect(overlay.pendingPaths()).toEqual(['stackDefaults.hub.LOG_LEVEL']);
+  });
+
   it('clears a path saved back to its default when no apply ever saw the change', async () => {
     const { overlay } = await setupWithRoot();
     applyEverything(overlay);
@@ -2063,6 +2077,56 @@ describe('OverlayStoreService — pending is the overlay measured against the ap
     expect(restarted.stackPending(idle).savedNotApplied.paths).toEqual(['stackDefaults.hub.LOG_LEVEL']);
     overlay.recordApplied(APPLY_SATISFIES['reload-hub'], 'run-1');
     expect(restarted.pendingClasses()).toEqual([]);
+  });
+
+  describe('an option knob the overlay sets, across a restart of the control center', () => {
+    const VRRP = 'vrrpSim.enable';
+    const restartWithOptionOnDisk = async (): Promise<{ restarted: OverlayStoreService; dir: string }> => {
+      const { overlay, dir } = await setupWithRoot();
+      applyEverything(overlay);
+      await overlay.setStackConfig({ entries: { [VRRP]: 'true' } });
+      applyEverything(overlay);
+      seedEval.stdout = evalSeedJson({
+        fleet: { network: BASE_NETWORK },
+        configModel: {
+          catalog: KNOB_CATALOG,
+          values: KNOB_VALUES.map((v) => (v.path === VRRP ? { path: VRRP, value: true } : v)),
+          provenance: [...KNOB_PROVENANCE, { path: VRRP, files: ['stack.local.nix'], perKey: {} }],
+        },
+      });
+      const restarted = makeOverlay();
+      await restarted.reseed();
+      return { restarted, dir };
+    };
+
+    it('reads nothing pending once an apply has read the option', async () => {
+      const { restarted } = await restartWithOptionOnDisk();
+
+      expect(restarted.stackPending(idle).savedNotApplied).toEqual({ paths: [], classes: [] });
+    });
+
+    it('keeps the option line when the next save touches another knob', async () => {
+      const { restarted, dir } = await restartWithOptionOnDisk();
+
+      await restarted.setStackConfig({ entries: { 'stackDefaults.hub.LOG_LEVEL': 'warn' } });
+
+      expect(readFileSync(join(dir, 'stack.local.nix'), 'utf8')).toContain(`${VRRP} = true;`);
+    });
+
+    it('does not adopt an option only another file sets', async () => {
+      const { overlay } = await setupWithRoot();
+      seedEval.stdout = evalSeedJson({
+        fleet: { network: BASE_NETWORK },
+        configModel: {
+          catalog: KNOB_CATALOG,
+          values: KNOB_VALUES.map((v) => (v.path === VRRP ? { path: VRRP, value: true } : v)),
+          provenance: [...KNOB_PROVENANCE, { path: VRRP, files: ['devenv.local.nix'], perKey: {} }],
+        },
+      });
+      await overlay.reseed();
+
+      expect(overlay.overlayEntries()[VRRP]).toBeUndefined();
+    });
   });
 
   it('leaves a fleet save to the engine manifest diff instead of a stack row', async () => {

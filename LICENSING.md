@@ -45,7 +45,8 @@ as upstream release binaries rather than installed by pnpm.
 Bundled boot artifacts are a separate category and GPL is **permitted** there — GRUB is
 GPL-3.0-or-later and iPXE is GPL-2.0-or-later. Each is enumerated in [`NOTICE`](./NOTICE) with its
 upstream project, license, pinned version, our modifications and their paths, and a written offer
-for the corresponding source. Add any new bundled boot artifact to that section. The npm rule above
+for the corresponding source. Add any new bundled boot artifact to that section. `NOTICE` also
+lists the Node.js runtime the admin image serves to bridge hosts, which pnpm does not install either. The npm rule above
 is unchanged: a GPL/AGPL/LGPL/SSPL **npm** dependency still fails the pipeline.
 
 ## Python dependencies (apps/local-sim)

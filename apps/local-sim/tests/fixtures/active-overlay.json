@@ -1,11 +1,11 @@
 {
-  "apiVersion": "brokkr.scenario/v1",
+  "apiVersion": "hydraos.scenario/v1",
   "kind": "ActiveOverlay",
   "layers": [
     {
       "name": "preset",
       "overlay": {
-        "apiVersion": "brokkr.scenario/v1",
+        "apiVersion": "hydraos.scenario/v1",
         "kind": "CompiledOverlay",
         "bundleId": "preset:lab",
         "bundleDigest": "sha256:0",
@@ -17,7 +17,7 @@
     {
       "name": "bundle",
       "overlay": {
-        "apiVersion": "brokkr.scenario/v1",
+        "apiVersion": "hydraos.scenario/v1",
         "kind": "CompiledOverlay",
         "bundleId": "example",
         "bundleDigest": "sha256:0",

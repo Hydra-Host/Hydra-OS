@@ -438,6 +438,41 @@ export const NAVIGATION_ENTRIES: WikiEntry[] = [
     ),
   },
   {
+    slug: 'ufm',
+    title: 'UFM (page)',
+    brief: 'The simulated UFM: the InfiniBand partitions the bridges wrote, and faults to watch the ufm plugin retry.',
+    category: 'Navigation',
+    related: ['testing', 'hub', 'spoke'],
+    body: (
+      <>
+        <P>
+          <Term>UFM</Term> reads <Code>ufm-sim</Code>, an in-memory stand-in for NVIDIA UFM that the stack runs when{' '}
+          <Code>ufmSim.enable = true</Code>. With it on, the hub runs the ufm plugin, the primary sim zone is an
+          InfiniBand zone whose partitions brokkr manages, and each sim VM carries an <Code>mlx5_0</Code> port with a
+          GUID. A rental in that zone puts the VM's GUID into its organization's partition; ending the rental takes it
+          out. The sim serves from the ufm plugin, which the public repository does not ship; without it the knob is
+          read-only and the page says so.
+        </P>
+        <H>What the page shows</H>
+        <UL>
+          <LI>Each P_Key with its member GUIDs, their membership and whether the key sits at index 0.</LI>
+          <LI>The recent UFM REST requests the bridges sent, with status and time; a faulted one says so.</LI>
+          <LI>The active faults and how a repeated create of a P_Key answers.</LI>
+        </UL>
+        <H>Faults</H>
+        <P>
+          A preset makes writes or reads fail with a 5xx, or adds latency, so the plugin's retries and its read-back
+          verification can be watched. <Term>switch to upsert</Term> makes a repeated create succeed, as some UFM
+          releases do. The default answers 400, as UFM 6.25.1-7 does.
+        </P>
+        <Note>
+          The <WikiLink slug="testing">UFM partition</WikiLink> scenario provisions a node, checks its GUIDs on this
+          page's data, ends the rental and checks they are gone.
+        </Note>
+      </>
+    ),
+  },
+  {
     slug: 'audit',
     title: 'Audit log (page)',
     brief: 'Every mutation the cockpit performed and every one it refused, with its origin and parameters.',

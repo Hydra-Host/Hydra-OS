@@ -14,6 +14,8 @@ import {
   warnRedfishTlsVerificationDisabledOnce,
 } from '../../redfish.config.js';
 
+export { sleep } from '@repo/utils';
+
 const APP_CLASS = 'adapters-redfish';
 
 // A *LicenseNotPassed MessageId (e.g. Supermicro SMC.1.0.OemLicenseNotPassed) means the resource
@@ -257,10 +259,6 @@ export function headerValue(headers: Record<string, string>, name: string): stri
     if (key.toLowerCase() === lower) return value;
   }
   return undefined;
-}
-
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 const MISS: unique symbol = Symbol('miss');

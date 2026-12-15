@@ -9,6 +9,7 @@ import {
   Module,
   type NestModule,
   type OnApplicationBootstrap,
+  type OnModuleInit,
   type Provider,
   RequestMethod,
 } from '@nestjs/common';
@@ -102,7 +103,6 @@ import {
   readAtom as readAtomFromCache,
 } from './device-record/atom/atom-fetcher.js';
 import { DeviceRecordModule } from './device-record/device-record.module.js';
-import { NetplanAtomService } from './device-record/netplan/netplan-atom.service.js';
 import { NetplanModule } from './device-record/netplan/netplan.module.js';
 import { createDeviceService } from './devices/device.service.js';
 import { DiagnosticsModule } from './diagnostics/diagnostics.module.js';
@@ -143,7 +143,7 @@ import { getCronSupervisor } from './startup/cron-supervisor-singleton.js';
 import { SyncModule } from './sync/sync.module.js';
 import { TftpServerModule } from './tftp/tftp.module.js';
 import { VrrpModule } from './vrrp/vrrp.module.js';
-import { ATOM_FETCHER, type AtomFetcher } from './zctrl-network/netplan-atom.service.js';
+import { ATOM_FETCHER, type AtomFetcher, NetplanAtomService } from './zctrl-network/netplan-atom.service.js';
 import { PeerAnchorResolver } from './zctrl-network/peer-anchor-resolver.js';
 import { ZctrlNetworkModule } from './zctrl-network/zctrl-network.module.js';
 import { ZctrlStatusModule } from './zctrl-status/zctrl-status.module.js';
@@ -183,13 +183,13 @@ class DhcpLeaseCacheBinder implements OnApplicationBootstrap {
 class CacheBindingModule {}
 
 @Injectable()
-class DeviceSecretSourceBinder implements OnApplicationBootstrap {
+class DeviceSecretSourceBinder implements OnModuleInit {
   constructor(
     private readonly redis: RedisService,
     @Inject(BULLMQ_RENDER_REQUEST_ENQUEUER) private readonly enqueueRenderRequest: EnqueueRenderRequest,
   ) {}
 
-  onApplicationBootstrap(): void {
+  onModuleInit(): void {
     setDeviceSecretSource(
       new DeviceSecretAtomFetcher(this.redis, this.enqueueRenderRequest, getLeaderConfig().instanceId),
     );
@@ -458,11 +458,7 @@ const deviceRecordModule = DeviceRecordModule.forRoot({
   enqueueRenderRequestToken: BULLMQ_RENDER_REQUEST_ENQUEUER,
 });
 
-const netplanModule = NetplanModule.forRoot({
-  cacheToken: RedisService,
-  enqueueRenderRequestToken: BULLMQ_RENDER_REQUEST_ENQUEUER,
-  zctrlId: getLeaderConfig().instanceId,
-});
+const netplanModule = NetplanModule.forRoot({});
 
 const agentUpgradeServiceProvider: Provider = {
   provide: AGENT_UPGRADE_SERVICE,

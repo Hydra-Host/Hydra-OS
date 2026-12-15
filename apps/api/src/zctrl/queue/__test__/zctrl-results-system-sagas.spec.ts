@@ -20,7 +20,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440077';
 const PLAN = 'lifecycle-job-1';
@@ -119,6 +119,7 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
+        zctrlQueueServiceProvider(),
         {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),
@@ -346,6 +347,25 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
 
       expect(applyJobCompleted).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('dropping job.completed'), PLAN);
+    });
+
+    it('logs a BMC credential check, whose device slot holds its plan id, at debug without a warning', async () => {
+      await consumer.invoke(jobCompletedJob('power_status', { device_id: PLAN }));
+
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('dropping job.completed'), PLAN);
+      expect(debug).toHaveBeenCalledOnce();
+      expect(debug).toHaveBeenCalledWith(
+        expect.stringContaining('BMC credential check finished (plan=lifecycle-job-1, status=complete)'),
+        PLAN,
+      );
+      expect(applyJobCompleted).not.toHaveBeenCalled();
+    });
+
+    it('still warns and drops a power_status completion for a missing real device', async () => {
+      await consumer.invoke(jobCompletedJob('power_status'));
+
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('dropping job.completed'), PLAN);
+      expect(applyJobCompleted).not.toHaveBeenCalled();
     });
   });
 

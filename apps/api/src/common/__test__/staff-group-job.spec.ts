@@ -54,7 +54,20 @@ describe.skipIf(!hasTemplate('hub.hcl'))('staff group of the hub job', () => {
   it('holds the group at one allocation in the job file', () => {
     expect(groupBody(job(), 'staff')).toMatch(/^group "staff" \{\n\s+count\s+= var\.resources\.staff\.count\n/);
     expect(job()).toContain('condition     = var.resources.staff.count == 1');
-    expect(job()).not.toMatch(/canary/);
+    expect(groupBody(job(), 'staff')).not.toMatch(/canary|update \{/);
+  });
+
+  it('keeps the canary set out of the update block of the job, which the staff group takes', () => {
+    const update = job().match(/\n {2}update \{\n[\s\S]*?\n {2}\}/)?.[0] ?? '';
+    expect(update).toMatch(/max_parallel\s+=\s+1\n/);
+    expect(update).not.toMatch(/canary|auto_promote/);
+  });
+
+  it.each(['app', 'admin'])('gives the %s group a canary for each allocation', (group) => {
+    const update = groupBody(job(), group).match(/\n {4}update \{\n[\s\S]*?\n {4}\}/)?.[0] ?? '';
+    expect(update).toContain(`max_parallel = var.resources.${group}.count`);
+    expect(update).toContain(`canary       = var.resources.${group}.count`);
+    expect(update).toContain('auto_promote = true');
   });
 
   it('finds the nomadvars files of the hub job', () => {

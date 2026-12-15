@@ -133,7 +133,7 @@ describe('TftpServer receive loop — session socket errors', () => {
     await sendFrom(port, Buffer.from([0x00, 0x01, 0x62, 0x00]));
     await waitFor(() => server.sessions.size === 2);
 
-    const [[erroredKey, erroredSession], [survivorKey, survivorSession]] = [...server.sessions];
+    const [[erroredKey, erroredSession] = [], [survivorKey, survivorSession] = []] = [...server.sessions];
     expect(() => erroredSession!.sock.emit('error', new Error('socket failure'))).not.toThrow();
 
     await waitFor(() => !server.sessions.has(erroredKey!));

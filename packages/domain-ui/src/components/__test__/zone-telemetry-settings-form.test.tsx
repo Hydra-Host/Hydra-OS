@@ -48,7 +48,50 @@ describe('ZoneTelemetrySettingsForm', () => {
     });
 
     await waitFor(() => expect(saved).toHaveLength(1));
-    expect(saved[0]).toMatchObject({ icmpIntervalSeconds: null, pingCount: null });
+    expect(saved[0]).toMatchObject({ icmpIntervalSeconds: null, pingCount: null, remoteWrite: null, ext: null });
     expect([icmp.value, ping.value]).toEqual(['', '']);
+  });
+
+  it('saves the remote write and the extra agent options it loaded, and parses edited options as JSON', async () => {
+    const saved: ZoneTelemetrySettings[] = [];
+    render(<Page initial={{ ...UNSET, remoteWrite: 'clickhouse', ext: { quiet: true } }} saved={saved} />);
+    const ext = screen.getByLabelText('Extra agent options (JSON)') as HTMLTextAreaElement;
+    expect(JSON.parse(ext.value)).toEqual({ quiet: true });
+
+    fireEvent.change(ext, { target: { value: '{ "flush_jitter": "5s" }' } });
+    await act(async () => {
+      fireEvent.submit(ext.closest('form')!);
+    });
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ remoteWrite: 'clickhouse', ext: { flush_jitter: '5s' } });
+  });
+
+  it('saves cleared extra agent options as null', async () => {
+    const saved: ZoneTelemetrySettings[] = [];
+    render(<Page initial={{ ...UNSET, ext: { quiet: true } }} saved={saved} />);
+    const ext = screen.getByLabelText('Extra agent options (JSON)') as HTMLTextAreaElement;
+
+    fireEvent.change(ext, { target: { value: '' } });
+    await act(async () => {
+      fireEvent.submit(ext.closest('form')!);
+    });
+
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({ ext: null });
+  });
+
+  it('does not save extra agent options that are not a JSON object of plain values', async () => {
+    const saved: ZoneTelemetrySettings[] = [];
+    render(<Page initial={UNSET} saved={saved} />);
+    const ext = screen.getByLabelText('Extra agent options (JSON)') as HTMLTextAreaElement;
+
+    fireEvent.change(ext, { target: { value: '{ "debug": { "nested": 1 } }' } });
+    await act(async () => {
+      fireEvent.submit(ext.closest('form')!);
+    });
+
+    expect(await screen.findByText(/Enter a JSON object of up to 32/)).toBeTruthy();
+    expect(saved).toHaveLength(0);
   });
 });

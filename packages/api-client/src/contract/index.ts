@@ -34,7 +34,7 @@ import { ipamRoutes } from './ipam';
 import { ipamRolesRoutes } from './ipam-roles';
 import { jobLogsRoutes } from './job-logs';
 import { jobsRoutes } from './jobs';
-import { type MaintenanceGatedRouteMap } from './maintenance-gate';
+import { RESCUE_MODE_MAINTENANCE_GATE, type MaintenanceGatedRouteMap } from './maintenance-gate';
 import { manufacturersRoutes } from './manufacturers';
 import { notificationsRoutes } from './notifications';
 import { organizationSsoRoutes } from './organization-sso';
@@ -169,7 +169,7 @@ export const contract: AppContract = {
   ...stackContract,
 };
 
-/** Routes that spread `maintenanceGatedErrorResponses`, with the gated job types each handler requests. */
+/** Maintenance-gated routes (`maintenanceGatedErrorResponses`, or the named-deployment variant), with the gated actions each handler reaches. */
 export const MAINTENANCE_GATED_ROUTES = {
   provisionDevice: [JobType.Provision],
   provisionBaremetalServer: [JobType.Provision],
@@ -178,7 +178,16 @@ export const MAINTENANCE_GATED_ROUTES = {
   powerCycleDeployment: [JobType.Reboot],
   powerControlDeployment: [JobType.PowerOn, JobType.PowerOff],
   powerServer: [JobType.PowerOn, JobType.PowerOff, JobType.Reboot],
+  activateRescueMode: [RESCUE_MODE_MAINTENANCE_GATE],
+  deactivateRescueMode: [RESCUE_MODE_MAINTENANCE_GATE],
 } as const satisfies MaintenanceGatedRouteMap<keyof AppContract>;
+
+/** The gated routes that also write a deployment name, so they spread `maintenanceGatedNamedDeploymentErrorResponses`. */
+export const NAME_WRITING_MAINTENANCE_GATED_ROUTES: ReadonlySet<keyof typeof MAINTENANCE_GATED_ROUTES> = new Set([
+  'provisionDevice',
+  'provisionBaremetalServer',
+  'reprovisionDeployment',
+]);
 
 export { commissioningRoutes } from './commissioning';
 export type { RouteMetadata, RouteVisibility } from './metadata';

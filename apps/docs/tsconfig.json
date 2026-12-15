@@ -1,4 +1,4 @@
 {
   "extends": "@repo/typescript-config/react-spa.json",
-  "include": ["src"]
+  "include": ["src", "*.config.ts", "plugin-docs.ts"]
 }

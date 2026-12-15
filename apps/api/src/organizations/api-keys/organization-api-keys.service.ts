@@ -30,7 +30,11 @@ import {
 import { UserKind } from '@repo/database';
 import { PaginatedResult, paginateQuery, PaginationQuery } from '@repo/database/pagination';
 import { AuthType } from 'src/auth/identity-context';
-import { apiKeyAudienceFacts, OperatorAudienceService } from 'src/common/authz/operator-audience';
+import {
+  apiKeyAudienceFacts,
+  OperatorAudienceService,
+  type OperatorScopeGrant,
+} from 'src/common/authz/operator-audience';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -88,7 +92,7 @@ export class OrganizationApiKeysService {
     @Inject('AUTH_CLIENT') private readonly authClient: AuthClient,
     private readonly rbacResolver: RbacResolverService,
     @Inject(OperatorAudienceService)
-    private readonly operatorAudience: Pick<OperatorAudienceService, 'isOperatorAudience'>,
+    private readonly operatorAudience: Pick<OperatorAudienceService, 'resolvesOperatorScope'>,
     private readonly eventLog: EventLogService,
     @Logger(OrganizationApiKeysService.name) private readonly logger: LoggerService,
   ) {}
@@ -300,12 +304,14 @@ export class OrganizationApiKeysService {
     event: ApiKeyLifecycleEvent,
   ): Promise<MintedApiKey> {
     const organizationId = this.contextService.organizationId;
+    const operatorScopeGranted = this.operatorScopeGrantOfCaller();
 
     const result = await mintApiKeyWithOrgScope({
       authClient: this.authClient,
       prisma: this.prisma,
       logger: this.logger,
       organizationId,
+      operatorScopeGranted,
       logLabel: 'API key',
       headers: input.headers,
       body: {
@@ -325,7 +331,7 @@ export class OrganizationApiKeysService {
       ...event,
       targetId: result.id,
       targetLabel: result.name ?? null,
-      metadata: { ...event.metadata, ...this.scopeMetadata(input.permissions) },
+      metadata: { ...event.metadata, ...this.scopeMetadata(input.permissions, operatorScopeGranted) },
     });
 
     return result;
@@ -352,7 +358,7 @@ export class OrganizationApiKeysService {
 
     const key = await this.prisma.apiKey.findUnique({
       where: { id: apiKeyId, organizationId },
-      select: { userId: true, name: true, user: { select: { kind: true } } },
+      select: { userId: true, name: true, operatorScopeGranted: true, user: { select: { kind: true } } },
     });
     if (!key) {
       throw new NotFoundException('API key not found');
@@ -372,27 +378,72 @@ export class OrganizationApiKeysService {
       await this.assertPermissionsWithinOwner(key.userId, organizationId, requestedPermissions);
     }
 
-    const updateResult = await this.authClient.api.updateApiKey({
-      body: {
-        keyId: apiKeyId,
-        userId: key.userId,
-        permissions: requestedPermissions ? permissionKeysToRecord(requestedPermissions) : {},
-      },
-    });
+    const operatorScopeGranted = this.operatorScopeGrantOfCaller();
+    // fail closed: the grant is cleared before the scope write, and set only after it
+    if (!operatorScopeGranted) await this.writeOperatorScopeGrant(apiKeyId, key.operatorScopeGranted, false);
+    // no event records a failed scope write, so the log is the only trace of a grant that stays cleared
+    const warnGrantClearedWithNoScopeChange = (): void => {
+      if (operatorScopeGranted) return;
+      this.logger.warn(
+        `API key operator scope grant stays cleared after a failed scope write id=${apiKeyId} org=${organizationId}`,
+      );
+    };
+
+    const updateResult = await this.authClient.api
+      .updateApiKey({
+        body: {
+          keyId: apiKeyId,
+          userId: key.userId,
+          permissions: requestedPermissions ? permissionKeysToRecord(requestedPermissions) : {},
+        },
+      })
+      .catch((error: unknown) => {
+        warnGrantClearedWithNoScopeChange();
+        throw error;
+      });
 
     if (!updateResult) {
+      warnGrantClearedWithNoScopeChange();
       throw new HttpException('Failed to update API key', HttpStatus.BAD_REQUEST);
     }
+    const recordScopeChanged = (storedGrant: OperatorScopeGrant): Promise<void> =>
+      this.recordPostCommit(handle, {
+        ...API_KEY_SCOPE_CHANGED,
+        targetId: apiKeyId,
+        targetLabel: key.name,
+        metadata: this.scopeMetadata(requestedPermissions, storedGrant),
+      });
+    if (operatorScopeGranted) {
+      try {
+        await this.writeOperatorScopeGrant(apiKeyId, key.operatorScopeGranted, true);
+      } catch (error) {
+        // the scope change is stored, so its event is recorded with the grant that the key keeps
+        await recordScopeChanged(key.operatorScopeGranted);
+        throw error;
+      }
+    }
 
-    await this.recordPostCommit(handle, {
-      ...API_KEY_SCOPE_CHANGED,
-      targetId: apiKeyId,
-      targetLabel: key.name,
-      metadata: this.scopeMetadata(requestedPermissions),
-    });
+    await recordScopeChanged(operatorScopeGranted);
 
     // Skip getApiKey's gates: a disabled key's scope is still editable, and failing here would 403/404 a persisted change.
     return this.loadApiKeyWithCreator(apiKeyId, { enabledOnly: false });
+  }
+
+  /** The grant that a create or a scope change of this caller stores. Never a value from a request body. */
+  private operatorScopeGrantOfCaller(): boolean {
+    return this.contextService.isOperatorAudience;
+  }
+
+  private async writeOperatorScopeGrant(
+    apiKeyId: string,
+    previous: OperatorScopeGrant,
+    operatorScopeGranted: boolean,
+  ): Promise<void> {
+    await this.prisma.apiKey.update({ where: { id: apiKeyId }, data: { operatorScopeGranted } });
+    const audit = this.contextService.buildAuditPayload();
+    this.logger.log(
+      `API key operator scope grant ${String(previous)} -> ${String(operatorScopeGranted)} id=${apiKeyId} org=${this.contextService.organizationId} | actor=${audit.triggeredByEmail} (${audit.triggeredBy})`,
+    );
   }
 
   private assertCanManageKey(
@@ -435,8 +486,10 @@ export class OrganizationApiKeysService {
     if (handle) this.contextService.finalizeIntents([handle]);
   }
 
-  private scopeMetadata(permissions: string[] | null): EventLogMetadata {
-    return permissions ? { scope: 'explicit', grantedKeys: [...permissions].sort() } : { scope: 'inherit' };
+  private scopeMetadata(permissions: string[] | null, operatorScopeGranted: OperatorScopeGrant): EventLogMetadata {
+    return permissions
+      ? { scope: 'explicit', grantedKeys: [...permissions].sort(), operatorScopeGranted }
+      : { scope: 'inherit', operatorScopeGranted };
   }
 
   // A key's scope can never exceed the caller's own; reject up front rather than let the guard silently narrow at runtime.
@@ -470,10 +523,18 @@ export class OrganizationApiKeysService {
 
   private async resolveOwnerPermissions(ownerUserId: string, organizationId: string): Promise<ReadonlySet<string>> {
     // the facts of a request with the key on this hostname, which a session caller's own facts can exceed
-    const operatorAudience = this.operatorAudience.isOperatorAudience(
+    const operatorAudience = this.operatorAudience.resolvesOperatorScope(
       apiKeyAudienceFacts(this.contextService.organization, ownerUserId, this.contextService.onStaffHost),
+      // the grant that this create or scope change writes to the key
+      this.operatorScopeGrantOfCaller(),
     );
-    if (ownerUserId === this.contextService.userId && operatorAudience === this.contextService.isOperatorAudience) {
+    // the permissions of a key caller follow the grant of that key, which the new scope does not get
+    const sessionCaller = this.contextService.requireIdentity.authType === AuthType.Session;
+    if (
+      sessionCaller &&
+      ownerUserId === this.contextService.userId &&
+      operatorAudience === this.contextService.isOperatorAudience
+    ) {
       return this.contextService.permissions;
     }
     const ownerMember = await this.prisma.member.findFirst({

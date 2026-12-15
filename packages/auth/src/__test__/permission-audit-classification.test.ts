@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { RbacService } from '../rbac/rbac.service';
 import { MAIN_APP_PERMISSIONS } from '../rbac/main-app-permissions';
+import { RbacService } from '../rbac/rbac.service';
 import { isMutatingPermission, permissionKey } from '../rbac/types';
 
 describe('permission audit classification', () => {
@@ -65,7 +65,7 @@ describe('permission audit classification', () => {
   it('never exposes the audit field through listAllPermissions', () => {
     const service = new RbacService({} as never, { permissions: MAIN_APP_PERMISSIONS, systemRoles: [] });
 
-    const exposed = service.listAllPermissions();
+    const exposed = service.listAllPermissions({ operatorAudience: true });
 
     expect(exposed).toHaveLength(MAIN_APP_PERMISSIONS.length);
     for (const permission of exposed) {

@@ -142,6 +142,7 @@ export async function runPreparedPlan(ctx: PlanContext, plan: PreparedPlan): Pro
       } catch (err) {
         // A cleanup failure shouldn't mask the real failure; surface it but keep going.
         step(`cleanup step '${s.label}' failed: ${err instanceof Error ? err.message : String(err)}`);
+        if (ps.assert && failure === null) failure = err;
       }
     }
   }

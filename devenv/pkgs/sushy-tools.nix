@@ -29,6 +29,8 @@ buildPythonPackage rec {
     pbr
   ];
 
+  patches = [ ../patches/sushy-tools-chassis-power.patch ];
+
   propagatedBuildInputs = [
     flask
     requests

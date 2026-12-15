@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ensureNatMapping } from '../ensure-nat-mapping';
+import { clearStaleNatMappings, ensureNatMapping } from '../ensure-nat-mapping';
 
 type InsideRow = { id: string };
-type OutsideRow = { id: string; natInsideId: string | null; reserved?: boolean };
+type OutsideRow = { id: string; natInsideId: string | null; attached?: boolean; reserved?: boolean };
 
 const makeTx = (inside: InsideRow[], outside: OutsideRow[]) => ({
   $queryRaw: vi.fn().mockResolvedValueOnce(inside).mockResolvedValueOnce(outside),
@@ -76,11 +76,29 @@ describe('ensureNatMapping', () => {
     expect(insideQuery.values).toContain('device-1');
   });
 
-  it('only adopts a standalone outside row — never an attached/assigned one', async () => {
+  it('looks for a standalone outside row first, then for an attached one its insert would collide with', async () => {
     const tx = makeTx([{ id: 'inside-1' }], []);
     await ensureNatMapping(tx, params);
     const outsideQuery = tx.$queryRaw.mock.calls[1]?.[0] as { strings: string[]; values: unknown[] };
-    const sql = outsideQuery.strings.join('');
-    expect(sql).toContain('"interfaceId" IS NULL');
+    const sql = outsideQuery.strings.join('?');
+    expect(sql).toContain('"interfaceId" IS NULL OR ("vrfId" IS NULL AND address = ?::inet)');
+    expect(sql).toContain('ORDER BY "interfaceId" IS NULL DESC');
+  });
+
+  it('reports an outside address held by an interface as in use, so the unique index never fails the caller transaction', async () => {
+    const tx = makeTx([{ id: 'inside-1' }], [{ id: 'attached-1', natInsideId: null, attached: true }]);
+    expect(await ensureNatMapping(tx, params)).toBe('outside-in-use');
+    expect(tx.ipAddress.create).not.toHaveBeenCalled();
+    expect(tx.ipAddress.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('clearStaleNatMappings', () => {
+  it('casts only the valid keep addresses, so a malformed one cannot fail the statement and roll the sync back', async () => {
+    const $executeRaw = vi.fn().mockResolvedValue(2);
+
+    expect(await clearStaleNatMappings({ $executeRaw }, 'device-1', ['198.51.100.43', 'not-an-ip'])).toBe(2);
+
+    expect($executeRaw.mock.calls[0][0].values).toEqual(['device-1', ['198.51.100.43']]);
   });
 });

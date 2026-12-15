@@ -124,5 +124,8 @@ export interface DeviceContext {
    * Distinct from `markConnected`, the operator's "pretend it is cabled" override. */
   cabledInterfaceIds: string[];
 
+  /** Interfaces a network-facts report created, from its ledger marks; none is a real tunnel. Absent means unknown. */
+  networkFactInterfaceIds?: string[];
+
   prefixByIpId: Record<string, PrefixWithRelations | null>;
 }

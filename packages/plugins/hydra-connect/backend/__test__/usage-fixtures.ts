@@ -193,5 +193,6 @@ export const USAGE_FIXTURES: { [E in UsageEvent]: HydraOsEventMap[E] } = {
     deviceId: 'device-1',
     deploymentName: 'secret-training-run',
     delayMs: 900_000,
+    incomingJobId: 'job-incoming-1',
   },
 };

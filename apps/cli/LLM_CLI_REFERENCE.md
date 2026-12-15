@@ -278,7 +278,7 @@ Note: In bridge mode, the output shape is `{ "id": "string", "mode": "bridge" }`
 
 ### `brokkr plugins doctor [--json]`
 
-Show the plugin status of the hub: the hub SDK version, the config layers in merge order, one row per discovered plugin package with the reason it is on or off, and the source of each setting. After the contract table it prints a GRANTS table with one row per enabled plugin that declares or is granted capability items: the granted items and the config layer each one comes from. A hub before 1.7.0 serves no grants, so the table is absent. The output never holds a setting value. Only the instance operator can read it. It needs `@hydrahost/brokkr-cli` 0.2.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
+Show the plugin status of the hub: the hub SDK version, the config layers in merge order, one row per discovered plugin package with the reason it is on or off, and the source of each setting. After the contract table it prints a GRANTS table with one row per enabled plugin that declares or is granted capability items: the granted items and the config layer each one comes from. A hub before 1.7.0 serves no grants, so the table is absent. The output never holds a setting value. Only the instance operator and staff can read it. It needs `@hydrahost/brokkr-cli` 0.2.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
 
 | Flag     | Description                                           |
 | -------- | ----------------------------------------------------- |

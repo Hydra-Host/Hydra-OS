@@ -1,6 +1,4 @@
-// The public OpenAPI document is generated from the contract, so a public route with no handler in
-// apps/api is a documented 404. Handlers are found by scanning apps/api source, the way admin-api
-// guards its own document.
+// A public route with no handler found in a scan of apps/api source is a documented 404 in the public OpenAPI document.
 import { contract } from '@repo/api-client';
 import type { AppRoute } from '@ts-rest/core';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -48,6 +46,7 @@ describe('zone controller route handlers', () => {
       'getBridgeById',
       'getBridges',
       'getZctrlById',
+      'getZctrlEgress',
       'getZctrls',
       'updateZctrl',
     ]);

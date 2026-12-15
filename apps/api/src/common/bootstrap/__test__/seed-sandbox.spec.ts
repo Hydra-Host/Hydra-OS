@@ -8,7 +8,9 @@ import { sandboxAccounts, seedSandbox } from '../seed-sandbox';
 const ROLE_IDS: Record<string, string> = { owner: 'role-owner', member: 'role-member' };
 const OPERATOR_ORG_ID = '11111111-1111-1111-1111-111111111111';
 
-function makeApp(options: { existingCredential?: boolean; existingApiKey?: string } = {}) {
+function makeApp(
+  options: { existingCredential?: boolean; existingApiKey?: string; existingGrant?: boolean | null } = {},
+) {
   const prisma = {
     organization: { upsert: vi.fn().mockResolvedValue({}) },
     organizationMemberRole: {
@@ -28,7 +30,11 @@ function makeApp(options: { existingCredential?: boolean; existingApiKey?: strin
     apiKey: {
       findFirst: vi
         .fn()
-        .mockResolvedValue(options.existingApiKey ? { id: 'key-1', key: options.existingApiKey } : null),
+        .mockResolvedValue(
+          options.existingApiKey
+            ? { id: 'key-1', key: options.existingApiKey, operatorScopeGranted: options.existingGrant ?? null }
+            : null,
+        ),
       create: vi.fn().mockResolvedValue({}),
       update: vi.fn().mockResolvedValue({}),
     },
@@ -134,11 +140,12 @@ describe('seedSandbox', () => {
         userId: 'user-admin@brokkr.local',
         organizationId: OPERATOR_ORG_ID,
         rateLimitEnabled: false,
+        operatorScopeGranted: true,
       }),
     });
     expect(hashApiKey('x')).not.toContain('=');
 
-    const same = makeApp({ existingApiKey: hashApiKey(sandboxEnv.ADMIN_HYDRAOS_API_KEY) });
+    const same = makeApp({ existingApiKey: hashApiKey(sandboxEnv.ADMIN_HYDRAOS_API_KEY), existingGrant: true });
     await seedSandbox(same.app, sandboxEnv);
     expect(same.prisma.apiKey.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -158,6 +165,21 @@ describe('seedSandbox', () => {
     expect(prisma.apiKey.update).toHaveBeenCalledWith({
       where: { id: 'key-1' },
       data: expect.objectContaining({ key: hashApiKey(sandboxEnv.ADMIN_HYDRAOS_API_KEY), start: 'brk_sa' }),
+    });
+  });
+
+  it.each([null, false])('grants operator scope to an existing operator API key with the grant %s', async (grant) => {
+    const { app, prisma } = makeApp({
+      existingApiKey: hashApiKey(sandboxEnv.ADMIN_HYDRAOS_API_KEY),
+      existingGrant: grant,
+    });
+
+    await seedSandbox(app, sandboxEnv);
+
+    expect(prisma.apiKey.create).not.toHaveBeenCalled();
+    expect(prisma.apiKey.update).toHaveBeenCalledWith({
+      where: { id: 'key-1' },
+      data: expect.objectContaining({ operatorScopeGranted: true }),
     });
   });
 });

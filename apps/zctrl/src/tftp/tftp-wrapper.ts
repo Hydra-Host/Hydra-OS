@@ -1,3 +1,5 @@
+import { sleep } from '@repo/utils';
+
 import { getErrorMessage } from '../common/error-utils';
 import type { LoggerLike } from '../logger/logger.service.js';
 import type { DynFileFunc } from './tftp-states.js';
@@ -43,10 +45,6 @@ function isShutdownSocketError(error: unknown): boolean {
   const code = (error as { code?: unknown }).code;
   const errno = (error as { errno?: unknown }).errno;
   return code === 'EBADF' || errno === 9 || errno === -9;
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export class AsyncTftpyServerWrapper {
@@ -133,7 +131,7 @@ export class AsyncTftpyServerWrapper {
     })();
 
     for (let i = 0; i < POLL_ATTEMPTS; i++) {
-      await delay(POLL_INTERVAL_MS);
+      await sleep(POLL_INTERVAL_MS);
 
       if (!this.serverTaskAlive) {
         throw new Error('TFTP server thread died unexpectedly - check logs for errors');

@@ -7,6 +7,7 @@ const { sendMail, createTransport } = vi.hoisted(() => {
 });
 vi.mock('nodemailer', () => ({ createTransport }));
 
+import { EMAIL_SEND_TIMEOUT_MS, PermanentEmailSendError } from '../email-sender';
 import { NodemailerEmailSender } from '../nodemailer-email-sender';
 
 type Env = Record<string, string | undefined>;
@@ -29,7 +30,15 @@ describe('NodemailerEmailSender', () => {
     const sender = make(FULL);
     expect(sender.enabled).toBe(true);
     expect(createTransport).toHaveBeenCalledWith(
-      expect.objectContaining({ host: 'smtp.example.com', port: 587, secure: false, auth: { user: 'u', pass: 'p' } }),
+      expect.objectContaining({
+        host: 'smtp.example.com',
+        port: 587,
+        secure: false,
+        connectionTimeout: EMAIL_SEND_TIMEOUT_MS,
+        greetingTimeout: EMAIL_SEND_TIMEOUT_MS,
+        socketTimeout: EMAIL_SEND_TIMEOUT_MS,
+        auth: { user: 'u', pass: 'p' },
+      }),
     );
   });
 
@@ -62,5 +71,38 @@ describe('NodemailerEmailSender', () => {
   it('no-ops when disabled', async () => {
     await make({ ...FULL, SMTP_HOST: undefined }).send({ to: 'a@example.com', subject: 'Hi', html: '<p>x</p>' });
     expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it('treats a 5xx SMTP response as a permanent failure', async () => {
+    sendMail.mockRejectedValueOnce(Object.assign(new Error('550 mailbox unavailable'), { responseCode: 550 }));
+
+    await expect(make(FULL).send({ to: 'a@example.com', subject: 'Hi', html: '<p>x</p>' })).rejects.toBeInstanceOf(
+      PermanentEmailSendError,
+    );
+  });
+
+  it('leaves a 4xx SMTP response retryable', async () => {
+    const failure = Object.assign(new Error('450 mailbox busy'), { responseCode: 450 });
+    sendMail.mockRejectedValueOnce(failure);
+
+    const error = await make(FULL)
+      .send({ to: 'a@example.com', subject: 'Hi', html: '<p>x</p>' })
+      .then(
+        () => {
+          throw new Error('expected the send to reject');
+        },
+        (caught: unknown) => caught,
+      );
+
+    expect(error).toBe(failure);
+    expect(error).not.toBeInstanceOf(PermanentEmailSendError);
+  });
+
+  it('leaves a connection failure without an SMTP code retryable', async () => {
+    sendMail.mockRejectedValueOnce(new Error('connection timeout'));
+
+    await expect(make(FULL).send({ to: 'a@example.com', subject: 'Hi', html: '<p>x</p>' })).rejects.toThrow(
+      'connection timeout',
+    );
   });
 });

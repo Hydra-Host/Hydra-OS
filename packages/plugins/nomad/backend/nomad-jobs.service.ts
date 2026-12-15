@@ -24,12 +24,17 @@ import type {
   NomadStopResult,
   NomadSubmitResult,
   NomadValidateResult,
+  NomadVarDeleteRequest,
+  NomadVarDeleteResult,
   NomadVarExistsRequest,
   NomadVarExistsResult,
   NomadVariables,
+  NomadVarMergeRequest,
+  NomadVarMergeResult,
   NomadVarUpsertRequest,
   NomadVarUpsertResult,
 } from '../schemas';
+import { VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS } from '../schemas';
 import { BRIDGE_SERVICES_JOBSPEC_ID, loadJobspec } from './jobspecs';
 import { NomadClient } from './nomad.client';
 import { NomadHttpError } from './nomad.errors';
@@ -62,9 +67,38 @@ function encodeVariables(variables: NomadVariables | undefined, stripJobName: bo
   return JSON.stringify(hclVars);
 }
 
+/** Read-merge-write attempts before a var-merge gives up on a variable another writer keeps changing. */
+export const VAR_MERGE_MAX_ATTEMPTS = 5;
+
+export { VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS };
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+/**
+ * The deadline bookkeeping that var-merge and var-delete share. Each Nomad request takes the time that is left, so a
+ * slow Nomad cannot run a read, a write or a delete past the deadline. After a request fails, `abortedPhase` tells a
+ * request the deadline cut off from any other error, and whether the cut one was a read or a mutation in flight.
+ */
+function startVarDeadline(operation: 'merge' | 'delete', limitMs: number) {
+  const deadline = Date.now() + limitMs;
+  let signal: AbortSignal | undefined;
+  let mutating = false;
+  return {
+    expired: (): boolean => Date.now() >= deadline,
+    /** The signal for the next Nomad request; `isMutation` marks a write or delete, not a read. */
+    nextRequest(isMutation: boolean): AbortSignal {
+      mutating = isMutation;
+      signal = AbortSignal.timeout(Math.max(deadline - Date.now(), 1));
+      return signal;
+    },
+    /** `null` when the last request was not cut off by the deadline. */
+    abortedPhase: (): 'read' | 'mutation' | null => (signal?.aborted ? (mutating ? 'mutation' : 'read') : null),
+    /** The deadline error text; `suffix` says when it passed and whether anything was changed. */
+    message: (suffix: string): string => `${operation} deadline of ${limitMs}ms passed ${suffix}`,
+  };
 }
 
 /** Key-by-key equality of two variable Items maps (values compared verbatim). */
@@ -254,7 +288,7 @@ export class NomadJobsService {
     }
   }
 
-  /** Idempotent variable upsert: equal Items skip the write; writes are verified by read-back. */
+  /** Upsert that replaces the Items wholesale and is not check-and-set; a Variable with several writers uses varMerge. */
   async varUpsert(input: NomadVarUpsertRequest): Promise<NomadVarUpsertResult> {
     const { path, items, namespace, createOnly } = input;
     try {
@@ -293,6 +327,110 @@ export class NomadJobsService {
       };
     } catch (error) {
       return { status: 'error', present: [], missing: [], error: errorMessage(error) };
+    }
+  }
+
+  /** Check-and-set merge of the given keys; a conflict re-reads and retries, and no attempt starts past the deadline. */
+  async varMerge(input: NomadVarMergeRequest): Promise<NomadVarMergeResult> {
+    const { path, items, namespace, keepExisting } = input;
+    const limit = startVarDeadline('merge', VAR_MERGE_DEADLINE_MS);
+    const deadlineResult = (suffix: string): NomadVarMergeResult => ({
+      status: 'error',
+      path,
+      error: limit.message(suffix),
+      changedKeys: [],
+      driftedKeys: [],
+    });
+    try {
+      for (let attempt = 0; attempt < VAR_MERGE_MAX_ATTEMPTS; attempt++) {
+        if (limit.expired()) {
+          return deadlineResult('before a check-and-set write was acknowledged; no further attempt was started');
+        }
+        const current = await this.client.getVariable({ path, namespace }, { signal: limit.nextRequest(false) });
+        const stored = current?.Items ?? {};
+        const wanted = keepExisting
+          ? Object.fromEntries(Object.entries(items).filter(([key]) => !Object.hasOwn(stored, key)))
+          : items;
+        // keepExisting leaves a stored value alone even when it differs from the requested one. That difference is
+        // reported by key name so the caller can tell a stale value from an equal one; values never leave here.
+        const driftedKeys = keepExisting
+          ? Object.keys(items).filter((key) => Object.hasOwn(stored, key) && stored[key] !== items[key])
+          : [];
+        const merged = { ...stored, ...wanted };
+        if (current && variableItemsEqual(stored, merged)) {
+          return { status: 'unchanged', path, error: null, changedKeys: [], driftedKeys };
+        }
+        if (current && current.ModifyIndex === undefined) {
+          return {
+            status: 'error',
+            path,
+            error: 'Nomad returned no ModifyIndex, so a check-and-set write is impossible',
+            changedKeys: [],
+            driftedKeys: [],
+          };
+        }
+        // The read took time too: never start the write once the deadline has passed.
+        if (limit.expired()) {
+          return deadlineResult('after the read and before the write was started; nothing was written');
+        }
+        const result = await this.client.putVariableCas(
+          { path, items: merged, namespace, cas: current?.ModifyIndex ?? 0 },
+          { signal: limit.nextRequest(true) },
+        );
+        if (result.status === 'written') {
+          const changedKeys = Object.keys(wanted).filter((key) => stored[key] !== wanted[key]);
+          return { status: 'written', path, error: null, changedKeys, driftedKeys };
+        }
+      }
+      return {
+        status: 'error',
+        path,
+        error: `check-and-set conflict persisted after ${VAR_MERGE_MAX_ATTEMPTS} attempts; another writer keeps changing the variable`,
+        changedKeys: [],
+        driftedKeys: [],
+      };
+    } catch (error) {
+      const aborted = limit.abortedPhase();
+      if (aborted) {
+        return deadlineResult(
+          aborted === 'mutation'
+            ? 'while a check-and-set write was in flight; the write may or may not have been applied, so seed again to read the result'
+            : 'while reading the variable; nothing was written',
+        );
+      }
+      return { status: 'error', path, error: errorMessage(error), changedKeys: [], driftedKeys: [] };
+    }
+  }
+
+  /** Deletes one Variable by exact path; the read tells deleted from absent, and the Items never leave this method. */
+  async varDelete(input: NomadVarDeleteRequest): Promise<NomadVarDeleteResult> {
+    const { path, namespace } = input;
+    const limit = startVarDeadline('delete', VAR_DELETE_DEADLINE_MS);
+    const deadlineResult = (suffix: string): NomadVarDeleteResult => ({
+      status: 'error',
+      path,
+      error: limit.message(suffix),
+    });
+    try {
+      const current = await this.client.getVariable({ path, namespace }, { signal: limit.nextRequest(false) });
+      if (current === null) {
+        return { status: 'absent', path, error: null };
+      }
+      if (limit.expired()) {
+        return deadlineResult('after the read and before the delete was started; nothing was deleted');
+      }
+      const existed = await this.client.deleteVariable({ path, namespace }, { signal: limit.nextRequest(true) });
+      return { status: existed ? 'deleted' : 'absent', path, error: null };
+    } catch (error) {
+      const aborted = limit.abortedPhase();
+      if (aborted) {
+        return deadlineResult(
+          aborted === 'mutation'
+            ? 'while the delete was in flight; the Variable may or may not have been deleted'
+            : 'while reading the variable; nothing was deleted',
+        );
+      }
+      return { status: 'error', path, error: errorMessage(error) };
     }
   }
 
@@ -374,6 +512,7 @@ export class NomadJobsService {
       return {
         status: 'error',
         error: errorMessage(error),
+        notFound: error instanceof NomadHttpError && error.status === 404,
         jobId: query.jobId,
         name: null,
         jobStatus: null,

@@ -27,6 +27,13 @@ describe('buildAppNav', () => {
     expect(titles).toEqual(['My Rentals', 'Support & Tools']);
   });
 
+  it('links the plugins page for the operator audience only', () => {
+    const operator = buildAppNav({ isSupplier: false, docsUrl: '/docs', isOperatorAudience: true });
+
+    expect(visibleTitles(operator, 'Support & Tools')).toEqual(['Plugins', 'Documentation']);
+    expect(visibleTitles(supplierNav, 'Support & Tools')).toEqual(['Documentation']);
+  });
+
   it('keeps organization pages out of the sidebar', () => {
     expect(getAllLeaves(supplierNav).some((leaf) => leaf.url.startsWith('/organizations'))).toBe(false);
   });

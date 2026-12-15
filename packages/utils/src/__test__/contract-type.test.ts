@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { ContractType } from '../enums';
 import {
   interruptibleNoticePeriodRejectionMessage,

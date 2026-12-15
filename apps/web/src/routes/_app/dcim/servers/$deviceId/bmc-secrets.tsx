@@ -479,7 +479,14 @@ export function CreateVersionForm({
         </Alert>
       )}
       <FormInput control={form.control} name="user" label="Username" autoComplete="off" />
-      <FormInput control={form.control} name="pass" label="Password" type="password" autoComplete="new-password" />
+      <FormInput
+        control={form.control}
+        name="pass"
+        label="Password"
+        type="password"
+        revealable
+        autoComplete="new-password"
+      />
       <div className="flex gap-2">
         <FormSubmitButton pending={isPending}>Save new version</FormSubmitButton>
         <Button type="button" variant="ghost" onClick={onCancel}>

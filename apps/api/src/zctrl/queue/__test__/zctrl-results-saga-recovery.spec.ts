@@ -21,6 +21,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
+import { zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const { counterAdd, histogramRecord } = vi.hoisted(() => ({ counterAdd: vi.fn(), histogramRecord: vi.fn() }));
 vi.mock('@repo/telemetry', () => ({
@@ -117,6 +118,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         { provide: ZctrlResultsConsumer, useClass: TestableConsumer },
+        zctrlQueueServiceProvider(),
         { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },
         { provide: JobLogWriterService, useValue: { write: vi.fn() } },
         {

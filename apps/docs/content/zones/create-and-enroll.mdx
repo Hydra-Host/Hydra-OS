@@ -46,7 +46,7 @@ BROKKR_ZONE_ID=<zone id from step 1>
 BROKKR_REGISTRATION_TOKEN=<token from step 2>
 ```
 
-On boot the zone controller generates a fresh X25519 keypair, then calls `POST /api/v1/zones/:zoneId/enroll` with the token, its public key (`zone_pub`), and a request MAC. Hydra OS validates the token by hash and atomically marks it consumed with the presented `zone_pub`. It records the enrollment and returns its own public key (`hub_pub`) with a response MAC. The zone controller verifies the MAC and persists the key material encrypted in the zone's Redis. It also writes a sticky marker, so if it later fails to decrypt that cache it fails closed instead of silently downgrading. The zone controller retries network errors with exponential backoff, up to five attempts in total. It treats every other rejection as permanent and logs it with a reason.
+On boot the zone controller generates a fresh X25519 keypair, then calls `POST /api/v1/zones/:zoneId/enroll` with the token, its public key (`zone_pub`), and a request MAC. Hydra OS validates the token by hash and atomically marks it consumed with the presented `zone_pub`. It records the enrollment and returns its own public key (`hub_pub`) with a response MAC. The zone controller verifies the MAC and persists the key material encrypted in the zone's Redis. It also writes a sticky marker, so if it later fails to decrypt that cache it fails closed instead of silently downgrading. The zone controller retries network errors with exponential backoff, up to five attempts in total. If the hub answers `409`, `401` or `410`, the token cannot enroll the zone, so the zone controller releases the bootstrap lock and waits for a [keypair restore](#keypair-backup). It treats every other rejection as permanent and logs it with a reason.
 
 A zone with multiple zone controllers performs a single enrollment. The zone controllers compete for a bootstrap lock. One leader performs the handshake, and the others poll the shared encrypted cache for the result. A zone controller that already holds cached key material does not re-enroll. See [High availability](/zones/high-availability).
 
@@ -71,7 +71,7 @@ The zone controller keeps its zone keypair in Redis under `<zoneId>:zone_crypto`
 - When Redis has no value but the hub has a copy, the hub writes the copy back. It writes only if the key is still missing and no zone controller holds the enrollment lock, so it never overwrites a zone controller or races an enrollment in progress.
 - Re-enrollment clears the copy in the same transaction that rotates the key. Right before a restore, the hub reads the enrollment again and skips the restore if the generation or the copy changed since the reconcile started. A zone controller whose enrollment the hub accepted but whose cache write failed keeps the enrollment lock until it expires, so the hub never restores a retired keypair.
 
-The copy is classified as secret: it is the AES-256-GCM ciphertext of the zone private key. The hub cannot decrypt the copy; only a zone controller with the zone's `BRIDGE_AT_REST_KEY` can, and no API returns it. A zone controller that finds no cache and has no registration token, or whose token the hub reports as consumed (`409`), waits for the restore and loads the keypair without a restart. The zone controller processes no jobs until the keypair loads, and retries 60 seconds after each failed wait (`ZONE_CRYPTO_POLL_TOTAL_TIMEOUT_SECONDS`). If the hub has no copy, mint a new token, set it on the zone controller and redeploy.
+The copy is classified as secret: it is the AES-256-GCM ciphertext of the zone private key. The hub cannot decrypt the copy; only a zone controller with the zone's `BRIDGE_AT_REST_KEY` can, and no API returns it. A zone controller that finds no cache and has no registration token, or whose token the hub reports as consumed (`409`) or unusable (`401`, `410`), waits for the restore and loads the keypair without a restart. The zone controller processes no jobs until the keypair loads, and retries 60 seconds after each failed wait (`ZONE_CRYPTO_POLL_TOTAL_TIMEOUT_SECONDS`). If the hub has no copy, mint a new token, set it on the zone controller and redeploy.
 
 Set `ZONE_CRYPTO_BACKUP_RESTORE_ENABLED=false` on a hub that runs against a copy of another environment's database. Otherwise it restores that environment's keypairs into its own Redis, where its zone controllers cannot decrypt them.
 
@@ -86,12 +86,12 @@ Set `ZONE_CRYPTO_BACKUP_RESTORE_ENABLED=false` on a hub that runs against a copy
 
 The enroll endpoint returns:
 
-| HTTP  | Meaning                                                                                                                                           | Zone controller log reason |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `401` | Token unknown, bound to a different zone, or bad request MAC. Deliberately indistinguishable.                                                     | `hub_rejected_token`       |
-| `409` | Token already consumed with a different `zone_pub`, or consumed concurrently. The zone controller waits for a [keypair restore](#keypair-backup). | `token_consumed_no_cache`  |
-| `410` | Token expired                                                                                                                                     | `hub_rejected_token`       |
-| `503` | Hub enrollment dormant (`HYDRAOS_HUB_PRIVATE_KEY` unset)                                                                                          | `hub_rejected_token`       |
+| HTTP  | Meaning                                                                                                                                                           | Zone controller log reason |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `401` | Token unknown, bound to a different zone, or bad request MAC. Deliberately indistinguishable. The zone controller waits for a [keypair restore](#keypair-backup). | `token_unusable`           |
+| `409` | Token already consumed with a different `zone_pub`, or consumed concurrently. The zone controller waits for a [keypair restore](#keypair-backup).                 | `token_consumed_no_cache`  |
+| `410` | Token expired. The zone controller waits for a [keypair restore](#keypair-backup).                                                                                | `token_unusable`           |
+| `503` | Hub enrollment dormant (`HYDRAOS_HUB_PRIVATE_KEY` unset)                                                                                                          | `hub_rejected_token`       |
 
 The zone controller logs additional reasons of its own. `network_error` covers a connection failure, a timeout, or a response dropped mid-read. In that case the request may have reached Hydra OS, and the automatic retry is safe because [retries replay the original response](#what-the-handshake-guarantees). `hub_response_invalid` indicates a malformed response. `hub_response_mac_invalid` indicates the response MAC failed. Do not trust the returned key.
 

@@ -22,7 +22,7 @@ WORKDIR /src
 FROM node-base AS manifests
 COPY . /all
 RUN mkdir /out && cd /all && \
-    cp --parents pnpm-lock.yaml pnpm-workspace.yaml package.json /out/ && \
+    cp --parents pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json /out/ && \
     find apps packages -maxdepth 3 -name package.json -not -path '*/node_modules/*' \
       -exec cp --parents {} /out/ \;
 
@@ -40,7 +40,7 @@ RUN pnpm --config.trustLockfile=true --filter telegraf-manager deploy --prod /de
     cp -R apps/telegraf-manager/assets /deploy/assets
 
 # The manager loads a zone addendum with `telegraf config check` before appending it to owned.conf.
-# Keep the tag on the deploy's telegraf_version (bridge-services.hcl), so both parse a config alike.
+# Keep the tag on the FROM of apps/telegraf-manager/telegraf/Dockerfile, so both parse a config alike.
 FROM telegraf:1.40.3@sha256:2958e3cbdc22d702ebd4a1e2db004c564f52a866551a65817eea26011407ea66 AS telegraf
 
 FROM node:24-slim@sha256:03eae3ef7e88a9de535496fb488d67e02b9d96a063a8967bae657744ecd513f2 AS release

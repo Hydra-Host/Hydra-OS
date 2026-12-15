@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { RequestSource } from '@repo/database';
 import type { PermissionIntent, SystemFinalizeInput, SystemIntentFinalizer } from 'src/common/context/context.service';
-import { resolveOutcome } from 'src/common/context/permission-intents';
+import { type IntentSource, resolveOutcome, selectIntents } from 'src/common/context/permission-intents';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
@@ -17,6 +17,11 @@ export class EventLogSystemFinalizer implements SystemIntentFinalizer {
     private readonly eventLog: EventLogService,
     @Logger(EventLogSystemFinalizer.name) private readonly logger: LoggerService,
   ) {}
+
+  // No @AuditAction pair exists outside a request: a scope with no captured intent writes no row.
+  select(source: IntentSource): PermissionIntent[] {
+    return selectIntents(source, undefined);
+  }
 
   /** Must never reject: this runs on the system operation's own path, so a failed audit
    *  write would otherwise turn a successful operation into a failure. */

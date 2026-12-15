@@ -12,6 +12,8 @@ export interface PluginRenderNetplanRequest {
 
 export interface PluginRenderNetplanResult {
   yaml: string;
+  /** True when the host has no plan to deliver; `yaml` is then only a fallback. Only zone controllers are flagged. */
+  noPlan?: boolean;
 }
 
 /** Host-owned Netplan renderer. Operator plugins must authenticate callers before invoking it. */

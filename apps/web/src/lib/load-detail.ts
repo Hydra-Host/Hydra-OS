@@ -1,11 +1,10 @@
-import { isOk } from '@repo/domain-ui/hooks/use-diagnostics-api';
+import { isOk } from '@repo/domain-ui/hooks/api-errors';
 import type { QueryClient } from '@tanstack/react-query';
 
 type ContractResponse = { status: number; body: unknown };
 
 /** Detail-route loader: primes the cache entry the detail hook reads. A 404 resolves to null, since a
- * loader throw swaps the whole tree for the error page and the not-found copy and the delete dialog
- * never render; any other failure still throws. */
+ * loader throw swaps the not-found copy and the delete dialog for the error page; other failures throw. */
 export async function loadDetailItem<R extends ContractResponse>(
   queryClient: QueryClient,
   label: string,

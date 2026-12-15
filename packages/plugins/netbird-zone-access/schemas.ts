@@ -45,7 +45,7 @@ export const NetbirdZoneAccessConfigSchema = z
       .string()
       .default(operatorOrgIdDefault())
       .describe(
-        'Organization UUID allowed to call every NetBird route besides the instance operator (HYDRAOS_OPERATOR_ORG_ID), the organization whose API key admin-api reconciles and mints with on a managed hub, where no organization is an instance operator. Empty string disables the org-id grant, leaving only the instance-operator designation.',
+        'Organization UUID allowed to call every NetBird route besides the instance operator (HYDRAOS_OPERATOR_ORG_ID), the organization whose API key the managed hub reconciles and mints with, where no organization is an instance operator. Empty string disables the org-id grant, leaving only the instance-operator designation.',
       ),
   })
   .describe('netbird-zone-access plugin settings.');

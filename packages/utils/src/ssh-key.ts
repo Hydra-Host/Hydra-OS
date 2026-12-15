@@ -16,10 +16,7 @@ export type ParsedSshPublicKey = { type: SshKeyTypeName; blob: Uint8Array } | { 
 const ED25519_KEY_BYTES = 32;
 const CURVE_POINT_BYTES: Record<string, number> = { nistp256: 65, nistp384: 97, nistp521: 133 };
 
-/**
- * Serializes a user's key creates across the hub and the admin panel. Both MUST call this — a
- * Postgres advisory lock only serializes byte-identical keys, so a second literal reopens the race.
- */
+/** Serializes a user's key creates. Every writer MUST use this key; a second literal reopens the race. */
 export const sshKeyCreateLockKey = (userId: string): string => `sshkey:${userId}`;
 
 export function normalizeSshKey(publicKey: string): string {

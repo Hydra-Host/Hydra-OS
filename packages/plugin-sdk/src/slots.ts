@@ -220,6 +220,18 @@ export interface EntityDetailTabSlotProps {
   organizationId: string;
 }
 
+/** Query key prefix under which the host caches each `applies` answer, followed by the plugin id. Invalidate it when
+ * the plugin changes the answer, so the tab list follows. */
+export const ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY = 'plugin-detail-tab-applies';
+
+export interface EntityDetailTabAppliesInput {
+  /** Id of the device or zone that the page shows. */
+  entityId: string;
+  organizationId: string;
+  /** Aborted when the page leaves the entity. */
+  signal: AbortSignal;
+}
+
 /** The tab opens at `<page>/plugin/<pluginId>/<segment>`, after the host tabs, in registry order. A tab whose
  * `requiredPermission` the member does not hold is not listed. */
 export interface EntityDetailTabsContribution {
@@ -229,6 +241,9 @@ export interface EntityDetailTabsContribution {
   label: string;
   component: ComponentType<EntityDetailTabSlotProps>;
   requiredPermission?: PluginRequiredPermission;
+  /** Whether the tab belongs on this entity's page. Omit it for a tab every entity gets. The host lists the tab only
+   * after a `true`: while the answer loads, on `false` and on a rejection the tab stays out. */
+  applies?: (input: EntityDetailTabAppliesInput) => Promise<boolean>;
 }
 
 export interface AppSearchResult {
@@ -284,24 +299,17 @@ type PluginFrontendSlots = {
     [K in keyof SlotContributionMap]?: ComponentType<SlotRegionProps<K>>;
   };
   /** Nested routes below `/plugins/<id>`. The host mounts them as router routes and reads them only from a module
-   * that has a `rootRoute`. Beside `publicRoutes` it logs and ignores them. @experimental */
+   * that has a `rootRoute`. @experimental */
   routes?: PluginRouteTable;
 };
 
-/** `rootRoute` is ignored at runtime when `publicRoutes` is non-empty — the type forbids both. */
-export type PluginFrontendModule = PluginFrontendSlots &
-  (
-    | {
-        /** Authenticated page at `/plugins/:id` (host `_app` shell). Omit when the UI is public-only. */
-        rootRoute?: PluginRoute;
-        publicRoutes?: never;
-      }
-    | {
-        rootRoute?: never;
-        /** Public pages. `layout: 'navbar'` mounts on `_navbar-layout` via the host public-plugin splat. */
-        publicRoutes: PluginPublicRoute[];
-      }
-  );
+export type PluginFrontendModule = PluginFrontendSlots & {
+  /** Authenticated page at `/plugins/:id` (host `_app` shell). Omit when the UI is public-only. */
+  rootRoute?: PluginRoute;
+  /** Public pages. `layout: 'navbar'` mounts on `_navbar-layout` via the host public-plugin splat. Beside a
+   * `rootRoute`, the mount root `/plugins/:id` goes to the first public path. */
+  publicRoutes?: PluginPublicRoute[];
+};
 
 export function defineFrontendModule(module: PluginFrontendModule): PluginFrontendModule {
   return module;

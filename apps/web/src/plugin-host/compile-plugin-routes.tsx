@@ -11,6 +11,7 @@ import {
   lazyRouteComponent,
   notFound,
   Outlet,
+  useLocation,
   type AnyRoute,
   type ErrorComponentProps,
 } from '@tanstack/react-router';
@@ -19,6 +20,9 @@ import { AccessDeniedCard } from '~/components/access-denied-card';
 import { BootScreen } from '~/components/boot-screen';
 import { NotFound } from '~/components/not-found';
 import { RouteError } from '~/components/route-error';
+
+import { withSearch } from './public-routes';
+import { useLocationReplace } from './use-location-replace';
 
 export class PluginAccessDeniedError extends Error {
   constructor(readonly permission: PluginRequiredPermission) {
@@ -43,6 +47,8 @@ export interface CompilePluginRoutesOptions {
   getParentRoute: () => AnyRoute;
   canAccess: (permission: PluginRequiredPermission) => boolean | Promise<boolean>;
   canEnter: () => boolean | Promise<boolean>;
+  /** Public path that the mount root goes to. The table then cannot declare `/`. */
+  rootRedirect?: string;
 }
 
 export type CompiledPluginRoutes = { route: AnyRoute } | { problems: string[] };
@@ -134,10 +140,13 @@ function compileEntry(
   });
 }
 
-function tableProblems(pluginId: string, routes: PluginRouteTable): string[] {
+function tableProblems(pluginId: string, routes: PluginRouteTable, rootRedirect: string | undefined): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
   for (const { path } of routes) {
+    if (path === '/' && rootRedirect !== undefined) {
+      problems.push(`plugin "${pluginId}" declares the route path "/" beside a public route`);
+    }
     if (!path.startsWith('/')) problems.push(`plugin "${pluginId}" route path "${path}" must start with "/"`);
     if (path.split('/').some((segment) => segment === '.' || segment === '..')) {
       problems.push(`plugin "${pluginId}" route path "${path}" has a "." or ".." segment`);
@@ -146,6 +155,13 @@ function tableProblems(pluginId: string, routes: PluginRouteTable): string[] {
     seen.add(path);
   }
   return problems;
+}
+
+// the public path is under another layout, so the document loads again, as the route dispatcher does it
+function RootRedirect({ to }: { to: string }) {
+  const { searchStr } = useLocation();
+  useLocationReplace(withSearch(to, searchStr));
+  return null;
 }
 
 function parentLayoutOf(path: string, layouts: ReadonlyMap<string, Node>): string | undefined {
@@ -162,7 +178,7 @@ function parentLayoutOf(path: string, layouts: ReadonlyMap<string, Node>): strin
 /** One mount route `plugins/<id>` with the table below it, nested by path prefix as file routes are: `/a/$id` is the
  * layout of `/a/$id/x`, and `/a/$id/` is its index. A table with a bad path gives the problems and no route. */
 export function compilePluginRoutes(options: CompilePluginRoutesOptions): CompiledPluginRoutes {
-  const problems = tableProblems(options.pluginId, options.routes);
+  const problems = tableProblems(options.pluginId, options.routes, options.rootRedirect);
   if (problems.length > 0) return { problems };
 
   const mount: Node = {
@@ -193,6 +209,17 @@ export function compilePluginRoutes(options: CompilePluginRoutesOptions): Compil
     parent.children.push(node.route);
     nodes.push(node);
     if (!entry.path.endsWith('/')) layouts.set(entry.path, node);
+  }
+
+  const { rootRedirect } = options;
+  if (rootRedirect !== undefined) {
+    mount.children.push(
+      createRoute({
+        getParentRoute: () => mount.route,
+        path: '/',
+        component: () => <RootRedirect to={rootRedirect} />,
+      }),
+    );
   }
 
   // the router gives a path that no entry matches to the plugin splat route, so the mount takes each such path itself

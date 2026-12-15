@@ -1,16 +1,22 @@
 {
-  // Backend-only plugin (no frontend/contract). Emits CJS so the host (apps/api,
+  // Backend-only plugin (no frontend). Emits CJS so the host (apps/api,
   // a CommonJS NestJS process) resolves `import('./backend')` without explicit
-  // `.js` extensions — matching email-mailgun / helpdesk-pylon.
+  // `.js` extensions.
   "extends": "@repo/typescript-config/nestjs.json",
   "compilerOptions": {
     "outDir": "./dist/cjs",
     "rootDir": ".",
-    "module": "commonjs",
-    "moduleResolution": "node",
-    "lib": ["ES2022"],
-    "types": ["node"]
+    "lib": ["ES2022"]
   },
-  "include": ["plugin.ts", "schemas.ts", "config.d.ts", "backend/**/*.ts"],
+  "include": [
+    "plugin.ts",
+    "contract.ts",
+    "schemas.ts",
+    "config.d.ts",
+    "backend/**/*.ts",
+    "*.config.ts",
+    "*.config.*.ts",
+    "manifest.ts"
+  ],
   "exclude": ["node_modules", "dist"]
 }

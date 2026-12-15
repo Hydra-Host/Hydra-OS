@@ -139,6 +139,16 @@ The service user and the role `hub-automation` stay, and the service user cannot
 
 Give the environment of the hub the same protection as a secret store. A person who can read `HYDRAOS_BOOTSTRAP_API_KEY` can call the API with the listed permissions. A key that lists `organization:manage-identity-provider` can set the identity provider of the operator organization, so its holder can sign in as any member of the SSO domain. Treat that key as an Owner credential.
 
+### Egress reader API key from the environment
+
+A hub can take a second key from its environment, `HYDRAOS_EGRESS_READER_API_KEY`, for a tool that reads the public egress networks of the zone controllers (`GET /api/v1/zctrls/egress`). The key has the same form as the automation key, and `HYDRAOS_OPERATOR_ORG_ID` is required with it. The hub does the same steps on each start, with these differences:
+
+- The scope is `zctrl-egress:read` alone. No variable changes it.
+- The role is `hub-egress-reader`, and the hub always manages it.
+- The service user has the address `egress-reader@internal.brokkr`, and the key is named `egress reader (environment)`.
+
+`zctrl-egress:read` is an operator-scope permission, so the route answers only the operator organization. In the managed edition, no organization is the instance operator. There, an API key of the staff organization holds an operator-scope permission only when it carries the operator-scope grant. The hub gives the egress reader key that grant at each start, and it does not give it to the automation key. The key can read the egress networks of every organization and nothing else. To revoke it, follow the steps of the automation key with this variable and this key name.
+
 ## Session authentication
 
 Signing in to the web UI issues a session cookie. Sessions are stored server-side and can be revoked individually. Every session request acts against your active organization. Switch organizations to act elsewhere. Passwords, mandatory two-factor authentication, and sign-in rate limiting are covered in [Accounts, sessions, MFA, and API keys](/mfa).

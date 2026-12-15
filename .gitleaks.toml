@@ -29,9 +29,17 @@ paths = [
   # one spec file name under any app, on purpose: audit each new file that this entry matches
   '''apps/[^/]+/src/ssh-?keys/__test__/ssh-?keys\.service\.spec\.ts''',
   '''apps/zctrl/test/live/provision/__test__/live-verify-tee-blast-radius\.spec\.ts''',
+  # forge's documentation: published checksums (e.g. Docker's apt key sha256) and example digests
+  '''apps/forge-registry-web/content/forge/''',
   # self-signed TLS cert/key pair generated for the hub-probe test suite (localhost CN, no real use)
   # one test file name under any app, on purpose: audit each new file that this entry matches
   '''apps/[^/]+/src/operations/setup/__test__/hub-probe\.test\.ts''',
+  '''apps/admin-api/src/install/__test__/zctrl-agent-install\.script\.spec\.ts''',
+  '''apps/admin-api/src/nomad-ca/__test__/hub-ca-path-validation\.spec\.ts''',
+  '''apps/admin-api/src/zones/__test__/setup-failure-detail\.spec\.ts''',
+  '''apps/zctrl-agent/src/dispatch/__test__/registry\.test\.ts''',
+  '''apps/zctrl-agent/src/operations/setup/__test__/failure-detail\.test\.ts''',
+  '''apps/connect/test/commands\.e2e-spec\.ts''',
   # storybook demo value (fake sk_test key used to demo truncation)
   '''apps/storybook/src/stories/data-display/click-to-copy-string\.stories\.tsx''',
   # local-dev secrets (gitignored)

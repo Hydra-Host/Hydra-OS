@@ -20,6 +20,10 @@ import {
   NomadValidateResultSchema,
   NomadVarExistsRequestSchema,
   NomadVarExistsResultSchema,
+  NomadVarDeleteRequestSchema,
+  NomadVarDeleteResultSchema,
+  NomadVarMergeRequestSchema,
+  NomadVarMergeResultSchema,
   NomadVarUpsertRequestSchema,
   NomadVarUpsertResultSchema,
   NOMAD_VAR_EXISTS_MAX_PATHS,
@@ -27,9 +31,7 @@ import {
 
 describe('nomad contract schemas', () => {
   it('accepts a valid validate result and rejects a bad one', () => {
-    expect(() =>
-      NomadValidateResultSchema.parse({ status: 'ok', warnings: null, jobId: 'job-1' }),
-    ).not.toThrow();
+    expect(() => NomadValidateResultSchema.parse({ status: 'ok', warnings: null, jobId: 'job-1' })).not.toThrow();
     expect(() => NomadValidateResultSchema.parse({ status: 'nope' })).toThrow();
   });
 
@@ -214,9 +216,7 @@ describe('nomad contract schemas', () => {
         ],
       }),
     ).not.toThrow();
-    expect(() =>
-      NomadNodesResultSchema.parse({ status: 'ok', nodes: [{ name: 'missing-id' }] }),
-    ).toThrow();
+    expect(() => NomadNodesResultSchema.parse({ status: 'ok', nodes: [{ name: 'missing-id' }] })).toThrow();
   });
 
   it('var-upsert request enforces the path grammar and non-empty items', () => {
@@ -268,6 +268,51 @@ describe('nomad contract schemas', () => {
     expect(() =>
       NomadVarExistsResultSchema.parse({ status: 'ok', present: [{ path: 'x', items: {} }], missing: [], error: null }),
     ).toThrow();
+  });
+
+  it('var routes refuse dot segments, which a URL client would normalize onto another variable', () => {
+    for (const path of ['acl/../token', './x', 'a/./b', 'a/..']) {
+      expect(() => NomadVarUpsertRequestSchema.parse({ path, items: { a: 'b' } }), path).toThrow();
+      expect(() => NomadVarMergeRequestSchema.parse({ path, items: { a: 'b' } }), path).toThrow();
+    }
+    expect(() => NomadVarMergeRequestSchema.parse({ path: 'a/b.c/..d', items: { a: 'b' } })).not.toThrow();
+  });
+
+  it('var-merge request enforces the path grammar and non-empty items, and takes keepExisting', () => {
+    expect(() =>
+      NomadVarMergeRequestSchema.parse({
+        path: 'nomad/jobs/brokkr-bridge-a1b2c/api/bridge-api',
+        items: { redis_url: 'rediss://u:p@h:1' },
+        namespace: 'brokkr-bridge',
+        keepExisting: true,
+      }),
+    ).not.toThrow();
+    expect(() => NomadVarMergeRequestSchema.parse({ path: '/leading', items: { a: 'b' } })).toThrow();
+    expect(() => NomadVarMergeRequestSchema.parse({ path: 'ok/path', items: {} })).toThrow();
+  });
+
+  it('var-merge result carries status, path and changed key names, and no value fields', () => {
+    const parsed = NomadVarMergeResultSchema.parse({
+      status: 'written',
+      path: 'brokkr-bridge/env',
+      error: null,
+      changedKeys: ['HH_ENV'],
+    });
+    expect(Object.keys(parsed).sort()).toEqual(['changedKeys', 'driftedKeys', 'error', 'path', 'status']);
+    // A result from a hub that predates driftedKeys still parses, with none.
+    expect(parsed.driftedKeys).toEqual([]);
+    expect(() =>
+      NomadVarMergeResultSchema.parse({ status: 'nope', path: 'x', error: null, changedKeys: [] }),
+    ).toThrow();
+  });
+
+  it('var-delete request takes an exact safe path and refuses traversal, and its result has no value field', () => {
+    expect(() => NomadVarDeleteRequestSchema.parse({ path: 'nomad/jobs/j/api/bridge-api' })).not.toThrow();
+    expect(() => NomadVarDeleteRequestSchema.parse({ path: 'nomad/jobs/../acl' })).toThrow();
+    expect(() => NomadVarDeleteRequestSchema.parse({ path: '/leading' })).toThrow();
+    expect(() => NomadVarDeleteRequestSchema.parse({ path: 'a/*' })).toThrow();
+    const parsed = NomadVarDeleteResultSchema.parse({ status: 'deleted', path: 'a/b', error: null });
+    expect(Object.keys(parsed).sort()).toEqual(['error', 'path', 'status']);
   });
 
   it('accepts job request with shipped id + variables', () => {

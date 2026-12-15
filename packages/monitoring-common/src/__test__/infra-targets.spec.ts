@@ -100,10 +100,10 @@ describe('iterClassifiedTargets', () => {
     });
     const targets = await collect(iterClassifiedTargets(NULL_CACHE, deps));
     const byId = Object.fromEntries(targets.map((t) => [t.deviceId, t]));
-    expect(byId['1'].kind).toBe(KIND_SERVER);
-    expect(byId['2'].kind).toBe(KIND_PDU);
-    expect(byId['3'].kind).toBe(KIND_CDU);
-    expect(byId['3'].role).toBe('cdu');
+    expect(byId['1']?.kind).toBe(KIND_SERVER);
+    expect(byId['2']?.kind).toBe(KIND_PDU);
+    expect(byId['3']?.kind).toBe(KIND_CDU);
+    expect(byId['3']?.role).toBe('cdu');
   });
 
   it('missing metadata defaults to server', async () => {

@@ -23,21 +23,20 @@ export async function buildApiKeyIdentityContext(
     prisma: Pick<PrismaClient, 'apiKey'>;
     repo: Pick<AuthRepository, 'findOrganizationMember'>;
     rbacResolver: Pick<RbacResolverService, 'resolveEffectivePermissions'>;
-    operatorAudience: Pick<OperatorAudienceService, 'isOperatorAudience'>;
+    operatorAudience: Pick<OperatorAudienceService, 'resolvesOperatorScope'>;
     logger: IdentityLogger;
   },
   facts: Pick<AudienceFacts, 'onStaffHost'>,
 ): Promise<BaseIdentityContext & ApiKeyContext> {
   const keyRecord = await deps.prisma.apiKey.findUnique({
     where: { id: key.id },
-    select: { organizationId: true, permissions: true },
+    select: { organizationId: true, permissions: true, operatorScopeGranted: true },
   });
-  const organizationId = keyRecord?.organizationId;
-
-  if (!organizationId) {
+  if (!keyRecord?.organizationId) {
     deps.logger.error('API key has no server-assigned organization');
     throw new UnauthorizedException();
   }
+  const organizationId = keyRecord.organizationId;
 
   const member = await deps.repo.findOrganizationMember(key.referenceId, organizationId);
   if (!member) {
@@ -48,12 +47,15 @@ export async function buildApiKeyIdentityContext(
   assertOrganizationNotDeleted(member.organization);
   assertUserNotBanned(member.user);
 
-  const operatorAudience = deps.operatorAudience.isOperatorAudience(
+  const keyHasOperatorScope = deps.operatorAudience.resolvesOperatorScope(
     apiKeyAudienceFacts(member.organization, member.user.id, facts.onStaffHost),
+    keyRecord.operatorScopeGranted,
   );
   const permissionResolution = resolveEffectiveApiKeyPermissions(
-    keyRecord?.permissions,
-    await deps.rbacResolver.resolveEffectivePermissions(member.assignedRoleId, { operatorAudience }),
+    keyRecord.permissions,
+    await deps.rbacResolver.resolveEffectivePermissions(member.assignedRoleId, {
+      operatorAudience: keyHasOperatorScope,
+    }),
   );
   if (permissionResolution.malformed) {
     deps.logger.warn('API key has malformed permission scope');

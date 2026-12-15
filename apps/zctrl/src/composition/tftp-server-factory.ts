@@ -1,3 +1,6 @@
+import { Logger } from '@nestjs/common';
+import type { LoggerPort } from '@repo/utils';
+
 import { getErrorMessage } from '../common/error-utils.js';
 import { logError, logInfo, logWarning } from '../logger/logger.service.js';
 import type { TftpServerLike as OrchestratorTftpServerLike, TftpServerDeps } from '../startup/startup-services.js';
@@ -29,6 +32,14 @@ import {
 import { getTftpConfig, type TftpConfig } from '../tftp/tftp.config.js';
 
 import { getDhcpLeaseCacheOrThrow, isDhcpLeaseCacheBound } from './dhcp-lease-cache-holder.js';
+
+const tftpServerNestLogger = new Logger('tftpy.TftpServer');
+const tftpServerLogger: LoggerPort = {
+  debug: (message) => tftpServerNestLogger.debug(message),
+  info: (message) => tftpServerNestLogger.log(message),
+  warn: (message) => tftpServerNestLogger.warn(message),
+  error: (message) => tftpServerNestLogger.error(message),
+};
 
 export function buildTftpServerDeps(): TftpServerDeps {
   const config = getTftpConfig();
@@ -76,6 +87,7 @@ function buildTftpServerInstance(tftproot: string, dynFileFunc: StateDynFileFunc
     flock: true,
     sessionFactory: buildTftpSessionFactory(),
     onSessionEnd: recordSessionLinkHealth,
+    logger: tftpServerLogger,
   });
 }
 

@@ -1,18 +1,27 @@
-import type { ReprovisionDeploymentRequest, ReprovisionDiskLayout, UpdateDeploymentRequest } from '@repo/api-client';
+import {
+  INSTALL_JOB_TYPES,
+  type ReprovisionDeploymentRequest,
+  type ReprovisionDiskLayout,
+  type UpdateDeploymentRequest,
+} from '@repo/api-client';
 import {
   DeploymentType,
   Device,
   Interface,
   IpAddress,
   JobType,
-  LifecycleJobPhase,
   Organization,
   Prisma,
   ReservationInvite,
   Server,
   ServersInReservationInvite,
 } from '@repo/database';
-import { devicePrimaryIpsInclude, deviceZoneSelect, hardwareSummaryInclude } from '@repo/device-domain';
+import {
+  devicePrimaryIpsInclude,
+  deviceZoneSelect,
+  hardwareSummaryInclude,
+  withoutPrimaryIpSlots,
+} from '@repo/device-domain';
 
 export type UpdateDeploymentRecordDTO = UpdateDeploymentRequest;
 
@@ -124,10 +133,12 @@ export const deploymentAggregateInclude = () =>
       include: { requestedBy: true },
       orderBy: { createdAt: 'desc' as const },
     },
+    // Newest installs: deferred is awaiting approval, an open row is in flight, the newest COMPLETED row is lastProvision.
     lifecycleJobs: {
-      where: { phase: LifecycleJobPhase.DEFERRED, jobType: { in: [JobType.Provision, JobType.Reprovision] } },
-      select: { id: true },
-      take: 1,
+      where: { jobType: { in: [...INSTALL_JOB_TYPES] } },
+      orderBy: { createdAt: 'desc' as const },
+      take: 50,
+      select: { id: true, jobType: true, phase: true, createdAt: true, updatedAt: true },
     },
     deploymentProject: true,
     deviceDiagnostics: { orderBy: { createdAt: 'desc' as const } },
@@ -142,4 +153,18 @@ export const deploymentAggregateInclude = () =>
 
 export type DeploymentAggregate = Prisma.DeploymentGetPayload<{
   include: ReturnType<typeof deploymentAggregateInclude>;
+}>;
+
+/** The list read's include: the device's primary-IP slots are filled afterwards in one batch (`attachDevicePrimaryIps`). */
+export const deploymentListAggregateInclude = () => {
+  const include = deploymentAggregateInclude();
+  const server = include.server.include;
+  return {
+    ...include,
+    server: { include: { ...server, device: { include: withoutPrimaryIpSlots(server.device.include) } } },
+  } satisfies Prisma.DeploymentInclude;
+};
+
+export type DeploymentListAggregate = Prisma.DeploymentGetPayload<{
+  include: ReturnType<typeof deploymentListAggregateInclude>;
 }>;

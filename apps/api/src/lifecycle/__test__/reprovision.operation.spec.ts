@@ -1,5 +1,6 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE } from '@repo/active-record';
 import { LayerKind, RequestSource, StorageDriveType } from '@repo/database';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { ProvisionValidatorService } from 'src/provision/processors';
@@ -225,6 +226,31 @@ describe('ReprovisionOperation', () => {
           status: 'reprovisioning',
         }),
       );
+    });
+
+    it('aborts before SSH keys or the saga when the record save answers a nickname conflict', async () => {
+      const record = {
+        updateBaseLayer: vi.fn().mockReturnThis(),
+        rename: vi.fn().mockReturnThis(),
+        updateCustomIpxeScript: vi.fn().mockReturnThis(),
+        updateDiskEncryption: vi.fn().mockReturnThis(),
+        save: vi.fn().mockRejectedValue(new ConflictException(DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE)),
+        updateSshKeys: vi.fn().mockResolvedValue(undefined),
+        data: { id: 'dep-1' },
+      };
+      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(
+        record as unknown as Awaited<ReturnType<FindOne>>,
+      );
+
+      const error = await operation
+        .dispatch({ input, organizationId: 'org-1', baseLayerId: 'layer-1', pubkeys: ['k'], jobId: 'job-1' })
+        .catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error).toHaveProperty('message', DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE);
+      expect(record.rename).toHaveBeenCalledWith('my-box');
+      expect(record.updateSshKeys).not.toHaveBeenCalled();
+      expect(provisionDispatcher.dispatch).not.toHaveBeenCalled();
     });
 
     it('throws when there is no organization (no active deployment)', async () => {

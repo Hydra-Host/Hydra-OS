@@ -16,6 +16,10 @@ describe('internalNamePrefixSchema', () => {
     expect(internalNamePrefixSchema('Server').safeParse('bridge').success).toBe(false);
   });
 
+  it('keeps softgate as the router default and offers firewall last', () => {
+    expect(DEVICE_NAME_PREFIXES.Router).toEqual(['softgate', 'router', 'firewall']);
+  });
+
   it('gives no prefix to two roles, so a name always tells which role made it', () => {
     const all = roles.flatMap((role) => DEVICE_NAME_PREFIXES[role]);
     expect(new Set(all).size).toBe(all.length);

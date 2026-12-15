@@ -1,4 +1,4 @@
-import type { PluginPublicRoute, PluginPublicRouteLayout } from '@hydrahost/plugin-sdk';
+import { pluginPath, type PluginPublicRoute, type PluginPublicRouteLayout } from '@hydrahost/plugin-sdk';
 
 export interface PublicRouteRegistryEntry {
   pluginId: string;
@@ -80,20 +80,30 @@ export function pluginIdFromPluginsPath(pathname: string): string | undefined {
   return pluginId === undefined || pluginId === '' ? undefined : pluginId;
 }
 
-function withSearch(path: string, searchStr: string): string {
+export function withSearch(path: string, searchStr: string): string {
   if (!searchStr || searchStr === '?') return path;
   return searchStr.startsWith('?') ? `${path}${searchStr}` : `${path}?${searchStr}`;
 }
 
-/** `/plugins/:id` under `_app` yields to a declared navbar `publicRoutes` path. */
+export function publicPathOfPlugin(
+  publicRoutes: readonly PublicRouteRegistryEntry[],
+  pluginId: string,
+): string | undefined {
+  return publicRoutes.find((entry) => entry.pluginId === pluginId)?.route.path;
+}
+
+/** `/plugins/:id` under `_app` yields to a declared navbar `publicRoutes` path. A plugin in `rooted` also has a root
+ * route, and yields its mount root only. */
 export function publicRedirectFromPluginAppMount(
   pathname: string,
   searchStr: string,
   publicRoutes: readonly PublicRouteRegistryEntry[],
+  rooted?: { has(pluginId: string): boolean },
 ): string | undefined {
   const pluginId = pluginIdFromPluginsPath(pathname);
   if (!pluginId) return undefined;
-  const path = publicRoutes.find((entry) => entry.pluginId === pluginId)?.route.path;
+  if (rooted?.has(pluginId) && normalizePublicPath(pathname) !== pluginPath(pluginId, '')) return undefined;
+  const path = publicPathOfPlugin(publicRoutes, pluginId);
   if (!path) return undefined;
   return withSearch(path, searchStr);
 }

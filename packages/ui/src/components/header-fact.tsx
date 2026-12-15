@@ -68,7 +68,7 @@ export const HeaderFactLink = createLink(HeaderFactAnchor);
 
 /** Fact box that opens an outside URL in a new tab. */
 export function HeaderFactExternal({ href, ...props }: HeaderFactProps & { href: string }) {
-  return <HeaderFactAnchor href={href} target="_blank" rel="noreferrer" {...props} />;
+  return <HeaderFactAnchor href={href} target="_blank" rel="noopener noreferrer" {...props} />;
 }
 
 function CopyBox({ label, icon, value }: Omit<HeaderFactProps, 'children'> & { value: string }) {

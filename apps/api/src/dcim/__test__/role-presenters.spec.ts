@@ -132,6 +132,7 @@ describe('role presenters', () => {
         ratedAmperage: 30,
         voltageType: '208V',
         powerStatus: PduPowerStatus.On,
+        switchable: true,
       },
     });
 
@@ -143,7 +144,7 @@ describe('role presenters', () => {
       face: RackFace.FRONT,
       heightU: 0,
     });
-    expect(body).toMatchObject({ outletCount: 24, ratedAmperage: 30, voltageType: '208V' });
+    expect(body).toMatchObject({ outletCount: 24, ratedAmperage: 30, voltageType: '208V', switchable: true });
     expect(PduSchema.parse(body)).toEqual(body);
   });
 

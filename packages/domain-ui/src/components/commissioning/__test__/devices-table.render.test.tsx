@@ -265,7 +265,7 @@ describe('DevicesTable row expander', () => {
     const onToggleExpand = vi.fn();
     renderTable({ rows: [scannedRow()], onToggleExpand });
 
-    fireEvent.click(screen.getByText('10.99.1.22'));
+    fireEvent.click(screen.getByText('3C:EC:EF:AA:BB:CC'));
 
     expect(onToggleExpand).toHaveBeenCalledTimes(1);
   });
@@ -276,8 +276,17 @@ describe('DevicesTable row expander', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Enrich 10.99.1.22' }));
     fireEvent.click(screen.getByRole('button', { name: 'Enter BMC credentials for 10.99.1.22' }));
+    fireEvent.click(screen.getByRole('link', { name: '10.99.1.22' }));
 
     expect(onToggleExpand).not.toHaveBeenCalled();
+  });
+
+  it('opens the BMC in a new tab from its IP', () => {
+    renderTable({ rows: [scannedRow()] });
+
+    const link = screen.getByRole('link', { name: '10.99.1.22' });
+    expect(link).toHaveAttribute('href', 'https://10.99.1.22');
+    expect(link).toHaveAttribute('target', '_blank');
   });
 
   it('marks the open row and points its chevron at the detail row', () => {

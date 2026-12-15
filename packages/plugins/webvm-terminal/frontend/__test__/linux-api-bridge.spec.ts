@@ -81,7 +81,7 @@ describe('makeApiRequest', () => {
     await makeApiRequest(
       JSON.stringify({ method: 'post', url: '/things', body: { a: 1 }, headers: { 'X-Extra': 'y' } }),
     );
-    const options = fetchMock.mock.calls[0][1];
+    const options = fetchMock.mock.calls[0]?.[1];
     expect(options.headers).toEqual({ 'Content-Type': 'application/json', 'X-Extra': 'y' });
     expect(options.body).toBe(JSON.stringify({ a: 1 }));
   });
@@ -90,14 +90,15 @@ describe('makeApiRequest', () => {
     const fetchMock = stubFetch();
     await makeApiRequest(JSON.stringify({ method: 'GET', url: '/things', body: { a: 1 } }));
     await makeApiRequest(JSON.stringify({ method: 'head', url: '/things', body: 'x' }));
-    expect(fetchMock.mock.calls[0][1].body).toBeUndefined();
-    expect(fetchMock.mock.calls[1][1].body).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0]?.[1].body).toBeUndefined();
+    expect(fetchMock.mock.calls[1]?.[1].body).toBeUndefined();
   });
 
   it('passes string bodies through without re-encoding', async () => {
     const fetchMock = stubFetch();
     await makeApiRequest(JSON.stringify({ method: 'PUT', url: '/things', body: '{"raw":1}' }));
-    expect(fetchMock.mock.calls[0][1].body).toBe('{"raw":1}');
+    expect(fetchMock.mock.calls[0]?.[1].body).toBe('{"raw":1}');
   });
 
   it('returns a 500 envelope for malformed request JSON', async () => {

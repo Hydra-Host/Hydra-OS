@@ -1,6 +1,7 @@
 import {
   buildDiscoveryFileBaseUrl,
   buildDiscoveryManifestUrl,
+  sleep,
   withFlavorSuffix,
   type DiscoveryFlavor,
 } from '@repo/utils';
@@ -101,10 +102,6 @@ export function decideCacheAction(
   if (size > 0 && diskStat.size !== size) return 'stale';
   if (verifyOnDisk || cachedMetadata.mtime_ms !== diskStat.mtimeMs) return 'verify';
   return 'skip';
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** Fresh Agent per request so verifySsl=false never leaks into the process-wide default agent. */

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { BillingFrequency } from '../enums';
 import {
   capitalizeFirstLetter,
@@ -5,8 +6,8 @@ import {
   formatDemandRequestDeviceSpecs,
   formatDriveCountSize,
   formatDriveSizeGroups,
-  formatMillisecondsToDuration,
   formatDuration,
+  formatMillisecondsToDuration,
   formatPriceFromCentsToDollars,
   formatReservationInvitePrice,
   formatSize,
@@ -16,6 +17,7 @@ import {
   mibSizesToGib,
   normalizeGpuModel,
   parseSize,
+  pduWebUiUrl,
   perDriveSizeGb,
   sentenceCase,
 } from '../format';
@@ -79,6 +81,22 @@ describe('formatPriceFromCentsToDollars', () => {
     expect(formatPriceFromCentsToDollars(1000)).toBe('$10.00');
     expect(formatPriceFromCentsToDollars(150)).toBe('$1.50');
     expect(formatPriceFromCentsToDollars(0)).toBe('$0.00');
+  });
+});
+
+describe('pduWebUiUrl', () => {
+  const ip = { address: '10.4.0.11/24' };
+
+  it('opens a switchable PDU on https at its address, without the prefix length', () => {
+    expect(pduWebUiUrl({ switchable: true, primaryIp4: ip })).toBe('https://10.4.0.11');
+  });
+
+  it.each([
+    [false, ip],
+    [null, ip],
+    [true, null],
+  ])('gives no URL for switchable=%s with primaryIp4=%o', (switchable, primaryIp4) => {
+    expect(pduWebUiUrl({ switchable, primaryIp4 })).toBeNull();
   });
 });
 

@@ -35,15 +35,22 @@ describe('path alias docs', () => {
     expect(page).toContain('hydraos-admin-moved-');
   });
 
-  it.skipIf(!existsSync(pagePath))('lists each path alias outside the admin root in the internal page', () => {
+  it.skipIf(!existsSync(pagePath)).each([
+    ['outside', false],
+    ['below', true],
+  ])('lists each path alias %s the admin root in the internal page, with its target', (_side, belowRoot) => {
     const page = readFileSync(pagePath, 'utf8');
-    const outside = pluginsConfig.flatMap(({ plugin }) =>
-      (plugin.pathAliases ?? []).filter(({ from }) => !from.startsWith(PATH_ALIAS_SOURCE_ROOT)),
+    const entries = pluginsConfig.flatMap(({ plugin }) =>
+      (plugin.pathAliases ?? [])
+        .filter(({ from }) => from.startsWith(PATH_ALIAS_SOURCE_ROOT) === belowRoot)
+        .map((entry) => ({ ...entry, pluginId: plugin.id })),
     );
 
-    expect(outside.length).toBeGreaterThan(0);
-    for (const { method, from } of outside) {
-      expect(page, `${method} ${from}`).toMatch(new RegExp(`^\\| ${method} +\\| \`${from}\` `, 'm'));
+    expect(entries.length).toBeGreaterThan(0);
+    for (const { method, from, to, pluginId } of entries) {
+      expect(page, `${method} ${from}`).toMatch(
+        new RegExp(`^\\| ${method} +\\| \`${from}\` +\\| \`${pluginId}\` +\\| \`${to}\` +\\|$`, 'm'),
+      );
     }
   });
 });

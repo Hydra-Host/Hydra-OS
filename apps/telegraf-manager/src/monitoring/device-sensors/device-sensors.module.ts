@@ -55,9 +55,8 @@ export function buildDeviceSensorsService(
   const tiers = new MonitoringTierTracker(thresholds);
   const ipmiTiers = new MonitoringTierTracker(thresholds);
 
-  const vendorHints = new CachingDeviceVendorHints(
-    new RedfishDeviceVendorHints(new DirectRedfishProbeClient(creds, tiers, dispatcher)),
-  );
+  const createProbe = () => new DirectRedfishProbeClient(creds, tiers, dispatcher, env.simRedfish);
+  const vendorHints = new CachingDeviceVendorHints(new RedfishDeviceVendorHints(createProbe()));
   const scrapePlan: ScrapePlanDeps = {
     buildScrapePlan,
     buildGroupedScrapePlan,
@@ -67,31 +66,26 @@ export function buildDeviceSensorsService(
 
   // Singleton provider -> its governor is process-wide, so the per-host caps bound total BMC load
   // across concurrent scrapes. Fresh probe per collect: authRejected is per scrape.
-  return new DeviceSensorsService(
-    vendorHints,
-    () => new DirectRedfishProbeClient(creds, tiers, dispatcher),
-    scrapePlan,
-    {
-      ipmi: new IpmitoolReader(creds, ipmiTiers),
-      governor: new HostConcurrencyGovernor(() => ({
-        redfish: zone()?.redfishHostConcurrency ?? env.hostConcurrency.redfish,
-        ipmi: zone()?.ipmiHostConcurrency ?? env.hostConcurrency.ipmi,
-      })),
-      probeTimeoutSeconds: () => zone()?.probeTimeoutSeconds ?? env.probeTimeoutSeconds,
-      tierOf: (deviceId) => {
-        const cooldownSeconds = zone()?.halfOpenCooldownSeconds ?? env.halfOpenCooldownSeconds;
-        return [tiers, ipmiTiers]
-          .filter((tracker) => tracker.has(deviceId))
-          .reduce<MonitoringTier | null>(
-            (tier, tracker) =>
-              moreSevereTier(tier ?? 'full', tracker.tierOf(deviceId, Date.now(), cooldownSeconds * 1000)),
-            registry.tierOf(deviceId),
-          );
-      },
-      groupIntervalSeconds: () => withZoneIntervalSeconds(baseIntervals, registry.zoneConfig()),
-      sourceDisabled: (source) => zone()?.disabledSources?.includes(source) ?? false,
+  return new DeviceSensorsService(vendorHints, createProbe, scrapePlan, {
+    ipmi: new IpmitoolReader(creds, ipmiTiers),
+    governor: new HostConcurrencyGovernor(() => ({
+      redfish: zone()?.redfishHostConcurrency ?? env.hostConcurrency.redfish,
+      ipmi: zone()?.ipmiHostConcurrency ?? env.hostConcurrency.ipmi,
+    })),
+    probeTimeoutSeconds: () => zone()?.probeTimeoutSeconds ?? env.probeTimeoutSeconds,
+    tierOf: (deviceId) => {
+      const cooldownSeconds = zone()?.halfOpenCooldownSeconds ?? env.halfOpenCooldownSeconds;
+      return [tiers, ipmiTiers]
+        .filter((tracker) => tracker.has(deviceId))
+        .reduce<MonitoringTier | null>(
+          (tier, tracker) =>
+            moreSevereTier(tier ?? 'full', tracker.tierOf(deviceId, Date.now(), cooldownSeconds * 1000)),
+          registry.tierOf(deviceId),
+        );
     },
-  );
+    groupIntervalSeconds: () => withZoneIntervalSeconds(baseIntervals, registry.zoneConfig()),
+    sourceDisabled: (source) => zone()?.disabledSources?.includes(source) ?? false,
+  });
 }
 
 @Module({

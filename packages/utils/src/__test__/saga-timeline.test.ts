@@ -76,7 +76,7 @@ describe('foldSagaTimeline', () => {
       ['power_cycle', 'complete', 1],
       ['network_boot', 'upcoming', 0],
     ]);
-    expect(run?.steps[1]).toMatchObject({ stepName: 'wait_for_dhcp_offer', status: 'upcoming', budgetMs: 180_000 });
+    expect(run?.steps[1]).toMatchObject({ stepName: 'wait_for_dhcp_offer', status: 'upcoming', budgetMs: 300_000 });
     expect(run?.status).toBe('running');
   });
 
@@ -251,7 +251,7 @@ describe('foldSagaTimeline', () => {
 });
 
 describe('aggregateStatus', () => {
-  const step = (status: TimelineStatus, stepName = status): TimelineStep => ({
+  const step = (status: TimelineStatus, stepName: string = status): TimelineStep => ({
     key: `saga:${stepName}`,
     sagaName: 'saga',
     stepName,

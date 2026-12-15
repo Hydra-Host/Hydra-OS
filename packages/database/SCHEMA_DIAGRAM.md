@@ -1199,6 +1199,8 @@ erDiagram
     DeviceToken ||--o{ DeviceTokenAuditEvent : "tokenId"
 ```
 
+Partial unique index on `Deployment` (active rows only — `WHERE "endDate" IS NULL AND nickname <> ''`): `(customerId, lower(nickname))`, case-insensitive. Enforced in raw SQL; the model carries no `@@unique`.
+
 ## Health Monitoring
 
 ```mermaid
@@ -1555,11 +1557,12 @@ erDiagram
 
 One inbox row per recipient user. Deduped by `(userId, idempotencyKey)`. Optional
 `organizationId` scopes a row to an org; null means unscoped (shown under any org filter).
+Optional `severity` (`error`, `warning`) and `details` (`json`) capture urgency and structured key-value metadata.
 `visible` is false when the user had in-app delivery off; that row still dedupes the email
 and is omitted from the inbox. `threadKey` groups the events of one server action, and `inboxHead`
 is false once a newer row in that thread replaced it. `emailSentAt` is claimed just before the email is sent and cleared if
 the send fails; a duplicate publish retries the email while it is still null. `NotificationPreference` is the user's
-global channel switches. A user with no row receives both channels. Classification:
+global channel switches (`inApp` and `emailMode`: `all`, `urgent_only`, `off`, with legacy `email` synced to `emailMode !== 'off'`). A user with no row receives all channels. Classification:
 internal (`Notification.visible`, `Notification.emailSentAt`, `Notification.threadKey`, `Notification.inboxHead` and `NotificationPreference`).
 
 ```mermaid
@@ -1573,6 +1576,8 @@ erDiagram
         string title
         string body
         string href "nullable in-app path"
+        enum severity "nullable; error, warning"
+        json details "nullable"
         datetime readAt "nullable"
         datetime createdAt
         string threadKey "nullable; one server action"
@@ -1584,7 +1589,8 @@ erDiagram
     NotificationPreference {
         string userId PK, FK
         boolean inApp
-        boolean email
+        boolean email "synced with emailMode !== off"
+        enum emailMode "all, urgent_only, off"
         datetime updatedAt
     }
 

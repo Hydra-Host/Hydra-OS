@@ -836,6 +836,22 @@ describe('packIpv6', () => {
   it('rejects too many groups after expansion', () => {
     expect(() => packIpv6('1:2:3:4:5:6:7:8:9')).toThrow(DnsParseError);
   });
+
+  it('rejects a zone id, which an AAAA record cannot carry', () => {
+    expect(() => packIpv6('fe80::1%eth0')).toThrow(DnsParseError);
+    expect(() => packIpv6('::ffff:192.168.0.1%1')).toThrow(DnsParseError);
+  });
+
+  it('rejects a dotted tail octet with a leading zero, like node:net', () => {
+    expect(() => packIpv6('::ffff:010.0.0.1')).toThrow(DnsParseError);
+    expect(() => packIpv6('::1.2.3.04')).toThrow(DnsParseError);
+  });
+
+  it('packs a dotted tail after explicit groups', () => {
+    const buf = packIpv6('1:2:3:4:5:6:10.0.0.1');
+    expect(buf.readUInt16BE(10)).toBe(6);
+    expect(buf.subarray(12, 16)).toEqual(Buffer.from([10, 0, 0, 1]));
+  });
 });
 
 describe('encodeDnsName', () => {

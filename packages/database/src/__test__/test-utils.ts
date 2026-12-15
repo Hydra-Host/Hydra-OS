@@ -17,13 +17,20 @@ class Rollback extends Error {}
 
 export type Tx = Parameters<Parameters<PrismaClient['$transaction']>[0]>[0];
 
-export async function rolledBack(prisma: PrismaClient, body: (tx: Tx) => Promise<void>): Promise<void> {
+/** Runs `body` in a transaction that is always rolled back, and returns what it produced. */
+export async function rolledBack<T = void>(
+  prisma: PrismaClient,
+  body: (tx: Tx) => Promise<T>,
+  options?: { timeout?: number },
+): Promise<T> {
+  let result: T | undefined;
   await prisma
     .$transaction(async (tx) => {
-      await body(tx);
+      result = await body(tx);
       throw new Rollback();
-    })
+    }, options)
     .catch((error: unknown) => {
       if (!(error instanceof Rollback)) throw error;
     });
+  return result as T;
 }

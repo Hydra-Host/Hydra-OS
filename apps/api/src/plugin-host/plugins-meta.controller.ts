@@ -26,7 +26,7 @@ export class PluginsMetaController {
     }));
   }
 
-  // authenticated: the service refuses every caller but the instance operator
+  // authenticated: the service refuses every caller outside the operator audience
   @TsRestHandler(contract.getPluginStatus)
   async getPluginStatus() {
     return tsRestHandler(contract.getPluginStatus, async () => ({

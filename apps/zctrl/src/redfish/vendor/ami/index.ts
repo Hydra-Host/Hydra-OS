@@ -14,12 +14,11 @@ import {
 import type { RedfishBootHandler } from '../base/boot.js';
 import type { RedfishDiscoveryHandler } from '../base/discovery.js';
 import { pollResetRebootUntilBiosSettled } from '../base/reboot-helpers.js';
-import { registerVendorProfile } from '../base/registry.js';
 import { BaseVendorProfile } from '../base/vendor-profile.js';
 
 const APP_CLASS = 'adapters-redfish';
-// asrock rack attribute codes are per-board, so only boards whose registry was captured are matched
-const ROME2D_TAG = /^ami\.[^.]*\.rome2d32gm-2t$/;
+// asrock rack attribute codes are per-board; an unprogrammed fru leaves only the numeric manager model, so that matches too
+const ROME2D_TAG = /^ami\.[^.]*\.(rome2d32gm-2t|\d+)$/;
 
 /** AMI (OpenBMC) vendor profile. */
 export class AmiVendorProfile extends BaseVendorProfile {
@@ -265,5 +264,3 @@ export class AmiVendorProfile extends BaseVendorProfile {
     }
   }
 }
-
-registerVendorProfile(new AmiVendorProfile());

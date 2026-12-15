@@ -10,7 +10,10 @@
     "jsx": "react-jsx",
     "tsBuildInfoFile": "${configDir}/dist/tsconfig.tsbuildinfo",
     "module": "commonjs",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
+    "paths": {
+      "src/*": ["${configDir}/src/*"]
+    },
     "noFallthroughCasesInSwitch": false,
     "noImplicitAny": false,
     "removeComments": true,

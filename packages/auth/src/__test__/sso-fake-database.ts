@@ -74,6 +74,13 @@ const fakeDelegate = (rows: Row[], defaults: Row = {}) => ({
 });
 
 export type Tables = Record<string, Row[]>;
+
+export const tableRows = (tables: Tables, name: string): Row[] => {
+  const rows = tables[name];
+  if (!rows) throw new Error(`fake prisma: table ${name} missing`);
+  return rows;
+};
+
 type AllOperations = (params: { args: unknown; query: (args: unknown) => Promise<unknown> }) => Promise<unknown>;
 
 export const buildDatabase = (tables: Tables, tableDefaults: Partial<Record<string, Row>> = {}) => {
@@ -127,6 +134,39 @@ export const providerRow = (overrides: Row = {}): Row => ({
   updatedAt: new Date(),
   domainVerifiedAt: new Date(),
   ...overrides,
+});
+
+export const userRow = (id: string, email: string): Row => ({
+  id,
+  email,
+  emailVerified: true,
+  name: id,
+  firstName: id,
+  lastName: id,
+  createdAt: new Date('2026-01-01'),
+  updatedAt: new Date('2026-01-01'),
+});
+
+export const credentialRow = (userId: string, password: string): Row => ({
+  id: `cred-${userId}`,
+  userId,
+  providerId: 'credential',
+  accountId: userId,
+  password,
+  createdAt: new Date('2026-01-01'),
+  updatedAt: new Date('2026-01-01'),
+});
+
+export const memberRow = (
+  userId: string,
+  organizationId: string,
+  grants: { resource: string; action: string }[],
+): Row => ({
+  id: `member-${userId}`,
+  userId,
+  organizationId,
+  deletedAt: null,
+  assignedRole: { rolePermissions: grants.map((permission) => ({ permission })) },
 });
 
 export const stubIdp = (claims: Row) => {

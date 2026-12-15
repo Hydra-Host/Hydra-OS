@@ -191,7 +191,7 @@ describe('DhcpConfigReaderService', () => {
       const result = await reader.readZoneOps();
 
       expect(result).toEqual(OPS_VALUE);
-      expect(get.mock.calls[0][0]).toBe('config:dhcp');
+      expect(get.mock.calls[0]?.[0]).toBe('config:dhcp');
     });
 
     it('returns null when the atom is absent', async () => {

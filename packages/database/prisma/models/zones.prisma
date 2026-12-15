@@ -35,7 +35,7 @@ model Zone {
   // under a unique index); every new zone gets a value.
   uuidSuffix String? @unique
 
-  // Admin-only internal label, searchable in the admin panel; never exposed to tenants.
+  // Operator-only internal label, searchable by operators; never exposed to tenants.
   internalName String?
 
   createdAt DateTime  @default(now())

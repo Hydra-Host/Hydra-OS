@@ -100,7 +100,7 @@ function deviceColumns<D extends RoleDevice>(config: DeviceRoleConfig<D>): Serve
       header: 'Primary IPv4',
       size: 160,
       breakpoint: 'desktop',
-      cell: ({ row }) => <AddressChip summary={row.original.primaryIp4} />,
+      cell: ({ row }) => <AddressChip summary={row.original.primaryIp4} webUiUrl={config.webUiUrl?.(row.original)} />,
     },
     core.tags,
     {

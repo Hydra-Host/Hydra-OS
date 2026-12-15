@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "./dist/cjs",
+    "rootDir": ".",
+    "tsBuildInfoFile": "./dist/cjs/tsconfig.build.tsbuildinfo"
+  },
+  "include": ["plugin.ts", "contract.ts", "schemas.ts", "backend/**/*.ts"],
+  "exclude": ["node_modules", "dist", "**/__test__/**"]
+}

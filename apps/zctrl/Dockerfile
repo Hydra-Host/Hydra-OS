@@ -173,7 +173,7 @@ WORKDIR /src
 FROM node-base AS manifests
 COPY . /all
 RUN mkdir /out && cd /all && \
-    cp --parents pnpm-lock.yaml pnpm-workspace.yaml package.json /out/ && \
+    cp --parents pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json /out/ && \
     find apps packages -maxdepth 3 -name package.json -not -path '*/node_modules/*' \
       -exec cp --parents {} /out/ \;
 

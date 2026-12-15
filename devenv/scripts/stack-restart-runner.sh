@@ -119,8 +119,24 @@ esac
 
 # runs whatever the wipe did: a refused wipe must never leave the operator without a cockpit
 enter up
+up_log=$(mktemp "${TMPDIR:-/tmp}/stack-restart-up.XXXXXX")
+bring_up() {
+  (
+    set -o pipefail
+    STACK_UP_NO_RECONCILE=1 stack-up 2>&1 | tee "$up_log"
+  )
+}
 up_rc=0
-STACK_UP_NO_RECONCILE=1 stack-up || up_rc=$?
+bring_up || up_rc=$?
+# the down phase can return while the old postgres (or TIME_WAIT) holds its port and strict-ports refuses;
+# the same bring-up then succeeds (!1446). install.sh's explain_step_failure matches this wording too.
+if [ "$up_rc" != 0 ] && grep -q 'Port [0-9]* is already in use' "$up_log"; then
+  echo "→ stack-restart: a datastore port was still held; retrying the bring-up once in ${STACK_RESTART_UP_RETRY_DELAY:-15}s"
+  sleep "${STACK_RESTART_UP_RETRY_DELAY:-15}"
+  up_rc=0
+  bring_up || up_rc=$?
+fi
+rm -f "$up_log"
 if [ "$up_rc" = 0 ]; then
   enter reconcile
   reconcile_rc=0

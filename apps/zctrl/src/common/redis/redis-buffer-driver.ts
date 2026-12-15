@@ -4,13 +4,9 @@ import { readFileSync } from 'node:fs';
 
 import { Redis, type RedisOptions } from 'ioredis';
 
-import type {
-  ResultPubSub,
-  ResultPubSubMessage,
-  ResultPubSubTimeout,
-} from '../../agent/result-publisher/result-publisher.service';
-import { RESULT_PUBSUB_TIMEOUT } from '../../agent/result-publisher/result-publisher.service';
 import { logDebug } from '../../logger/logger.service';
+import type { ResultPubSub, ResultPubSubMessage, ResultPubSubTimeout } from './result-pubsub.port';
+import { RESULT_PUBSUB_TIMEOUT } from './result-pubsub.port';
 
 import type { BufferAwareDriverPipeline, BufferAwareRedisDriver } from './redis-buffer-adapter';
 import { loadRedisConfig, type RedisConfig } from './redis-client';

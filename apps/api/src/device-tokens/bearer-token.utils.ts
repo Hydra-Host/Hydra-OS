@@ -6,6 +6,10 @@ export function readHeaderValue(value: string | string[] | undefined): string | 
   return null;
 }
 
+export function routeTemplate(request: { method: string; path: string; route?: { path?: string } }): string {
+  return `${request.method} ${request.route?.path ?? request.path}`;
+}
+
 export function extractBearerToken(headerValue: string | string[] | undefined): string {
   const header = readHeaderValue(headerValue);
   if (!header) {

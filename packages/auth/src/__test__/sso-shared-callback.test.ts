@@ -66,16 +66,16 @@ describe('shared sso callback across multiple organizations', () => {
     );
     expect(tables['user']).toHaveLength(2);
 
-    const alphaUser = tables['user'].find((user) => user['email'] === 'ada@alpha.test');
-    const betaUser = tables['user'].find((user) => user['email'] === 'bea@beta.test');
-    const alphaAccount = tables['account'].find((account) => account['providerId'] === 'org-alpha');
-    const betaAccount = tables['account'].find((account) => account['providerId'] === 'org-beta');
+    const alphaUser = tables['user']?.find((user) => user['email'] === 'ada@alpha.test');
+    const betaUser = tables['user']?.find((user) => user['email'] === 'bea@beta.test');
+    const alphaAccount = tables['account']?.find((account) => account['providerId'] === 'org-alpha');
+    const betaAccount = tables['account']?.find((account) => account['providerId'] === 'org-beta');
 
     // Each account is linked to its own organization's provider and its own user — not swapped.
     expect(alphaAccount).toMatchObject({ providerId: 'org-alpha', userId: alphaUser?.['id'] });
     expect(betaAccount).toMatchObject({ providerId: 'org-beta', userId: betaUser?.['id'] });
-    expect(tables['account'].filter((account) => account['providerId'] === 'org-alpha')).toHaveLength(1);
-    expect(tables['account'].filter((account) => account['providerId'] === 'org-beta')).toHaveLength(1);
+    expect(tables['account']?.filter((account) => account['providerId'] === 'org-alpha')).toHaveLength(1);
+    expect(tables['account']?.filter((account) => account['providerId'] === 'org-beta')).toHaveLength(1);
     expect(tables['session']).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ userId: alphaUser?.['id'], ssoProviderId: 'org-alpha' }),
@@ -119,7 +119,7 @@ describe('shared sso callback across multiple organizations', () => {
       }),
     );
     expect(betaStart.status).toBe(403);
-    expect(tables['account'].filter((account) => account['providerId'] === 'org-alpha')).toHaveLength(1);
-    expect(tables['account'].filter((account) => account['providerId'] === 'org-beta')).toHaveLength(0);
+    expect(tables['account']?.filter((account) => account['providerId'] === 'org-alpha')).toHaveLength(1);
+    expect(tables['account']?.filter((account) => account['providerId'] === 'org-beta')).toHaveLength(0);
   });
 });

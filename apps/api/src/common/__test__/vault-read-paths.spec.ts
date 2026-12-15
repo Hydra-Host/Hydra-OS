@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { hasTemplate, nomadDir, readTemplate } from './env-template-test-helpers';
 
 const APP_NAMESPACE = 'boss';
-const namespaceOf = (template: string) => (template.startsWith('connect.') ? 'connect' : APP_NAMESPACE);
+const namespaceOf = (template: string) => (/^connect[.-]/.test(template) ? 'connect' : APP_NAMESPACE);
+const THOR_DB_RECORD = /^etc\/data\/record\/thor-db\/databases\/([^/"\s]+)$/;
 const SECRET_READERS = hasTemplate('hub.hcl') ? readdirSync(nomadDir).filter((name) => /\.(tpl|hcl)$/.test(name)) : [];
 const JOB_SPECS = SECRET_READERS.filter((name) => name.endsWith('.hcl') && !name.endsWith('.vars.hcl'));
 const terraformDir = resolve(nomadDir, '../terraform');
@@ -13,7 +14,8 @@ const etcPaths = (text: string) => [...text.matchAll(/etc\/data\/([^/"\s]+)\/([^
 describe.skipIf(!hasTemplate('hub.hcl'))('Vault read paths of the nomad templates', () => {
   it.each(SECRET_READERS)('reads etc secrets from its own app namespace only in %s', (name) => {
     for (const match of etcPaths(readTemplate(name))) {
-      expect(match[1], match[0]).toBe(namespaceOf(name));
+      const owner = THOR_DB_RECORD.exec(match[0])?.[1] ?? match[1];
+      expect(owner, match[0]).toBe(namespaceOf(name));
     }
   });
 

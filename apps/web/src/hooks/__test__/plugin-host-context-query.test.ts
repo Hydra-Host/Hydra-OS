@@ -40,4 +40,18 @@ describe('viewerAudienceFacts', () => {
   ])('closes staff for the answer %s, which holds no real boolean for it', (body) => {
     expect(viewerAudienceFacts(JSON.parse(body))).toEqual({ isOperatorAudience: false, isStaff: false });
   });
+
+  it('reads the organization that the hub acts as', () => {
+    expect(viewerAudienceFacts({ isInstanceOperator: false, organizationId: 'org-staff' }).organizationId).toBe(
+      'org-staff',
+    );
+  });
+
+  it.each([
+    '{"isInstanceOperator":false}',
+    '{"isInstanceOperator":false,"organizationId":""}',
+    '{"isInstanceOperator":false,"organizationId":7}',
+  ])('names no organization for the answer %s', (body) => {
+    expect(viewerAudienceFacts(JSON.parse(body)).organizationId).toBeUndefined();
+  });
 });

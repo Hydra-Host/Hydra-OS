@@ -20,7 +20,7 @@ model Device {
   // ── Identity ───────────────────────────────────────────────────────
   name            String
   nickname        String?
-  // Admin-only internal label, searchable in the admin panel; never exposed to
+  // Operator-only internal label, searchable by operators; never exposed to
   // tenants. Uniqueness is enforced by expression index
   // `Device_internalName_ci_unique` (LOWER(internalName), tombstones included so
   // a generated name is never reused). Prisma can't express that index, so this
@@ -175,6 +175,8 @@ model Device {
   vrrpBindings       PrefixVrrpBinding[]
   dnsRecords         DnsRecord[]
   maintenance        DeviceMaintenance[]
+  networkFactRows    NetworkFactRow[]
+  networkFactReport  NetworkFactReport?
 
   // Timestamps
   createdAt DateTime  @default(now())

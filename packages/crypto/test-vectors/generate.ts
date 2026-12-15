@@ -1,8 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash, createPublicKey, diffieHellman, hkdfSync } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 
 import { AES_KEY_SIZE, INFO, KEY_SIZE, NONCE_SIZE, TAG_SIZE, canonicalizeAad } from '../src/index';
 import { privKeyFromRaw, pubKeyFromRaw, rawPub } from '../src/keys';
@@ -259,7 +258,6 @@ function sortKeysDeep(value: unknown): unknown {
 const sortedCorpus = sortKeysDeep(corpus);
 const json = JSON.stringify(sortedCorpus, null, 2) + '\n';
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
 const outPath = resolve(__dirname, 'auth-dh-v1.json');
 writeFileSync(outPath, json, 'utf8');
 

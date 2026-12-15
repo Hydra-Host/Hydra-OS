@@ -12,7 +12,7 @@ describe.skipIf(!hasTemplate('hub.hcl'))('staff group guide', () => {
     const names = [...groupBody(readTemplate('hub.hcl'), 'staff').matchAll(/file\("(nomad\/[^"]+)"\)/g)].flatMap(
       (match) => (match[1] === undefined ? [] : [match[1]]),
     );
-    expect(names).toHaveLength(8);
+    expect(names).toHaveLength(10);
     for (const name of names) expect(guide(), name).toContain(name);
   });
 

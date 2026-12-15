@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 
+import { DIRECTION_HUB_TO_ZCTRL, DIRECTION_ZCTRL_TO_HUB } from './envelope';
 import type { SealDirection } from './errors';
 
 export interface Aad {
@@ -22,7 +23,7 @@ export const REQUIRED_FIELDS: readonly string[] = [
 
 export const SUPPORTED_AAD_VERSIONS: readonly number[] = [1];
 
-export const VALID_DIRECTIONS: readonly SealDirection[] = ['hub_to_bridge', 'bridge_to_hub'];
+export const VALID_DIRECTIONS: readonly SealDirection[] = [DIRECTION_HUB_TO_ZCTRL, DIRECTION_ZCTRL_TO_HUB];
 
 const REQUIRED_FIELDS_SET = new Set<string>(REQUIRED_FIELDS);
 const SUPPORTED_AAD_VERSIONS_SET = new Set<number>(SUPPORTED_AAD_VERSIONS);

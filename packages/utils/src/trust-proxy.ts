@@ -21,7 +21,8 @@ export class InvalidTrustProxyError extends Error {
 }
 
 const HOP_COUNT = /^\d+$/;
-const PRESETS = new Set(['loopback', 'linklocal', 'uniquelocal']);
+const PRIVATE_PRESETS = ['linklocal', 'uniquelocal'];
+const PRESETS = new Set(['loopback', ...PRIVATE_PRESETS]);
 const IPV4_DOTTED = /^\d{1,3}(\.\d{1,3}){3}(\/(\d{1,2}|\d{1,3}(\.\d{1,3}){3}))?$/;
 
 // proxy-addr also accepts inet_aton forms such as '0x2', so restrict entries to unambiguous syntax.
@@ -73,4 +74,39 @@ export function trustProxyBootWarning(env: TrustProxyEnv): string | null {
     );
   }
   return null;
+}
+
+export interface ThrottleClientRequest {
+  ip?: string;
+  socket?: { remoteAddress?: string };
+  headers: Readonly<Record<string, string | string[] | undefined>>;
+}
+
+type TrustFn = (addr: string, i: number) => boolean;
+
+const throttleTrustCache = new Map<string, TrustFn | null>();
+
+// Past hop 0 the private presets are dropped, so an X-Forwarded-For entry is trusted only as loopback or an explicitly listed IP/CIDR; a caller behind a trusted proxy can't pick its own key.
+function throttleTrustFor(env: TrustProxyEnv): TrustFn | null {
+  const raw = env.TRUST_PROXY ?? '';
+  const cached = throttleTrustCache.get(raw);
+  if (cached !== undefined) return cached;
+  const { setting } = resolveTrustProxyConfig(env);
+  let trust: TrustFn | null = null;
+  if (typeof setting === 'string') {
+    const entries = setting.split(',').map((v) => v.trim());
+    const hop0 = proxyaddr.compile(entries);
+    const forwarders = proxyaddr.compile(entries.filter((e) => !PRIVATE_PRESETS.includes(e)));
+    trust = (addr, i) => (i === 0 ? hop0(addr, i) : forwarders(addr, i));
+  }
+  throttleTrustCache.set(raw, trust);
+  return trust;
+}
+
+/** Client IP for per-IP throttle keys; unlike `req.ip`, a private forwarder past hop 0 is not trusted. */
+export function throttleClientIp(request: ThrottleClientRequest, env: TrustProxyEnv): string | undefined {
+  const trust = throttleTrustFor(env);
+  if (trust === null) return request.ip;
+  if (!request.socket) return undefined;
+  return proxyaddr(request, trust);
 }

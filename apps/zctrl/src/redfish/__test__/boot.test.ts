@@ -129,8 +129,11 @@ describe('reliableBoot dispatch', () => {
 });
 
 describe('ami rome2d32gm-2t reliable boot', () => {
-  it('stages uefi-only, ipv4-only pxe and the onboard lan uefi pxe rom', async () => {
-    const h = buildHarness('ami', 'bmc', 'rome2d32gm-2t');
+  it.each([
+    ['the board model', 'rome2d32gm-2t'],
+    ['the numeric manager model of an unprogrammed fru', '41062141930'],
+  ])('stages uefi-only, ipv4-only pxe and the onboard lan uefi pxe rom for %s', async (_label, model) => {
+    const h = buildHarness('ami', 'bmc', model);
     const setBios = vi.spyOn(h.handler, 'setBiosParam').mockResolvedValue(true);
 
     await h.handler.setBootPxe();

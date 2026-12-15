@@ -15,6 +15,8 @@ import Redis from 'ioredis';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { ensureIpAddress } from 'src/common/ipam/ensure-ip-address';
+import { clearStaleNatMappings, ensureNatMapping } from 'src/common/ipam/ensure-nat-mapping';
+import { OVERLAY_IFACE_NAME, OVERLAY_VRF_NAME } from 'src/common/netbird-overlay';
 import { REDIS_CLIENT, scanKeys } from 'src/common/redis';
 import { REDIS_KEYS } from 'src/common/redis/redis-keys';
 import { isValidInterfaceName } from 'src/dcim/interface/interface.record';
@@ -23,6 +25,7 @@ import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { uuidv5 } from 'src/zctrl/device-record/placeholder-id';
 import { z } from 'zod';
+import { gatewayLockName, prefixLockName } from './ipam-lock-names';
 import { ZctrlPresenceInterfaceSchema } from './zctrl-presence.schema';
 
 const ZCTRL_DEVICE_NAMESPACE = 'b1d6e0c2-7a3f-5e64-9c18-2f4a6b8d0e11';
@@ -108,6 +111,7 @@ const dbInterfaceSelect = {
     select: {
       id: true,
       address: true,
+      organizationId: true,
       _count: { select: { gateways: true, vrrpForPrefixes: true } },
     },
   },
@@ -343,9 +347,37 @@ export class ZctrlPresenceReconcilerService {
       } else {
         const liveNics = coalesceNics(entries);
         const liveGateways = extractLiveGateways(entries);
-        const synced = await this.prisma.$transaction((tx) =>
-          this.reconcileInterfaces(tx, deviceId, zoneId, organizationId, liveNics, liveGateways, additiveOnly),
-        );
+        const synced = await this.prisma.$transaction(async (tx) => {
+          const result = await this.reconcileInterfaces(
+            tx,
+            deviceId,
+            zoneId,
+            organizationId,
+            liveNics,
+            liveGateways,
+            additiveOnly,
+          );
+          const mappedWanIps: string[] = [];
+          for (const entry of entries) {
+            if (!entry.wan_ip || entry.wan_ip === entry.ip) continue;
+            const outcome = await ensureNatMapping(tx, {
+              outsideAddress: entry.wan_ip,
+              insideAddress: entry.ip,
+              organizationId,
+              deviceId,
+            });
+            if (outcome !== 'linked' && outcome !== 'unchanged') {
+              this.logger.warn(
+                `WAN address ${entry.wan_ip} of zone controller ${instanceId} (zone ${zoneId}) not mapped to ${entry.ip}: ${outcome}`,
+              );
+              continue;
+            }
+            mappedWanIps.push(entry.wan_ip);
+          }
+          // a controller has one wan address: once the reported one is mapped, any other outside row into this device is stale
+          if (mappedWanIps.length > 0) await clearStaleNatMappings(tx, deviceId, mappedWanIps);
+          return result;
+        });
         cacheable = synced.cacheable;
         // recorded only after commit: a rolled-back tick must not count as a miss
         if (synced.missedNow) {
@@ -479,7 +511,35 @@ export class ZctrlPresenceReconcilerService {
       return { cacheable: false };
     }
 
-    await this.ensurePrefixes(tx, zoneId, organizationId, safeNics);
+    // the netbird overlay is one address space for every zone: its addresses sit with the
+    // organization that owns the Netbird VRF, in no VRF and under that organization's prefix
+    const overlayNic = safeNics.find((nic) => !nic.mac && nic.name === OVERLAY_IFACE_NAME);
+    const netbirdOwners = overlayNic
+      ? await tx.vrf.findMany({
+          where: { name: OVERLAY_VRF_NAME, deletedAt: null },
+          distinct: ['organizationId'],
+          select: { organizationId: true },
+          take: 2,
+        })
+      : [];
+    const netbirdOrgId = netbirdOwners.length === 1 ? netbirdOwners[0]?.organizationId : undefined;
+    if (overlayNic && !netbirdOrgId) {
+      this.logger.warn(
+        `${netbirdOwners.length === 0 ? 'No organization owns' : 'More than one organization owns'} a live ${OVERLAY_VRF_NAME} VRF; filing the ${OVERLAY_IFACE_NAME} addresses of device ${deviceId} under its zone`,
+      );
+    }
+    const ipScope = (nic: LiveNic) =>
+      nic === overlayNic && netbirdOrgId ? { organizationId: netbirdOrgId, zoneId: null } : { organizationId, zoneId };
+
+    await this.ensurePrefixes(
+      tx,
+      { organizationId, zoneId },
+      netbirdOrgId ? safeNics.filter((nic) => nic !== overlayNic) : safeNics,
+    );
+    // the migration made the overlay prefix only for ranges in use then: a fresh stack or a new range has none
+    if (overlayNic && netbirdOrgId) {
+      await this.ensurePrefixes(tx, { organizationId: netbirdOrgId, zoneId: null }, [overlayNic], 'Netbird overlay');
+    }
     await this.ensureGateways(tx, zoneId, organizationId, liveGateways);
 
     const dbIfaces = await tx.interface.findMany({
@@ -511,21 +571,47 @@ export class ZctrlPresenceReconcilerService {
       if (!dbIface.markConnected) data.markConnected = true;
       if (Object.keys(data).length > 0) await tx.interface.update({ where: { id: dbIface.id }, data });
       if (!nic.anchor && dbIface.name !== nic.name) renames.push({ id: dbIface.id, name: nic.name }); // live name wins
+      if (nic === overlayNic && netbirdOrgId) {
+        // a row filed under another organization is invisible to ensureIpAddress, which would add a second live row
+        for (const ip of dbIface.ipAddresses.filter((row) => row.organizationId !== netbirdOrgId)) {
+          const moved = await tx.$executeRaw(Prisma.sql`
+            UPDATE "IpAddress" ip
+            SET "organizationId" = ${netbirdOrgId}, "vrfId" = NULL, "updatedAt" = now()
+            WHERE ip.id = ${ip.id}
+              AND ip."deletedAt" IS NULL
+              AND NOT EXISTS (
+                SELECT 1 FROM "IpAddress" kept
+                WHERE kept."organizationId" = ${netbirdOrgId}
+                  AND kept."vrfId" IS NULL
+                  AND kept."deletedAt" IS NULL
+                  AND host(kept.address) = host(ip.address)
+              )
+          `);
+          if (moved > 0) {
+            this.logger.log(
+              `Moved overlay IP ${ip.address} of interface ${dbIface.id} from organization ${ip.organizationId} to ${netbirdOrgId}`,
+            );
+            continue;
+          }
+          this.logger.log(
+            `Organization ${netbirdOrgId} already holds overlay IP ${ip.address}; retiring the row of interface ${dbIface.id}`,
+          );
+          await this.retireIp(tx, ip, dbIface.id);
+        }
+      }
       // IPs key off interfaceId, not name, so reconcile matched NICs inline (before teardown): a card
       // swap that moves an IP onto a matched NIC then guards the absent NIC's IP retirement below.
       await this.reconcileIps(tx, {
         interfaceId: dbIface.id,
         deviceId,
-        organizationId,
-        zoneId,
+        ...ipScope(nic),
         existingIps: dbIface.ipAddresses,
         ips: nic.ips,
         retireAbsent: !additiveOnly,
       });
     }
 
-    // A partially-forged hash must not tear down or rename real inventory; a rename onto a
-    // name a not-yet-torn-down NIC still holds would also wedge reconcile in a retry loop.
+    // A partially-forged hash must not tear down or rename real inventory, and a rename onto a still-held name wedges reconcile.
     // An operator device skips both too: bonds, VLANs and NICs without IPv4 never appear in presence.
     if (safeNics.length === liveNics.length && !additiveOnly) {
       const liveNames = new Set(safeNics.filter((nic) => !nic.anchor).map((nic) => nic.name));
@@ -548,14 +634,7 @@ export class ZctrlPresenceReconcilerService {
       for (const r of renames) await tx.interface.update({ where: { id: r.id }, data: { name: `__tmp__${r.id}` } });
       // Creates are now safe: every conflicting name (departing + vacated-by-rename) has been freed.
       for (const nic of toCreate) {
-        await this.createLiveNic(
-          tx,
-          deviceId,
-          organizationId,
-          zoneId,
-          nic,
-          this.claimMac(macHolders, deviceId, nic, null),
-        );
+        await this.createLiveNic(tx, deviceId, ipScope(nic), nic, this.claimMac(macHolders, deviceId, nic, null));
       }
       // Phase 2: survivors take their final live names.
       for (const r of renames) await tx.interface.update({ where: { id: r.id }, data: { name: r.name } });
@@ -566,14 +645,7 @@ export class ZctrlPresenceReconcilerService {
       const held = new Set(dbIfaces.map((i) => i.name));
       for (const nic of toCreate) {
         if (held.has(nic.name)) continue;
-        await this.createLiveNic(
-          tx,
-          deviceId,
-          organizationId,
-          zoneId,
-          nic,
-          this.claimMac(macHolders, deviceId, nic, null),
-        );
+        await this.createLiveNic(tx, deviceId, ipScope(nic), nic, this.claimMac(macHolders, deviceId, nic, null));
       }
     }
 
@@ -583,8 +655,7 @@ export class ZctrlPresenceReconcilerService {
   private async createLiveNic(
     tx: Prisma.TransactionClient,
     deviceId: string,
-    organizationId: string,
-    zoneId: string,
+    ipScope: { organizationId: string; zoneId: string | null },
     nic: LiveNic,
     macAddress: string | null,
   ): Promise<void> {
@@ -602,8 +673,7 @@ export class ZctrlPresenceReconcilerService {
     await this.reconcileIps(tx, {
       interfaceId: created.id,
       deviceId,
-      organizationId,
-      zoneId,
+      ...ipScope,
       existingIps: [],
       ips: nic.ips,
       retireAbsent: true,
@@ -650,7 +720,7 @@ export class ZctrlPresenceReconcilerService {
       interfaceId: string;
       deviceId: string;
       organizationId: string;
-      zoneId: string;
+      zoneId: string | null;
       existingIps: DbIp[];
       ips: LiveIp[];
       retireAbsent: boolean;
@@ -693,10 +763,11 @@ export class ZctrlPresenceReconcilerService {
   // exact-CIDR guard is VRF-blind: prefix resolution is org-scoped, so two rows for one CIDR are ambiguous.
   private async ensurePrefixes(
     tx: Prisma.TransactionClient,
-    zoneId: string,
-    organizationId: string,
+    scope: { organizationId: string; zoneId: string | null },
     liveNics: LiveNic[],
+    description: string | null = null,
   ): Promise<void> {
+    const { organizationId, zoneId } = scope;
     const subnets = new Set<string>();
     for (const nic of liveNics) {
       for (const ip of nic.ips) {
@@ -705,17 +776,18 @@ export class ZctrlPresenceReconcilerService {
     }
     if (subnets.size === 0) return;
 
-    await tx.$executeRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ipam:prefix:${organizationId}:default`}))`,
-    );
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${prefixLockName(organizationId)}))`);
 
+    // a zoneless prefix is looked for among its organization's own
+    const sameScope =
+      zoneId === null ? Prisma.sql`"organizationId" = ${organizationId}` : Prisma.sql`"zoneId" = ${zoneId}`;
     for (const subnet of subnets) {
       await tx.$executeRaw(Prisma.sql`
-        INSERT INTO "Prefix" (id, prefix, status, "organizationId", "zoneId", "createdAt", "updatedAt")
-        SELECT gen_random_uuid(), ${subnet}::cidr, 'ACTIVE'::"PrefixStatus", ${organizationId}, ${zoneId}, now(), now()
+        INSERT INTO "Prefix" (id, prefix, status, "organizationId", "zoneId", description, "createdAt", "updatedAt")
+        SELECT gen_random_uuid(), ${subnet}::cidr, 'ACTIVE'::"PrefixStatus", ${organizationId}, ${zoneId}, ${description}, now(), now()
         WHERE NOT EXISTS (
           SELECT 1 FROM "Prefix"
-          WHERE "zoneId" = ${zoneId}
+          WHERE ${sameScope}
             AND "deletedAt" IS NULL
             AND family(prefix) = family(${subnet}::cidr)
             AND prefix >>= ${subnet}::cidr
@@ -763,9 +835,7 @@ export class ZctrlPresenceReconcilerService {
         );
         const supernet = supernetRows[0];
         if (!supernet) continue;
-        await tx.$executeRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ipam:prefix:${organizationId}:default`}))`,
-        );
+        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${prefixLockName(organizationId)}))`);
         // Inherit the supernet's vlan/role/parent so the child never shadows operator config.
         // The NOT-EXISTS mirrors Prefix_active_unique so a same-CIDR row elsewhere cannot abort the sync.
         await tx.$executeRaw(Prisma.sql`
@@ -861,9 +931,7 @@ export class ZctrlPresenceReconcilerService {
     organizationId: string,
     vrfId: string | null,
   ): Promise<void> {
-    await tx.$executeRaw(
-      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${`ipam:gateway:${organizationId}:${vrfId ?? 'null'}`}))`,
-    );
+    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${gatewayLockName(organizationId, vrfId)}))`);
   }
 
   // Pointers left at a soft-deleted address drop the DHCP router or the VRRP VIP: re-point them at the

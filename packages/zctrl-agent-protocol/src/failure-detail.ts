@@ -49,6 +49,7 @@ export const SETUP_SECRET_INPUT_FIELDS: Readonly<Record<string, readonly string[
   'setup.deliverStaticSecrets': ['user_password', 'ipmi_password', 'ssh_private_key'],
   'setup.deliverNetbirdSetupKey': ['setup_key'],
   'setup.deliverNomadCerts': ['private_key'],
+  'setup.deliverZctrlTls': ['private_key'],
   'setup.rotateSecret': ['new_value'],
 };
 

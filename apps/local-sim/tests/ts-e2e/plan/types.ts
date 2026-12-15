@@ -65,6 +65,8 @@ export interface PlanStep {
    * monolithic tests did. They run after all non-cleanup steps, in listed order.
    */
   always?: boolean;
+  /** A failing `always` step fails the plan instead of only being logged; an earlier failure still wins. */
+  assert?: boolean;
 }
 
 /** How a plan picks the device it drives. */

@@ -14,10 +14,11 @@ import {
   scenarioStepTitle,
   scenarioSuiteName,
   StepsDocSchema,
+  upgradeScenarioDoc,
 } from './scenario';
 
 const manifest = {
-  apiVersion: 'brokkr.scenario/v1',
+  apiVersion: 'hydraos.scenario/v1',
   kind: 'Scenario',
   id: 'lifecycle-quick',
   version: '1.0.0',
@@ -71,6 +72,17 @@ describe('scenario manifest', () => {
   });
 });
 
+describe('upgradeScenarioDoc', () => {
+  it('moves a brokkr.scenario/v1 document to hydraos.scenario/v1 and leaves any other value alone', () => {
+    expect(
+      ScenarioManifestSchema.parse(upgradeScenarioDoc({ ...manifest, apiVersion: 'brokkr.scenario/v1' })).apiVersion,
+    ).toBe('hydraos.scenario/v1');
+    const other = { apiVersion: 'hydraos.scenario/v2' };
+    expect(upgradeScenarioDoc(other)).toBe(other);
+    expect(upgradeScenarioDoc('brokkr.scenario/v1')).toBe('brokkr.scenario/v1');
+  });
+});
+
 describe('bundle file tables', () => {
   it('name the five top-level documents and one baseline file per layer', () => {
     expect(BUNDLE_FILES).toEqual({
@@ -106,13 +118,13 @@ describe('promotable layers', () => {
 
 describe('steps document', () => {
   it('rejects a step id that is not a CEL identifier', () => {
-    const doc = { apiVersion: 'brokkr.scenario/v1', kind: 'Steps', steps: [{ id: 'wait-agents', step: 'assert' }] };
+    const doc = { apiVersion: 'hydraos.scenario/v1', kind: 'Steps', steps: [{ id: 'wait-agents', step: 'assert' }] };
     expect(StepsDocSchema.safeParse(doc).success).toBe(false);
   });
 
   it('keeps retry, timeout, when and expect on a parsed step', () => {
     const doc = {
-      apiVersion: 'brokkr.scenario/v1',
+      apiVersion: 'hydraos.scenario/v1',
       kind: 'Steps',
       steps: [
         {
@@ -154,7 +166,7 @@ describe('params document', () => {
       },
     };
     const parsed = ParamsDocSchema.parse(doc);
-    expect(parsed.properties.node['x-stackChoice']).toEqual({ source: 'fleet.nodes', multi: false });
+    expect(parsed.properties.node?.['x-stackChoice']).toEqual({ source: 'fleet.nodes', multi: false });
   });
 
   it('takes x-widget for the four editors and leaves list pickers to x-stackChoice', () => {
@@ -225,7 +237,7 @@ describe('scenario case name', () => {
 
 describe('reference result', () => {
   const reference = {
-    apiVersion: 'brokkr.scenario/v1',
+    apiVersion: 'hydraos.scenario/v1',
     kind: 'ReferenceResult',
     runId: 'r1',
     commit: 'abc',

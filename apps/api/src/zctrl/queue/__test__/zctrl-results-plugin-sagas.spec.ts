@@ -21,7 +21,7 @@ import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestrati
 import { PluginZctrlResultRouter } from '../../plugin-sagas/plugin-zctrl-result-router';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const ZONE = '7d3c2f0e-0000-4000-8000-000000000001';
 const PLAN = 'ufm-3f0f7a1e-5b4e-4c55-9d1a-000000000001';
@@ -79,6 +79,7 @@ async function buildConsumer(
   const error = vi.fn();
   const module: TestingModule = await Test.createTestingModule({
     providers: [
+      zctrlQueueServiceProvider(),
       {
         provide: DeviceTelemetrySync,
         useValue: createDeviceTelemetrySyncMock(),

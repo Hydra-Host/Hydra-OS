@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { dcimZctrlsRoutes } from '../contract/dcim-zctrls';
 import { ZoneControllerResponseSchema, ZoneControllersQuerySchema } from '../schemas/dcim-zctrls';
 
-const routes = dcimZctrlsRoutes as Record<string, AppRoute>;
+const routes: Record<'getZctrls' | 'getZctrlById' | 'getBridges' | 'getBridgeById', AppRoute> = dcimZctrlsRoutes;
 
 describe('retired /bridges aliases', () => {
   it('serves the canonical zone controller paths', () => {
@@ -48,8 +48,8 @@ describe('retired /bridges aliases', () => {
   });
 
   it('keeps each path param spelled the way its path declares it', () => {
-    expect(Object.keys(routes.getBridgeById.pathParams?.shape ?? {})).toEqual(['bridgeId']);
-    expect(Object.keys(routes.getZctrlById.pathParams?.shape ?? {})).toEqual(['zctrlId']);
+    expect(Object.keys(dcimZctrlsRoutes.getBridgeById.pathParams.shape)).toEqual(['bridgeId']);
+    expect(Object.keys(dcimZctrlsRoutes.getZctrlById.pathParams.shape)).toEqual(['zctrlId']);
   });
 
   it('marks both retired entries deprecated in the flag, the summary and the description', () => {

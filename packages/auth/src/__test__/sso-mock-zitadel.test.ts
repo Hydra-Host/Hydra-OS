@@ -47,7 +47,9 @@ describe('zitadel oidc (id token omits email/profile, userinfo supplies them)', 
       body: new URLSearchParams({ grant_type: 'authorization_code', code: code ?? '', redirect_uri: REDIRECT_URI }),
     });
     const { id_token: idToken } = await tokenResponse.json();
-    const payload = JSON.parse(Buffer.from(String(idToken).split('.')[1], 'base64url').toString('utf8'));
+    const [, encodedPayload] = String(idToken).split('.');
+    if (!encodedPayload) throw new Error('expected the id token to carry a payload segment');
+    const payload = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8'));
 
     expect(payload.sub).toBe('zitadel-subject-1');
     expect(payload.email).toBeUndefined();
@@ -134,9 +136,9 @@ describe('zitadel oidc (id token omits email/profile, userinfo supplies them)', 
     // Session created, with the claims that only /userinfo carried -- proves the fallback ran
     // rather than the sign-in having silently dropped the user's email and name.
     expect(tables.user).toHaveLength(1);
-    expect(tables.user[0]).toMatchObject({ email: 'grace@acme.test', name: 'Grace Zitadel' });
-    const account = tables.account.find((row) => row['providerId'] === PROVIDER_ID);
-    expect(account).toMatchObject({ userId: tables.user[0]?.['id'] });
+    expect(tables.user?.[0]).toMatchObject({ email: 'grace@acme.test', name: 'Grace Zitadel' });
+    const account = tables.account?.find((row) => row['providerId'] === PROVIDER_ID);
+    expect(account).toMatchObject({ userId: tables.user?.[0]?.['id'] });
 
     // Direct proof the fallback endpoint was actually hit, not just available.
     const requestedUrls = vi

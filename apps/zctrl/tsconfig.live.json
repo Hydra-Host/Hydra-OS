@@ -1,8 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "tsBuildInfoFile": "${configDir}/dist/tsconfig.live.tsbuildinfo"
-  },
-  "include": ["test/live/**/*.ts"],
-  "exclude": ["node_modules", "dist"]
-}

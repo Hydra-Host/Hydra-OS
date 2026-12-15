@@ -118,14 +118,14 @@ describe('tamper detection', () => {
   it('rejects ciphertext byte flip', () => {
     const f = sealedFixture();
     const tampered = Buffer.from(f.env.ciphertext);
-    tampered[0] ^= 0x01;
+    tampered.writeUInt8(tampered.readUInt8(0) ^ 0x01, 0);
     expect(() => open(f.recipient.priv, f.sender.pub, f.env.ephPub, tampered, f.env.tag, f.aad)).toThrow(SealOpenError);
   });
 
   it('rejects tag byte flip', () => {
     const f = sealedFixture();
     const tampered = Buffer.from(f.env.tag);
-    tampered[tampered.length - 1] ^= 0xff;
+    tampered.writeUInt8(tampered.readUInt8(tampered.length - 1) ^ 0xff, tampered.length - 1);
     expect(() => open(f.recipient.priv, f.sender.pub, f.env.ephPub, f.env.ciphertext, tampered, f.aad)).toThrow(
       SealOpenError,
     );
@@ -134,7 +134,7 @@ describe('tamper detection', () => {
   it('rejects eph_pub byte flip', () => {
     const f = sealedFixture();
     const tampered = Buffer.from(f.env.ephPub);
-    tampered[0] ^= 0x01;
+    tampered.writeUInt8(tampered.readUInt8(0) ^ 0x01, 0);
     expect(() => open(f.recipient.priv, f.sender.pub, tampered, f.env.ciphertext, f.env.tag, f.aad)).toThrow(
       SealOpenError,
     );
@@ -255,7 +255,7 @@ describe('error coercion', () => {
     const env = seal(sender.priv, recipient.pub, Buffer.from('payload', 'utf8'), aad);
 
     const tampered = Buffer.from(env.ciphertext);
-    tampered[0] ^= 0xff;
+    tampered.writeUInt8(tampered.readUInt8(0) ^ 0xff, 0);
     const error = captureError(() => open(recipient.priv, sender.pub, env.ephPub, tampered, env.tag, aad));
 
     expect(error).toBeInstanceOf(SealOpenError);

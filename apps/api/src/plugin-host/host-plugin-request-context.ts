@@ -4,6 +4,7 @@ import type {
   PluginAuthType,
   PluginOperatorPolicy,
   PluginRequestContext,
+  PluginRequestEvidence,
 } from '@hydrahost/plugin-sdk';
 import { ForbiddenException, Inject, Injectable } from '@nestjs/common';
 
@@ -110,5 +111,16 @@ export class HostPluginRequestContext implements PluginRequestContext {
   buildAuditPayload(extra: Readonly<Record<string, unknown>> = {}): PluginAuditPayload {
     const { triggeredBy, triggeredByEmail, organizationId } = this.contextService.buildAuditPayload();
     return { triggeredBy, triggeredByEmail, organizationId, requestId: this.requestId, isStaff: this.isStaff, extra };
+  }
+
+  requestEvidence(): PluginRequestEvidence {
+    const request = this.contextService.requestFields();
+    const actor = this.contextService.actorFields();
+    return {
+      ipAddress: request.ipAddress,
+      userAgent: request.userAgent,
+      apiKeyId: actor.apiKeyId,
+      apiKeyLabel: actor.apiKeyLabel,
+    };
   }
 }

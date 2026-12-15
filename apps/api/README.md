@@ -10,6 +10,8 @@ pnpm --filter api dev
 
 The API listens on `:3000` by default (`HUB_PORT`). Build the workspace packages first (`pnpm build`) before you build or test this app on its own.
 
+`dev` runs `dev.mjs`: swc compiles `src` into `dist` and watches it, and the hub restarts after each compiled change. It does not type-check: run `pnpm --filter api typecheck`. `build` runs the swc CLI with the options in `swc-cli.json`. That file holds three compiler options that are not in `.swcrc`, because the Vitest transform reads `.swcrc`.
+
 ## Deployment: trusted proxy & client IP
 
 Better Auth's rate limiter (per-IP brute-force throttles on `/sign-in/email`,
@@ -63,9 +65,17 @@ bad value stops the boot.
   the hostname of the request.
 - **The staff hostname gets a content policy from `staffCsp` sources only**
   (`src/common/content-security-policy.ts`). No `csp` source and no document
-  source of a plugin applies there.
+  source of a plugin applies there. The policy is on each path, the API docs
+  paths included, so the ReDoc pages render on the customer hostname only. The
+  Swagger pages load each asset from the hub and render on both.
 - **Each identity provider needs the callback URL of each hostname**:
   `https://<hostname>/api/v1/auth/sso/callback`.
+
+## Zone Redis credential key
+
+The hub stores a zone's Redis credential in the zone setup record, encrypted with `ZONE_REDIS_CREDENTIAL_KEY` (base64 of 32 random bytes, `openssl rand -base64 32`). This is the only zone key the hub holds. It opens the three `redis*Encrypted` columns and nothing else. The hub does not need, and must not get, the key for the other zone setup secrets.
+
+The hub stores the credential only when `ZONE_BRIDGE_SETUP_ENABLED=true` and the key is set. If either is missing, the hub boots and keeps the credential only in the plugin ledger, with a warning in the log. A key that is set but not valid base64 of 32 bytes stops the boot. A spec fails if any file in this app names another zone key.
 
 ## API Documentation
 
@@ -90,3 +100,28 @@ When the API server is running, interactive docs are available at:
 - ReDoc: `http://localhost:3000/api/redoc`
 
 Runtime route registration is handled by `src/common/docs-setup.ts`, keeping `src/main.ts` focused on app bootstrap.
+
+## Firewall planner configuration
+
+The firewall planner (`src/devices/firewall/`) generates UFW rule-sets for managed devices.
+One env var controls which source CIDRs are always allowed inbound on non-zone-controller devices (e.g. for SSH from your operations network):
+
+### `HYDRA_DATACENTER_SUBNETS`
+
+Comma-separated list of IPv4 or IPv6 CIDRs that are allowed to reach every managed device.
+Leave unset (default) to disable the blanket allow — suitable for most self-hosters.
+
+This variable no longer opens SSH on zone controllers. A zone controller takes SSH 22 on the NetBird overlay (`wt0`) only, like the immutable image; the planner denies SSH from every zone controller prefix and every datacenter subnet, ahead of their blanket allows. Datacenter subnets keep their blanket allow on zone controllers for every port except 22.
+
+**Accepted format:**
+
+- Each entry must be a valid CIDR in `address/prefix-length` form (`203.0.113.0/24`, `2001:db8::/32`).
+- Bare IP addresses without a prefix length (e.g. `203.0.113.5`) are **not** accepted; use `203.0.113.5/32`.
+- IPv4 entries must have a prefix length of at least `/8`; IPv6 at least `/16`. Entries that are too broad are rejected to prevent accidentally opening the host to large swaths of the internet.
+- Invalid entries are **dropped at startup** with a warning that names the entry index (not the value). No entry is accepted silently.
+
+**Example:**
+
+```
+HYDRA_DATACENTER_SUBNETS=203.0.113.0/24,2001:db8::/48
+```

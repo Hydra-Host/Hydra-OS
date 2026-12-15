@@ -81,6 +81,10 @@
       "types": "./src/hooks/use-diagnostics-api.tsx",
       "import": "./src/hooks/use-diagnostics-api.tsx"
     },
+    "./components/zone-create-contact-form": {
+      "types": "./src/components/zone-create-contact-form.ts",
+      "import": "./src/components/zone-create-contact-form.ts"
+    },
     "./components/*": {
       "types": "./src/components/*.tsx",
       "import": "./src/components/*.tsx"
@@ -95,8 +99,8 @@
     }
   },
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "tsc6 -p tsconfig.build.json",
+    "dev": "tsc6 --watch -p tsconfig.build.json",
     "lint": "eslint .",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
@@ -141,9 +145,10 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.8",
     "@types/react-dom": "^19.2.3",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitejs/plugin-react": "^5.1.2",
     "jsdom": "^27.4.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

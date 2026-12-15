@@ -32,9 +32,8 @@ export const deviceCatalog = {
 
 export const setupCatalog = prefix('setup', setup);
 
-// Zone controller host interactive sessions. Kept apart from setupCatalog: setup.* is the
-// idempotent bootstrap set a zone controller agent must fully register, console.* is session
-// lifecycle.
+// Zone controller host interactive sessions, kept apart from setupCatalog: setup.* is the idempotent
+// bootstrap set an agent must fully register, console.* is session lifecycle.
 export const consoleCatalog = prefix('console', consoleOps);
 
 export const operations = { ...deviceCatalog, ...setupCatalog, ...consoleCatalog } as const;
@@ -56,7 +55,7 @@ export type OperationOutput<N extends OperationName> = z.infer<(typeof operation
 export { NON_KEYPAIR_SECRET_KINDS, SetupSecretKind } from './setup.js';
 
 // Bootstrap payload building blocks shared by the hub dispatcher and the agent handler.
-export { BootstrapCaCertificate, ZCTRL_HOSTNAME_PATTERN } from './setup.js';
+export { BootstrapCaCertificate, SSH_PUBLIC_KEY_LINE, ZCTRL_HOSTNAME_PATTERN } from './setup.js';
 
 // Two-stage network-config vocabulary shared by the hub (watchdog, UI) and the agent handler.
 export {
@@ -67,9 +66,37 @@ export {
   NetplanTrialState,
   NETWORK_CONFIG_STEP_NAMES,
   NETWORK_CONFIG_TRIAL_TIMEOUT_DEFAULT_S,
+  NETWORK_TRIAL_IN_FLIGHT_ERROR_CODE,
   NetworkConfigStepStatus,
+  NetworkTrialInFlightDetails,
   type NetplanTrialKind,
   type NetworkConfigStepName,
+} from './setup.js';
+
+// Firewall ruleset vocabulary shared by the hub (plan builder, UI) and the agent handler.
+export {
+  canonicalFirewallRulesetJson,
+  FIREWALL_BUSY_CODES,
+  FIREWALL_COMMENT_MAX_LENGTH,
+  FIREWALL_COMMENT_PATTERN,
+  FIREWALL_MAX_NAT_RULES,
+  FIREWALL_MAX_PORTS_PER_RULE,
+  FIREWALL_MAX_RULES,
+  FIREWALL_REFUSED_CODES,
+  FIREWALL_STEP_NAMES,
+  FIREWALL_TRIAL_TIMEOUT_DEFAULT_S,
+  FirewallAction,
+  FirewallDefaultAction,
+  FirewallForwarding,
+  FirewallInterfaceName,
+  FirewallNatMasquerade,
+  FirewallPortRange,
+  FirewallProtocol,
+  FirewallRule,
+  FirewallStepStatus,
+  type FirewallBusyCode,
+  type FirewallRefusedCode,
+  type FirewallStepName,
 } from './setup.js';
 
 export function getOperation(name: string) {

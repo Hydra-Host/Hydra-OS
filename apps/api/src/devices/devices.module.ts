@@ -1,4 +1,3 @@
-import { HttpModule } from '@nestjs/axios';
 import { forwardRef, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { CloudInitTemplatesModule } from 'src/cloud-init-templates/cloud-init-templates.module';
@@ -28,7 +27,6 @@ import { NetplanModule } from './netplan/netplan.module';
   imports: [
     PrismaModule,
     NotificationsModule,
-    HttpModule,
     ConfigModule,
     forwardRef(() => InventoryModule),
     forwardRef(() => ProvisionModule),

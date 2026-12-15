@@ -1,8 +1,9 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isOwnerCapable, permissionKey } from '@repo/auth/rbac';
-import { DeploymentType, humanUserWhere, JobStatus, JobType, LayerKind } from '@repo/database';
+import { DeploymentType, humanUserWhere, InterfaceType, JobStatus, JobType, LayerKind } from '@repo/database';
 import { LayerRecord } from '@repo/layers';
+import { canonicalMac } from '@repo/utils';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { toJsonRecord } from 'src/common/json-utils';
 import { deviceOwningOrganizationId } from 'src/common/zone-ownership';
@@ -109,6 +110,12 @@ export class ZctrlCommissioningService {
         supplierId: true,
         zone: { select: { organizationId: true } },
         server: { select: { id: true, storageLayouts: true } },
+        interfaces: {
+          where: { type: InterfaceType.IPMI_BMC, deletedAt: null },
+          // oldest first, so two live IPMI rows after a BMC swap don't flip the hostname
+          orderBy: { createdAt: 'asc' },
+          select: { macAddress: true },
+        },
       },
     });
 
@@ -136,13 +143,20 @@ export class ZctrlCommissioningService {
 
     await this.lifecyclePrep.prepareForProvision(deviceId, jobId);
 
-    const hostnameId = deviceId;
+    const mac = device.interfaces[0]?.macAddress;
+    const macSuffix = mac ? (canonicalMac(mac)?.replace(/:/g, '') ?? null) : null;
+    if (macSuffix === null) {
+      this.logger.warn(
+        `Device ${deviceId} has no BMC MAC; commission test hostname falls back to the device id`,
+        jobId,
+      );
+    }
     return this.zctrlProvisionService.provisionDevice(
       deviceId,
       jobId,
       'provisioning',
       {
-        hostname: `commission-test-${hostnameId}`,
+        hostname: `commission-test-${macSuffix ?? deviceId}`,
         diskLayouts,
         pubkeys: [],
         userData: null,

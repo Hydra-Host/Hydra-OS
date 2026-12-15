@@ -3,6 +3,7 @@ import {
   AppWindow,
   ArrowRight,
   Boxes,
+  Cable,
   ClipboardList,
   Cog,
   Database,
@@ -62,6 +63,7 @@ export const SECTIONS: Section[] = [
       { to: '/storage', label: 'Storage', icon: HardDrive },
       { to: '/fleet', label: 'Fleet', icon: Server },
       { to: '/layers', label: 'Layers', icon: Package },
+      { to: '/ufm', label: 'UFM', icon: Cable },
     ],
   },
   {

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { BOOT_CODE, BOOT_CODE_LIST, BOOT_CODES, BOOT_SEVERITIES, BOOT_STAGES, bootCodeSpec, type BootCode } from '..';
 
 describe('BOOT_CODES', () => {

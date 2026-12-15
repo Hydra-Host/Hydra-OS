@@ -45,9 +45,9 @@
   ],
   "scripts": {
     "generate": "node scripts/generate-optional-frontend.mjs",
-    "build": "pnpm generate --schema && tsc -p tsconfig.build.json",
-    "dev": "pnpm generate && tsc -p tsconfig.build.json --watch",
-    "typecheck": "pnpm generate && tsc --noEmit",
+    "build": "pnpm generate --schema && tsc6 -p tsconfig.build.json",
+    "dev": "pnpm generate && tsc6 -p tsconfig.build.json --watch",
+    "typecheck": "pnpm generate && tsc --noEmit --tsBuildInfoFile dist/tsconfig.typecheck.tsbuildinfo",
     "lint": "eslint .",
     "test": "vitest run"
   },
@@ -59,6 +59,7 @@
     "zod": "^3.25.0"
   },
   "optionalDependencies": {
+    "@hydrahost/plugin-device-monitoring": "workspace:*",
     "@hydrahost/plugin-hydra-connect": "workspace:*",
     "@hydrahost/plugin-netbird-zone-access": "workspace:*",
     "@hydrahost/plugin-netris": "workspace:*",
@@ -71,8 +72,9 @@
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
     "@types/semver": "^7.8.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "ajv": "^8.20.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17",
     "zod-to-json-schema": "^3.25.2"
   }

@@ -36,12 +36,12 @@ export class PluginsMetaService {
   }
 
   getPluginHostContext(): PluginHostContextBody {
-    const { isInstanceOperator, isOperatorAudience, isStaff } = this.contextService;
-    return { isInstanceOperator, isOperatorAudience, isStaff };
+    const { isInstanceOperator, isOperatorAudience, isStaff, organizationId } = this.contextService;
+    return { isInstanceOperator, isOperatorAudience, isStaff, organizationId };
   }
 
   getPluginStatus(): PluginStatusBody {
-    this.contextService.requireInstanceOperator();
+    this.contextService.requireOperatorAudience();
     return {
       ...pluginStatus,
       bindings: contractBindings.rows.map((row) => ({

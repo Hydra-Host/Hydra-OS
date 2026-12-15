@@ -6,9 +6,9 @@ import { Buffer } from 'node:buffer';
 export type { DeviceSecretAadFields };
 
 export interface SealedSecret {
-  ephPub: Buffer;
-  ciphertext: Buffer;
-  tag: Buffer;
+  ephPub: Buffer<ArrayBuffer>;
+  ciphertext: Buffer<ArrayBuffer>;
+  tag: Buffer<ArrayBuffer>;
 }
 
 export function sealDeviceSecret(

@@ -27,6 +27,10 @@ export function formatColumnHeader(key: string): string {
 }
 
 /** Distinct `name`s of option rows, in first-seen order; feeds enum filter pills. */
-export function uniqueNames(rows: Array<{ name: string }> | undefined): string[] {
-  return [...new Set(rows?.map((row) => row.name))];
+export function uniqueNames(rows: Array<{ name?: string }> | undefined): string[] {
+  const names = new Set<string>();
+  for (const row of rows ?? []) {
+    if (row.name !== undefined) names.add(row.name);
+  }
+  return [...names];
 }

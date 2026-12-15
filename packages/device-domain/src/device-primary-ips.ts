@@ -14,6 +14,49 @@ export const devicePrimaryIpsInclude = {
   oobIp: primaryIpSelect,
 } as const;
 
+type PrimaryIpSlot = keyof typeof devicePrimaryIpsInclude;
+const PRIMARY_IP_SLOT_FKS = {
+  primaryIp4: 'primaryIp4Id',
+  primaryIp6: 'primaryIp6Id',
+  oobIp: 'oobIpId',
+} as const satisfies Record<PrimaryIpSlot, string>;
+
+export type PrimaryIpSlotFks = { primaryIp4Id?: string | null; primaryIp6Id?: string | null; oobIpId?: string | null };
+
+/** `include` minus the three slot relations, for list reads that fill them with `attachDevicePrimaryIps`. */
+export function withoutPrimaryIpSlots<T extends object>(include: T): Omit<T, PrimaryIpSlot> {
+  const rest = { ...include } as unknown as Record<string, unknown>;
+  for (const slot of Object.keys(PRIMARY_IP_SLOT_FKS)) delete rest[slot];
+  return rest as Omit<T, PrimaryIpSlot>;
+}
+
+// The nested include runs IpAddress, Vrf and Zone once per slot (nine queries per list read); this is one read for all.
+/** Fills each device's primaryIp4/primaryIp6/oobIp, in the include's shape, from one IpAddress → Vrf → Zone read for all slots. */
+export async function attachDevicePrimaryIps(
+  client: Pick<PrismaClient, 'ipAddress'>,
+  devices: readonly PrimaryIpSlotFks[],
+): Promise<void> {
+  const ids = new Set<string>();
+  for (const device of devices) {
+    for (const fk of Object.values(PRIMARY_IP_SLOT_FKS)) {
+      const id = device[fk];
+      if (typeof id === 'string') ids.add(id);
+    }
+  }
+  const rows =
+    ids.size === 0
+      ? []
+      : await client.ipAddress.findMany({ where: { id: { in: [...ids] } }, select: primaryIpSelect.select });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const device of devices) {
+    const target = device as Record<string, unknown>;
+    for (const [slot, fk] of Object.entries(PRIMARY_IP_SLOT_FKS)) {
+      const id = device[fk];
+      target[slot] = typeof id === 'string' ? (byId.get(id) ?? null) : null;
+    }
+  }
+}
+
 export const NameRowSchema = z.object({ id: z.string(), name: z.string() });
 const PrimaryIpRowSchema = z
   .object({
@@ -132,6 +175,22 @@ export async function retireIpsOnInterfaces(
     tx,
     ips.map((ip) => ip.id),
   );
+}
+
+/** Soft-deletes the live interfaces of a device and the IPs on them, in the caller's tombstone transaction. */
+export async function softDeleteDeviceInterfaces(
+  tx: RawQuery & Pick<Prisma.TransactionClient, 'ipAddress' | 'interface'>,
+  deviceId: string,
+  now: Date,
+): Promise<void> {
+  const where = { deviceId, deletedAt: null };
+  const ifaces = await tx.interface.findMany({ where, select: { id: true } });
+  await retireIpsOnInterfaces(
+    tx,
+    ifaces.map((iface) => iface.id),
+    now,
+  );
+  await tx.interface.updateMany({ where, data: { deletedAt: now } });
 }
 
 export function describeReleasedSlots(deviceIds: string[]): string {

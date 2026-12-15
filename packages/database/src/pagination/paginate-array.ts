@@ -109,6 +109,19 @@ function compareBySortPairs(a: unknown, b: unknown, sortPairs: SortPair[]): numb
   return 0;
 }
 
+function sortableId(item: unknown): string | number | undefined {
+  const id = fieldAccessor(item, 'id');
+  return typeof id === 'string' || typeof id === 'number' ? id : undefined;
+}
+
+// Only items that both carry an id get the tiebreak; id-less items (metric names, aggregates) keep their input order.
+function compareById(a: unknown, b: unknown): number {
+  const aId = sortableId(a);
+  const bId = sortableId(b);
+  if (aId === undefined || bId === undefined) return 0;
+  return compareSortValues(aId, bId, 'asc', false) ?? 0;
+}
+
 function resolveDefaultSortPairs(config: PaginationConfig): SortPair[] {
   return defaultSortTerms(config).map(({ field, direction, nullsLast }) => ({
     fieldPath: field,
@@ -233,7 +246,8 @@ export function paginateArray<T>(items: T[], query: PaginationQuery, config: Pag
   }
 
   if (sortPairs.length > 0) {
-    filtered.sort((a, b) => compareBySortPairs(a, b, sortPairs));
+    const tiebreakById = !sortPairs.some((pair) => pair.fieldPath === 'id');
+    filtered.sort((a, b) => compareBySortPairs(a, b, sortPairs) || (tiebreakById ? compareById(a, b) : 0));
   }
 
   const page = query.page ?? 1;

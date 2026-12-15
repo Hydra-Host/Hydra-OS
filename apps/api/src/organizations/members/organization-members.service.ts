@@ -104,15 +104,20 @@ export class OrganizationMembershipsService {
     const handle = isSelfRemoval
       ? this.contextService.pushIntent('member', 'delete', false)
       : this.contextService.requirePermission('member', 'delete');
-    this.rbacService.assertOrdinaryMemberActionAllowed(
-      { userId: this.contextService.userId, permissions: this.contextService.permissions },
-      membership,
-    );
-    const targetRole = roleBelongsToCatalog(MAIN_APP_PERMISSIONS, membership.assignedRole)
-      ? membership.assignedRole.name
-      : 'managed';
+    const actor = { userId: this.contextService.userId, permissions: this.contextService.permissions };
 
-    const deletedMembership = await this.prisma.$transaction(async (tx) => {
+    // The owner lock makes the role check and the delete one step: an owner grant or transfer cannot land between them.
+    const { deletedMembership, targetRole } = await this.rbacService.withOwnerLock(organizationId, async (tx) => {
+      const current = await this.membershipsRepository.findByIdAndOrganizationId(
+        organizationMembershipId,
+        organizationId,
+        tx,
+      );
+      if (!current) {
+        throw new NotFoundException('Organization membership not found');
+      }
+      this.rbacService.assertOrdinaryMemberActionAllowed(actor, current);
+
       const deleted = await this.membershipsRepository.delete(organizationMembershipId, tx);
       await this.recordEvent(tx, {
         ...MEMBER_REMOVED,
@@ -120,7 +125,12 @@ export class OrganizationMembershipsService {
         email: deleted.user.email,
         metadata: { userId: deleted.userId },
       });
-      return deleted;
+      return {
+        deletedMembership: deleted,
+        targetRole: roleBelongsToCatalog(MAIN_APP_PERMISSIONS, current.assignedRole)
+          ? current.assignedRole.name
+          : 'managed',
+      };
     });
     this.supersede(handle);
 

@@ -4,6 +4,7 @@ import type { OperationOutput } from '@repo/zctrl-agent-protocol';
 
 import {
   overallGuard,
+  PROBE_SOL_WARMUP_S,
   SerialPortProbeService,
   solProbeTimeout,
   writeTimeout,
@@ -213,6 +214,21 @@ describe('SerialPortProbeService.probe', () => {
 
     expect(result.port).toBe('ttyS1');
     expect(result.baud).toBe(115200);
+  });
+
+  it('holds the token writes for the sol warm-up when no sleep is injected', async () => {
+    vi.useFakeTimers();
+    const dispatchFn = makeDispatch(makeCollection({ activePorts: ['ttyS0'] }));
+    const service = new SerialPortProbeService('t', { solService: silentSol(), dispatchFn });
+
+    const pending = service.probe(PROBE_ARGS);
+    await vi.advanceTimersByTimeAsync(PROBE_SOL_WARMUP_S * 1000 - 1);
+    expect(dispatchFn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dispatchFn).toHaveBeenCalledTimes(2);
+
+    const result = await pending;
+    expect(result.source).toBe('none');
   });
 
   it('aborts the sol listener and returns the wall-clock error once the outer guard fires', async () => {

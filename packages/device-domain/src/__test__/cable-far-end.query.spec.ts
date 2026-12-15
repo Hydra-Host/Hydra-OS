@@ -17,6 +17,16 @@ const portSelect = {
   name: true,
   device: { select: { id: true, name: true, role: true, zoneId: true } },
 };
+const outletSelect = {
+  ...portSelect,
+  device: {
+    select: {
+      ...portSelect.device.select,
+      pdu: { select: { switchable: true } },
+      primaryIp4: { select: { id: true, address: true } },
+    },
+  },
+};
 const circuitSelect = { id: true, termSide: true, circuit: { select: { id: true, cid: true } } };
 
 function client() {
@@ -53,7 +63,6 @@ describe('findPortRows', () => {
     [CableTerminationType.CONSOLE_PORT, 'consolePort'],
     [CableTerminationType.CONSOLE_SERVER_PORT, 'consoleServerPort'],
     [CableTerminationType.POWER_PORT, 'powerPort'],
-    [CableTerminationType.POWER_OUTLET, 'powerOutlet'],
     [CableTerminationType.FRONT_PORT, 'frontPort'],
     [CableTerminationType.REAR_PORT, 'rearPort'],
   ] as const)('queries %s through the %s delegate pinned to the supplier', async (type, delegate) => {
@@ -65,6 +74,38 @@ describe('findPortRows', () => {
       where: { id: { in: ['p-1'] }, device: { supplierId: 's-1' } },
       select: portSelect,
     });
+  });
+
+  it("reads an outlet's PDU switchable flag and primary IPv4 in the same query", async () => {
+    const prisma = client();
+    const ip = { id: 'ip-1', address: '10.4.0.17/16' };
+    prisma.powerOutlet.findMany.mockResolvedValue([
+      { id: 'o-1', name: 'Outlet-1', device: { ...pdu, pdu: { switchable: true }, primaryIp4: ip } },
+      { id: 'o-2', name: 'Outlet-2', device: { ...pdu, pdu: { switchable: null }, primaryIp4: null } },
+    ]);
+
+    const rows = await findPortRows(asClient(prisma), POWER_OUTLET, ['o-1', 'o-2'], { supplierId: 's-1' });
+
+    expect(prisma.powerOutlet.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.powerOutlet.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['o-1', 'o-2'] }, device: { supplierId: 's-1' } },
+      select: outletSelect,
+    });
+    expect(rows).toEqual([
+      { id: 'o-1', name: 'Outlet-1', device: pdu, circuit: null, pdu: { switchable: true, primaryIp4: ip } },
+      { id: 'o-2', name: 'Outlet-2', device: pdu, circuit: null, pdu: { switchable: null, primaryIp4: null } },
+    ]);
+  });
+
+  it('leaves the PDU out for an outlet on a device that is not a PDU', async () => {
+    const prisma = client();
+    prisma.powerOutlet.findMany.mockResolvedValue([
+      { id: 'o-1', name: 'Outlet-1', device: { ...sw, pdu: null, primaryIp4: null } },
+    ]);
+
+    const [row] = await findPortRows(asClient(prisma), POWER_OUTLET, ['o-1'], { supplierId: 's-1' });
+
+    expect(row).toEqual({ id: 'o-1', name: 'Outlet-1', device: sw, circuit: null });
   });
 
   it('drops the supplier pin for the operator scope', async () => {
@@ -144,7 +185,9 @@ describe('resolveFarEnds', () => {
         ]),
       },
     ]);
-    prisma.powerOutlet.findMany.mockResolvedValue([{ id: 'outlet-1', name: 'outlet-1', device: pdu }]);
+    prisma.powerOutlet.findMany.mockResolvedValue([
+      { id: 'outlet-1', name: 'outlet-1', device: { ...pdu, pdu: null, primaryIp4: null } },
+    ]);
 
     const ends = await resolveFarEnds(asClient(prisma), [{ terminationType: POWER_PORT, terminationId: 'psu-1' }], {
       supplierId: 's-1',
@@ -157,7 +200,7 @@ describe('resolveFarEnds', () => {
     });
     expect(prisma.powerOutlet.findMany).toHaveBeenCalledWith({
       where: { id: { in: ['outlet-1'] }, device: { supplierId: 's-1' } },
-      select: portSelect,
+      select: outletSelect,
     });
   });
 
@@ -236,7 +279,9 @@ describe('resolveFarEnds', () => {
     prisma.circuitTermination.findMany.mockResolvedValue([
       { id: 'ct-1', termSide: 'Z', circuit: { id: 'circuit-1', cid: 'CID-1' } },
     ]);
-    prisma.powerOutlet.findMany.mockResolvedValue([{ id: 'outlet-1', name: 'outlet-1', device: pdu }]);
+    prisma.powerOutlet.findMany.mockResolvedValue([
+      { id: 'outlet-1', name: 'outlet-1', device: { ...pdu, pdu: null, primaryIp4: null } },
+    ]);
 
     const ends = await resolveFarEnds(
       asClient(prisma),
@@ -305,6 +350,15 @@ describe('toConnection', () => {
       pathStatus: 'complete',
       occupied: true,
     });
+  });
+
+  it("carries the far outlet's PDU onto the far end, and nothing for other far ports", () => {
+    const pdu = { switchable: true, primaryIp4: { id: 'ip-1', address: '10.4.0.17/16' } };
+
+    expect(
+      toConnection({ ...end, farPort: { ...end.farPort, pdu } }, (device) => device).connectedEndpoint,
+    ).toMatchObject({ pdu });
+    expect(toConnection(end, (device) => device).connectedEndpoint).not.toHaveProperty('pdu');
   });
 
   it('reads a cable without a resolved far port as far end missing', () => {

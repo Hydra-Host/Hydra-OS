@@ -30,4 +30,7 @@ export const CORRECTED_LABELS: Readonly<Record<string, Readonly<Record<string, s
   pdu_branch_power_factor_percent: { component: 'pdu', metric_type: 'power_factor' },
   pdu_branch_power_va: { component: 'pdu', metric_type: 'power', power_type: 'apparent' },
   pdu_branch_power_watts: { component: 'pdu', metric_type: 'power', power_type: 'real' },
+  pdu_branch_current_max_amps: { component: 'pdu', metric_type: 'current_max' },
+  pdu_branch_status: { component: 'pdu', metric_type: 'status' },
+  pdu_phase_current_max_amps: { component: 'pdu', metric_type: 'current_max' },
 };

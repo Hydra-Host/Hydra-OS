@@ -7,7 +7,15 @@ import {
 } from '@repo/utils';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BudgetTrack, hasStepDetail, runAxis, SagaStepRow, StepBars, type SagaStepRowProps } from '../saga-step-row';
+import {
+  BudgetTrack,
+  formatStepClock,
+  hasStepDetail,
+  runAxis,
+  SagaStepRow,
+  StepBars,
+  type SagaStepRowProps,
+} from '../saga-step-row';
 
 const at = (seconds: number) => new Date(Date.UTC(2026, 9, 3, 12, 0, seconds)).toISOString();
 
@@ -65,6 +73,15 @@ const reason = { code: 'PXE-110', stage: 'chain', detail: 'The zone controller h
 
 afterEach(() => vi.useRealTimers());
 
+describe('formatStepClock', () => {
+  it('uses the time of day when the step finished today and the date otherwise', () => {
+    const endedAt = '2026-10-03T16:00:02.000Z';
+    const ended = new Date(endedAt);
+    expect(formatStepClock(endedAt, ended.getTime() + 60_000)).toBe(ended.toLocaleTimeString());
+    expect(formatStepClock(endedAt, ended.getTime() + 36 * 60 * 60 * 1000)).toBe(ended.toLocaleString());
+  });
+});
+
 describe('SagaStepRow', () => {
   it('names the step by its label beside the raw name and states its status in words', () => {
     const step = runOf(ran(0, 2)).steps[0];
@@ -73,7 +90,9 @@ describe('SagaStepRow', () => {
     expect(screen.getByText('Power off server')).toBeInTheDocument();
     expect(screen.getByText('power_off')).toBeInTheDocument();
     expect(screen.getByText(/^Done — /)).toHaveClass('sr-only');
-    expect(screen.getByText('2.0 s')).toBeInTheDocument();
+    const finished = screen.getByText((_, node) => node?.nodeName === 'TIME');
+    expect(finished.parentElement).toHaveTextContent(/^2\.0 s/);
+    expect(finished).toHaveAttribute('dateTime', '2026-10-03T12:00:02.000Z');
   });
 
   it('badges the attempts and lists them for a step that needed a retry', () => {
@@ -110,7 +129,7 @@ describe('SagaStepRow', () => {
     expect(screen.getByText(BOOT_CODES['PXE-110'].title)).toBeInTheDocument();
     expect(screen.getByText(BOOT_CODES['PXE-110'].remedy)).toBeInTheDocument();
     expect(screen.getByText(reason.detail)).toBeInTheDocument();
-    expect(screen.getByText('Stage: chain · failed after 19.0 s of 3m 0s')).toBeInTheDocument();
+    expect(screen.getByText('Stage: chain · failed after 19.0 s of 5m 0s')).toBeInTheDocument();
     expect(screen.getByText('outcome')).toBeInTheDocument();
     expect(screen.getByText('refused')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Raw result' })).toHaveAttribute('aria-expanded', 'false');
@@ -255,7 +274,7 @@ describe('SagaStepRow', () => {
     const skipped = runOf([planRow, event({ stepName: 'power_off' })], 'ended', manifest).steps[1];
     if (upcoming === undefined || skipped === undefined) throw new Error('no step');
     const { unmount } = renderRow({ step: upcoming });
-    expect(screen.getByText('3m 0s budget')).toBeInTheDocument();
+    expect(screen.getByText('5m 0s budget')).toBeInTheDocument();
     unmount();
     renderRow({ step: skipped });
     expect(screen.getByText('not run')).toBeInTheDocument();

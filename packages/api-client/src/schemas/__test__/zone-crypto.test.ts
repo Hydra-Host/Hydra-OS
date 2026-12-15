@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { EnrollmentParamsSchema, EnrollmentRequestSchema } from '../zone-crypto';
 
 const VALID_HEX_64 = 'a'.repeat(64);

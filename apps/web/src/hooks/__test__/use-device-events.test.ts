@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useDcimDeviceEvents, useDeploymentEvents } from '../use-device-events';
+import { useDcimDeviceEvents, useDeploymentEvents, useDeploymentListEvents } from '../use-device-events';
 
 const routerInvalidate = vi.fn();
 
@@ -166,5 +166,25 @@ describe('useDeploymentEvents', () => {
     act(() => vi.advanceTimersByTime(500));
 
     expect(invalidateQueries).not.toHaveBeenCalled();
+  });
+});
+
+describe('useDeploymentListEvents', () => {
+  it('invalidates deployment details and deployment projects on metadata frames', () => {
+    const { invalidateQueries, source } = renderWithClient(() => useDeploymentListEvents());
+
+    source.emit(metadataFrame);
+
+    expect(invalidatedKeys(invalidateQueries)).toEqual([['deployment'], ['deployment-projects']]);
+    expect(routerInvalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips deployment detail invalidation on job step frames', () => {
+    const { invalidateQueries, source } = renderWithClient(() => useDeploymentListEvents());
+
+    source.emit(jobFrame('job-1'));
+
+    expect(invalidatedKeys(invalidateQueries)).toEqual([['deployment-projects']]);
+    expect(routerInvalidate).toHaveBeenCalledTimes(1);
   });
 });

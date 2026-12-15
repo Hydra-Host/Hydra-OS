@@ -187,7 +187,7 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
 }
 
 /** A bad persisted row must fail loudly with the model and row id, not an anonymous ZodError. */
-function parsePersistedRow<S extends z.ZodTypeAny>(rowSchema: S, row: unknown, modelName: string): z.infer<S> {
+export function parsePersistedRow<S extends z.ZodTypeAny>(rowSchema: S, row: unknown, modelName: string): z.infer<S> {
   const result = rowSchema.safeParse(row);
   if (result.success) return result.data;
   const recordId = isPlainObject(row) && typeof row.id === 'string' ? row.id : null;

@@ -21,7 +21,9 @@ vi.mock('@repo/ui/components/select', () => ({
   SelectValue: () => null,
 }));
 
+import { JOB_EVENTS_UNAVAILABLE_MESSAGE, NO_JOB_EVENTS_ACCESS_MESSAGE } from '../job-steps-pane';
 import { LifecycleProgressCard, type LifecycleProgressCardProps } from '../lifecycle-progress-card';
+import { NODE_NOT_BACK_NOTE, WAITING_FOR_NODE_NOTE } from '../saga-step-focus';
 
 const NEWER_ID = '22222222-2222-4222-8222-222222222222';
 const OLDER_ID = '11111111-1111-4111-8111-111111111111';
@@ -174,6 +176,67 @@ describe('LifecycleProgressCard', () => {
       await vi.advanceTimersByTimeAsync(OPEN_JOB_POLL_MS * 2);
     });
     expect(listJobs).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the job kind and its times when there is only one job', async () => {
+    const createdAt = '2026-09-18T15:25:28.000Z';
+    const completedAt = '2026-09-18T15:31:02.000Z';
+    listJobs.mockResolvedValue(pageOf([summary(NEWER_ID, { jobType: 'Reprovision', createdAt, completedAt })]));
+    jobEvents.mockResolvedValue(events);
+    renderCard();
+
+    expect(await screen.findByText('Reprovision')).toBeInTheDocument();
+    expect(screen.getByText(`Requested ${new Date(createdAt).toLocaleString()}`)).toBeInTheDocument();
+    expect(screen.getByText(`Finished ${new Date(completedAt).toLocaleString()}`)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('says the node has not come back while the job is awaiting phone-home', async () => {
+    listJobs.mockResolvedValue(
+      pageOf([summary(NEWER_ID, { jobType: 'Reprovision', phase: 'AWAITING_PHONE_HOME', completedAt: null })]),
+    );
+    jobEvents.mockResolvedValue(events);
+    renderCard();
+
+    await screen.findByText('Reprovision');
+    expect(await screen.findByText(WAITING_FOR_NODE_NOTE)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Finished /);
+    expect(screen.queryByText(/^Finished /)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      name: 'job events are forbidden',
+      reject: Object.assign(new Error('forbidden'), { status: 403 }),
+      message: NO_JOB_EVENTS_ACCESS_MESSAGE,
+    },
+    { name: 'job events fail to load', reject: new Error('boom'), message: JOB_EVENTS_UNAVAILABLE_MESSAGE },
+  ])(
+    'still says the node has not come back, without claiming the steps finished, when $name',
+    async ({ reject, message }) => {
+      listJobs.mockResolvedValue(
+        pageOf([summary(NEWER_ID, { jobType: 'Reprovision', phase: 'AWAITING_PHONE_HOME', completedAt: null })]),
+      );
+      jobEvents.mockRejectedValue(reject);
+      renderCard();
+
+      const note = await screen.findByText(NODE_NOT_BACK_NOTE);
+      const pane = await screen.findByText(message);
+      expect(note.compareDocumentPosition(pane) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(document.body).not.toHaveTextContent(WAITING_FOR_NODE_NOTE);
+    },
+  );
+
+  it('does not claim the steps finished next to an empty step timeline', async () => {
+    listJobs.mockResolvedValue(
+      pageOf([summary(NEWER_ID, { jobType: 'Reprovision', phase: 'AWAITING_PHONE_HOME', completedAt: null })]),
+    );
+    jobEvents.mockResolvedValue({ data: [], meta: { truncated: false, cap: 500 } });
+    renderCard();
+
+    expect(await screen.findByText(NODE_NOT_BACK_NOTE)).toBeInTheDocument();
+    expect(await screen.findByText(/No step events were recorded/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(WAITING_FOR_NODE_NOTE);
   });
 
   it('renders the renter view with the focus block and without results', async () => {

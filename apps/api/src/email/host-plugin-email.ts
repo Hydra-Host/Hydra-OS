@@ -1,13 +1,13 @@
 import type { EmailMessage, PluginEmail } from '@hydrahost/plugin-sdk';
 import { Injectable } from '@nestjs/common';
 
-import { EmailService } from './email.service';
+import { EmailQueueService } from './email-queue.service';
 
 @Injectable()
 export class HostPluginEmail implements PluginEmail {
-  constructor(private readonly email: EmailService) {}
+  constructor(private readonly emailQueue: EmailQueueService) {}
 
   send(message: EmailMessage): Promise<void> {
-    return this.email.sendRaw(message);
+    return this.emailQueue.enqueue({ kind: 'raw', message });
   }
 }

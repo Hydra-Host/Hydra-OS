@@ -1,9 +1,9 @@
-import { IpStatus } from '@repo/database';
+import { DeviceRole, IpStatus } from '@repo/database';
 import { dump, load } from 'js-yaml';
 import { z } from 'zod';
 import type { DeviceContext } from '../device-context/device-context.types';
 import type { NetplanPhase } from './netplan.service';
-import { planNetplan } from './render/netplan';
+import { planNetplan, WILDCARD_DHCP, type NetplanNetwork } from './render/netplan';
 
 const RouteSchema = z
   .object({
@@ -82,8 +82,20 @@ export function withoutDeprecatedIps(ctx: DeviceContext): DeviceContext {
   };
 }
 
-export function renderNetworkPlan(ctx: DeviceContext, phase: NetplanPhase): string {
+export interface RenderedNetworkPlan {
+  yaml: string;
+  /** True only for a zone controller whose plan fell through to the catch-all (no enabled interface with a MAC address); `yaml` is then only the fallback. Servers keep the fallback with `noPlan` false. An operator override wins upstream in `NetplanService.resolveForDevice`, which returns it with `noPlan` false. */
+  noPlan: boolean;
+}
+
+/** A zone controller whose planner fell through to the catch-all has no device-derived interface to configure. */
+export function isNoZctrlPlan(ctx: DeviceContext, planned: NetplanNetwork): boolean {
+  return ctx.device.role === DeviceRole.Bridge && planned === WILDCARD_DHCP;
+}
+
+export function renderNetworkPlanResult(ctx: DeviceContext, phase: NetplanPhase): RenderedNetworkPlan {
   const planned = planNetplan(withoutDeprecatedIps(ctx), phase);
+  const noPlan = isNoZctrlPlan(ctx, planned);
   const { bonds, ethernets, vlans, version } = validateNetwork({
     ...planned,
     ...(planned.bonds
@@ -99,7 +111,7 @@ export function renderNetworkPlan(ctx: DeviceContext, phase: NetplanPhase): stri
   });
 
   // pinned so a NetworkManager default elsewhere in /etc/netplan can't take these interfaces over
-  return normalizeNetplanYaml({
+  const yaml = normalizeNetplanYaml({
     network: {
       ...(bonds ? { bonds } : {}),
       ethernets,
@@ -108,6 +120,7 @@ export function renderNetworkPlan(ctx: DeviceContext, phase: NetplanPhase): stri
       version,
     },
   });
+  return { yaml, noPlan };
 }
 
 // the 'empty' null style keeps `ethernets:` bare but leaves a trailing space, hence the strip

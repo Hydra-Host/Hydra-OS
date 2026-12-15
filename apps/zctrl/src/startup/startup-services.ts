@@ -14,6 +14,7 @@ import {
 import { getStorageConfig } from '../sync/sync.config.js';
 
 import { IPXE_VALID_ARCHES } from '../tftp/tftp-dyn-file.js';
+import type { TftpServerLike } from '../tftp/tftp-server.port.js';
 import { getTftpConfig } from '../tftp/tftp.config.js';
 
 import { assertChainReachability } from './chain-reachability-assert.js';
@@ -54,10 +55,7 @@ export interface CronSupervisorLike {
   states(): readonly CronStateSnapshot[];
 }
 
-export interface TftpServerLike {
-  startServer(): Promise<void>;
-  stopServer(): Promise<void>;
-}
+export type { TftpServerLike };
 
 export interface TftpServerDeps {
   config: TftpConfig;

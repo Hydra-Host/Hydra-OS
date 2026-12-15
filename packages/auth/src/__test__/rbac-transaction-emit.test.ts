@@ -1,7 +1,8 @@
+import { BadRequestException } from '@nestjs/common';
 import type { PrismaClient } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
 import { RbacService } from '../rbac/rbac.service';
-import type { RbacConfig } from '../rbac/types';
+import { ownerManagementLockKey, type RbacConfig } from '../rbac/types';
 
 const ORG = 'org-1';
 const asPrisma = (mock: object) => mock as unknown as PrismaClient;
@@ -37,6 +38,9 @@ function roleFixture(id: string, keys: string[], overrides: Record<string, unkno
   };
 }
 
+const lockKeys = (tx: { $executeRaw: { mock: { calls: unknown[][] } } }): unknown[] =>
+  tx.$executeRaw.mock.calls.map((call) => call[1]);
+
 function buildHarness(options: { existingSlug?: object | null } = {}) {
   const ownerRole = roleFixture('r-owner', ['device:read', 'device:write']);
   const plainRole = roleFixture('r-plain', ['device:read']);
@@ -59,6 +63,7 @@ function buildHarness(options: { existingSlug?: object | null } = {}) {
     $executeRaw: vi.fn(),
     organizationMemberRole: {
       findUnique: vi.fn(byId),
+      findFirst: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([ownerRole, plainRole]),
       update: vi.fn().mockResolvedValue(plainRole),
       create: vi.fn().mockResolvedValue(plainRole),
@@ -152,6 +157,40 @@ describe('RbacService transaction-local emit', () => {
     expect(emit).toHaveBeenCalledWith(tx);
   });
 
+  it('rejects a create whose name is in use, under the catalog lock and before the insert', async () => {
+    const { service, tx } = buildHarness({ existingSlug: null });
+    tx.organizationMemberRole.findFirst.mockResolvedValueOnce({ id: 'other' });
+
+    await expect(
+      service.createCustomRole(ORG, { name: 'Taken', slug: 'new', permissions: ['device:read'] }, FULL_CATALOG),
+    ).rejects.toThrow(new BadRequestException('Role name "Taken" is already in use'));
+
+    expect(tx.organizationMemberRole.findFirst).toHaveBeenCalledWith({
+      where: {
+        archivedAt: null,
+        OR: [{ organizationId: ORG }, { isSystem: true, organizationId: null }],
+        name: { equals: 'Taken', mode: 'insensitive' },
+      },
+      select: { id: true },
+    });
+    expect(lockKeys(tx)).toEqual([`custom_role_create:${ORG}`]);
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.organizationMemberRole.findFirst.mock.invocationCallOrder[0] ?? 0,
+    );
+    expect(tx.organizationMemberRole.create).not.toHaveBeenCalled();
+  });
+
+  it('takes the catalog lock after the owner lock when an update changes the name', async () => {
+    const { service, tx } = buildHarness();
+
+    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { name: 'Renamed' }, FULL_CATALOG);
+
+    expect(lockKeys(tx)).toEqual([ownerManagementLockKey(ORG), `custom_role_create:${ORG}`]);
+    expect(tx.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
+      tx.organizationMemberRole.findFirst.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
   it('grants owner access with the same client', async () => {
     const { service, tx } = buildHarness();
     const emit = vi.fn().mockResolvedValue(undefined);
@@ -234,7 +273,7 @@ describe('RbacService.resolvePermissionRecords', () => {
   });
 
   it('names each key that has no row in the given client', async () => {
-    const { service, given, rootFindMany } = buildLookup([rowsOf('given')[0]]);
+    const { service, given, rootFindMany } = buildLookup(rowsOf('given').slice(0, 1));
 
     await expect(service.resolvePermissionRecords(KEYS, given)).rejects.toThrow(
       'Permissions missing from database (seed out of sync): device:write',

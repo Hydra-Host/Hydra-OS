@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { CAPABILITY_ITEM_PATTERN, CAPABILITY_KINDS, declaredCapabilities, isCapabilityItem } from '../capabilities';
-import type { PluginManifest } from '../plugin-manifest';
+import {
+  CAPABILITY_ITEM_PATTERN,
+  CAPABILITY_KINDS,
+  type CapabilitySource,
+  declaredCapabilities,
+  isCapabilityItem,
+} from '../capabilities';
 
-const manifest: Pick<PluginManifest, 'allowedGates' | 'csp' | 'documents' | 'dataAccess'> = {
+const manifest: CapabilitySource = {
   allowedGates: ['provision.authorize'],
   csp: { scriptSrc: ['https://a.example'] },
   documents: [{ paths: ['/d'], csp: { scriptSrc: ['https://a.example', "'wasm-unsafe-eval'"], workerSrc: ['blob:'] } }],

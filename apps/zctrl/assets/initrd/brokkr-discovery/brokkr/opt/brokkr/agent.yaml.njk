@@ -4,7 +4,7 @@
 # without the agent baked into their initrd. Once every device ships with
 # the agent + config in the brokkr-live initrd, this template will be
 # rendered at image-build time and the SSH path will go away. The schema
-# below is the Zod-validated ``AgentConfig`` in ``packages/agent-channel-client/src/config.ts`` —
+# below is the Zod-validated ``AgentConfig`` in ``packages/zctrl-agent-protocol/src/agent-config.ts`` —
 # keep fields in sync regardless of which channel delivers the file.
 
 device_id: "{{ device_id }}"

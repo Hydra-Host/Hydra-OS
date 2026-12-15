@@ -34,5 +34,6 @@ model AdminLifecycleRequest {
   updatedAt DateTime @updatedAt
 
   @@index([deploymentId])
+  @@index([deviceId])
   @@index([status])
 }

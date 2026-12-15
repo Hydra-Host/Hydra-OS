@@ -26,6 +26,7 @@ describe('getDeployment applied layers', () => {
       networking: { ipv4: null, ipv6: null, mac: null },
       sshKeys: [],
       lifecycleActions: [],
+      lastProvision: null,
       defaultDiskLayouts: [],
     };
     vi.stubGlobal(

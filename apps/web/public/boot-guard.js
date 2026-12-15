@@ -1,5 +1,5 @@
 // Recovers a page whose entry bundle or a lazy chunk fails to load: during a rolling deploy index.html can
-// name a hashed /assets/ file the answering build does not have. Kept identical in apps/web and apps/admin-web.
+// name a hashed /assets/ file the answering build does not have. Every copy of this file stays identical.
 (function () {
   // Separate keys, so a boot reload and a chunk reload do not spend each other's one reload.
   const BOOT_RELOAD_KEY = 'brokkr:boot-reload';

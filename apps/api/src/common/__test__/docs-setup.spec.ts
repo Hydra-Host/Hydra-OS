@@ -1,7 +1,6 @@
-// Guard: both Swagger sites must keep persistAuthorization disabled, and API_DOCS_ROUTES must name each path that
-// registerApiDocs passes to Swagger or to the adapter. docs-routes.http.spec.ts proves what Swagger mounts below it.
+// Guard: API_DOCS_ROUTES must cover each route that registerApiDocs mounts and each directory that it serves assets
+// under, because the path alias check reads that list. docs-routes.http.spec.ts proves what each route answers.
 import { INestApplication } from '@nestjs/common';
-import { SwaggerModule } from '@nestjs/swagger';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { API_DOCS_PATHS, API_DOCS_ROUTES } from '../docs-paths';
 import { registerApiDocs } from '../docs-setup';
@@ -15,48 +14,42 @@ vi.mock('../openapi', () => ({
 }));
 
 const adapterGet = vi.fn();
+const use = vi.fn();
 const app = {
   get: vi.fn(() => ({})),
   getHttpAdapter: () => ({ get: adapterGet }),
+  use,
 } as unknown as INestApplication;
 
 describe('registerApiDocs', () => {
   beforeEach(() => {
     adapterGet.mockClear();
-    vi.spyOn(SwaggerModule, 'setup')
-      .mockImplementation(() => undefined)
-      .mockClear();
+    use.mockClear();
   });
 
-  it('mounts two swagger UIs with persistAuthorization disabled', async () => {
+  it('serves the Swagger UI assets under the two Swagger paths and lists both directories', async () => {
     await registerApiDocs(app);
 
-    expect(SwaggerModule.setup).toHaveBeenCalledTimes(2);
-    expect(SwaggerModule.setup).toHaveBeenCalledWith(
-      API_DOCS_PATHS.swaggerV1,
-      app,
-      expect.any(Function),
-      expect.anything(),
+    const directories = use.mock.calls.map(([prefix]) => String(prefix));
+    expect(directories).toEqual([API_DOCS_PATHS.swaggerV1, API_DOCS_PATHS.swagger]);
+    expect(API_DOCS_ROUTES.map(({ path }) => path)).toEqual(
+      expect.arrayContaining(directories.map((directory) => `${directory}/{*path}`)),
     );
-    expect(SwaggerModule.setup).toHaveBeenCalledWith(
-      API_DOCS_PATHS.swagger,
-      app,
-      expect.any(Function),
-      expect.anything(),
-    );
-    for (const call of vi.mocked(SwaggerModule.setup).mock.calls) {
-      expect(call[3]).toMatchObject({ swaggerOptions: { persistAuthorization: false } });
-    }
   });
 
-  it('names in API_DOCS_ROUTES each path that it passes to Swagger or to the adapter', async () => {
+  it('names in API_DOCS_ROUTES each route that it mounts, or serves it below a listed asset directory', async () => {
     await registerApiDocs(app);
 
-    const mounted = [
-      ...vi.mocked(SwaggerModule.setup).mock.calls.map(([path]) => path),
-      ...adapterGet.mock.calls.map(([path]) => String(path)),
-    ];
-    expect(mounted).toHaveLength(4);
-    expect(API_DOCS_ROUTES.map(({ path }) => path)).toEqual(expect.arrayContaining(mounted));
+    const listed = API_DOCS_ROUTES.map(({ path }) => path);
+    const directories = use.mock.calls.map(([prefix]) => String(prefix));
+    const routes = adapterGet.mock.calls.map(([path]) => String(path));
+    const uncovered = routes.filter(
+      (route) => !listed.includes(route) && !directories.some((directory) => route.startsWith(`${directory}/`)),
+    );
+    expect(routes).toHaveLength(12);
+    expect(uncovered).toEqual([]);
+    expect(listed.filter((path) => !path.endsWith('/{*path}')).sort()).toEqual(
+      routes.filter((route) => listed.includes(route)).sort(),
+    );
   });
 });

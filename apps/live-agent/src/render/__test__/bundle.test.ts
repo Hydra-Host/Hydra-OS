@@ -17,8 +17,8 @@ const baseInput = (): BundleInput => ({
       deployment_os_token: 'brk_dev_os_test_token',
       endpoint: 'https://bridge.test/phone-home',
     },
-  } as never,
-  roce: { enabled: false, docaRepoUrl: '' } as never,
+  },
+  roce: { enabled: false, docaRepoUrl: '' },
 });
 
 describe('renderCloudInitBundle', () => {
@@ -80,7 +80,7 @@ describe('renderCloudInitBundle', () => {
     ].join('\n');
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
 
@@ -104,7 +104,7 @@ describe('renderCloudInitBundle', () => {
     );
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
 
@@ -118,7 +118,7 @@ describe('renderCloudInitBundle', () => {
     const customer = ['#cloud-config', 'users:', 'bootcmd:', 'runcmd:', 'packages:', '  - vim'].join('\n');
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
 
@@ -146,7 +146,7 @@ describe('renderCloudInitBundle', () => {
     ].join('\n');
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
 
@@ -161,7 +161,7 @@ describe('renderCloudInitBundle', () => {
     const customer = '#!/bin/bash\necho hi';
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
 
@@ -216,7 +216,7 @@ describe('renderCloudInitBundle', () => {
     ].join('\n');
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
       infiniband: { enabled: true, nodeDesc: 'compute-42' },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
@@ -238,7 +238,7 @@ describe('renderCloudInitBundle', () => {
     const customer = ['#cloud-config', 'packages:', '  - vim'].join('\n');
     const out = renderCloudInitBundle({
       ...baseInput(),
-      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer } as never,
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
       infiniband: { enabled: true, nodeDesc: 'compute-42' },
     });
     const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
@@ -256,6 +256,35 @@ describe('renderCloudInitBundle', () => {
     expect(disabled.map((f) => f.path)).not.toContain('etc/cloud/cloud.cfg.d/03-brokkr-infiniband.cfg');
     const absent = renderCloudInitBundle(baseInput());
     expect(absent.map((f) => f.path)).not.toContain('etc/cloud/cloud.cfg.d/03-brokkr-infiniband.cfg');
+  });
+
+  it('disables manage_etc_hosts in seed user-data and enables write_files_deferred in cloud.cfg when customer ships /etc/hosts', () => {
+    const customer = [
+      '#cloud-config',
+      'write_files:',
+      '  - path: /etc/hosts',
+      '    permissions: "0644"',
+      '    defer: true',
+      '    content: |',
+      '      127.0.0.1 localhost',
+      '      10.9.8.7 customer-db',
+    ].join('\n');
+    const out = renderCloudInitBundle({
+      ...baseInput(),
+      cloudInit: { ...baseInput().cloudInit, customUserDataYaml: customer },
+    });
+    const byPath = Object.fromEntries(out.map((f) => [f.path, f.content]));
+
+    const cloudCfg = yaml.load(byPath['etc/cloud/cloud.cfg']!);
+    expect(cloudCfg).toHaveProperty('manage_etc_hosts', true);
+    expect(cloudCfg).toHaveProperty('cloud_final_modules', expect.arrayContaining(['write_files_deferred']));
+
+    const userData = yaml.load(byPath['var/lib/cloud/seed/nocloud/user-data']!);
+    expect(userData).toHaveProperty('manage_etc_hosts', false);
+    expect(userData).toHaveProperty(
+      'write_files',
+      expect.arrayContaining([expect.objectContaining({ path: '/etc/hosts', defer: true })]),
+    );
   });
 
   it('throws clearly when phoneHomeCreds is missing', () => {

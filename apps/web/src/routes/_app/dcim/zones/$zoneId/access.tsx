@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import type { ZoneRedisCredential, ZoneRegistrationTokenMetadata } from '@repo/api-client';
 
 import { ZoneRedisCredentialDialog } from '@repo/domain-ui/components/zone-redis-credential-dialog';
+import { isNotFoundError } from '@repo/domain-ui/hooks/api-errors';
 import { useGuardOneTimeSecret } from '@repo/domain-ui/hooks/use-guard-one-time-secret';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import {
@@ -171,12 +172,13 @@ function RegistrationTokensCard({ zoneId, zoneName }: { zoneId: string; zoneName
   const [tokenToInvalidate, setTokenToInvalidate] = useState<ZoneRegistrationTokenMetadata | null>(null);
   const queryClient = useQueryClient();
 
-  const { data, isPending } = tsr.listZoneRegistrationTokens.useQuery({
+  const { data, isPending, isError, error } = tsr.listZoneRegistrationTokens.useQuery({
     queryKey: TOKEN_QUERY_KEY(zoneId),
     queryData: { params: { zoneId } },
   });
 
   const tokens = data?.status === 200 ? data.body : [];
+  const loadFailed = isError && !isNotFoundError(error);
 
   const { mutateAsync: mint, isPending: isMinting } = tsr.mintZoneRegistrationToken.useMutation();
 
@@ -271,6 +273,8 @@ function RegistrationTokensCard({ zoneId, zoneName }: { zoneId: string; zoneName
       <CardContent>
         {isPending ? (
           <div className="text-muted-foreground text-sm">Loading registration tokens…</div>
+        ) : loadFailed ? (
+          <p className="text-destructive text-sm">Failed to load registration tokens.</p>
         ) : (
           <DataTable columns={columns} data={tokens} emptyMessage={`No registration tokens minted for ${zoneName}.`} />
         )}

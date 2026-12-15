@@ -5,9 +5,7 @@
     "rootDir": ".",
     "composite": true,
     "lib": ["ES2022"],
-    "tsBuildInfoFile": "./dist/cjs/tsconfig.backend.tsbuildinfo",
-    "module": "commonjs",
-    "moduleResolution": "node"
+    "tsBuildInfoFile": "./dist/cjs/tsconfig.backend.tsbuildinfo"
   },
   "include": ["manifest.ts", "plugin.ts", "server-config.ts"],
   "exclude": ["node_modules", "dist"]

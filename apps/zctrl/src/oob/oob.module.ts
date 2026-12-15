@@ -6,19 +6,14 @@ import { LiveCauseDiagnosticFactory } from '../hydraos-live/live-cause.diagnosti
 import { ContextLogger } from '../logger/logger.service';
 import { getPlanReader } from '../saga-framework/plan-manager-holder';
 
-import {
-  disableOsBootOptions,
-  disableTee,
-  enableTee,
-  redfishStandardize,
-  verifyTee,
-} from '../lifecycle-deploy/redfish-operations.js';
 import { RedfishBootHandler, RedfishDevice, RedfishDiscoveryHandler, RedfishTeeHandler } from '../redfish/index.js';
+import { disableOsBootOptions, disableTee, enableTee, redfishStandardize, verifyTee } from './redfish-operations.js';
 
 import { RedisService } from '../common/redis/redis.service';
 
 import { createIpmiDevice, withCipher, type IPMIDevice as AdapterIpmiDevice } from '@repo/ipmi';
-import { performIpmiWithRetry } from '../lifecycle-deploy/ipmi-operations';
+import { sleep } from '@repo/utils';
+import { performIpmiWithRetry } from './ipmi-operations';
 import { getCipherForDevice, resolveCipher } from './ipmi/cipher';
 import { mcReset } from './ipmi/handlers/mc';
 import { getBootParam, power, powerStatus } from './ipmi/handlers/power';
@@ -122,7 +117,7 @@ export function buildPowerManagementDeps(redis: RedisService, logger: ContextLog
       error: (message, context) => logger.error(message, context),
     },
     sleeper: {
-      sleep: (seconds) => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000)),
+      sleep: (seconds) => sleep(seconds * 1000),
     },
     clock: {
       monotonic: () => Number(process.hrtime.bigint()) / 1e9,
@@ -214,7 +209,7 @@ const mcHandlers = {
 
 const sleeperShim = {
   sleep: async (seconds: number) => {
-    await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+    await sleep(seconds * 1000);
   },
 };
 

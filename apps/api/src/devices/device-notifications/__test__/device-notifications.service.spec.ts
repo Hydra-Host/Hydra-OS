@@ -2,7 +2,7 @@ import { PLUGIN_EVENT_BUS } from '@hydrahost/plugin-sdk';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeviceRole, JobType } from '@repo/database';
-import { NotificationService } from 'src/notifications/notification.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { StatusTransitionType } from '../../device-status-effects/transitions';
@@ -44,7 +44,7 @@ async function buildService(overrides?: {
   const module: TestingModule = await Test.createTestingModule({
     providers: [
       DeviceNotificationsService,
-      { provide: NotificationService, useValue: { publish } },
+      { provide: NotificationPublisherService, useValue: { publish } },
       { provide: DeviceNotificationsRepository, useValue: repo },
       {
         provide: ConfigService,
@@ -268,6 +268,12 @@ describe('DeviceNotificationsService.handleStatusTransitionNotification on a lif
           expect.objectContaining({
             type: 'supplier.device.inventory',
             userIds: ['user-ops'],
+            href: '/dcim/servers/device-1/settings',
+            details: [
+              { label: 'Device', value: 'host-1' },
+              { label: 'Primary IP', value: '10.0.0.5' },
+              { label: 'Supplier', value: 'Supplier' },
+            ],
             threadKey: 'supplier-device:device-1',
             channels: { inApp: true, email: true },
           }),
@@ -281,6 +287,13 @@ describe('DeviceNotificationsService.handleStatusTransitionNotification on a lif
           expect.objectContaining({
             type: 'supplier.device.provisioned',
             userIds: ['user-ops'],
+            href: '/dcim/servers',
+            details: [
+              { label: 'Device', value: 'host-1' },
+              { label: 'Primary IP', value: '10.0.0.5' },
+              { label: 'Supplier', value: 'Supplier' },
+              { label: 'Reservation', value: 'Customer Rental' },
+            ],
             threadKey: 'supplier-device:device-1',
             channels: { inApp: true, email: true },
           }),
@@ -319,7 +332,7 @@ describe('DeviceNotificationsService.handleStatusTransitionNotification on a lif
   });
 });
 
-describe('DeviceNotificationsService.sendDeviceInInventoryEmail idempotency', () => {
+describe('DeviceNotificationsService.sendDeviceInInventoryNotification idempotency', () => {
   const supplier = {
     id: 'supplier-1',
     name: 'Supplier',

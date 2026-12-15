@@ -1006,14 +1006,13 @@ export const IpxeBuildTargetSchema = zodEnumFromPrisma(IpxeBuildTarget).describe
 );
 export type { IpxeBuildTarget };
 
-// Authoritative reserved/auto-managed code list; the zone controller OPT_* constants
-// (apps/zctrl/src/dhcp/dhcp-options.ts) consume these but export no matching set — edit here only.
+// Refused in every mode (edit here only); mode-scoped codes live in PROXY_REFUSED_DHCP_OPTIONS,
+// so validate with dhcpOptionRefusal(code, mode), never by membership in this set.
 export const RESERVED_DHCP_OPTIONS: Readonly<Record<number, string>> = {
   1: 'subnet mask (auto-derived)',
   3: 'routers (set via gateway)',
   6: 'DNS servers (auto-derived by the zone controller)',
   28: 'broadcast (auto-derived)',
-  43: 'vendor-specific info (PXE-managed)',
   50: 'requested IP (client option)',
   51: 'lease time (set via dedicated field)',
   52: 'overload (wire encoder)',
@@ -1029,6 +1028,33 @@ export const RESERVED_DHCP_OPTIONS: Readonly<Record<number, string>> = {
 };
 
 export const RESERVED_DHCP_OPTION_CODES: ReadonlySet<number> = new Set(Object.keys(RESERVED_DHCP_OPTIONS).map(Number));
+
+// The zone controller sends its own 43 in PROXY replies, and never sends an operator 43 to a PXE client.
+// OFF and unset modes serve nothing, so they keep a stored 43 rather than refuse or drop it.
+export const PROXY_REFUSED_DHCP_OPTIONS: Readonly<Record<number, string>> = {
+  43: 'vendor-specific info, which the zone controller manages in PROXY mode',
+};
+
+/** Why an operator may not set this option code under this mode, or null when it may. */
+export function dhcpOptionRefusal(code: number, dhcpMode: DhcpMode | null): string | null {
+  const reserved = RESERVED_DHCP_OPTIONS[code];
+  if (reserved !== undefined) return `DHCP option ${code} is ${reserved}`;
+  const scoped = PROXY_REFUSED_DHCP_OPTIONS[code];
+  if (scoped !== undefined && dhcpMode === 'PROXY') return `DHCP option ${code} is ${scoped}`;
+  return null;
+}
+
+/** The refusal of the first option this mode does not accept, or null when it accepts them all. */
+export function firstDhcpOptionRefusal(
+  options: ReadonlyArray<{ code: number }>,
+  dhcpMode: DhcpMode | null,
+): string | null {
+  for (const option of options) {
+    const refusal = dhcpOptionRefusal(option.code, dhcpMode);
+    if (refusal !== null) return refusal;
+  }
+  return null;
+}
 
 export const Ipv4Schema = z
   .string()
@@ -1073,6 +1099,13 @@ export const DhcpOptionSchema = z.object({
       'Option value in the DHCP_OPTIONS grammar: IPv4 addresses, colon-separated hex bytes (aa:bb), ' +
         'decimal integers with optional width suffix (42i, 255b), or a plain string.',
     ),
+  force: z
+    .boolean()
+    .optional()
+    .describe(
+      "Send the option even when the client's parameter request list (option 55) omits it. Absent or false " +
+        'sends it only to a client that lists it, or that sends no option 55 at all.',
+    ),
 });
 export type DhcpOption = z.infer<typeof DhcpOptionSchema>;
 
@@ -1109,7 +1142,8 @@ export const PrefixDhcpConfigSchema = z.object({
     })
     .describe(
       'Custom DHCP options beyond the auto-managed ones (routers, DNS, lease, TFTP). ' +
-        'Each entry is a {code, value} pair. Reserved/auto-managed codes are rejected server-side.',
+        'Each entry is {code, value, force?}. Reserved/auto-managed codes are rejected server-side; mode-scoped ' +
+        'codes such as 43 are refused in PROXY mode.',
     ),
   dhcpProxyAllowedMacs: z
     .array(z.string().regex(CANONICAL_MAC_REGEX, 'must be a lowercase colon-hex MAC (e.g. "aa:bb:cc:dd:ee:ff")'))

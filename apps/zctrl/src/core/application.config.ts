@@ -4,7 +4,8 @@ import { resolve } from 'node:path';
 import { z } from 'zod';
 
 import { logDebug } from '../logger/logger.service';
-import { resolveListenHost, resolveListenPort } from '../startup/listen-target';
+
+import { resolveListenHost, resolveListenPort } from './listen-target';
 
 const envSchema = z.object({
   LOG_LEVEL: z.string().default('info'),

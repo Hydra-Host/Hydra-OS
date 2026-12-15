@@ -10,6 +10,7 @@ const BLANK_IPS = new Set(['0.0.0.0', '::', '']);
 @Injectable()
 export class IpmiInterfaceComposer implements Composer {
   readonly name = 'ipmi-interface';
+  readonly vpcSkip = true;
 
   async compose(ctx: CollectorContext): Promise<DeviceMutation> {
     const parsed = bmcSchema.safeParse(ctx.rawBundle.bmc);

@@ -1,0 +1,431 @@
+{
+  "node": "v24.22.0",
+  "vectors": [
+    {
+      "input": "::",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 0],
+      "zoneId": null
+    },
+    {
+      "input": "::1",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": null
+    },
+    {
+      "input": "1::",
+      "valid": true,
+      "groups": [1, 0, 0, 0, 0, 0, 0, 0],
+      "zoneId": null
+    },
+    {
+      "input": "0::0",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 0],
+      "zoneId": null
+    },
+    {
+      "input": "0000::",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 0],
+      "zoneId": null
+    },
+    {
+      "input": "::ffff",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 65535],
+      "zoneId": null
+    },
+    {
+      "input": "2001:db8::",
+      "valid": true,
+      "groups": [8193, 3512, 0, 0, 0, 0, 0, 0],
+      "zoneId": null
+    },
+    {
+      "input": "2001:db8::1",
+      "valid": true,
+      "groups": [8193, 3512, 0, 0, 0, 0, 0, 1],
+      "zoneId": null
+    },
+    {
+      "input": "2001:DB8::ABCD",
+      "valid": true,
+      "groups": [8193, 3512, 0, 0, 0, 0, 0, 43981],
+      "zoneId": null
+    },
+    {
+      "input": "FE80::abcd:EF01",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 43981, 61185],
+      "zoneId": null
+    },
+    {
+      "input": "2001:0db8:0000:0000:0000:0000:0000:0001",
+      "valid": true,
+      "groups": [8193, 3512, 0, 0, 0, 0, 0, 1],
+      "zoneId": null
+    },
+    {
+      "input": "1:2:3:4:5:6:7:8",
+      "valid": true,
+      "groups": [1, 2, 3, 4, 5, 6, 7, 8],
+      "zoneId": null
+    },
+    {
+      "input": "1:2:3:4:5:6:7::",
+      "valid": true,
+      "groups": [1, 2, 3, 4, 5, 6, 7, 0],
+      "zoneId": null
+    },
+    {
+      "input": "::2:3:4:5:6:7:8",
+      "valid": true,
+      "groups": [0, 2, 3, 4, 5, 6, 7, 8],
+      "zoneId": null
+    },
+    {
+      "input": "1::8",
+      "valid": true,
+      "groups": [1, 0, 0, 0, 0, 0, 0, 8],
+      "zoneId": null
+    },
+    {
+      "input": "1:2::7:8",
+      "valid": true,
+      "groups": [1, 2, 0, 0, 0, 0, 7, 8],
+      "zoneId": null
+    },
+    {
+      "input": "1:2:3:4:5:6::8",
+      "valid": true,
+      "groups": [1, 2, 3, 4, 5, 6, 0, 8],
+      "zoneId": null
+    },
+    {
+      "input": "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+      "valid": true,
+      "groups": [65535, 65535, 65535, 65535, 65535, 65535, 65535, 65535],
+      "zoneId": null
+    },
+    {
+      "input": "::ffff:192.168.0.1",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 65535, 49320, 1],
+      "zoneId": null
+    },
+    {
+      "input": "::192.168.0.1",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 49320, 1],
+      "zoneId": null
+    },
+    {
+      "input": "::0.0.0.0",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 0],
+      "zoneId": null
+    },
+    {
+      "input": "::255.255.255.255",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 65535, 65535],
+      "zoneId": null
+    },
+    {
+      "input": "1:2:3:4:5:6:1.2.3.4",
+      "valid": true,
+      "groups": [1, 2, 3, 4, 5, 6, 258, 772],
+      "zoneId": null
+    },
+    {
+      "input": "1::1.2.3.4",
+      "valid": true,
+      "groups": [1, 0, 0, 0, 0, 0, 258, 772],
+      "zoneId": null
+    },
+    {
+      "input": "1:2:3:4:5::1.2.3.4",
+      "valid": true,
+      "groups": [1, 2, 3, 4, 5, 0, 258, 772],
+      "zoneId": null
+    },
+    {
+      "input": "::1:2:3:4:5:1.2.3.4",
+      "valid": true,
+      "groups": [0, 1, 2, 3, 4, 5, 258, 772],
+      "zoneId": null
+    },
+    {
+      "input": "::ffff:c0a8:0105",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 65535, 49320, 261],
+      "zoneId": null
+    },
+    {
+      "input": "fe80::1%eth0",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "eth0"
+    },
+    {
+      "input": "fe80::1%1",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "1"
+    },
+    {
+      "input": "fe80::1%25eth0",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "25eth0"
+    },
+    {
+      "input": "::1%lo",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "lo"
+    },
+    {
+      "input": "::%eth0",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 0, 0, 0],
+      "zoneId": "eth0"
+    },
+    {
+      "input": "fe80::1%a.b",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "a.b"
+    },
+    {
+      "input": "fe80::1%x:y",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "x:y"
+    },
+    {
+      "input": "fe80::1%-",
+      "valid": true,
+      "groups": [65152, 0, 0, 0, 0, 0, 0, 1],
+      "zoneId": "-"
+    },
+    {
+      "input": "::ffff:1.2.3.4%eth0",
+      "valid": true,
+      "groups": [0, 0, 0, 0, 0, 65535, 258, 772],
+      "zoneId": "eth0"
+    },
+    {
+      "input": "1:2:3:4:5:6:7:8%z",
+      "valid": true,
+      "groups": [1, 2, 3, 4, 5, 6, 7, 8],
+      "zoneId": "z"
+    },
+    {
+      "input": "",
+      "valid": false
+    },
+    {
+      "input": ":",
+      "valid": false
+    },
+    {
+      "input": "1:",
+      "valid": false
+    },
+    {
+      "input": ":1",
+      "valid": false
+    },
+    {
+      "input": "1:2",
+      "valid": false
+    },
+    {
+      "input": ":::",
+      "valid": false
+    },
+    {
+      "input": "1:::2",
+      "valid": false
+    },
+    {
+      "input": "1::2::3",
+      "valid": false
+    },
+    {
+      "input": "2001::db8::1",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4:5:6:7:8:9",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4::5:6:7:8",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4:5:6:7:8::",
+      "valid": false
+    },
+    {
+      "input": "::1:2:3:4:5:6:7:8",
+      "valid": false
+    },
+    {
+      "input": ":1:2:3:4:5:6:7",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4:5:6:7:",
+      "valid": false
+    },
+    {
+      "input": "00000::",
+      "valid": false
+    },
+    {
+      "input": "12345::1",
+      "valid": false
+    },
+    {
+      "input": "g::1",
+      "valid": false
+    },
+    {
+      "input": "::1g",
+      "valid": false
+    },
+    {
+      "input": "1.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "1.2.3.4::",
+      "valid": false
+    },
+    {
+      "input": "::1.2.3",
+      "valid": false
+    },
+    {
+      "input": "::1.2.3.4.5",
+      "valid": false
+    },
+    {
+      "input": "::1..3.4",
+      "valid": false
+    },
+    {
+      "input": "::256.0.0.0",
+      "valid": false
+    },
+    {
+      "input": "::01.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "::1.2.3.04",
+      "valid": false
+    },
+    {
+      "input": "::ffff:010.0.0.1",
+      "valid": false
+    },
+    {
+      "input": "::00.2.3.4",
+      "valid": false
+    },
+    {
+      "input": ":1.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4:5:1.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4:5:6:7:1.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "::1:2:3:4:5:6:1.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "1:2:3:4:5:6::1.2.3.4",
+      "valid": false
+    },
+    {
+      "input": "::1.2.3.4x",
+      "valid": false
+    },
+    {
+      "input": "::1.2.3.+4",
+      "valid": false
+    },
+    {
+      "input": "::0x1",
+      "valid": false
+    },
+    {
+      "input": "fe80::1%",
+      "valid": false
+    },
+    {
+      "input": "fe80::1%eth0%1",
+      "valid": false
+    },
+    {
+      "input": "fe80::1% ",
+      "valid": false
+    },
+    {
+      "input": "fe80::1%a b",
+      "valid": false
+    },
+    {
+      "input": "fe80::1%/",
+      "valid": false
+    },
+    {
+      "input": "fe80::1%é",
+      "valid": false
+    },
+    {
+      "input": "fe80::1%[",
+      "valid": false
+    },
+    {
+      "input": "1.2.3.4%x",
+      "valid": false
+    },
+    {
+      "input": "%eth0",
+      "valid": false
+    },
+    {
+      "input": " ::1",
+      "valid": false
+    },
+    {
+      "input": "::1 ",
+      "valid": false
+    },
+    {
+      "input": "::1\n",
+      "valid": false
+    },
+    {
+      "input": "[::1]",
+      "valid": false
+    },
+    {
+      "input": "not-an-ip",
+      "valid": false
+    }
+  ]
+}

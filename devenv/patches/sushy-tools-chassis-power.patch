@@ -1,0 +1,54 @@
+diff -u -r a/sushy_tools/emulator/main.py b/sushy_tools/emulator/main.py
+--- a/sushy_tools/emulator/main.py	2025-12-08 07:45:55
++++ b/sushy_tools/emulator/main.py	2026-12-07 10:48:34
+@@ -317,6 +317,37 @@
+     )
+ 
+ 
++# Fixed reading: this emulator has no power model, and the chart reads PowerConsumedWatts.
++_SIM_POWER_CONSUMED_WATTS = 180
++
++
++@app.route('/redfish/v1/Chassis/<identity>/Power', methods=['GET'])
++@api_utils.returns_json
++def power_resource(identity):
++    if app.feature_set != "full":
++        raise error.FeatureNotAvailable("Chassis")
++
++    # Unknown chassis fails the same way as Thermal.
++    app.chassis.uuid(identity)
++
++    app.logger.debug(
++        'Serving power resources for chassis "%s"', identity)
++
++    return json.dumps({
++        '@odata.type': '#Power.v1_5_0.Power',
++        'Id': 'Power',
++        'Name': 'Power',
++        'PowerControl': [{
++            '@odata.id': f'/redfish/v1/Chassis/{identity}/Power#/PowerControl/0',
++            'MemberId': '0',
++            'Name': 'Chassis Power Control',
++            'PowerConsumedWatts': _SIM_POWER_CONSUMED_WATTS,
++        }],
++        '@odata.context': '/redfish/v1/$metadata#Power.Power',
++        '@odata.id': f'/redfish/v1/Chassis/{identity}/Power',
++    })
++
++
+ @app.route('/redfish/v1/Managers')
+ @api_utils.returns_json
+ def manager_collection_resource():
+diff -u -r a/sushy_tools/emulator/templates/chassis.json b/sushy_tools/emulator/templates/chassis.json
+--- a/sushy_tools/emulator/templates/chassis.json	2025-12-08 07:45:55
++++ b/sushy_tools/emulator/templates/chassis.json	2026-12-07 10:48:34
+@@ -21,6 +21,9 @@
+     "Thermal": {
+         "@odata.id": {{ "/redfish/v1/Chassis/%s/Thermal"|format(identity)|tojson }}
+     },
++    "Power": {
++        "@odata.id": {{ "/redfish/v1/Chassis/%s/Power"|format(identity)|tojson }}
++    },
+     "Location": {
+         "PostalAddress": {
+             "Country": "US",

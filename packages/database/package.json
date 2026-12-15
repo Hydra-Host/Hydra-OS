@@ -12,6 +12,11 @@
       "require": "./dist/index.js",
       "import": "./src/index.ts"
     },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "require": "./dist/testing.js",
+      "import": "./src/testing.ts"
+    },
     "./changelog-audit": {
       "types": "./src/changelog-audit.ts",
       "require": "./dist/changelog-audit.js",
@@ -39,9 +44,9 @@
     }
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && echo '{\"type\":\"commonjs\"}' > dist/package.json",
+    "build": "tsc6 -p tsconfig.build.json && echo '{\"type\":\"commonjs\"}' > dist/package.json",
     "db:init": "./scripts/init_db.sh",
-    "db:generate": "prisma generate && tsc -p tsconfig.generated.json && echo '{\"type\":\"commonjs\"}' > generated/js/package.json",
+    "db:generate": "prisma generate && tsc6 -p tsconfig.generated.json && echo '{\"type\":\"commonjs\"}' > generated/js/package.json",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
@@ -61,9 +66,10 @@
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "prisma": "^7.3.0",
     "tsx": "^4.21.0",
-    "typescript": "^5.8.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   },
   "prisma": {

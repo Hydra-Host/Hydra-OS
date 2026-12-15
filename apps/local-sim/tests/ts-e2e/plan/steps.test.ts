@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getStep, requireUbuntuOnBareMetal } from './steps';
 
@@ -92,4 +92,29 @@ describe('provision-ipxe-custom on bare metal', () => {
     expect(err).toBeInstanceOf(Error);
     expect((err as Error).message).not.toMatch(/refusing to run provision-ipxe-custom/);
   });
+});
+
+describe('UFM partition steps', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['verify-ufm-partition', 'verify-ufm-released'])(
+    '%s refuses before any database read when the UFM sim is off',
+    async (id) => {
+      vi.stubGlobal('fetch', () =>
+        Promise.resolve(Response.json({ available: true, enabled: false, url: null, state: null, readError: null })),
+      );
+      const hubDb = {
+        prisma: {
+          $queryRawUnsafe: () => {
+            throw new Error('database must not be read');
+          },
+        },
+      };
+      await expect(getStep(id).exec({ hubDb, deviceId: 'd', scratch: {} } as never, undefined)).rejects.toThrow(
+        /set ufmSim\.enable = true/,
+      );
+    },
+  );
 });

@@ -1,6 +1,17 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ZoneTelemetryDevicesQuerySchema, ZoneTelemetrySettingsSchema } from '@repo/api-client';
-import { ZONE_MONITORING_DEFAULTS } from '@repo/monitoring-common';
+import {
+  ZONE_TELEMETRY_AGENT_BOUNDS,
+  ZONE_TELEMETRY_DEFAULT_REMOTE_WRITE,
+  ZONE_TELEMETRY_REMOTE_WRITE_MODES,
+  ZoneTelemetryDevicesQuerySchema,
+  ZoneTelemetrySettingsSchema,
+} from '@repo/api-client';
+import {
+  TELEGRAF_AGENT_SETTING_BOUNDS,
+  TELEGRAF_DEFAULT_REMOTE_WRITE,
+  TELEGRAF_REMOTE_WRITE_MODES,
+  ZONE_MONITORING_DEFAULTS,
+} from '@repo/monitoring-common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TelemetrySettingsService } from '../telemetry-settings.service';
 
@@ -32,6 +43,12 @@ const EMPTY_BODY = {
   redfishHostConcurrency: null,
   ipmiHostConcurrency: null,
   probeTimeoutSeconds: null,
+  agentIntervalSeconds: null,
+  flushIntervalSeconds: null,
+  metricBatchSize: null,
+  metricBufferLimit: null,
+  remoteWrite: null,
+  ext: null,
   addendum: null,
   disabledSources: null,
 };
@@ -135,7 +152,7 @@ describe('updateZoneTelemetrySettings', () => {
     });
     const deleteArgs = prisma.zoneMonitoring.deleteMany.mock.calls[0]?.[0];
     expect(deleteArgs.where.zoneId).toBe(ZONE_ID);
-    expect(deleteArgs.where.key.in).toHaveLength(25);
+    expect(deleteArgs.where.key.in).toHaveLength(Object.keys(EMPTY_BODY).length - 1);
     expect(deleteArgs.where.key.in).not.toContain('telegraf.interval_seconds.sensors');
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(publisher.publishZone).toHaveBeenCalledWith(ZONE_ID);
@@ -415,5 +432,18 @@ describe('TelemetrySettingsService on a managed deployment', () => {
     await expect(call(service)).rejects.toThrow(NotFoundException);
     expect(prisma.zone.findUnique).not.toHaveBeenCalled();
     expect(publisher.publishZone).not.toHaveBeenCalled();
+  });
+});
+
+describe('remote write modes', () => {
+  it('offers in the contract the modes and the default the hub and telegraf-manager parse', () => {
+    expect(ZONE_TELEMETRY_REMOTE_WRITE_MODES).toEqual(TELEGRAF_REMOTE_WRITE_MODES);
+    expect(ZONE_TELEMETRY_DEFAULT_REMOTE_WRITE).toBe(TELEGRAF_DEFAULT_REMOTE_WRITE);
+  });
+});
+
+describe('agent setting bounds', () => {
+  it('gives the contract the bounds that telegraf-manager applies to its env defaults', () => {
+    expect(ZONE_TELEMETRY_AGENT_BOUNDS).toEqual(TELEGRAF_AGENT_SETTING_BOUNDS);
   });
 });

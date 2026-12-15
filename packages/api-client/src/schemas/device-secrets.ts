@@ -6,6 +6,7 @@ import {
   ZoneSecretPurpose,
 } from '@repo/database/enums';
 import { z } from 'zod';
+import { INT4_MAX } from './common';
 import { PaginationQuerySchema, createPaginatedResponseSchema } from './pagination';
 import { zodEnumFromPrisma } from './prisma-enum';
 import type { ZoneTelemetryDeviceRole } from './zone-telemetry-settings';
@@ -39,10 +40,13 @@ export const ZoneSecretPurposeSchema = zodEnumFromPrisma(ZoneSecretPurpose).desc
 );
 export type ZoneSecretPurposeValue = z.infer<typeof ZoneSecretPurposeSchema>;
 
+/** A `:version` path segment, capped at the int4 `version` column so an oversized one fails validation, not the query. */
+export const SecretVersionParamSchema = z.coerce.number().int().positive().max(INT4_MAX);
+
 /** Path fields naming one zone-secret version; each contract adds its own zoneId. */
 export const ZoneSecretVersionParamFieldsSchema = z.object({
   purpose: ZoneSecretPurposeSchema,
-  version: z.coerce.number().int().positive().describe('1-based version within (zone, purpose).'),
+  version: SecretVersionParamSchema.describe('1-based version within (zone, purpose).'),
 });
 
 export const SecretRevealRequestIdSchema = z
@@ -265,7 +269,7 @@ export const DeviceSecretDeviceParamsSchema = z.object({
 export const DeviceSecretVersionParamsSchema = z.object({
   deviceId: z.string().uuid('deviceId must be a valid UUID').describe('UUID of the Device.'),
   purpose: PersistedDeviceSecretPurposeSchema,
-  version: z.coerce.number().int().positive().describe('1-based version within (device, purpose).'),
+  version: SecretVersionParamSchema.describe('1-based version within (device, purpose).'),
 });
 
 export const DeviceSecretRevealStatusParamsSchema = z.object({

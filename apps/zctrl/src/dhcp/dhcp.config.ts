@@ -76,8 +76,8 @@ export function parseDhcpOptionValue(code: number, tokens: string[]): Buffer {
     return encodeOptionString(code, tokens);
   }
 
-  if (tokens.length === 1) {
-    const token = tokens[0];
+  const [token] = tokens;
+  if (tokens.length === 1 && token !== undefined) {
     if (HEX_BYTE_RE.test(token)) {
       return Buffer.from(token.split(':').map((h) => Number.parseInt(h, 16)));
     }

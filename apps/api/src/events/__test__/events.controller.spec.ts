@@ -1,3 +1,4 @@
+import { NOTIFICATION_SSE_EVENT_TYPE, type NotificationPingAlert } from '@repo/api-client';
 import { Subject } from 'rxjs';
 import { AuthType } from 'src/auth/identity-context';
 import { ContextService } from 'src/common/context/context.service';
@@ -142,8 +143,25 @@ describe('EventsController.streamNotificationPings', () => {
     notificationPings$.next({ userId: 'user-a' });
     notificationPings$.next({ userId: 'user-c' });
 
-    expect(frames).toEqual([{ type: 'notifications.changed' }]);
+    expect(frames).toEqual([{ type: NOTIFICATION_SSE_EVENT_TYPE }]);
     expect(isCompleted()).toBe(false);
+  });
+
+  it('forwards an urgent alert payload on notifications.changed', () => {
+    const { notificationPings$, frames } = subscribe({ authType: AuthType.Session }, 'user-a');
+    const alert: NotificationPingAlert = {
+      id: 'n-urgent',
+      organizationId: 'org-1',
+      type: 'provision.failed',
+      title: 'Provisioning failed',
+      body: 'Timed out',
+      href: '/deployments/dep-1',
+      severity: 'error',
+    };
+
+    notificationPings$.next({ userId: 'user-a', alert });
+
+    expect(frames).toEqual([{ type: NOTIFICATION_SSE_EVENT_TYPE, alert }]);
   });
 
   it('completes immediately with nothing for a caller with no identity', () => {

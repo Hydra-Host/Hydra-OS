@@ -1,0 +1,6 @@
+{
+  "extends": "@repo/typescript-config/nestjs-test.json",
+  "include": ["config.d.ts", "*.config.ts", "**/__test__/**/*", "**/*.spec.ts", "**/*.spec.tsx"],
+  "exclude": ["node_modules", "dist"],
+  "references": [{ "path": "./tsconfig.backend.json" }, { "path": "./tsconfig.frontend.json" }]
+}

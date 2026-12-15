@@ -143,6 +143,28 @@ export class NomadController {
     });
   }
 
+  @TsRestHandler(contractFragment.nomadVarMerge)
+  varMerge() {
+    return tsRestHandler(contractFragment.nomadVarMerge, async ({ body }) => {
+      this.ctx.requirePermission('nomad', 'manage');
+      return {
+        status: 200 as const,
+        body: await this.jobs.varMerge(body),
+      };
+    });
+  }
+
+  @TsRestHandler(contractFragment.nomadVarDelete)
+  varDelete() {
+    return tsRestHandler(contractFragment.nomadVarDelete, async ({ body }) => {
+      this.ctx.requirePermission('nomad', 'manage');
+      return {
+        status: 200 as const,
+        body: await this.jobs.varDelete(body),
+      };
+    });
+  }
+
   @TsRestHandler(contractFragment.nomadStop)
   stop() {
     return tsRestHandler(contractFragment.nomadStop, async ({ body }) => {

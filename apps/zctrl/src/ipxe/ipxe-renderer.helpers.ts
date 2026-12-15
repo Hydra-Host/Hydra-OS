@@ -13,7 +13,7 @@ const ARCH_MAP: Record<string, string> = {
 
 export function archSlug(buildarch: string | null | undefined): string | null {
   if (typeof buildarch !== 'string') return null;
-  return Object.prototype.hasOwnProperty.call(ARCH_MAP, buildarch) ? ARCH_MAP[buildarch] : null;
+  return Object.prototype.hasOwnProperty.call(ARCH_MAP, buildarch) ? (ARCH_MAP[buildarch] ?? null) : null;
 }
 
 export function needsPciReallocOff(deviceType: string | null | undefined): boolean {

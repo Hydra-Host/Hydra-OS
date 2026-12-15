@@ -30,6 +30,7 @@ import {
   type ScenarioStep,
   type StepsDoc,
   StepsDocSchema,
+  upgradeScenarioDoc,
 } from '../../contract';
 
 export class BundleError extends Error {}
@@ -67,7 +68,8 @@ export interface LoadedBundle extends Bundle {
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
 // CORE_SCHEMA keeps an unquoted `date: 2026-10-17` a string; the default schema turns it into a Date
-export const loadBundleYaml = (text: string): unknown => yaml.load(text, { schema: yaml.CORE_SCHEMA });
+export const loadBundleYaml = (text: string): unknown =>
+  upgradeScenarioDoc(yaml.load(text, { schema: yaml.CORE_SCHEMA }));
 
 function listFiles(dir: string, prefix = ''): string[] {
   return readdirSync(join(dir, prefix), { withFileTypes: true })
@@ -240,8 +242,9 @@ export function assertApiVersion(doc: unknown, kind: string): void {
 }
 
 export function parseVersioned<T>(schema: ZodType<T, ZodTypeDef, unknown>, doc: unknown, kind: string): T {
-  assertApiVersion(doc, kind);
-  return schema.parse(doc);
+  const current = upgradeScenarioDoc(doc);
+  assertApiVersion(current, kind);
+  return schema.parse(current);
 }
 
 /** A trusted folder (a built-in or vendor root in the checkout) may omit its index, and its stray files are ignored. */

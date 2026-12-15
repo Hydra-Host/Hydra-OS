@@ -1,6 +1,7 @@
 import type { GpuValidationProfile, GpuValidationTier } from '@hydrahost/plugin-sdk';
 import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { GPUVAL_RUNNER_TAG } from '@repo/api-client';
 import { DeviceTestType, JobType } from '@repo/database';
 import { SYSTEM_JOB_SAGAS } from '@repo/lifecycle';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -11,8 +12,6 @@ import { ZctrlQueueService } from '../queue/zctrl-queue.service';
 import { BenchmarksRepository } from './benchmarks.repository';
 import { scratchAllowlist } from './scratch-allowlist';
 
-// The gpuval release the device runs; each suite release moves this pin forward.
-export const GPUVAL_RUNNER_TAG = 'v1.0.1';
 // A placeholder that does not resolve: the real prefix comes from deployment config, because the public tree must not name the org.
 const DEFAULT_IMAGE_PREFIX = 'brokkr.lan:5000/inference-benchmarks/';
 

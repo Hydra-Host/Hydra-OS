@@ -18,6 +18,7 @@ const deployment: DeploymentDetail = {
   isLocked: false,
   project: null,
   provisionedDate: '2026-07-28T00:00:00.000Z',
+  lastProvision: null,
   rescueOs: null,
   specs: {
     os: null,
@@ -81,8 +82,33 @@ describe('deploymentDetailFields', () => {
     });
 
     expect(fields).toContainEqual({ label: 'Project', value: 'Default (default)' });
-    expect(fields.find((field) => field.label === 'Provisioned')?.value).toBeTruthy();
+    expect(fields.find((field) => field.label === 'Created')?.value).toBeTruthy();
     expect(fields).toContainEqual({ label: 'Rescue OS', value: 'Ubuntu Rescue' });
+  });
+
+  it.each([
+    {
+      name: 'a finished reprovision',
+      lastProvision: { jobType: 'Reprovision', finishedAt: '2026-12-09T12:00:00.000Z' },
+      label: 'Reprovisioned',
+      date: 'Dec 9, 2026',
+    },
+    {
+      name: 'a finished first provision',
+      lastProvision: { jobType: 'Provision', finishedAt: '2026-11-02T12:00:00.000Z' },
+      label: 'Provisioned',
+      date: 'Nov 2, 2026',
+    },
+    { name: 'no completed install', lastProvision: null, label: 'Created', date: 'Jul 28, 2026' },
+  ] as const)('labels $name and picks its date', ({ lastProvision, label, date }) => {
+    const fields = deploymentDetailFields({
+      ...deployment,
+      provisionedDate: '2026-07-28T12:00:00.000Z',
+      lastProvision,
+    });
+
+    expect(fields).toContainEqual({ label, value: date });
+    expect(fields.filter((field) => ['Reprovisioned', 'Provisioned', 'Created'].includes(field.label))).toHaveLength(1);
   });
 });
 

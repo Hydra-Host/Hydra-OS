@@ -39,3 +39,11 @@ export const devicesPaginationConfig = createPaginationConfig<DeviceField>({
     createdAt: { prismaField: 'createdAt', type: 'date' },
   },
 });
+
+export const operatorServersPaginationConfig = createPaginationConfig<DeviceField>({
+  searchableFields: ['name'],
+  sortableFields: {
+    name: 'name',
+  },
+  defaultSort: [{ field: 'name', direction: 'asc' }],
+});

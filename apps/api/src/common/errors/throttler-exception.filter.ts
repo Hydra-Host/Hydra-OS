@@ -1,6 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpStatus, Injectable } from '@nestjs/common';
-import { ThrottlerException } from '@nestjs/throttler';
 import { Request, Response } from 'express';
+import { ThrottlerException } from './throttler.exception';
 
 export const RATE_LIMITS = {
   limit: 100,

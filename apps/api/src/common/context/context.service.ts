@@ -10,7 +10,7 @@ import { OrganizationMembershipRole, RequestSource, TenantType } from '@repo/dat
 import { isRecord } from '@repo/utils';
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
-import { AuthType, IdentityContext } from 'src/auth/identity-context';
+import { actorUserId, AuthType, IdentityContext } from 'src/auth/identity-context';
 import {
   apiKeyAudienceFacts,
   type AudienceFacts,
@@ -24,7 +24,7 @@ import {
 import { OPERATOR_POLICY, type OperatorPolicy } from 'src/common/authz/operator-policy';
 import { NoStaffPolicy, STAFF_POLICY, type StaffPolicy } from 'src/common/authz/staff-policy';
 import type { DeviceIdentityContext } from 'src/device-tokens/device-tokens.types';
-import { selectIntents } from './permission-intents';
+import type { IntentSource } from './permission-intents';
 
 export interface SessionUser {
   id: string;
@@ -93,6 +93,9 @@ export interface SystemFinalizeInput {
 /** Implemented by EventLogSystemFinalizer, which arrives through the setter rather than an
  *  import, so nothing here has to reach into the event-log module to write a row. */
 export interface SystemIntentFinalizer {
+  // Drains the scope and returns the intents that get a row. It reads the permission catalog and with it
+  // the plugin registry, which nearly every spec would load if this file imported the selection.
+  select(source: IntentSource): PermissionIntent[];
   finalize(input: SystemFinalizeInput): Promise<void>;
 }
 
@@ -109,6 +112,13 @@ export class ContextService {
 
   run(context: RequestContext, callback: () => void) {
     this.als.run(context, callback);
+  }
+
+  // Response `finish` runs after `run` returns; re-enter this store so the access log still sees the identity the guard wrote.
+  bindStore<T>(fn: () => T): () => T {
+    const store = this.als.getStore();
+    if (!store) return fn;
+    return () => this.als.run(store, fn);
   }
 
   /** Set by EventLogModule at init: the finalizer reaches EventLogService, which injects
@@ -159,9 +169,13 @@ export class ContextService {
 
   /** Drains before the first await so a synchronous scope still empties its store in-scope. */
   private finalizeSystemScope(organizationId: string, error: unknown): Promise<void> {
-    const intents = selectIntents(this, undefined);
     const finalizer = this.systemIntentFinalizer;
-    if (!finalizer || intents.length === 0) return Promise.resolve();
+    if (!finalizer) {
+      this.drainIntents();
+      return Promise.resolve();
+    }
+    const intents = finalizer.select(this);
+    if (intents.length === 0) return Promise.resolve();
 
     return finalizer.finalize({ intents, organizationId, requestId: this.requestId ?? null, error });
   }
@@ -278,14 +292,7 @@ export class ContextService {
   }
 
   get userId(): string {
-    switch (this.requireIdentity.authType) {
-      case AuthType.Session:
-        return this.requireIdentity.session.user.id;
-      case AuthType.ApiKey:
-        return this.requireIdentity.user.id;
-      default:
-        throw new UnauthorizedException('Invalid identity context type');
-    }
+    return actorUserId(this.requireIdentity);
   }
 
   get user() {
@@ -327,6 +334,13 @@ export class ContextService {
       throw new ForbiddenException('You do not have permission to perform this action');
     }
     return handle;
+  }
+
+  requireOperatorPermission(resource: string, action: string): PermissionIntentHandle | undefined {
+    if (!this.isOperatorAudience) {
+      throw new ForbiddenException('Operator access required');
+    }
+    return this.requirePermission(resource, action);
   }
 
   pushIntent(resource: string, action: string, denied: boolean): PermissionIntentHandle | undefined {
@@ -379,6 +393,12 @@ export class ContextService {
 
   get isOperatorAudience(): boolean {
     return isOperatorAudienceFor(this.operatorPolicy, this.staffPolicy, this.audienceFacts());
+  }
+
+  requireOperatorAudience(): void {
+    if (!this.isOperatorAudience) {
+      throw new ForbiddenException('This action is restricted to the instance operator and staff');
+    }
   }
 
   get sessionProviderId(): string | null {

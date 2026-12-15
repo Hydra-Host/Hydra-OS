@@ -7,6 +7,7 @@ export const ZctrlPresenceInterfaceSchema = z.object({
   ip: z.string(),
   gateway: z.string().optional(),
   routed: z.boolean().optional(),
+  wan_ip: z.string().ip({ version: 'v4' }).optional().catch(undefined),
 });
 
 export const ZctrlPresencePluginSchema = z.object({

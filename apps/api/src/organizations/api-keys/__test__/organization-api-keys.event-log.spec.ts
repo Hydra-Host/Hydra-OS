@@ -119,7 +119,7 @@ function build(args: { identity?: IdentityContext; ownerUserId?: string } = {}) 
     prisma as never,
     authClient as never,
     rbacResolver as never,
-    { isOperatorAudience: () => false } as never,
+    { resolvesOperatorScope: () => false } as never,
     eventLog as never,
     logger as never,
   );
@@ -231,8 +231,12 @@ describe('OrganizationApiKeysService event capture', () => {
     await run(() => service.createApiKey({}, { name: 'ci', permissions: ['device:power-control', 'device:read'] }));
     await run(() => service.createApiKey({}, { name: 'ci' }));
 
-    expect(writes[0].metadata).toEqual({ scope: 'explicit', grantedKeys: ['device:power-control', 'device:read'] });
-    expect(writes[1].metadata).toEqual({ scope: 'inherit' });
+    expect(writes[0].metadata).toEqual({
+      scope: 'explicit',
+      grantedKeys: ['device:power-control', 'device:read'],
+      operatorScopeGranted: false,
+    });
+    expect(writes[1].metadata).toEqual({ scope: 'inherit', operatorScopeGranted: false });
   });
 
   it('carries the request provenance the tier 2 interceptor records', async () => {

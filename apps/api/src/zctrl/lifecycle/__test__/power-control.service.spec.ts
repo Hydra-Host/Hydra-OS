@@ -5,12 +5,13 @@ import type { Job } from 'bullmq';
 import { type SealedSecretEnvelope } from 'src/device-secret/device-secret.service';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { DeviceContextService } from '../../device-context.service';
-import { ZctrlQueueService, type LifecycleJobData } from '../../queue/zctrl-queue.service';
+import { LOCKLESS_SAGAS, ZctrlQueueService, type LifecycleJobData } from '../../queue/zctrl-queue.service';
 import { ZctrlPowerControlService } from '../power-control.service';
 
 const ZONE_ID = '550e8400-e29b-41d4-a716-446655440000';
 const JOB_ID = 'job-power-status-1';
 const BMC_IP = '10.0.0.7';
+const REAL_DEVICE_ID = 'device-real-1';
 
 const SEALED_BMC: SealedSecretEnvelope = {
   zoneId: ZONE_ID,
@@ -30,6 +31,7 @@ describe('ZctrlPowerControlService', () => {
   let mockGetState: Mock;
   let mockGetJob: Mock;
   let mockRemove: Mock;
+  let mockResolve: Mock;
   let bullmqJob: { id: string; getState: Mock; remove: Mock };
 
   beforeEach(async () => {
@@ -38,6 +40,7 @@ describe('ZctrlPowerControlService', () => {
     bullmqJob = { id: 'bullmq-job-1', getState: mockGetState, remove: mockRemove };
     mockEnqueueSagaJob = vi.fn().mockResolvedValue(bullmqJob);
     mockGetJob = vi.fn();
+    mockResolve = vi.fn();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -49,7 +52,7 @@ describe('ZctrlPowerControlService', () => {
             getLifecycleQueue: vi.fn().mockReturnValue({ getJob: mockGetJob }),
           },
         },
-        { provide: DeviceContextService, useValue: { resolve: vi.fn() } },
+        { provide: DeviceContextService, useValue: { resolve: mockResolve } },
         {
           provide: `LoggerService${ZctrlPowerControlService.name}`,
           useValue: {
@@ -174,6 +177,33 @@ describe('ZctrlPowerControlService', () => {
       await vi.advanceTimersByTimeAsync(120_000);
       await assertion;
       expect(mockRemove).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('device-locking power sagas', () => {
+    it.each([
+      ['rebootDevice', 'reboot'],
+      ['powerOnDevice', 'power_on'],
+      ['powerOffDevice', 'power_off'],
+    ] as const)('%s dispatches %s keyed and addressed by the real device id', async (method, saga) => {
+      mockResolve.mockResolvedValue({
+        zoneId: ZONE_ID,
+        device: { id: REAL_DEVICE_ID, ipmiBootDeviceOverride: null },
+        bmcIp: BMC_IP,
+        bmcSecret: SEALED_BMC,
+      });
+
+      await service[method](REAL_DEVICE_ID, JOB_ID);
+
+      expect(mockResolve).toHaveBeenCalledExactlyOnceWith(REAL_DEVICE_ID);
+      const [, sagaName, planId, payload, bullmqDeviceKey] = mockEnqueueSagaJob.mock.calls[0];
+      expect(sagaName).toBe(saga);
+      expect(planId).toBe(JOB_ID);
+      expect(bullmqDeviceKey).toBe(REAL_DEVICE_ID);
+      expect(payload.device_id).toBe(REAL_DEVICE_ID);
+      expect(bullmqDeviceKey).not.toBe(JOB_ID);
+      expect(payload.device_id).not.toBe(JOB_ID);
+      expect(LOCKLESS_SAGAS.has(saga)).toBe(false);
     });
   });
 

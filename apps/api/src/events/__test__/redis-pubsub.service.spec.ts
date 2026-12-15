@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import type { NotificationPingAlert } from '@repo/api-client';
 import { SSE_CHANNEL } from '@repo/device-domain';
 import { LoggerService } from 'src/logger/logger.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,9 +78,30 @@ describe('RedisPubSubService notification pings', () => {
     expect(logger.warn).not.toHaveBeenCalled();
   });
 
+  it('publishes and parses an urgent alert payload on the notification channel', async () => {
+    const pings: unknown[] = [];
+    service.notificationPings$.subscribe((ping) => pings.push(ping));
+    const alert: NotificationPingAlert = {
+      id: 'n-urgent',
+      organizationId: 'org-1',
+      type: 'provision.failed',
+      title: 'Provisioning failed',
+      body: 'Timed out',
+      href: '/deployments/dep-1',
+      severity: 'error',
+    };
+
+    await service.publishNotificationPing('user-a', alert);
+    const [, publishedJson] = redis.instances[0].publish.mock.calls[0] as [string, string];
+    deliver(NOTIFICATION_SSE_CHANNEL, publishedJson);
+
+    expect(pings).toEqual([{ userId: 'user-a', alert }]);
+  });
+
   it.each([
     ['invalid JSON', '{not json'],
     ['a payload without userId', JSON.stringify({ user: 'user-a' })],
+    ['a non-string userId', JSON.stringify({ userId: 42 })],
   ])('drops %s with one warning', (_label, message) => {
     const pings: unknown[] = [];
     service.notificationPings$.subscribe((ping) => pings.push(ping));
@@ -88,6 +110,41 @@ describe('RedisPubSubService notification pings', () => {
 
     expect(pings).toEqual([]);
     expect(logger.warn).toHaveBeenCalledExactlyOnceWith('[SSE] Failed to parse notification ping');
+  });
+
+  it.each([
+    [
+      'an alert with an unrecognized future severity',
+      JSON.stringify({
+        userId: 'user-a',
+        alert: {
+          id: 'n1',
+          organizationId: 'org-1',
+          type: 'provision.completed',
+          title: 'T',
+          body: 'B',
+          href: null,
+          severity: 'info',
+        },
+      }),
+    ],
+    [
+      'an alert without severity',
+      JSON.stringify({
+        userId: 'user-a',
+        alert: { id: 'n1', organizationId: null, type: 'provision.failed', title: 'T', body: 'B', href: null },
+      }),
+    ],
+  ])('strips %s with one warning and still delivers the inbox ping', (_label, message) => {
+    const pings: unknown[] = [];
+    service.notificationPings$.subscribe((ping) => pings.push(ping));
+
+    deliver(NOTIFICATION_SSE_CHANNEL, message);
+
+    expect(pings).toEqual([{ userId: 'user-a' }]);
+    expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
+      '[SSE] Dropping unrecognized notification ping alert; delivering inbox ping',
+    );
   });
 
   it('ignores messages on other channels', () => {

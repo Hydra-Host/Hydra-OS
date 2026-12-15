@@ -1,9 +1,9 @@
 // Validator semantics — the remote_write SSRF egress guard and the "either ip or device_id" validators — are security-load-bearing; error message tokens are wire-checked.
 
-import { isIP } from 'node:net';
-
 import { RE2JS } from 're2js';
 import { z } from 'zod';
+
+import { isIpv4, isIpv6 } from '@repo/utils';
 
 export function rejectPathTraversal(value: string, fieldName: string): string | null {
   if (value.includes('..') || value.toLowerCase().includes('%2e')) {
@@ -240,12 +240,11 @@ function validateRemoteWriteUrl(value: string): string | null {
       return 'remote_write_url must not target localhost or cloud metadata endpoints';
     }
   }
-  const ipFamily = isIP(host);
-  if (ipFamily === 4) {
+  if (isIpv4(host)) {
     if (ipv4IsBlocked(host)) {
       return 'remote_write_url must not target loopback, private, link-local, or reserved IP addresses';
     }
-  } else if (ipFamily === 6) {
+  } else if (isIpv6(host)) {
     const pctIdx = host.indexOf('%');
     const bare = pctIdx >= 0 ? host.slice(0, pctIdx) : host;
     if (ipv6IsBlocked(bare)) {

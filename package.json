@@ -31,8 +31,10 @@
     "plugins:root": "node packages/plugins-config/scripts/plugins-root.mjs",
     "licenses:third-party": "node scripts/generate-third-party-licenses.mjs",
     "lint:coverage": "node scripts/check-lint-coverage.mjs",
+    "lint:hub-closure": "node scripts/check-hub-closure.mjs",
     "lint:plugin-schemas": "node scripts/check-plugin-schema-ownership.mjs",
     "lint:tsconfig-buckets": "node scripts/check-tsconfig-buckets.mjs",
+    "lint:tsconfig-ownership": "node scripts/check-tsconfig-ownership.mjs",
     "licenses:check": "node scripts/generate-third-party-licenses.mjs --check",
     "licenses:test": "node --test scripts/generate-third-party-licenses.test.mjs",
     "rebrand:check": "node scripts/check-rebrand.mjs",
@@ -53,7 +55,7 @@
     "prettier": "^3.2.5",
     "tsx": "^4.21.0",
     "turbo": "2.7.5",
-    "typescript": "^5.9.3"
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "packageManager": "pnpm@11.21.0",
   "engines": {

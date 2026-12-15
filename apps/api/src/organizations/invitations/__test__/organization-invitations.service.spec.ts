@@ -3,7 +3,7 @@ import { OrganizationMembershipRole } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
 import { AuthType } from '../../../auth/identity-context';
 import type { ContextService } from '../../../common/context/context.service';
-import type { EmailService } from '../../../email/email.service';
+import type { EmailQueueService } from '../../../email/email-queue.service';
 import type { LoggerService } from '../../../logger/logger.service';
 import type { InvitationWithAssignedRole } from '../organization-invitations.repository';
 import { OrganizationInvitationsService } from '../organization-invitations.service';
@@ -156,22 +156,34 @@ function build(opts: {
     }),
     requestFields: vi.fn().mockReturnValue({ method: null, path: null, ipAddress: null, userAgent: null }),
   } as unknown as ContextService;
-  const eventLog = { recordInTransaction: vi.fn().mockResolvedValue(undefined), record: vi.fn().mockResolvedValue(undefined) };
-  const emailService = {
-    send: { organizationInvite: vi.fn().mockResolvedValue(undefined) },
-  } as unknown as EmailService;
+  const eventLog = {
+    recordInTransaction: vi.fn().mockResolvedValue(undefined),
+    record: vi.fn().mockResolvedValue(undefined),
+  };
+  const enqueueBestEffort = vi.fn().mockResolvedValue(undefined);
+  const emailQueue = { enqueueBestEffort } as unknown as EmailQueueService;
   const logger = { error: vi.fn() } as unknown as LoggerService;
   const service = new OrganizationInvitationsService(
     ctx,
     rbacService as never,
-    emailService,
+    emailQueue,
     eventBus as never,
     repository as never,
     membershipsRepository as never,
     eventLog as never,
     logger,
   );
-  return { service, repository, membershipsRepository, rbacService, eventBus, emailService, eventLog, tx };
+  return {
+    service,
+    repository,
+    membershipsRepository,
+    rbacService,
+    eventBus,
+    emailQueue,
+    enqueueBestEffort,
+    eventLog,
+    tx,
+  };
 }
 
 function invite(service: OrganizationInvitationsService, roleId: string) {
@@ -259,6 +271,16 @@ describe('OrganizationInvitationsService.createInvitation duplicate/limit guards
     expect(repository.createInvitation).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'invitee@example.com' }),
       expect.anything(),
+    );
+  });
+
+  it('names the invitation and organization when the invite email cannot be queued', async () => {
+    const { service, enqueueBestEffort } = build({});
+    await invite(service, roleSummaries.member.id);
+    expect(enqueueBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'organizationInvite', invitationId: 'inv-1' }),
+      { jobId: 'org-invite-inv-1' },
+      'invitationId=inv-1 organizationId=org-1',
     );
   });
 

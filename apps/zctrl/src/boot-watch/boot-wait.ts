@@ -6,8 +6,8 @@ import { getShutdownSignal, ShutdownRequested } from '../common/async/shutdown-s
 import { getErrorMessage } from '../common/error-utils';
 import { formatLiveCause, type LiveCause } from '../hydraos-live/hydraos-live-readiness.service';
 import { throwIfPlanEnded } from '../hydraos-live/hydraos-live-wait';
-import { requestedBootDevice, skipIfHydraOsLiveReady, type SkipResult } from '../oob/steps/power-control-context';
-import type { StepLoggerLike } from '../oob/steps/power-management-service.types';
+import { requestedBootDevice, skipIfHydraOsLiveReady, type SkipResult } from '../oob/power/power-control-context';
+import type { StepLoggerLike } from '../oob/power/power-management-service.types';
 import type { PlanReader } from '../saga-framework/plan-manager-holder';
 import { NonRetryableSagaError, PlanCancelled, type StepResultCarrier } from '../saga-framework/saga-runner.service';
 import type { SagaContext, StepDeadline } from '../saga-framework/saga.types';

@@ -1,5 +1,6 @@
 {
   "grants": {
+    "device-monitoring": ["db:full"],
     "netbird-zone-access": ["db:full"],
     "netris": ["db:full"],
     "rediscloud-zone-acl": ["db:full"],

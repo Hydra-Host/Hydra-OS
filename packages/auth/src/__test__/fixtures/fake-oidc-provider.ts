@@ -12,7 +12,7 @@ export interface DiscoveryOverrides {
   token_endpoint?: string;
   /** `null` removes the field entirely, so a registered provider ends up with no `userInfoEndpoint` and better-auth falls back to verifying the signed ID token via `/jwks` instead. */
   userinfo_endpoint?: string | null;
-  jwks_uri?: string;
+  jwks_uri?: string | null;
   scopes_supported?: string[];
   claims_supported?: string[];
   [key: string]: unknown;

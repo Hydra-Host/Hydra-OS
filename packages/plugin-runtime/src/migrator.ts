@@ -122,14 +122,14 @@ export class PluginMigrator {
     const parsed: Array<{ file: string; version: string; name: string }> = [];
     for (const file of entries) {
       if (!file.endsWith('.sql')) continue;
-      const match = MIGRATION_FILE_PATTERN.exec(file);
-      if (!match) {
+      const [, version, name] = MIGRATION_FILE_PATTERN.exec(file) ?? [];
+      if (version === undefined || name === undefined) {
         throw new Error(
           `Plugin "${manifest.id}" has invalid migration filename "${file}". ` +
             `Expected NNNN_name.sql (digits, underscore, [a-zA-Z0-9_-], .sql).`,
         );
       }
-      parsed.push({ file, version: match[1], name: match[2] });
+      parsed.push({ file, version, name });
     }
     parsed.sort((a, b) => {
       const aVersion = BigInt(a.version);

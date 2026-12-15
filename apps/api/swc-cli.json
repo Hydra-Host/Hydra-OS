@@ -1,0 +1,7 @@
+{
+  "outDir": "dist",
+  "stripLeadingPaths": true,
+  "extensions": [".ts"],
+  "deleteDirOnStart": true,
+  "config": ["jsc.target=es2021", "jsc.keepClassNames=true", "jsc.transform.useDefineForClassFields=false"]
+}

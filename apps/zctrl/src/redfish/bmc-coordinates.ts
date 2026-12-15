@@ -1,4 +1,4 @@
-import { ipInCidr } from '@repo/utils';
+import { isSimulatedBmc } from '@repo/monitoring-common';
 import { type RedfishConfig, buildRedfishConfig } from './redfish.config.js';
 
 export interface BmcCoordinates {
@@ -12,9 +12,8 @@ function realBmc(config: RedfishConfig): BmcCoordinates {
 
 export function bmcCoordinates(bmcIp: string, env: NodeJS.ProcessEnv = process.env): BmcCoordinates {
   const config = buildRedfishConfig(env);
-  if (!config.localSimulationEnabled) return realBmc(config);
-  if (config.simBmcCidr !== null && !ipInCidr(bmcIp, config.simBmcCidr)) return realBmc(config);
-  return { protocol: 'http', port: config.simRedfishPort };
+  const sim = { enabled: config.localSimulationEnabled, cidr: config.simBmcCidr, port: config.simRedfishPort };
+  return isSimulatedBmc(bmcIp, sim) ? { protocol: 'http', port: sim.port } : realBmc(config);
 }
 
 // redfishProbeCoordinates returns at most the real BMC and the simulated one

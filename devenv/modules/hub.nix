@@ -279,6 +279,13 @@ let
     schemeOf (hubOverrides.BASE_URL or baseHubEnv.BASE_URL) != schemeOf baseHubEnv.STAFF_BASE_URL
   ) { STAFF_BASE_URL = ""; };
 
+  zoneSetupOn =
+    config.zoneCrypto.zoneSecretsAtRestKey != "" && config.zoneCrypto.zoneRedisCredentialKey != "";
+  # Rendered into hub-admin only: it also opens every zone's BMC and root passwords and SSH keys.
+  zoneAtRestEnv = lib.optionalAttrs zoneSetupOn {
+    ZONE_SECRETS_AT_REST_KEY = config.zoneCrypto.zoneSecretsAtRestKey;
+  };
+
   # control-center stack-settings overrides win over the static defaults (a HUB_REPO_PATH
   # override also flows here → the per-process env → cdRepo launches from that checkout).
   # zone-crypto (S1): the hub private key is layered last and ONLY when configured, so an unset
@@ -292,13 +299,20 @@ let
     # startup reconcile maintains the seeded zones' users. Layered before the
     # stack overrides so a control-center override can still flip it.
     // lib.optionalAttrs config.redisAcl.enable { REDIS_ACL_MANAGEMENT_ENABLED = "true"; }
-    # Zone bridge-setup (zone-service decoupling, phase 2): flag + key derive from one option so they
-    # cannot desync; admin-api fails closed at boot on mismatch. "" in devenv.local.nix disables both.
-    // lib.optionalAttrs (config.zoneCrypto.zoneSecretsAtRestKey != "") {
+    # Zone bridge-setup (zone-service decoupling, phase 2): the flag and both keys derive from the two zoneCrypto
+    # options so they cannot desync; admin-api fails closed at boot on mismatch. "" in devenv.local.nix disables all.
+    # hub-api gets only the Redis credential key; the at-rest key is admin-only (zoneAtRestEnv, above).
+    // lib.optionalAttrs zoneSetupOn {
       ZONE_BRIDGE_SETUP_ENABLED = "true";
-      ZONE_SECRETS_AT_REST_KEY = config.zoneCrypto.zoneSecretsAtRestKey;
+      ZONE_REDIS_CREDENTIAL_KEY = config.zoneCrypto.zoneRedisCredentialKey;
     }
     // staffSchemeEnv
+    # Simulated UFM (modules/ufm-sim.nix): the ufm plugin through the plugins-config env override,
+    # allocating P_Keys for the primary sim zone only, the one the seed types INFINIBAND.
+    // lib.optionalAttrs config.ufmSim.enable {
+      HYDRAOS_PLUGIN_UFM_ENABLED = "true";
+      UFM_PKEY_RANGES = "${config.ufmSim.zoneId}=${config.ufmSim.pkeyRange}";
+    }
     // hubOverrides
     // lib.optionalAttrs (config.zoneCrypto.hubPrivateKey != "") {
       HYDRAOS_HUB_PRIVATE_KEY = config.zoneCrypto.hubPrivateKey;
@@ -499,6 +513,8 @@ in
       ${cdRepo "HUB_REPO_PATH"}
       i="''${PC_REPLICA_NUM:-0}"
       export HUB_PORT=$((${toString P.ports.hubApi.base} + ${toString P.ports.hubApi.step} * i))
+      # the commit SHA, the form an untagged dev or stg image reports
+      export HYDRAOS_VERSION="$(git rev-parse --short=8 HEAD 2>/dev/null)"
       ${sourceEnvDir "hub-env.d"}
       ${runApi}
     '';
@@ -524,7 +540,7 @@ in
   processes.hub-admin = lib.mkIf adminApiPresent {
     after = [ "hub:init" ];
     process-compose = {
-      environment = renderEnv;
+      environment = renderEnv ++ lib.mapAttrsToList (n: v: "${n}=${v}") zoneAtRestEnv;
       depends_on.hub-api.condition = "process_healthy";
       namespace = "hub";
       description = "Hydra OS Admin API";
@@ -594,9 +610,12 @@ in
       # ADMIN_API_PROXY_TARGET: as hub-web's API_PROXY_TARGET — admin-web vite.config.ts's /api proxy
       # otherwise falls back to ADMIN_BASE_URL (the browser origin), which is the public host and need
       # not resolve on this box. A dial-out from this box, so it stays on loopback.
+      # VITE_STAFF_BASE_URL: the dev server has no runtime config script, so the SPA reads the hub's
+      # resolved staff URL through Vite's own prefix (apps/admin-web/src/lib/env.ts).
       environment = renderEnv ++ [
         "LAB_WEB_UI=Admin"
         "ADMIN_API_PROXY_TARGET=${P.urls.dial.hubAdmin}"
+        "VITE_STAFF_BASE_URL=${hubEnv.STAFF_BASE_URL}"
       ];
       depends_on = lib.optionalAttrs adminApiPresent { hub-admin.condition = "process_healthy"; };
       namespace = "hub";

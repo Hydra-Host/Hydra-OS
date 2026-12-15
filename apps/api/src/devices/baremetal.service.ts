@@ -4,6 +4,8 @@ import { ActiveRecordRegistry } from '@repo/active-record';
 import {
   type CommissionServerRequest,
   type IpxeBuildTarget,
+  type OperatorServer,
+  type OperatorServersQuerySchema,
   type PowerServerRequest,
   type ProvisionServerRequest,
   type ServerFilterOptions,
@@ -22,6 +24,7 @@ import {
   ServerLifecycleStatus,
   WebhookEventType,
 } from '@repo/database';
+import type { PaginatedResult } from '@repo/database/pagination';
 import {
   DIAGNOSTIC_LOGS_FILTER_VALUES,
   loadDeviceCoreExtras,
@@ -63,6 +66,7 @@ import { requireLiveLayerId } from 'src/zctrl/device-record/live-os.reader';
 import { DhcpConfigPublisherService } from 'src/zctrl/dhcp/dhcp-config-publisher.service';
 import { ZctrlCommissioningService } from 'src/zctrl/lifecycle/commissioning.service';
 import { ZctrlInventoryCollectionService } from 'src/zctrl/lifecycle/inventory-collection.service';
+import type { z } from 'zod';
 import { BaremetalPresenter } from './baremetal.presenter';
 import { DeviceLifecycleEvent } from './device-lifecycle.events';
 
@@ -89,6 +93,11 @@ export class BaremetalService {
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
     private readonly deviceCoreEffects: DeviceCoreUpdateEffects,
   ) {}
+
+  async listForOperator(query: z.infer<typeof OperatorServersQuerySchema>): Promise<PaginatedResult<OperatorServer>> {
+    this.contextService.requireOperatorPermission('admin.servers', 'read');
+    return BaremetalRecord.findOperatorServerPage(query);
+  }
 
   async getBaremetalServerById(id: string) {
     const record = await BaremetalRecord.findDetailByDeviceId(id);

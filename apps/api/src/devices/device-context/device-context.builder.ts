@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma } from '@repo/database';
+import { NetworkFactObjectType, Prisma } from '@repo/database';
 import { deviceOwningOrganizationId } from '../../common/zone-ownership';
 import { loadZonePrefixByIp } from '../../ipam/shared/zone-prefix-by-ip';
 import { PrismaClient } from '../../prisma/prisma.client';
@@ -21,9 +21,8 @@ type RawDevice = Prisma.DeviceGetPayload<{ include: typeof deviceContextInclude 
 export class DeviceContextBuilder {
   constructor(private readonly prisma: PrismaClient) {}
 
-  /** @param opts.orgAgnosticPrefixes firewall renderer: resolve prefixes and l3 routes by zone-scoped CIDR containment
-   * instead of the supplier org, and reject a zoneless device. Leaves gateways, vlans, vrfs, vrfPrefixes
-   * and cabledInterfaceIds empty, so netplan renderers must not use this mode. */
+  /** @param opts.orgAgnosticPrefixes firewall renderer: resolve prefixes and l3 routes by zone CIDR containment, not the
+   * supplier org; rejects a zoneless device. Leaves gateways, vlans, vrfs, vrfPrefixes, cabledInterfaceIds empty: netplan must not use it. */
   async build(deviceId: string, opts: { orgAgnosticPrefixes?: boolean } = {}): Promise<DeviceContext> {
     const device = await this.prisma.device.findUnique({
       where: { id: deviceId },
@@ -81,7 +80,14 @@ export class DeviceContextBuilder {
     const prefixByIpId = rawPrefixByIpId as unknown as DeviceContext['prefixByIpId'];
     const enrichedDevice = device as unknown as DeviceWithRelations;
 
-    return { device: enrichedDevice, ipam, tagAssignments, prefixByIpId, cabledInterfaceIds };
+    const networkFactInterfaceIds = (
+      await this.prisma.networkFactRow.findMany({
+        where: { deviceId, objectType: NetworkFactObjectType.INTERFACE },
+        select: { objectId: true },
+      })
+    ).map((mark) => mark.objectId);
+
+    return { device: enrichedDevice, ipam, tagAssignments, prefixByIpId, cabledInterfaceIds, networkFactInterfaceIds };
   }
 
   private async loadOrgScopedIpam(device: RawDevice) {

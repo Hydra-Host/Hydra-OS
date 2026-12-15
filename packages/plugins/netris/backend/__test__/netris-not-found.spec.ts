@@ -23,13 +23,12 @@ const ctx = {
   vpc,
 };
 
-function makeClusterAssignService(tenantName: string, vpcs: Array<{ id: number; name: string }>) {
+function makeClusterAssignService(tenantName: string) {
   const netris = {
     getServerClusterTemplates: vi.fn().mockResolvedValue({ data: [{ id: 7, name: 'infiniband-zzzzz' }] }),
     getServerClusters: vi.fn().mockResolvedValue({ data: [] }),
     getTenants: vi.fn().mockResolvedValue({ data: [{ id: 9, name: tenantName }] }),
     getHardwareById: vi.fn().mockResolvedValue({ data: [{ name: 'gpu-1' }] }),
-    getVpcs: vi.fn().mockResolvedValue({ data: vpcs }),
     createServerCluster: vi.fn(),
     updateServerCluster: vi.fn(),
   };
@@ -92,21 +91,8 @@ describe('NetrisDeviceService precondition failures', () => {
     expect(netris.createNatRule).not.toHaveBeenCalled();
   });
 
-  it('404s a server-cluster assignment for a Netris VPC that no longer exists', async () => {
-    const { service, netris } = makeClusterAssignService('Admin', [{ id: 7, name: 'other' }]);
-
-    const error = await Reflect.get(service, 'assignServerToNetrisCluster')
-      .call(service, ctx, 42)
-      .catch((e: unknown) => e);
-
-    expect(error).toBeInstanceOf(NotFoundException);
-    expect(error).toHaveProperty('message', 'Netris VPC 2 not found');
-    expect(netris.createServerCluster).not.toHaveBeenCalled();
-    expect(netris.updateServerCluster).not.toHaveBeenCalled();
-  });
-
   it('keeps a missing Netris Admin tenant a server fault', async () => {
-    const { service } = makeClusterAssignService('tenant-9', [{ id: 2, name: 'vpc-2' }]);
+    const { service } = makeClusterAssignService('tenant-9');
 
     const error = await Reflect.get(service, 'assignServerToNetrisCluster')
       .call(service, ctx, 42)
@@ -114,6 +100,19 @@ describe('NetrisDeviceService precondition failures', () => {
 
     expect(error).toHaveProperty('message', 'Netris "Admin" tenant not found');
     expect(error).not.toBeInstanceOf(HttpException);
+  });
+
+  it("creates the server cluster under the Netris 'Admin' tenant in a new VPC", async () => {
+    const { service, netris } = makeClusterAssignService('Admin');
+    netris.getServerClusters
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValue({ data: [{ id: 5, name: 'cluster-1', servers: [{ id: 42 }] }] });
+
+    await Reflect.get(service, 'assignServerToNetrisCluster').call(service, ctx, 42);
+
+    expect(netris.createServerCluster).toHaveBeenCalledWith(
+      expect.objectContaining({ admin: { id: 9, name: 'Admin' }, vpc: { id: 0, name: 'Create New' } }),
+    );
   });
 });
 

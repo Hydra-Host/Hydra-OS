@@ -1,4 +1,4 @@
-import { ActiveRecordRegistry } from '@repo/active-record';
+import { ActiveRecordRegistry, RecordParseError } from '@repo/active-record';
 import { DeviceRole, DeviceStatus, ServerLifecycleStatus, TeeCapability } from '@repo/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -187,6 +187,44 @@ describe('BaremetalRecord.findPaginated', () => {
     expect(searchOr).toContainEqual({ systemSerial: { contains: 'SIM525400BC0001', mode: 'insensitive' } });
   });
 
+  it('lists without the nested primary-IP includes and fills the page slots from one IpAddress read', async () => {
+    const ipAddress = {
+      findMany: vi.fn().mockResolvedValue([{ id: 'ip-1', address: '203.0.113.7', deletedAt: null, vrf: null }]),
+    };
+    ActiveRecordRegistry.configureForTest({ device, ipAddress, $queryRaw: queryRaw }, () => ({
+      organizationId: 'sup-1',
+      permissions: new Set(['device:read']),
+    }));
+    device.findMany.mockResolvedValueOnce([
+      { ...aggregateRow({ id: 'a' }), primaryIp4Id: 'ip-1', primaryIp4: undefined },
+      { ...aggregateRow({ id: 'b' }), oobIpId: 'ip-1', oobIp: undefined },
+    ]);
+    device.count.mockResolvedValueOnce(2);
+
+    const page = await BaremetalRecord.findPaginated({ page: 1 });
+
+    const include = device.findMany.mock.calls[0][0].include;
+    expect(include).not.toHaveProperty('primaryIp4');
+    expect(include).not.toHaveProperty('primaryIp6');
+    expect(include).not.toHaveProperty('oobIp');
+    expect(include).toHaveProperty('server');
+    expect(ipAddress.findMany).toHaveBeenCalledTimes(1);
+    expect(ipAddress.findMany.mock.calls[0][0].where).toEqual({ id: { in: ['ip-1'] } });
+    expect(page.data[0].primaryIp4).toEqual({ id: 'ip-1', address: '203.0.113.7', deletedAt: null, vrf: null });
+    expect(page.data[0].oobIp).toBeNull();
+    expect(page.data[1].oobIp).toEqual({ id: 'ip-1', address: '203.0.113.7', deletedAt: null, vrf: null });
+  });
+
+  it('fails a corrupt listed row loudly with the device model and row id', async () => {
+    device.findMany.mockResolvedValueOnce([{ ...aggregateRow({ id: 'bad' }), server: null }]);
+    device.count.mockResolvedValueOnce(1);
+
+    const error = await BaremetalRecord.findPaginated({ page: 1 }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RecordParseError);
+    expect(error).toMatchObject({ model: 'device', recordId: 'bad' });
+  });
+
   it('narrows IP search to ids before listing and reports the unpaginated total', async () => {
     queryRaw.mockResolvedValueOnce([{ id: 'ip-1' }]).mockResolvedValueOnce([{ id: 'ip-1' }]);
     device.findMany.mockResolvedValueOnce([{ id: 'ip-1' }]).mockResolvedValueOnce([aggregateRow({ id: 'ip-1' })]);
@@ -362,6 +400,82 @@ describe('BaremetalRecord.findPaginated', () => {
       filters: 'status:eq:Queued|status:neq:Inventory',
     });
     expect(listedWhere()).toMatchObject({ id: { in: ['b'], notIn: ['a'] } });
+  });
+});
+
+describe('BaremetalRecord.findOperatorServerPage', () => {
+  const device = { findMany: vi.fn(), count: vi.fn() };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    ActiveRecordRegistry.configureForTest({ device }, null);
+    device.findMany.mockResolvedValue([]);
+    device.count.mockResolvedValue(0);
+  });
+
+  afterEach(() => vi.resetAllMocks());
+
+  it('pages live servers of every supplier with no request context bound', async () => {
+    await BaremetalRecord.findOperatorServerPage({ page: 1 });
+
+    for (const mock of [device.findMany, device.count]) {
+      const where = mock.mock.calls[0][0].where;
+      expect(where).toMatchObject({ role: DeviceRole.Server, deletedAt: null });
+      expect(where).not.toHaveProperty('supplierId');
+    }
+  });
+
+  it('reads only the columns of the row and orders by name', async () => {
+    await BaremetalRecord.findOperatorServerPage({ page: 2, pageSize: 10 });
+
+    const args = device.findMany.mock.calls[0][0];
+    expect(args.select).toEqual({
+      id: true,
+      name: true,
+      zone: { select: { name: true } },
+      gpus: { select: { model: true }, orderBy: { index: 'asc' } },
+    });
+    expect(args).not.toHaveProperty('include');
+    expect(args).toMatchObject({ orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: 10, take: 10 });
+  });
+
+  it('keeps the pins when the caller searches by name', async () => {
+    await BaremetalRecord.findOperatorServerPage({ page: 1, search: 'node' });
+
+    const where = device.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ role: DeviceRole.Server, deletedAt: null });
+    expect(JSON.stringify(where)).toContain('"name":{"contains":"node"');
+  });
+
+  it('ignores a sort and a filter that the caller passes', async () => {
+    await BaremetalRecord.findOperatorServerPage({ page: 1, sort: 'createdAt:desc', filters: 'role:eq:Bridge' });
+
+    const args = device.findMany.mock.calls[0][0];
+    expect(args.orderBy).toEqual([{ name: 'asc' }, { id: 'asc' }]);
+    expect(args.where).toEqual({ role: DeviceRole.Server, deletedAt: null });
+  });
+
+  it('maps a row to the five fields of an operator server', async () => {
+    device.findMany.mockResolvedValue([
+      { id: 'device-a', name: 'node-a', zone: { name: 'Andromeda' }, gpus: [{ model: 'H100' }, { model: 'H100' }] },
+      { id: 'device-b', name: 'node-b', zone: null, gpus: [] },
+    ]);
+    device.count.mockResolvedValue(2);
+
+    await expect(BaremetalRecord.findOperatorServerPage({ page: 1 })).resolves.toEqual({
+      data: [
+        { id: 'device-a', name: 'node-a', zoneName: 'Andromeda', gpuModel: 'H100', gpuCount: 2 },
+        { id: 'device-b', name: 'node-b', zoneName: null, gpuModel: null, gpuCount: 0 },
+      ],
+      meta: { page: 1, pageSize: 20, totalItems: 2, totalPages: 1 },
+    });
+  });
+
+  it('refuses a row that does not hold the selected columns', async () => {
+    device.findMany.mockResolvedValue([{ id: 'device-a', zone: null, gpus: [] }]);
+    device.count.mockResolvedValue(1);
+
+    await expect(BaremetalRecord.findOperatorServerPage({ page: 1 })).rejects.toThrow();
   });
 });
 

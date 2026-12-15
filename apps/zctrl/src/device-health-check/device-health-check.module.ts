@@ -10,7 +10,7 @@ import {
   type IcmpServiceFactory as DeviceHealthIcmpFactory,
   type ResultsQueueLike,
 } from '../monitoring/device-health/device-health.service';
-import { MonitoringIcmpModule } from '../monitoring/icmp/icmp.module';
+import { MonitoringIcmpServiceModule } from '../monitoring/icmp/icmp-service.module';
 import { ICMP_SERVICE_FACTORY, type IcmpServiceFactory as IcmpModuleFactory } from '../monitoring/icmp/icmp.types';
 import { registerSagaDef } from '../saga-framework/saga-registry';
 
@@ -75,7 +75,7 @@ function isBackoffRecord(value: unknown): value is { type: string; delay: number
 }
 
 @Module({
-  imports: [HydraOsLiveModule, MonitoringIcmpModule],
+  imports: [HydraOsLiveModule, MonitoringIcmpServiceModule],
   providers: [
     {
       provide: CheckDeviceHealthStep,

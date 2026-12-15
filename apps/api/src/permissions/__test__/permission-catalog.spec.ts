@@ -4,12 +4,15 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   MAIN_APP_PERMISSIONS as CORE_APP_PERMISSIONS,
   isOwnerCapable,
+  operatorScopeKeys,
+  tenantScopeCatalog,
   type PermissionDefinition,
 } from '@repo/auth/rbac';
 import { buildSystemRoles, MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../permissions.constants';
 
 const key = (resource: string, action: string) => `${resource}:${action}`;
 const catalogKeys = new Set(MAIN_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
+const tenantCatalogKeys = new Set(tenantScopeCatalog(MAIN_APP_PERMISSIONS).map((p) => key(p.resource, p.action)));
 const memberPerms = new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.slug === 'member')!.permissions);
 const adminPerms = new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.slug === 'admin')!.permissions);
 const ownerPerms = new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.slug === 'owner')!.permissions);
@@ -60,9 +63,12 @@ describe('permission catalog', () => {
 
   it('reserves owner management for the full-catalog Owner system role', () => {
     expect(ownerPerms.has('organization:manage-owners')).toBe(true);
-    expect(ownerPerms).toEqual(catalogKeys);
+    expect(ownerPerms).toEqual(tenantCatalogKeys);
+    for (const k of operatorScopeKeys(MAIN_APP_PERMISSIONS)) {
+      expect(ownerPerms.has(k)).toBe(false);
+    }
     expect(adminPerms.has('organization:manage-owners')).toBe(false);
-    expect(adminPerms).not.toEqual(catalogKeys);
+    expect(adminPerms).not.toEqual(tenantCatalogKeys);
   });
 
   it('withholds exactly the owner-only keys from Admin', () => {
@@ -81,14 +87,34 @@ describe('permission catalog', () => {
     expect(holders).toEqual(['owner']);
   });
 
-  it('grants plugin :read keys to Member and withholds their other actions', () => {
+  it('grants non-operator plugin :read keys to Member and withholds their other actions (operator-scope keys are held by no system role)', () => {
     const coreKeys = new Set(CORE_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
     for (const permission of MAIN_APP_PERMISSIONS) {
       const k = key(permission.resource, permission.action);
       if (coreKeys.has(k)) continue;
+      if (permission.scope === 'operator') {
+        for (const role of MAIN_APP_SYSTEM_ROLES) {
+          expect(role.permissions, role.slug).not.toContain(k);
+        }
+        continue;
+      }
       expect(ownerPerms.has(k)).toBe(true);
       expect(adminPerms.has(k)).toBe(true);
       expect(memberPerms.has(k)).toBe(permission.action === 'read');
+    }
+  });
+
+  it('marks exactly the cross-tenant read keys of the core catalog as operator-scope', () => {
+    const operatorScopeKeys = CORE_APP_PERMISSIONS.filter((p) => p.scope === 'operator').map((p) =>
+      key(p.resource, p.action),
+    );
+    expect(operatorScopeKeys.sort()).toEqual(['admin.organizations:read', 'admin.servers:read', 'zctrl-egress:read']);
+  });
+
+  it('gives no system role an operator-scope key', () => {
+    const operatorKeys = operatorScopeKeys(MAIN_APP_PERMISSIONS);
+    for (const role of MAIN_APP_SYSTEM_ROLES) {
+      expect(role.permissions.filter((k) => operatorKeys.has(k))).toEqual([]);
     }
   });
 });
@@ -109,6 +135,7 @@ const EXPECTED_PLUGIN_GRANTS: Record<string, string[]> = {
     'netbird:reconcile',
     'netbird:mint-setup-key',
     'netbird:request-grant',
+    'netris:manage-mappings',
     'rediscloud:reconcile',
     'rediscloud:reveal-credential',
     'rediscloud:status',
@@ -120,9 +147,9 @@ const EXPECTED_PLUGIN_GRANTS: Record<string, string[]> = {
 };
 const ADMIN_ONLY_PLUGIN_KEYS: string[] = [];
 const coreKeySet = new Set(CORE_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
-const pluginNonReadKeys = MAIN_APP_PERMISSIONS.map((p) => key(p.resource, p.action)).filter(
-  (k) => !coreKeySet.has(k) && !k.endsWith(':read'),
-);
+const pluginNonReadKeys = tenantScopeCatalog(MAIN_APP_PERMISSIONS)
+  .map((p) => key(p.resource, p.action))
+  .filter((k) => !coreKeySet.has(k) && !k.endsWith(':read'));
 
 describe('system roles', () => {
   it('defines Owner, Admin, Operator, Member, Reader and Billing with unique slugs', () => {
@@ -150,7 +177,7 @@ describe('system roles', () => {
     expect(declared).toEqual(expected);
   });
 
-  it('grants every non-read plugin key to a role unless it is deliberately admin-only', () => {
+  it('grants every non-read tenant-scope plugin key to a role unless it is deliberately admin-only', () => {
     const granted = new Set([...pluginGrants.values()].flat());
     expect(pluginNonReadKeys.filter((k) => !granted.has(k) && !ADMIN_ONLY_PLUGIN_KEYS.includes(k))).toEqual([]);
   });

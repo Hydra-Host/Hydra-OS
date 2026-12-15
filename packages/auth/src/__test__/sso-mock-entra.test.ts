@@ -11,7 +11,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAuthClient } from '../index';
 import { createFakeOidcProvider } from './fixtures/fake-oidc-provider';
-import { buildDatabase, cookieHeader, ORIGIN, type Tables } from './sso-fake-database';
+import { buildDatabase, cookieHeader, ORIGIN, tableRows, type Tables } from './sso-fake-database';
 
 const PEPPER = 'test-pepper-test-pepper-test-pepper';
 // Tenant-specific shape (`<tenant-id>/v2.0`), distinct from the unsubstituted
@@ -170,7 +170,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       expect(callback.status).toBe(302);
       expect(callback.headers.get('location')).not.toContain('error');
       expect(tables.user).toHaveLength(1);
-      expect(tables.user[0]).toMatchObject({ email: 'ada@acme.test' });
+      expect(tables.user?.[0]).toMatchObject({ email: 'ada@acme.test' });
       expect(warn.mock.calls.some(([message]) => String(message).includes(PROVIDER_ID))).toBe(false);
 
       restore();
@@ -190,7 +190,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
     const buildRoleMappingProvisionUser = (tables: Tables): SsoProvisionUser => {
       return async ({ userId, organizationId, claims }) => {
         const [roleId] = resolveMappedRoleIds(claims, ROLES_CLAIM_NAME, ROLE_MAPPINGS);
-        tables.member.push({
+        tableRows(tables, 'member').push({
           id: crypto.randomUUID(),
           userId,
           organizationId,
@@ -243,7 +243,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       });
       const restore = provider.install();
       const discovered = await discover(ROLE_ISSUER);
-      tables.ssoProvider.push({
+      tableRows(tables, 'ssoProvider').push({
         id: 'provider-roles-1',
         providerId: ROLE_PROVIDER_ID,
         issuer: ROLE_ISSUER,
@@ -288,7 +288,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       expect(callback.headers.get('location')).not.toContain('error');
       expect(tables.user).toHaveLength(1);
       expect(tables.member).toHaveLength(1);
-      expect(tables.member[0]).toMatchObject({ organizationId: 'org-1', assignedRoleId: ADMIN_ROLE_ID });
+      expect(tables.member?.[0]).toMatchObject({ organizationId: 'org-1', assignedRoleId: ADMIN_ROLE_ID });
 
       restore();
     });
@@ -303,7 +303,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       });
       const restore = provider.install();
       const discovered = await discover(ROLE_ISSUER);
-      tables.ssoProvider.push({
+      tableRows(tables, 'ssoProvider').push({
         id: 'provider-roles-3',
         providerId: ROLE_PROVIDER_ID,
         issuer: ROLE_ISSUER,
@@ -347,7 +347,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       expect(callback.headers.get('location')).not.toContain('error');
       expect(tables.user).toHaveLength(1);
       expect(tables.member).toHaveLength(1);
-      expect(tables.member[0]).toMatchObject({ organizationId: 'org-1', assignedRoleId: ADMIN_ROLE_ID });
+      expect(tables.member?.[0]).toMatchObject({ organizationId: 'org-1', assignedRoleId: ADMIN_ROLE_ID });
 
       restore();
     });
@@ -366,7 +366,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       });
       const restore = provider.install();
       const discovered = await discover(ROLE_ISSUER);
-      tables.ssoProvider.push({
+      tableRows(tables, 'ssoProvider').push({
         id: 'provider-roles-2',
         providerId: ROLE_PROVIDER_ID,
         issuer: ROLE_ISSUER,
@@ -409,7 +409,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
 
       expect(callback.status).toBe(302);
       expect(tables.member).toHaveLength(1);
-      expect(tables.member[0]).toMatchObject({ assignedRoleId: DEFAULT_ROLE_ID });
+      expect(tables.member?.[0]).toMatchObject({ assignedRoleId: DEFAULT_ROLE_ID });
 
       restore();
     });

@@ -147,6 +147,17 @@ describe('SagaStepFocus', () => {
     expect(screen.getByText('Power off server ran 2 times.')).toBeInTheDocument();
   });
 
+  it('says the node has not come back when the install is waiting for phone-home', () => {
+    render(
+      <SagaStepFocus
+        pendingPhoneHome
+        run={runOf([...ran('power_off', 0, 1), ...ran('wait_for_ipxe_chain', 5, 9)], 'completed')}
+      />,
+    );
+    expect(screen.getByText('Steps finished. Waiting for the node to come back online.')).toBeInTheDocument();
+    expect(screen.queryByText('All steps finished')).not.toBeInTheDocument();
+  });
+
   it('states a saga failure that no step reported', () => {
     render(
       <SagaStepFocus

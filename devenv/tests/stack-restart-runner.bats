@@ -110,6 +110,47 @@ registry_restart() {
   [ "$(marker_get phase)" = up ]
 }
 
+# stack-up that refuses on a held datastore port for its first <n> calls, then succeeds
+mock_port_refusal() { # <n>
+  mock_bin stack-up "n=\$(( \$(cat \"\$BATS_TEST_TMPDIR/up-calls\" 2>/dev/null || echo 0) + 1 ))
+echo \$n >\"\$BATS_TEST_TMPDIR/up-calls\"
+printf 'stack-up %s\\n' \"\$(phase-now)\" >>\"\$ORDER\"
+if [ \$n -le $1 ]; then
+  echo 'error: Error from custom function: Port 5432 is already in use. Use --strict-ports=false to auto-allocate an available port.' >&2
+  exit 1
+fi"
+}
+
+@test "a bring-up refused on a still-held datastore port is retried once and the recreate finishes" {
+  mock_port_refusal 1
+  write_job ''
+  run bash devenv/scripts/stack-restart-runner.sh "$JOB" fork
+  [ "$status" -eq 0 ]
+  [ "$(cat "$ORDER")" = "$(printf 'stack-down down\nstack-up up\nstack-up up\nstack-reconcile reconcile')" ]
+  [ "$(marker_get phase)" = reconcile ]
+  [ "$(marker_get exitCode)" = 0 ]
+  grep -q 'retrying the bring-up once' "$STATE/lab-restart.log"
+  grep -q 'Port 5432 is already in use' "$STATE/lab-restart.log"
+}
+
+@test "a port refusal that outlasts the retry is the up phase's failure, after two tries" {
+  mock_port_refusal 5
+  write_job ''
+  run bash devenv/scripts/stack-restart-runner.sh "$JOB" fork
+  [ "$status" -eq 1 ]
+  [ "$(grep -c '^stack-up' "$ORDER")" -eq 2 ]
+  [ "$(marker_get phase)" = up ]
+  [ "$(marker_get exitCode)" = 1 ]
+}
+
+@test "any other bring-up failure is not retried" {
+  mock_step stack-up 3
+  write_job ''
+  run bash devenv/scripts/stack-restart-runner.sh "$JOB" fork
+  [ "$(grep -c '^stack-up' "$ORDER")" -eq 1 ]
+  ! grep -q 'retrying the bring-up' "$STATE/lab-restart.log"
+}
+
 @test "the not-ready code from the reconcile phase is a finished recreate, not a failed up phase" {
   mock_step stack-reconcile 1
   write_job ''

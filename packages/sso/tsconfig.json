@@ -5,12 +5,11 @@
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true,
-    "outDir": "dist",
-    "rootDir": "src",
     "declaration": false,
     "declarationMap": false,
-    "esModuleInterop": true
+    "esModuleInterop": true,
+    "noEmit": true
   },
-  "include": ["src"],
-  "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
+  "include": ["src", "*.config.ts"],
+  "exclude": ["node_modules", "dist"]
 }

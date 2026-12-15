@@ -13,12 +13,20 @@ import { DeviceLocationCard, DeviceModelChip } from './device-chips';
 import { DeviceIdentityCard } from './device-identity-card';
 import type { DeviceRoleConfig, RoleDevice } from './device-roles';
 
-function PrimaryIpRow({ label, ip }: { label: string; ip: DevicePrimaryIp | null }) {
+function PrimaryIpRow({
+  label,
+  ip,
+  webUiUrl,
+}: {
+  label: string;
+  ip: DevicePrimaryIp | null;
+  webUiUrl?: string | null;
+}) {
   return (
     <SummaryRow label={label}>
       {ip && (
         <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-          <AddressChip summary={ip} />
+          <AddressChip summary={ip} webUiUrl={webUiUrl} />
           <SummaryChip kind="vrf" summary={ip.vrf} empty={null} />
           <SummaryChip kind="zone" summary={ip.zone} empty={null} />
         </span>
@@ -94,7 +102,7 @@ export function DeviceOverview<D extends RoleDevice>({
         </DeviceIdentityCard>
         <DeviceLocationCard device={device} />
         <FactCard icon={Network} title="Addressing">
-          <PrimaryIpRow label="Primary IPv4" ip={device.primaryIp4} />
+          <PrimaryIpRow label="Primary IPv4" ip={device.primaryIp4} webUiUrl={config.webUiUrl?.(device)} />
           <PrimaryIpRow label="Primary IPv6" ip={device.primaryIp6} />
           <PrimaryIpRow label="OOB IP" ip={device.oobIp} />
         </FactCard>

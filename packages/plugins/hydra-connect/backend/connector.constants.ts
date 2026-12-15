@@ -22,14 +22,14 @@ export const COMMANDS_POLL_TIMEOUT_MS = 35_000;
 export const COMMANDS_BACKOFF_BASE_MS = 1_000;
 export const COMMANDS_BACKOFF_MAX_MS = 5 * 60_000;
 
-const FALLBACK_BOSS_VERSION = '0.0.0-dev';
+const FALLBACK_HYDRAOS_VERSION = '0.0.0-dev';
 
-// The hub image sets BROKKR_API_VERSION from its VERSION build arg, the same source as core API_VERSION.
+// The hub image sets HYDRAOS_VERSION from its VERSION build arg, the same source as core API_VERSION.
 // Parsed as apps/api/src/common/local-simulation.ts does.
 export function isSimulation(): boolean {
   return process.env.LOCAL_SIMULATION_ENABLED === 'true';
 }
 
-export function bossVersion(): string {
-  return process.env.BROKKR_API_VERSION?.trim() || FALLBACK_BOSS_VERSION;
+export function hydraosVersion(): string {
+  return process.env.HYDRAOS_VERSION?.trim() || FALLBACK_HYDRAOS_VERSION;
 }

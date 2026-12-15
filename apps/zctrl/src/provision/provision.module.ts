@@ -9,7 +9,6 @@ import { CollectionModule } from '../collection/collection.module';
 import { WaitForHydraOsLiveStep } from '../collection/steps/wait-for-hydraos-live.step';
 import { RedisService } from '../common/redis/redis.service';
 import { readAtom as readAtomFromCache } from '../device-record/atom/atom-fetcher.js';
-import { NetplanAtomService } from '../device-record/netplan/netplan-atom.service';
 import { createDeviceService } from '../devices/device.service.js';
 import { HydraOsLiveModule } from '../hydraos-live/hydraos-live.module';
 import { HydraOsLiveCheckStep } from '../hydraos-live/steps/hydraos-live-check.step';
@@ -30,7 +29,7 @@ import { PcVerifyBootDeviceStep } from '../oob/steps/pc-verify-boot-device.step'
 import { PcVerifyPowerOffStep } from '../oob/steps/pc-verify-power-off.step';
 import { PcVerifyPowerOnStep } from '../oob/steps/pc-verify-power-on.step';
 import { registerSagaDef } from '../saga-framework/saga-registry';
-import { ATOM_FETCHER, type AtomFetcher } from '../zctrl-network/netplan-atom.service';
+import { ATOM_FETCHER, NetplanAtomService, type AtomFetcher } from '../zctrl-network/netplan-atom.service';
 
 import { buildProvisionSaga } from './provision.workflow';
 import { ArmCustomIpxeBootStep } from './steps/arm-custom-ipxe-boot.step';

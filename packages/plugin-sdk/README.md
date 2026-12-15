@@ -19,8 +19,8 @@ The root entry point names types from `@nestjs/common`, `react` and `@tanstack/r
 | Import                          | Contents                                                                                                |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `@hydrahost/plugin-sdk`         | `definePlugin`, `defineFrontendPlugin`, `defineBrand`, the manifest and slot types, host service tokens |
-| `@hydrahost/plugin-sdk/nest`    | NestJS helpers: `PublicRoute`, `PluginRateLimit`, `PluginOperatorGuard`                                 |
-| `@hydrahost/plugin-sdk/react`   | `useSlotContributions` and `SlotContributionsContext` for plugin UI                                     |
+| `@hydrahost/plugin-sdk/nest`    | NestJS helpers: `PublicRoute`, `PluginRateLimit`, `PluginOperatorGuard`, `requireOperatorPermission`    |
+| `@hydrahost/plugin-sdk/react`   | `useSlotContributions` and `usePluginPermissions` for plugin UI, with the contexts the host provides    |
 | `@hydrahost/plugin-sdk/router`  | `createPluginRoutes` and `createPluginLinks` for the nested routes of a plugin UI                       |
 | `@hydrahost/plugin-sdk/testing` | Helpers for plugin specs only                                                                           |
 
@@ -52,6 +52,7 @@ These exports are `@experimental`. A minor release can change or remove them, an
 - `PLUGIN_ENABLED_IDS` and `PluginEnabledIds`
 - `contract` on `PluginManifest`
 - `PLUGIN_SEALED_SECRETS`, `PluginSealedSecrets`, `PluginSecretActor`, `PluginSecretVersion`, `PluginSecretRevealStatus`, `PluginWriteDeviceSecretRequest`, `PluginRequestDeviceSecretRevealRequest`, `PluginDeviceSecretRevealStatusRequest` and `PluginWriteZoneSecretRequest`
+- `PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD`, `PluginZoneRedisCredentialRecord`, `PluginZoneRedisCredential` and `PluginZoneRedisCredentialWriteOutcome`
 - `PluginManifestBase`, `defineManifest`, and `operatorOnly` on `PluginManifest`
 - `audience` on `PluginFrontendManifest`
 - `PluginSlotContributions`, `SlotContributions`, `SlotId`, `SlotKind`, `SlotDefinition`, `defineSlot`, `SlotContributionEntry` and `SlotContributionsReader`
@@ -59,6 +60,7 @@ These exports are `@experimental`. A minor release can change or remove them, an
 - `SECRET_RESPONSE` and `SecretResponse` from `@hydrahost/plugin-sdk/nest`
 - `pluginPath`
 - `useSlotContributions` and `SlotContributionsContext` from `@hydrahost/plugin-sdk/react`
+- `usePluginPermissions`, `PluginPermissionsContext`, `PluginPermissions` and `PluginActionGate` from `@hydrahost/plugin-sdk/react`
 - `routes` on `PluginFrontendModule`, `defineRoutes`, `PluginRouteTable`, `PluginRouteEntry`, `PluginRouteDef`, `PluginLazyRoute`, `PluginRouteHandle`, `PluginRouteOptions`, `PluginRouteLoadArgs`, `PluginRouteContext`, `PluginRouteLocation`, `PluginRouteStaticData`, `PluginBreadcrumbItem`, `PluginRouteErrorProps`, `PluginPathParams` and `PluginRawSearch`. `PluginDeclaredRouteProps` is removed: a page reads its params, search and loader data from the hooks of its route
 - `createPluginRoutes` and `createPluginLinks` from `@hydrahost/plugin-sdk/router`, with `PluginLinkPath`, `PluginHrefPath`, `PluginLinkTarget`, `PluginLinkProps`, `PluginNavigateTarget` and `PluginRedirectTarget`
 - `hydraosFrontendSlotsSchema` and `HydraosFrontendSlots`, the `slots` field of the `hydraos` key frontend
@@ -75,6 +77,7 @@ These exports are `@experimental`. A minor release can change or remove them, an
 - `InstanceOperatorCandidate`, `InstanceOperatorPolicy`, `OrgTypePolicy`, `SupplyTenancyPolicy`, `ZoneTelemetryPolicy` and `CoreContractId`
 - `collectEnvSources`, and `source` on `EnvDefault`. `EnvDefault` is stable, and `source` is `@experimental`
 - `extendIfValue`, `deleteIfValue` and `expire` on `PluginRedisClient`. `PluginRedisClient` is stable, and these three members are `@experimental`
+- `PLUGIN_API_KEY_MINT`, `PluginApiKeyMint`, `PluginCreateApiKeyBody` and `PluginMintedApiKey`. `PluginAuthClient` stays verify-only
 - `dataAccess` on `PluginManifest`
 - `staffCsp` on `PluginManifest`
 - `CAPABILITY_KINDS`, `CAPABILITY_ITEM_PATTERN`, `CapabilityKind`, `CapabilityItem`, `CapabilitySource`, `isCapabilityItem` and `declaredCapabilities`
@@ -82,11 +85,13 @@ These exports are `@experimental`. A minor release can change or remove them, an
 - `pathAliases` on `PluginManifest`, `PATH_ALIAS_METHODS`, `PathAliasMethod` and `PluginPathAlias`
 - `PLUGIN_SCHEMA_DB`, `PluginSchemaDb`, `PluginSchemaTransactionalDb` and `PluginTransactionOptions`
 - `createTestRequestContext` from `@hydrahost/plugin-sdk/testing`
+- `createManagedTestRequestContext` from `@hydrahost/plugin-sdk/nest`
 - `PluginPermissionScope`, and `scope` on `PluginPermissionDefinition`. `PluginPermissionDefinition` is stable, and `scope` is `@experimental`
 - `StaffCandidate`, `StaffPolicy` and `organizationSsoProviderId`
-- `PluginAuditPayload`, and `requestId`, `isStaff`, `isOperatorAudience`, `permissions`, `hasPermission`, `requireStaff` and `buildAuditPayload` on `PluginRequestContext`. `PluginRequestContext` is stable, and these seven members are `@experimental`
+- `PluginAuditPayload`, `PluginRequestEvidence`, `formatAuditActor`, and `requestId`, `isStaff`, `isOperatorAudience`, `permissions`, `hasPermission`, `requireStaff`, `buildAuditPayload` and the optional `requestEvidence` on `PluginRequestContext`. `PluginRequestContext` is stable, and these eight members are `@experimental`
 - `PLUGIN_AUDIT`, `PluginAudit`, `PluginAuditEntry` and `PluginAuditJsonValue`
-- `PLUGIN_DEVICE_FACTS`, `PluginDeviceFacts` and `DeviceFacts`: read the device an event names
+- `PLUGIN_DEVICE_FACTS`, `PluginDeviceFacts` and `DeviceFacts`: read the device an event names. `DeviceFacts` is empty: a plugin declares the fields it reads, as for `HydraOsEventMap`
+- `PluginRenderFirewallApplyPayloadRequest`, `PluginFirewallApplyRule`, `PluginFirewallApplyPayload`, `PluginFirewallApplyMissingCode`, `PluginFirewallApplyMissingInput` and `PluginRenderFirewallApplyPayloadResult`, and `renderApplyPayloadForDevice` on `PluginFirewallRenderer`. `PluginFirewallRenderer` is stable, and this member is `@experimental`. An implementer or test double must add the member, and a caller needs a hub whose SDK has it. The payload mirrors the `setup.applyFirewall` input of the zone controller agent protocol without a dependency on it. A rule action `pass` returns to the host chains and is not an accept. `apply` is `false` in the rendered payload, and the caller sets it with `trial_timeout_s`. `protected_interface` is the interface that the agent probes during the trial, and the rules do not exempt it. `renderApplyPayloadForDevice` rejects with a 400 `HttpException` for a device that is not a zone controller or has no zone, and with a 404 for an unknown device. The host checks no permission, so the plugin must gate its callers
 
 ## Documentation
 

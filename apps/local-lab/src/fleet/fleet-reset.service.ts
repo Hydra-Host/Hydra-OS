@@ -85,6 +85,45 @@ function pickInventoryJob(rows: LifecycleJobRow[], sinceMs: number, trackedId: s
   );
 }
 
+// HOLDING_STATUSES of packages/plugins/ufm/backend/ufm-partition.repository.ts, pinned by test_reset_parity.py:
+// the host's GUIDs may still sit in a partition, and the plugin refuses to attach them to another rental.
+const UFM_HOLDING_STATUSES = ['apply_pending', 'applied', 'apply_failed', 'release_pending', 'release_failed'];
+const JOB_FAILED_PHASES = ['FAILED', 'ABORTED'];
+// a phase the hub adds later reads as not ended, so the reset keeps waiting until its deadline
+const jobEnded = (phase: string): boolean => Object.hasOwn(TERMINAL, phase) && TERMINAL[phase as LifecycleJobPhase];
+
+const UfmMembershipRowSchema = z.object({
+  deployment_id: z.string(),
+  device_id: z.string(),
+  status: z.string(),
+  last_error: z.string().nullable(),
+  last_plan_id: z.string().nullable(),
+  deployment_open: z.boolean(),
+});
+type UfmMembership = z.infer<typeof UfmMembershipRowSchema>;
+
+const DeprovisionJobRowSchema = z.object({ id: z.string(), phase: z.string(), error: z.string().nullable() });
+type DeprovisionJob = z.infer<typeof DeprovisionJobRowSchema>;
+
+function jobState(job: DeprovisionJob | null): string {
+  return job ? `job ${job.id} is ${job.phase}` : 'the hub has no Deprovision job for it';
+}
+
+function ufmRowCleanup(deploymentId: string): string {
+  return (
+    `clear the plugin_ufm.membership row of deployment ${deploymentId} and remove its GUIDs from the partition ` +
+    '(on the sim, a restart of the ufm-sim process clears every partition)'
+  );
+}
+
+/** Only before the hub ends the deployment: after that the DELETE answers 404, and the row cleanup is left. */
+function ufmRecovery(deploymentId: string): string {
+  return (
+    `end its rental from the hub (DELETE /api/v1/deployments/${deploymentId}/deprovision) before resetting, ` +
+    `or ${ufmRowCleanup(deploymentId)}`
+  );
+}
+
 function describeSignature(sig: DiskSignature): string {
   return `${sig.total} disk(s) in [${sig.groups.join(', ')}]`;
 }
@@ -95,6 +134,8 @@ export class FleetResetService {
   private discoverDeadlineMs = 420_000;
   // long enough that a slow TCG boot still reaches Hydra OS Live before readiness is consulted
   private hydraOsLiveStallMs = 120_000;
+  private ufmReleaseTimeoutMs = 300_000;
+  private ufmReleasePollMs = 5_000;
 
   constructor(
     private readonly runner: RunnerService,
@@ -374,6 +415,12 @@ export class FleetResetService {
         );
       }
 
+      await this.releaseUfmMemberships(
+        run,
+        pool,
+        affected.map((a) => a.deviceId),
+      );
+
       for (const cycleNode of cycleNodes) {
         this.runner.emit(run, `[reset] power-cycle ${cycleNode.name} (clears stale Hydra OS Live session)\r\n`);
         const cycle: Record<NodeKind, () => Promise<number>> = {
@@ -431,6 +478,179 @@ export class FleetResetService {
       };
     } finally {
       await pool.end();
+    }
+  }
+
+  /** Rows of plugin_ufm.membership; none when the table is absent (a tree without the ufm plugin). */
+  private async ufmMemberships(pool: import('pg').Pool, where: string, params: unknown[]): Promise<UfmMembership[]> {
+    const client = await pool.connect();
+    try {
+      const table = await client.query("SELECT to_regclass('plugin_ufm.membership') IS NOT NULL AS present");
+      if (!z.object({ present: z.boolean() }).safeParse(table.rows[0]).data?.present) return [];
+      const result = await client.query(
+        `SELECT m.deployment_id, m.device_id, m.status, m.last_error, m.last_plan_id,
+                (d.id IS NOT NULL AND d."endDate" IS NULL) AS deployment_open
+         FROM plugin_ufm.membership m
+         LEFT JOIN "Deployment" d ON d.id = m.deployment_id
+         WHERE ${where} ORDER BY m.deployment_id`,
+        params,
+      );
+      return z.array(UfmMembershipRowSchema).parse(result.rows);
+    } finally {
+      client.release();
+    }
+  }
+
+  /** The newest hub Deprovision job of the deployment; the DELETE's 200 body does not always carry its id. */
+  private async deprovisionJob(pool: import('pg').Pool, deploymentId: string): Promise<DeprovisionJob | null> {
+    const client = await pool.connect();
+    try {
+      const result = await client.query(
+        `SELECT id, phase, error FROM "LifecycleJob"
+         WHERE "deploymentId" = $1 AND "jobType" = 'Deprovision'
+         ORDER BY "createdAt" DESC LIMIT 1`,
+        [deploymentId],
+      );
+      return result.rows.length === 0 ? null : DeprovisionJobRowSchema.parse(result.rows[0]);
+    } finally {
+      client.release();
+    }
+  }
+
+  /**
+   * Ends through the hub every open deployment whose UFM membership still holds one of `deviceIds`, then waits
+   * until the plugin has released each one and the hub's Deprovision job has COMPLETED. The SQL reset closes a
+   * Deployment without the hub, so the plugin would never detach and the next provision of the node is refused.
+   * The plugin releases the membership before the hub enqueues the deprovision saga, so the wait anchors on the
+   * job too. Throws with the recovery when the hub is unreachable or refuses, or the release or job fails or
+   * outlives the deadline; nothing has been reset at that point.
+   */
+  private async releaseUfmMemberships(run: RunState, pool: import('pg').Pool, deviceIds: string[]): Promise<void> {
+    const found = await this.ufmMemberships(pool, 'm.device_id = ANY($1) AND m.status = ANY($2)', [
+      deviceIds,
+      UFM_HOLDING_STATUSES,
+    ]);
+    const released = await this.ufmMemberships(pool, "m.device_id = ANY($1) AND m.status = 'released'", [deviceIds]);
+    // The hub ends the rental as it dispatches the deprovision saga, so a Deprovision job that has not ended, not an
+    // open deployment, is what says a saga may still be wiping the node: wait for it, end nothing.
+    const runningDeployments = new Set<string>();
+    for (const deploymentId of new Set([...found, ...released].map((m) => m.deployment_id))) {
+      const job = await this.deprovisionJob(pool, deploymentId);
+      if (job && !jobEnded(job.phase)) runningDeployments.add(deploymentId);
+    }
+    const inFlight = [...found, ...released].filter((m) => runningDeployments.has(m.deployment_id));
+    const holding = found.filter((m) => !runningDeployments.has(m.deployment_id));
+    if (holding.length === 0 && inFlight.length === 0) return;
+    if (holding.length === 0) {
+      this.runner.emit(
+        run,
+        `[reset] ufm: deployment ${inFlight[0].deployment_id} is already ending; waiting for its deprovision before resetting\r\n`,
+      );
+    }
+    for (const m of holding) {
+      if (!m.deployment_open) {
+        throw new Error(
+          `device ${m.device_id} still holds a UFM membership (${m.status}) of deployment ${m.deployment_id}, which has already ended, so the hub cannot release it; ${ufmRowCleanup(m.deployment_id)} before resetting -- reset aborted (hub/redis untouched)`,
+        );
+      }
+    }
+
+    const hubBase = URLS.hubBase;
+    const deadline = Date.now() + this.ufmReleaseTimeoutMs;
+    const seconds = Math.round(this.ufmReleaseTimeoutMs / 1000);
+    let jar = new Map<string, string>();
+    if (holding.length > 0) {
+      try {
+        jar = await hubApiSignIn(hubBase);
+      } catch (e) {
+        const msg = e instanceof TypeError ? `Hub API not reachable at ${hubBase}` : getErrorMessage(e);
+        throw new Error(
+          `cannot sign in to the hub to release the UFM membership (${msg}); ${ufmRecovery(holding[0].deployment_id)} -- reset aborted (hub/redis untouched)`,
+        );
+      }
+    }
+
+    for (const m of holding) {
+      this.runner.emit(
+        run,
+        `[reset] ufm: device ${m.device_id} holds a UFM membership (${m.status}); ending deployment ${m.deployment_id} through the hub\r\n`,
+      );
+      for (;;) {
+        let code: number;
+        let body: unknown;
+        try {
+          ({ code, body } = await hubApiFetch(
+            hubBase,
+            jar,
+            'DELETE',
+            `/api/v1/deployments/${m.deployment_id}/deprovision`,
+          ));
+        } catch (e) {
+          const msg = e instanceof TypeError ? `Hub API not reachable at ${hubBase}` : getErrorMessage(e);
+          throw new Error(`${msg}; ${ufmRecovery(m.deployment_id)} -- reset aborted (hub/redis untouched)`);
+        }
+        if (code === 200) break;
+        if (code === 409 && Date.now() < deadline) {
+          this.runner.emit(
+            run,
+            `[reset] ufm: hub answered 409 for deployment ${m.deployment_id} (a lifecycle operation is in flight); retrying\r\n`,
+          );
+          await sleep(this.ufmReleasePollMs);
+          continue;
+        }
+        throw new Error(
+          `the hub refused to end deployment ${m.deployment_id} (${code}: ${JSON.stringify(body)}); ${ufmRecovery(m.deployment_id)} -- reset aborted (hub/redis untouched)`,
+        );
+      }
+    }
+
+    const planBefore = new Map([...holding, ...inFlight].map((m) => [m.deployment_id, m.last_plan_id]));
+    const deploymentIds = [...planBefore.keys()];
+    for (;;) {
+      const rows = await this.ufmMemberships(pool, 'm.deployment_id = ANY($1)', [deploymentIds]);
+      const jobs = new Map<string, DeprovisionJob | null>();
+      for (const d of deploymentIds) jobs.set(d, await this.deprovisionJob(pool, d));
+
+      const failed = rows.find(
+        (r) => r.status === 'release_failed' && r.last_plan_id !== planBefore.get(r.deployment_id),
+      );
+      if (failed) {
+        throw new Error(
+          `the UFM release of deployment ${failed.deployment_id} failed (${failed.last_error ?? 'no error recorded'}); ${ufmRowCleanup(failed.deployment_id)}`,
+        );
+      }
+      const pending = rows.filter((r) => UFM_HOLDING_STATUSES.includes(r.status));
+      for (const [deploymentId, job] of jobs) {
+        if (!job || !JOB_FAILED_PHASES.includes(job.phase)) continue;
+        const held = pending.some((r) => r.deployment_id === deploymentId);
+        throw new Error(
+          `the hub's deprovision of deployment ${deploymentId} ended ${job.phase} (job ${job.id}: ${job.error ?? 'no error recorded'}); ` +
+            (held
+              ? ufmRowCleanup(deploymentId)
+              : 'run the reset again: its UFM membership is released and no deprovision is running, so the SQL reset can clean the node'),
+        );
+      }
+      const running = [...jobs].filter(([, j]) => j?.phase !== 'COMPLETED');
+      if (pending.length === 0 && running.length === 0) {
+        this.runner.emit(
+          run,
+          `[reset] ufm: released ${deploymentIds.length} membership(s); the hub finished each deprovision\r\n`,
+        );
+        return;
+      }
+      if (Date.now() >= deadline) {
+        if (pending.length > 0) {
+          const r = pending[0];
+          throw new Error(
+            `the UFM membership of deployment ${r.deployment_id} is still ${r.status} after ${seconds}s; ${ufmRowCleanup(r.deployment_id)}`,
+          );
+        }
+        const [deploymentId, job] = running[0];
+        throw new Error(
+          `the hub's deprovision of deployment ${deploymentId} is still running after ${seconds}s (${jobState(job)}); wait for it to end before resetting again`,
+        );
+      }
+      await sleep(this.ufmReleasePollMs);
     }
   }
 

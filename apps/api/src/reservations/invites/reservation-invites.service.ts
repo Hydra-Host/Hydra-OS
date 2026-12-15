@@ -3,7 +3,7 @@ import type { CreateReservationInviteRequest, EditReservationInviteRequest } fro
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { interruptibleNoticePeriodRejectionMessage, inviteContractTypeWriteRejection } from '@repo/utils';
 import { ContextService } from 'src/common/context/context.service';
-import { EmailService } from 'src/email/email.service';
+import { EmailQueueService } from 'src/email/email-queue.service';
 import { InventoryRecord } from 'src/inventory/inventory.record';
 import { HostPluginGateBus } from 'src/plugin-host/host-plugin-gate-bus';
 import { ReservationInvitePresenter } from './reservation-invite.presenter';
@@ -22,7 +22,7 @@ type InviteeScope = {
 export class ReservationInvitesService {
   constructor(
     private readonly contextService: ContextService,
-    private readonly emailService: EmailService,
+    private readonly emailQueue: EmailQueueService,
     private readonly gateBus: HostPluginGateBus,
   ) {}
 
@@ -61,11 +61,17 @@ export class ReservationInvitesService {
 
     const aggregate = await ReservationInviteRecord.createInviteWithDeviceLinks(sanitisedDto);
 
-    await this.emailService.send.reservationInvite({
-      from: aggregate.inviterEmail,
-      emails: aggregate.inviteeEmail ? [aggregate.inviteeEmail] : [],
-      reservationEndDate: aggregate.dateExpires.toLocaleDateString(),
-    });
+    if (aggregate.inviteeEmail) {
+      await this.emailQueue.enqueueBestEffort(
+        {
+          kind: 'reservationInvite',
+          from: aggregate.inviterEmail,
+          emails: [aggregate.inviteeEmail],
+          reservationEndDate: aggregate.dateExpires.toLocaleDateString(),
+        },
+        { jobId: `reservation-invite-${aggregate.id}` },
+      );
+    }
 
     return ReservationInvitePresenter.toFullResponse(aggregate);
   }

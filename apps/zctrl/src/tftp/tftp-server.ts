@@ -1,7 +1,8 @@
-import { Logger } from '@nestjs/common';
 import { createSocket, Socket as DgramSocket, RemoteInfo } from 'node:dgram';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+
+import { NULL_LOGGER, type LoggerPort } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils.js';
 
@@ -15,8 +16,6 @@ import {
   TftpTimeoutExpectACK,
 } from './tftp-shared.js';
 import { TftpValueError } from './tftp-states.js';
-
-const log = new Logger('tftpy.TftpServer');
 
 // A malformed datagram ends only its own session: a parse throw escaping runLoop exits the process.
 // Unknown errors stay fatal (crash parity).
@@ -77,6 +76,7 @@ export interface TftpServerOptions {
   flock?: boolean;
   sessionFactory: TftpSessionFactory;
   onSessionEnd?: (host: string, outcome: TftpSessionOutcome) => void;
+  logger?: LoggerPort;
 }
 
 export interface TftpListenOptions {
@@ -109,6 +109,7 @@ export class TftpServer {
   shutdownGracefully = false;
   shutdownImmediately = false;
 
+  private readonly log: LoggerPort;
   private readonly sessionFactory: TftpSessionFactory;
   private readonly onSessionEnd: ((host: string, outcome: TftpSessionOutcome) => void) | null;
   private readonly queued: QueuedPackets = { main: [], sessions: new Map() };
@@ -117,6 +118,7 @@ export class TftpServer {
   private readonly erroredSessionSockets: Set<DgramSocket> = new Set();
 
   constructor(options: TftpServerOptions) {
+    this.log = options.logger ?? NULL_LOGGER;
     const tftproot = options.tftproot ?? '/tftpboot';
     this.root = path.resolve(tftproot);
     this.dynFileFunc = options.dynFileFunc ?? null;
@@ -133,22 +135,22 @@ export class TftpServer {
     } catch {
       throw new TftpException('The tftproot does not exist.');
     }
-    log.debug(`tftproot ${this.root} does exist`);
+    this.log.debug(`tftproot ${this.root} does exist`);
     if (!stat.isDirectory()) {
       throw new TftpException('The tftproot must be a directory.');
     }
-    log.debug(`tftproot ${this.root} is a directory`);
+    this.log.debug(`tftproot ${this.root} is a directory`);
     try {
       fs.accessSync(this.root, fs.constants.R_OK);
-      log.debug(`tftproot ${this.root} is readable`);
+      this.log.debug(`tftproot ${this.root} is readable`);
     } catch {
       throw new TftpException('The tftproot must be readable');
     }
     try {
       fs.accessSync(this.root, fs.constants.W_OK);
-      log.debug(`tftproot ${this.root} is writable`);
+      this.log.debug(`tftproot ${this.root} is writable`);
     } catch {
-      log.warn(`The tftproot ${this.root} is not writable`);
+      this.log.warn(`The tftproot ${this.root} is not writable`);
     }
   }
 
@@ -159,7 +161,7 @@ export class TftpServer {
     const retries = opts.retries ?? DEF_TIMEOUT_RETRIES;
 
     const listenip = listenipRaw ? listenipRaw : '0.0.0.0';
-    log.log(`Server requested on ip ${listenip}, port ${listenport}`);
+    this.log.info(`Server requested on ip ${listenip}, port ${listenport}`);
 
     this.sock = createSocket({ type: 'udp4', reuseAddr: false });
     this.attachMainSocketHandlers(this.sock);
@@ -185,12 +187,12 @@ export class TftpServer {
 
     this.isRunning = true;
 
-    log.log('Starting receive loop...');
+    this.log.info('Starting receive loop...');
     try {
       await this.runLoop(timeout, retries);
     } finally {
       this.isRunning = false;
-      log.debug('server returning from while loop');
+      this.log.debug('server returning from while loop');
       this.shutdownGracefully = false;
       this.shutdownImmediately = false;
     }
@@ -224,7 +226,7 @@ export class TftpServer {
     });
     sock.on('error', (err) => {
       if (!this.queued.sessions.has(sock)) return;
-      log.warn(`Session socket error: ${getErrorMessage(err)}`);
+      this.log.warn(`Session socket error: ${getErrorMessage(err)}`);
       this.erroredSessionSockets.add(sock);
       this.wake();
     });
@@ -239,7 +241,7 @@ export class TftpServer {
     if (this.erroredSessionSockets.size === 0) return;
     for (const [key, session] of this.sessions) {
       if (this.erroredSessionSockets.has(session.sock) && !deletionList.includes(key)) {
-        log.warn(`Ending session ${key} after a socket error`);
+        this.log.warn(`Ending session ${key} after a socket error`);
         deletionList.push(key);
       }
     }
@@ -250,7 +252,7 @@ export class TftpServer {
     try {
       session.end();
     } catch (err) {
-      log.warn(`Session ${key} did not end cleanly: ${getErrorMessage(err)}`);
+      this.log.warn(`Session ${key} did not end cleanly: ${getErrorMessage(err)}`);
     }
   }
 
@@ -305,10 +307,10 @@ export class TftpServer {
     const timeoutMs = Math.round(timeout * 1000);
     while (true) {
       if (this.shutdownImmediately) {
-        log.log(`Shutting down now. Session count: ${this.sessions.size}`);
+        this.log.info(`Shutting down now. Session count: ${this.sessions.size}`);
         this.closeMainSocket();
         for (const session of this.sessions.values()) {
-          log.warn(`Forcefully closed session with ${session.host}`);
+          this.log.warn(`Forcefully closed session with ${session.host}`);
           this.endSession(session.host, session);
         }
         this.sessions.clear();
@@ -319,7 +321,7 @@ export class TftpServer {
 
       if (this.shutdownGracefully) {
         if (this.sessions.size === 0) {
-          log.log('In graceful shutdown mode and all sessions complete.');
+          this.log.info('In graceful shutdown mode and all sessions complete.');
           this.closeMainSocket();
           break;
         }
@@ -340,19 +342,19 @@ export class TftpServer {
 
       for (const packet of ready) {
         if (packet.socket === this.sock) {
-          log.debug('Data ready on our main socket');
+          this.log.debug('Data ready on our main socket');
           const { buffer, rinfo } = packet;
-          log.debug(`Read ${buffer.length} bytes`);
+          this.log.debug(`Read ${buffer.length} bytes`);
 
           if (this.shutdownGracefully) {
-            log.warn('Discarding data on main port, in graceful shutdown mode');
+            this.log.warn('Discarding data on main port, in graceful shutdown mode');
             continue;
           }
 
           const key = `${rinfo.address}:${rinfo.port}`;
 
           if (!this.sessions.has(key)) {
-            log.debug(`Creating new server context for session key = ${key}`);
+            this.log.debug(`Creating new server context for session key = ${key}`);
             const session = this.sessionFactory({
               host: rinfo.address,
               port: rinfo.port,
@@ -370,20 +372,20 @@ export class TftpServer {
                 session.timeoutExpectACK = true;
               } else if (err instanceof TftpException) {
                 deletionList.push(key);
-                log.error(`Fatal exception thrown from session ${key}: ${err.message}`);
+                this.log.error(`Fatal exception thrown from session ${key}: ${err.message}`);
               } else if (isMalformedPacketError(err)) {
                 deletionList.push(key);
-                log.warn(`Discarding malformed request from ${key}: ${getErrorMessage(err)}`);
+                this.log.warn(`Discarding malformed request from ${key}: ${getErrorMessage(err)}`);
               } else {
                 throw err;
               }
             }
           } else {
-            log.warn('received traffic on main socket for existing session??');
+            this.log.warn('received traffic on main socket for existing session??');
           }
-          log.log('Currently handling these sessions:');
+          this.log.info('Currently handling these sessions:');
           for (const [, session] of this.sessions) {
-            log.log(`    ${String(session)}`);
+            this.log.info(`    ${String(session)}`);
           }
         } else {
           let matched = false;
@@ -396,7 +398,7 @@ export class TftpServer {
                 session.deliverFromRemote(packet.buffer, packet.rinfo);
                 session.cycle();
                 if (session.state === null) {
-                  log.log('Successful transfer.');
+                  this.log.info('Successful transfer.');
                   deletionList.push(key);
                 }
               } catch (err) {
@@ -404,10 +406,10 @@ export class TftpServer {
                   session.timeoutExpectACK = true;
                 } else if (err instanceof TftpException) {
                   deletionList.push(key);
-                  log.warn(`Session ${key} ended on exception: ${err.message}`);
+                  this.log.warn(`Session ${key} ended on exception: ${err.message}`);
                 } else if (isMalformedPacketError(err)) {
                   deletionList.push(key);
-                  log.warn(`Discarding malformed packet on session ${key}: ${getErrorMessage(err)}`);
+                  this.log.warn(`Discarding malformed packet on session ${key}: ${getErrorMessage(err)}`);
                 } else {
                   throw err;
                 }
@@ -416,7 +418,7 @@ export class TftpServer {
             }
           }
           if (!matched) {
-            log.error("Can't find the owner for this packet. Discarding.");
+            this.log.error("Can't find the owner for this packet. Discarding.");
           }
         }
       }
@@ -432,13 +434,13 @@ export class TftpServer {
           if (err instanceof TftpTimeout) {
             session.retryCount += 1;
             if (session.retryCount >= session.retries) {
-              log.error(err.message);
-              log.debug(`hit max retries on ${String(session)}, giving up`);
+              this.log.error(err.message);
+              this.log.debug(`hit max retries on ${String(session)}, giving up`);
               deletionList.push(key);
               gaveUp.add(key);
             } else {
-              log.warn(err.message);
-              log.debug(`resending on session ${String(session)}`);
+              this.log.warn(err.message);
+              this.log.debug(`resending on session ${String(session)}`);
               (session.state as TftpSessionState).resendLast();
             }
           } else {
@@ -448,32 +450,32 @@ export class TftpServer {
       }
 
       for (const key of deletionList) {
-        log.log('');
-        log.log(`Session ${key} complete`);
+        this.log.info('');
+        this.log.info(`Session ${key} complete`);
         const session = this.sessions.get(key);
         if (session !== undefined) {
-          log.debug('Gathering up metrics from session before deleting');
+          this.log.debug('Gathering up metrics from session before deleting');
           this.endSession(key, session);
           const metrics = session.metrics;
           if (metrics.duration === 0) {
-            log.log('Duration too short, rate undetermined');
+            this.log.info('Duration too short, rate undetermined');
           } else {
-            log.log(`Transferred ${metrics.bytes} bytes in ${metrics.duration.toFixed(2)} seconds`);
-            log.log(`Average rate: ${metrics.kbps.toFixed(2)} kbps`);
+            this.log.info(`Transferred ${metrics.bytes} bytes in ${metrics.duration.toFixed(2)} seconds`);
+            this.log.info(`Average rate: ${metrics.kbps.toFixed(2)} kbps`);
           }
-          log.log(`${metrics.resentBytes.toFixed(2)} bytes in resent data`);
-          log.log(`${metrics.dupcount} duplicate packets`);
+          this.log.info(`${metrics.resentBytes.toFixed(2)} bytes in resent data`);
+          this.log.info(`${metrics.dupcount} duplicate packets`);
           this.onSessionEnd?.(session.host, {
             bytes: metrics.bytes,
             resentBytes: metrics.resentBytes,
             gaveUp: gaveUp.has(key),
           });
-          log.debug(`Deleting session ${key}`);
+          this.log.debug(`Deleting session ${key}`);
           this.detachSessionSocket(session.sock);
           this.sessions.delete(key);
-          log.debug('Session list is now [...]');
+          this.log.debug('Session list is now [...]');
         } else {
-          log.warn(`Strange, session ${key} is not on the deletion list`);
+          this.log.warn(`Strange, session ${key} is not on the deletion list`);
         }
       }
     }
@@ -485,7 +487,7 @@ export class TftpServer {
         this.sock.close();
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        log.debug(`TFTP main socket close failed: ${message}`);
+        this.log.debug(`TFTP main socket close failed: ${message}`);
       }
       this.sock = null;
     }

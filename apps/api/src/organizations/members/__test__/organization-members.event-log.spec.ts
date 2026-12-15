@@ -74,6 +74,9 @@ function build(targetUserId: string = TARGET_USER) {
   const emits: Emit[] = [];
   const rbacService = {
     assertOrdinaryMemberActionAllowed: vi.fn(),
+    withOwnerLock: vi.fn((_organizationId: string, fn: (tx: Prisma.TransactionClient) => Promise<unknown>) =>
+      prisma.$transaction(fn),
+    ),
     assignRoleToMember: vi.fn(async (_o, _m, _r, _a, emit?: Emit) => {
       if (emit) emits.push(emit);
       await emit?.(TX);

@@ -6,11 +6,11 @@ import { getDhcpStandbyHealth } from '../composition/dhcp-standby-health-holder'
 import { getActiveZctrlPlugins } from '../plugin-host/active-plugins-holder';
 import { emitZctrlPluginEvent } from '../plugin-host/zctrl-plugin-event-holder';
 import { requireRegistryHashes } from '../zctrl-network/registry-hashes';
-import { projectDhcpStandbyHealth } from '../zctrl-status/dhcp-standby-health.projection';
 
 import { createRunExclusive } from '../common/async/run-exclusive';
 import { ContextLogger } from '../logger/logger.service';
 
+import { projectDhcpStandbyHealth } from './dhcp-standby-health.projection';
 import { getLeaderConfig, type LeaderConfig } from './leader-election.config';
 
 export interface InterfaceEntry {
@@ -22,6 +22,8 @@ export interface InterfaceEntry {
   // True for L3-routed destinations: `gateway` is the next-hop to REACH `subnet`,
   // not a default gateway FOR hosts on it — never derive prefix gateways from these.
   routed?: boolean;
+  // public address this interface's traffic leaves from, set on the lowest-metric default route's NIC
+  wan_ip?: string;
 }
 
 export interface LeaderCache {

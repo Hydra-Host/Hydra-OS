@@ -1,8 +1,4 @@
-import type {
-  RedisPipeline,
-  ResultPublisherRedis,
-  ResultPubSub,
-} from '../../agent/result-publisher/result-publisher.service';
+import type { RedisPipeline, ResultPublisherRedis, ResultPubSub } from './result-pubsub.port';
 
 import { buildBufferRedisDriver } from './redis-buffer-driver';
 

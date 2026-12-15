@@ -216,14 +216,10 @@ export async function loadPluginRegistry(isCorePath: CorePathMatcher): Promise<P
       }
       registerRegions(regions, entry.plugin.id, entry.slots?.replaces ?? [], frontendModule.regions ?? {});
 
-      if ('publicRoutes' in frontendModule && frontendModule.publicRoutes) {
-        for (const route of frontendModule.publicRoutes) {
-          publicRoutes.push({ pluginId: entry.plugin.id, route });
-        }
-        if (frontendModule.routes) {
-          console.error(`[plugin-host] plugin "${entry.plugin.id}" declares routes with publicRoutes; routes ignored`);
-        }
-      } else if (frontendModule.rootRoute) {
+      for (const route of frontendModule.publicRoutes ?? []) {
+        publicRoutes.push({ pluginId: entry.plugin.id, route });
+      }
+      if (frontendModule.rootRoute) {
         routes.set(entry.plugin.id, {
           pluginId: entry.plugin.id,
           route: frontendModule.rootRoute,

@@ -80,8 +80,8 @@ describe('ConnectorService', () => {
     expect(instances.find).not.toHaveBeenCalled();
   });
 
-  it('registers with only the BOSS version and stores the credential', async () => {
-    vi.stubEnv('BROKKR_API_VERSION', '2.7.1');
+  it('registers with only the Hydra OS version and stores the credential', async () => {
+    vi.stubEnv('HYDRAOS_VERSION', '2.7.1');
     const fetchMock = stubHydraConnect(registered());
     const { connector, instances, redis } = build();
 
@@ -91,7 +91,7 @@ describe('ConnectorService', () => {
     expect(instances.state.row).toMatchObject({ instanceId: INSTANCE_ID, apiKey: API_KEY });
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(url).toBe(`${BASE_URL}/api/v1/instances/register`);
-    expect(JSON.parse(String(init?.body))).toEqual({ bossVersion: '2.7.1' });
+    expect(JSON.parse(String(init?.body))).toEqual({ hydraosVersion: '2.7.1' });
     expect(redis.store.size).toBe(0);
     vi.unstubAllEnvs();
   });
@@ -167,7 +167,7 @@ describe('ConnectorService', () => {
       expect(url).toBe(`${BASE_URL}/api/v1/instances/heartbeat`);
       expect(new Headers(init?.headers).get('x-api-key')).toBe(API_KEY);
       expect(HeartbeatBodySchema.parse(JSON.parse(String(init?.body)))).toEqual({
-        bossVersion: expect.any(String),
+        hydraosVersion: expect.any(String),
         sim: false,
         plugins: [
           { name: 'hydra-connect', version: '0.1.0', enabled: true },

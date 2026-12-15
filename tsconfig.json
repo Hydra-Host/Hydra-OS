@@ -1,3 +1,6 @@
 {
-  "extends": "@repo/typescript-config/base.json"
+  "extends": "@repo/typescript-config/base.json",
+  // no files: each package tsconfig.json includes its own files (checked by lint:tsconfig-ownership),
+  // so the editor and type-aware lint never load the whole repo through this config
+  "files": []
 }

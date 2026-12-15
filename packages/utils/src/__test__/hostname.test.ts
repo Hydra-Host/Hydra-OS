@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { toHostname } from '..';
 import vectors from '../hostname.vectors.json';
 

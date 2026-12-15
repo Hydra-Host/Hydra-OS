@@ -29,11 +29,11 @@ export function onesComplementSum(buf: Buffer): number {
   let i = 0;
   // Sum 16-bit words
   for (; i + 1 < len; i += 2) {
-    sum += (buf[i] << 8) | buf[i + 1];
+    sum += buf.readUInt16BE(i);
   }
   // Odd trailing byte
   if (i < len) {
-    sum += buf[i] << 8;
+    sum += buf.readUInt8(i) << 8;
   }
   // Fold 32-bit carries into 16 bits
   while (sum > 0xffff) {
@@ -186,7 +186,7 @@ export function parseFrame(frame: Buffer): ParsedFrame {
     throw new FrameParseError(`frame too short for IPv4 header: ${frame.length}`);
   }
 
-  const versionIhl = frame[ipStart];
+  const versionIhl = frame.readUInt8(ipStart);
   const version = (versionIhl >>> 4) & 0xf;
   if (version !== 4) {
     throw new FrameParseError(`IPv4 version ${version} is not 4`);

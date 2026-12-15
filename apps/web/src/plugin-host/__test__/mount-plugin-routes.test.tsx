@@ -3,7 +3,7 @@
 import type { PluginRouteTable } from '@hydrahost/plugin-sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider, type AnyRouter } from '@tanstack/react-router';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useIsInstanceOperator } from '~/hooks/use-is-instance-operator';
@@ -55,6 +55,8 @@ const OPERATOR_CONTEXT = { isInstanceOperator: true, isOperatorAudience: true, i
 const TENANT_CONTEXT = { isInstanceOperator: false, isOperatorAudience: false, isStaff: false };
 
 const at = (path: string) => `${MOUNT}${path}`;
+const REFUSED = () => Response.json({ statusCode: 401, message: 'Unauthorized' }, { status: 401 });
+const isHostContextRequest = (input: RequestInfo | URL) => String(input).includes('/plugins/host-context');
 const isCorePath = () => false;
 
 function registryOf(tables: Record<string, PluginRouteTable>, audience: PluginAudience = 'tenant'): PluginRegistry {
@@ -225,6 +227,45 @@ describe('mountPluginRouteTables', () => {
     expect(childIds()).toEqual([SPLAT_ROUTE_ID]);
   });
 
+  it('sends the mount root of a plugin with a public route to that path, and mounts its table below', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace });
+    const queryClient = createQueryClient();
+    const router = createHostRouter(createHost(), `${MOUNT}?offerId=1`, queryClient);
+    const registry: PluginRegistry = {
+      ...acmeRegistry(),
+      publicRoutes: [
+        { pluginId: 'other', route: { path: '/ext/other', layout: 'navbar', component: () => null } },
+        { pluginId: PLUGIN_ID, route: { path: '/ext/acme/listings', layout: 'navbar', component: () => null } },
+      ],
+    };
+
+    mountPluginRouteTables(mountOptions(router), registry);
+    renderRouter(router, queryClient);
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/ext/acme/listings?offerId=1'));
+    expect(leafRouteId(router, MOUNT)).toBe(`/_app${MOUNT}/`);
+    expect(leafRouteId(router, at('/items'))).toBe(`/_app${MOUNT}/items/`);
+  });
+
+  it('does not mount a table that declares the root path beside a public route, and logs it', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const router = createHostRouter(createHost(), '/', createQueryClient());
+    const registry: PluginRegistry = {
+      ...registryOf({ beta: tableOf('beta', ['/', '/a']) }),
+      publicRoutes: [{ pluginId: 'beta', route: { path: '/ext/beta', layout: 'navbar', component: () => null } }],
+    };
+
+    mountPluginRouteTables(mountOptions(router), registry);
+
+    expect(leafRouteId(router, '/plugins/beta/a')).toBe(SPLAT_ROUTE_ID);
+    expect(error.mock.calls).toEqual([
+      [
+        '[plugin-host] plugin "beta" declares the route path "/" beside a public route; routes of plugin "beta" not mounted',
+      ],
+    ]);
+  });
+
   it('asks canEnter with the audience of the registry entry', async () => {
     const queryClient = createQueryClient();
     const router = createHostRouter(createHost(), at('/items/1'), queryClient);
@@ -247,7 +288,9 @@ describe('pluginRouteAccess', () => {
           respond = resolve;
         }),
     );
-    vi.stubGlobal('fetch', fetchOrganizations);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input) ? REFUSED() : fetchOrganizations(),
+    );
     const queryClient = createQueryClient();
     const canAccess = pluginRouteAccess(queryClient, () => 'org-1');
     const settled = vi.fn();
@@ -298,11 +341,70 @@ describe('pluginRouteAccess', () => {
     await expect(canAccess(HISTORY_PERMISSION)).rejects.toThrow('Failed to fetch');
   });
 
+  it('reads the permissions of the organization that the hub acts as, not of the active one', async () => {
+    const fetchHostContext = vi.fn(() => Response.json({ ...STAFF_CONTEXT, organizationId: 'org-2' }));
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input)
+        ? fetchHostContext()
+        : Response.json({
+            data: [
+              { id: 'org-1', permissions: ['acme-item:audit'] },
+              { id: 'org-2', permissions: ['acme-item:delete'] },
+            ],
+          }),
+    );
+    const queryClient = createQueryClient();
+    const canAccess = pluginRouteAccess(queryClient, () => 'org-1');
+
+    await expect(canAccess({ resource: 'acme-item', action: 'delete' })).resolves.toBe(true);
+    await expect(canAccess(HISTORY_PERMISSION)).resolves.toBe(false);
+    await expect(
+      pluginRouteAccess(queryClient, () => undefined)({ resource: 'acme-item', action: 'delete' }),
+    ).resolves.toBe(true);
+    expect(fetchHostContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the permissions of the active organization when the hub names none', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input)
+        ? Response.json(TENANT_CONTEXT)
+        : Response.json({ data: [{ id: 'org-1', permissions: ['acme-item:audit'] }] }),
+    );
+
+    const canAccess = pluginRouteAccess(createQueryClient(), () => 'org-1');
+
+    await expect(canAccess(HISTORY_PERMISSION)).resolves.toBe(true);
+  });
+
+  it('lets a rendered usePermissions finish loading when the host context request is refused', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input)
+        ? REFUSED()
+        : Response.json({ data: [{ id: 'org-1', permissions: ['acme-item:audit'] }] }),
+    );
+    function Probe() {
+      const { can, isLoading } = usePermissions();
+      return <p>{isLoading ? 'loading' : `audit:${can('acme-item', 'audit')}`}</p>;
+    }
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <tsr.ReactQueryProvider>
+          <Probe />
+        </tsr.ReactQueryProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('audit:true')).toBeInTheDocument();
+  });
+
   it('shares one fetch and one answer with a rendered usePermissions', async () => {
     const fetchOrganizations = vi.fn(async (_input: RequestInfo | URL) =>
       Response.json({ data: [{ id: 'org-1', permissions: ['acme-item:audit'] }] }),
     );
-    vi.stubGlobal('fetch', fetchOrganizations);
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input) ? REFUSED() : fetchOrganizations(input),
+    );
     const queryClient = createQueryClient();
     function Probe() {
       const { can, isLoading } = usePermissions();
@@ -323,6 +425,58 @@ describe('pluginRouteAccess', () => {
     expect(await screen.findByText('audit:true delete:false')).toBeInTheDocument();
     expect(fetchOrganizations).toHaveBeenCalledTimes(1);
     expect(String(fetchOrganizations.mock.calls[0]?.[0])).toContain('pageSize=100');
+  });
+
+  it('shares one host context answer that names an organization with a rendered usePermissions', async () => {
+    const fetchHostContext = vi.fn(() => Response.json({ ...STAFF_CONTEXT, organizationId: 'org-2' }));
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input)
+        ? fetchHostContext()
+        : Response.json({
+            data: [
+              { id: 'org-1', permissions: ['acme-item:audit'] },
+              { id: 'org-2', permissions: ['acme-item:delete'] },
+            ],
+          }),
+    );
+    const queryClient = createQueryClient();
+    function Probe() {
+      const { can, isLoading } = usePermissions();
+      return <p>{isLoading ? 'loading' : `audit:${can('acme-item', 'audit')} delete:${can('acme-item', 'delete')}`}</p>;
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <tsr.ReactQueryProvider>
+          <Probe />
+        </tsr.ReactQueryProvider>
+      </QueryClientProvider>,
+    );
+
+    await expect(
+      pluginRouteAccess(queryClient, () => 'org-1')({ resource: 'acme-item', action: 'delete' }),
+    ).resolves.toBe(true);
+    expect(await screen.findByText('audit:false delete:true')).toBeInTheDocument();
+    expect(fetchHostContext).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the host context once and answers a refused request with no retry delay on a query client that retries by default', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const fetchHostContext = vi.fn(() => REFUSED());
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) =>
+      isHostContextRequest(input)
+        ? fetchHostContext()
+        : Response.json({ data: [{ id: 'org-1', permissions: ['acme-item:audit'] }] }),
+    );
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, retry: 1 } } });
+    const answer = vi.fn();
+    const askedAt = Date.now();
+
+    void pluginRouteAccess(queryClient, () => 'org-1')(HISTORY_PERMISSION).then(answer);
+    await vi.waitFor(() => expect(answer).toHaveBeenCalledWith(true));
+
+    expect(fetchHostContext).toHaveBeenCalledTimes(1);
+    expect(Date.now() - askedAt).toBeLessThan(1000);
   });
 });
 

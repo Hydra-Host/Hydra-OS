@@ -9,18 +9,18 @@ boot instead of running with a broken plugin.
 
 The subpaths have different jobs. Only the root builds the registry when it is imported.
 
-| Subpath      | Export                   | Content                                                                                                                                                                                                                           |
-| ------------ | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `.`          | default                  | One `{ plugin, enabled, settings }` entry for each discovered package that has a backend manifest, enabled or not                                                                                                                 |
-| `.`          | `frontendKinds`          | The frontend kind of each enabled plugin, by plugin id. `GET /api/v1/plugins/enabled` returns it                                                                                                                                  |
-| `.`          | `enabledFrontendPlugins` | The id, version and `operatorOnly` of each enabled plugin that has a frontend. `GET /api/v1/plugins/enabled` returns it as `plugins`                                                                                              |
-| `.`          | `pluginStatus`           | The hub SDK version, the config layers in merge order and one row per discovered package with why it is on or off and the source of each setting, never a value. `GET /api/v1/plugins/status` returns it to the instance operator |
-| `.`          | `contractBindings`       | The contract binding table: one row per contract, and per key of a `one-per-key` contract, with its provider, candidates and reason, plus the boot problems                                                                       |
-| `.`          | `assertContractBindings` | The boot check. It throws a `ContractBindingError` that lists every fail-level problem. Otherwise it logs one `contract <id>: …` line per row and each notice                                                                     |
-| `./frontend` | default                  | The frontend manifests from the generated barrel, in sidebar order. The web app imports it and mounts only the plugins that the hub reports as enabled                                                                            |
-| `./config`   | `defineConfig`           | The typed helper for a TypeScript operator file. Its `types` condition points at the source `src/config.ts`, which an operator file in the repo imports by path, so it needs no build                                             |
-| `./brand`    | `resolveBrand`           | The one enabled package with a `hydraos.brand` key, or `null` for the core Hydra OS brand. Two enabled brands throw. It loads no Nest code                                                                                        |
-| `./docs`     | `resolvePluginDocs`      | The docs folder of each enabled package with a `hydraos.docs` key, by plugin id. It throws naming the package when the folder is missing. It loads no Nest code                                                                   |
+| Subpath      | Export                   | Content                                                                                                                                                                                                                                     |
+| ------------ | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `.`          | default                  | One `{ plugin, enabled, settings }` entry for each discovered package that has a backend manifest, enabled or not                                                                                                                           |
+| `.`          | `frontendKinds`          | The frontend kind of each enabled plugin, by plugin id. `GET /api/v1/plugins/enabled` returns it                                                                                                                                            |
+| `.`          | `enabledFrontendPlugins` | The id, version and `operatorOnly` of each enabled plugin that has a frontend. `GET /api/v1/plugins/enabled` returns it as `plugins`                                                                                                        |
+| `.`          | `pluginStatus`           | The hub SDK version, the config layers in merge order and one row per discovered package with why it is on or off and the source of each setting, never a value. `GET /api/v1/plugins/status` returns it to the instance operator and staff |
+| `.`          | `contractBindings`       | The contract binding table: one row per contract, and per key of a `one-per-key` contract, with its provider, candidates and reason, plus the boot problems                                                                                 |
+| `.`          | `assertContractBindings` | The boot check. It throws a `ContractBindingError` that lists every fail-level problem. Otherwise it logs one `contract <id>: …` line per row and each notice                                                                               |
+| `./frontend` | default                  | The frontend manifests from the generated barrel, in sidebar order. The web app imports it and mounts only the plugins that the hub reports as enabled                                                                                      |
+| `./config`   | `defineConfig`           | The typed helper for a TypeScript operator file. Its `types` condition points at the source `src/config.ts`, which an operator file in the repo imports by path, so it needs no build                                                       |
+| `./brand`    | `resolveBrand`           | The one enabled package with a `hydraos.brand` key, or `null` for the core Hydra OS brand. Two enabled brands throw. It loads no Nest code                                                                                                  |
+| `./docs`     | `resolvePluginDocs`      | The docs folder of each enabled package with a `hydraos.docs` key, by plugin id. It throws naming the package when the folder is missing. It loads no Nest code                                                                             |
 
 The full BOSS edition needs two variables. `HYDRAOS_PLUGIN_MANAGED_EDITION_ENABLED=false` turns the
 managed edition off, and `HYDRAOS_BASE_PRESET=@hydrahost/preset-recommended` replaces the managed
@@ -310,6 +310,9 @@ by path. The settings types reach it in three steps:
 Run `pnpm --filter @hydrahost/plugins-config generate` after you add a dependency or list a new
 package, so the types file includes it.
 
+`hydraos.config.example.ts` and `hydraos.config.example.json` at the repo root show both forms with
+`extends`, one entry and one grant. The loader reads neither file.
+
 ### JSON schema
 
 A JSON operator file gets the same check from an editor when its `$schema` names
@@ -346,6 +349,8 @@ loader accepts and ignores `$schema`.
 | The ranks keep today's sidebar order                                                                                                                                                                                                          | `src/package-keys.spec.ts`                                                   |
 | The web app's frontend list follows rank, then id, and holds `webvm-terminal` in every tree                                                                                                                                                   | `apps/web/src/plugin-host/__test__/frontend-order.test.ts`                   |
 | The plugin catalog table in the docs matches the keys                                                                                                                                                                                         | `apps/docs/scripts/plugin-catalog.test.mjs`                                  |
+| The two example operator files at the repo root load, extend the recommended preset and hold the same config                                                                                                                                  | `src/example-files.spec.ts`                                                  |
+| The first TypeScript and JSON blocks of the operator file docs are the two example files                                                                                                                                                      | `apps/docs/scripts/operator-file-examples-docs.test.mjs`                     |
 
 Internal builds add a golden for the proprietary plugins and a spec for the managed preset, in
 `packages/managed-edition/src/__test__/`.

@@ -1,19 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as http from 'node:http';
 import * as https from 'node:https';
-import { isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { getErrorMessage } from '../common/error-utils';
 
-import { ipv4ToInt, isRecord, type ScanFailureReason as RegistryScanFailureReason } from '@repo/utils';
+import { isRecord, type ScanFailureReason as RegistryScanFailureReason } from '@repo/utils';
 
 import { CommandFailed, CommandTimeout, run } from '../common/process/run-command';
 import { ipmiPingWithRetry } from '../oob/ipmi/ping';
-import {
-  type BmcCoordinates,
-  REDFISH_PROBE_COORDINATES_MAX,
-  redfishProbeCoordinates,
-} from '../redfish/bmc-coordinates.js';
+import { type BmcCoordinates, redfishProbeCoordinates } from '../redfish/bmc-coordinates.js';
 import {
   buildRedfishConfig,
   isTlsCertVerificationError,
@@ -21,13 +16,28 @@ import {
   redfishTlsVerificationFailureHint,
   warnRedfishTlsVerificationDisabledOnce,
 } from '../redfish/redfish.config.js';
+import { APP_CLASS_NAME, IPMI_PING_ATTEMPTS, IPMI_PING_BACKOFF_SECONDS } from './network-scan-constants';
+import {
+  parseArpAnOutput,
+  parseIpNeighbourJson,
+  parseNmapArpXml,
+  parseNmapGreppableOutput,
+} from './network-scan-parsers';
 import { getNetworkConfig, type NetworkConfig } from './network.config';
+import { computeScanBudgetMs, discoveryTimeoutSeconds } from './scan-budget';
+import { cidrContains, tryParseCidr } from './scan-cidr';
 
-const APP_CLASS_NAME = 'service-network-scan';
+export {
+  normalizeMac,
+  parseArpAnOutput,
+  parseIpNeighbourJson,
+  parseNmapArpXml,
+  parseNmapGreppableOutput,
+} from './network-scan-parsers';
+export { computeScanBudgetMs, discoveryTimeoutSeconds } from './scan-budget';
+export { cidrContains, tryParseCidr } from './scan-cidr';
+
 const SCAN_FAILED_MESSAGE = 'scan failed';
-const IPMI_PING_ATTEMPTS = 3;
-const IPMI_PING_BACKOFF_SECONDS = 0.25;
-const PROBE_BUDGET_CAP_MS = 60_000;
 
 const probeLogger = new Logger(APP_CLASS_NAME);
 let warnedTlsVerificationFailure = false;
@@ -37,12 +47,8 @@ function warnRedfishTlsVerificationFailureOnce(host: string): void {
   probeLogger.warn(redfishTlsVerificationFailureHint(host));
 }
 
-const ARP_AN_LINE_RE = /\(([0-9.]+)\)\s+at\s+([0-9a-fA-F:]+)\s+on\s+\S+/;
-const NMAP_HOST_LINE_RE = /^Host:\s+(\S+)\s+(?:\([^)]*\)\s+)?Status:\s+Up\b/;
-
-// the hub keys its remedy text off this code and shows the error text verbatim
-// the zone controller names the reasons it can tell apart; the hub registry owns the vocabulary
-// and the remedies
+// the zone controller names only the reasons it can tell apart; the hub keys remedy text off the
+// code, shows the error verbatim, and owns the reason vocabulary and remedies in its registry
 export type ScanFailureReason = Extract<
   RegistryScanFailureReason,
   'discovery_timeout' | 'nmap_failed' | 'subnet_too_broad' | 'bridge_failed'
@@ -109,206 +115,6 @@ export interface NetworkScanDeps {
   gatewayIpProvider?: (network: string) => Promise<string | null>;
   nmapDiscover?: (network: string) => Promise<string[]>;
   config?: NetworkConfig;
-}
-
-export function normalizeMac(mac: string): string {
-  const lower = mac.toLowerCase();
-  const parts = lower.split(':');
-  if (parts.length !== 6) return lower;
-  const formatted: string[] = [];
-  for (const part of parts) {
-    if (!/^[0-9a-f]+$/.test(part)) return lower;
-    formatted.push(parseInt(part, 16).toString(16).padStart(2, '0'));
-  }
-  return formatted.join(':');
-}
-
-export function parseNmapGreppableOutput(stdout: string): string[] {
-  const hosts: string[] = [];
-  for (const line of stdout.split('\n')) {
-    const match = NMAP_HOST_LINE_RE.exec(line.trim());
-    const ip = match?.[1];
-    if (ip !== undefined && !hosts.includes(ip)) hosts.push(ip);
-  }
-  return hosts;
-}
-
-export function parseIpNeighbourJson(
-  stdout: string,
-  hostsSet: ReadonlySet<string>,
-  logger?: Logger,
-  jobId = '',
-): Record<string, string> {
-  const macMap: Record<string, string> = {};
-  const parsed: unknown = JSON.parse(stdout || '[]');
-  if (!Array.isArray(parsed)) return macMap;
-
-  for (const neighbour of parsed) {
-    if (!isRecord(neighbour)) continue;
-    const ip = typeof neighbour['dst'] === 'string' ? neighbour['dst'] : '';
-    const mac = typeof neighbour['lladdr'] === 'string' ? neighbour['lladdr'] : '';
-    if (!hostsSet.has(ip) || !mac) continue;
-    const normalized = normalizeMac(mac);
-    const existing = macMap[ip];
-    if (existing !== undefined && existing !== normalized) {
-      logger?.warn(
-        `IP ${ip} seen with multiple MACs, keeping first: ${existing} (ignoring ${normalized}) [${APP_CLASS_NAME}] job=${jobId}`,
-      );
-      continue;
-    }
-    macMap[ip] = normalized;
-  }
-
-  return macMap;
-}
-
-export function parseArpAnOutput(
-  stdout: string,
-  hostsSet: ReadonlySet<string>,
-  logger?: Logger,
-  jobId = '',
-): Record<string, string> {
-  const macMap: Record<string, string> = {};
-  for (const line of stdout.split('\n')) {
-    const match = ARP_AN_LINE_RE.exec(line);
-    if (!match) continue;
-    const ip = match[1];
-    const mac = match[2];
-    if (ip === undefined || mac === undefined) continue;
-    if (!hostsSet.has(ip) || mac.toLowerCase() === 'incomplete') continue;
-    const normalized = normalizeMac(mac);
-    const existing = macMap[ip];
-    if (existing !== undefined && existing !== normalized) {
-      logger?.warn(
-        `IP ${ip} seen with multiple MACs, keeping first: ${existing} (ignoring ${normalized}) [${APP_CLASS_NAME}] job=${jobId}`,
-      );
-      continue;
-    }
-    macMap[ip] = normalized;
-  }
-  return macMap;
-}
-
-interface ParsedV4Network {
-  family: 4;
-  networkInt: number;
-  prefix: number;
-}
-
-interface ParsedV6Network {
-  family: 6;
-  bits: string;
-  prefix: number;
-}
-
-type ParsedNetwork = ParsedV4Network | ParsedV6Network;
-
-function expandIpv6(addr: string): string | null {
-  if (addr.includes('.')) return null;
-  const hasDouble = addr.includes('::');
-  const partsRaw = addr.split('::');
-  if (partsRaw.length > 2) return null;
-  if (!hasDouble) {
-    const groups = addr.split(':');
-    if (groups.length !== 8) return null;
-    return groups.map((g) => g.padStart(4, '0')).join(':');
-  }
-  const left = partsRaw[0] === '' ? [] : (partsRaw[0] ?? '').split(':');
-  const right = partsRaw[1] === '' ? [] : (partsRaw[1] ?? '').split(':');
-  const fillCount = 8 - left.length - right.length;
-  if (fillCount < 0) return null;
-  const filled = new Array<string>(fillCount).fill('0000');
-  const groups = [...left, ...filled, ...right];
-  if (groups.length !== 8) return null;
-  return groups.map((g) => (g === '' ? '0000' : g.padStart(4, '0'))).join(':');
-}
-
-function ipv6ToBits(addr: string): string | null {
-  const expanded = expandIpv6(addr);
-  if (expanded === null) return null;
-  let bits = '';
-  for (const group of expanded.split(':')) {
-    const num = Number.parseInt(group, 16);
-    if (!Number.isInteger(num) || num < 0 || num > 0xffff) return null;
-    bits += num.toString(2).padStart(16, '0');
-  }
-  return bits;
-}
-
-export function tryParseCidr(value: string): ParsedNetwork | null {
-  const slash = value.indexOf('/');
-  const host = slash === -1 ? value : value.slice(0, slash);
-  const family = isIP(host);
-  if (family === 0) return null;
-
-  if (family === 4) {
-    let prefix: number;
-    if (slash === -1) {
-      prefix = 32;
-    } else {
-      const prefixStr = value.slice(slash + 1);
-      if (!/^\d+$/.test(prefixStr)) return null;
-      prefix = Number.parseInt(prefixStr, 10);
-      if (prefix < 0 || prefix > 32) return null;
-    }
-    const hostInt = ipv4ToInt(host);
-    if (hostInt === null) return null;
-    const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-    const networkInt = (hostInt & mask) >>> 0;
-    return { family: 4, networkInt, prefix };
-  }
-
-  let prefix: number;
-  if (slash === -1) {
-    prefix = 128;
-  } else {
-    const prefixStr = value.slice(slash + 1);
-    if (!/^\d+$/.test(prefixStr)) return null;
-    prefix = Number.parseInt(prefixStr, 10);
-    if (prefix < 0 || prefix > 128) return null;
-  }
-  const bits = ipv6ToBits(host);
-  if (bits === null) return null;
-  const networkBits = bits.slice(0, prefix).padEnd(128, '0');
-  return { family: 6, bits: networkBits, prefix };
-}
-
-export function discoveryTimeoutSeconds(mask: number, base: number): number | null {
-  if (mask <= 16) return null;
-  if (mask < 22) return base * 8;
-  if (mask < 24) return base * 2;
-  return base;
-}
-
-// the wall-clock bound the scan step publishes as its deadline; null when the subnet cannot be scanned
-export function computeScanBudgetMs(subnet: string, config: NetworkConfig): number | null {
-  const parsed = tryParseCidr(subnet);
-  if (parsed === null) return null;
-  const discoverySeconds = discoveryTimeoutSeconds(parsed.prefix, config.defaultScanTimeout);
-  if (discoverySeconds === null) return null;
-  const hostBits = (parsed.family === 4 ? 32 : 128) - parsed.prefix;
-  const batches = Math.ceil(2 ** hostBits / config.maxConcurrentScans);
-  const ipmiWorstMs =
-    IPMI_PING_ATTEMPTS * config.ipmiTimeoutMs + (IPMI_PING_ATTEMPTS - 1) * IPMI_PING_BACKOFF_SECONDS * 1000;
-  const redfishWorstMs = REDFISH_PROBE_COORDINATES_MAX * config.redfishTimeoutMs;
-  // the IPMI and Redfish batches run in parallel, so the slower family bounds each batch
-  const probeMs = Math.min(PROBE_BUDGET_CAP_MS, batches * Math.max(ipmiWorstMs, redfishWorstMs));
-  return discoverySeconds * 1000 + probeMs;
-}
-
-export function cidrContains(network: ParsedNetwork, addr: string): boolean {
-  const family = isIP(addr);
-  if (family === 0 || family !== network.family) return false;
-  if (network.family === 4) {
-    const addrInt = ipv4ToInt(addr);
-    if (addrInt === null) return false;
-    if (network.prefix === 0) return true;
-    const mask = (0xffffffff << (32 - network.prefix)) >>> 0;
-    return (addrInt & mask) >>> 0 === network.networkInt;
-  }
-  const addrBits = ipv6ToBits(addr);
-  if (addrBits === null) return false;
-  return addrBits.slice(0, network.prefix) === network.bits.slice(0, network.prefix);
 }
 
 function redfishProbe(ip: string, coords: BmcCoordinates, timeoutMs: number): Promise<boolean> {
@@ -660,10 +466,16 @@ export class NetworkScanService {
     const hostsSet = new Set(hosts);
     let macMap: Record<string, string>;
     try {
-      macMap =
-        process.platform === 'darwin'
-          ? await this.resolveMacsDarwin(hostsSet)
-          : await this.resolveMacsLinux(hostsSet, network);
+      // Privileged discovery uses `nmap --send-ip` (no ARP scan) and floods the kernel ARP cache past
+      // gc_thresh2, so `ip neighbour` is useless; a pcap-based nmap ARP scan reads MACs off the wire.
+      if (this.config.nmapPrivileged) {
+        macMap = await this.resolveMacsNmapArp(hostsSet);
+      } else {
+        macMap =
+          process.platform === 'darwin'
+            ? await this.resolveMacsDarwin(hostsSet)
+            : await this.resolveMacsLinux(hostsSet, network);
+      }
     } catch (e) {
       this.logger.error(`MAC resolution failed: ${getErrorMessage(e)} ${this.logTag()}`);
       macMap = {};
@@ -674,6 +486,43 @@ export class NetworkScanService {
     }
 
     return macMap;
+  }
+
+  private async resolveMacsNmapArp(hostsSet: ReadonlySet<string>): Promise<Record<string, string>> {
+    const targets = [...hostsSet];
+    if (targets.length === 0) return {};
+
+    const cmd = [
+      'nmap',
+      '-sn',
+      '-n',
+      '-PR',
+      '--min-parallelism',
+      String(this.config.nmapMinParallelism),
+      '--min-rate',
+      String(this.config.nmapMinRate),
+      '--max-retries',
+      String(this.config.nmapMaxRetries),
+      '-oX',
+      '-',
+      ...targets,
+    ];
+
+    let result: RunResultLike;
+    try {
+      result = await this.runner(cmd, this.config.defaultScanTimeout);
+    } catch (e) {
+      const detail = e instanceof CommandFailed ? `(returncode ${e.exitCode}): ${e.stderr}` : getErrorMessage(e);
+      this.logger.warn(`nmap ARP MAC scan failed ${detail} ${this.logTag()}`);
+      return {};
+    }
+
+    if (result.exitCode !== 0) {
+      this.logger.warn(`nmap ARP MAC scan failed (returncode ${result.exitCode}): ${result.stderr} ${this.logTag()}`);
+      return {};
+    }
+
+    return parseNmapArpXml(result.stdout, hostsSet, this.logger, this.jobId);
   }
 
   private async resolveMacsLinux(hostsSet: Set<string>, network: string): Promise<Record<string, string>> {

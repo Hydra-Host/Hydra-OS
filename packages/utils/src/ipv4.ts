@@ -82,3 +82,36 @@ export function netmaskToPrefix(netmask: string): number | null {
   if (((inverted + 1) & inverted) !== 0) return null;
   return Math.clz32(inverted);
 }
+
+const NON_PUBLIC_IPV4_BLOCKS = [
+  '0.0.0.0/8',
+  '10.0.0.0/8',
+  '100.64.0.0/10',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+  '172.16.0.0/12',
+  '192.0.0.0/24',
+  '192.0.2.0/24',
+  '192.88.99.0/24',
+  '192.168.0.0/16',
+  '198.18.0.0/15',
+  '198.51.100.0/24',
+  '203.0.113.0/24',
+  '224.0.0.0/4',
+  '240.0.0.0/4',
+] as const;
+
+function overlaps(a: { base: number; prefix: number }, b: { base: number; prefix: number }): boolean {
+  const mask = maskFor(Math.min(a.prefix, b.prefix));
+  return (a.base & mask) >>> 0 === (b.base & mask) >>> 0;
+}
+
+/** True when an IPv4 address or CIDR has no overlap with a block of NON_PUBLIC_IPV4_BLOCKS. */
+export function isPublicIpv4Cidr(value: string): boolean {
+  const parsed = value.includes('/') ? parseCidr(value) : parseCidr(`${value}/32`);
+  if (parsed === null) return false;
+  return NON_PUBLIC_IPV4_BLOCKS.every((block) => {
+    const reserved = parseCidr(block);
+    return reserved !== null && !overlaps(parsed, reserved);
+  });
+}

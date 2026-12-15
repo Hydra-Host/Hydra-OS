@@ -6,6 +6,7 @@ import { JobType, Prisma } from '@repo/database';
 import { groupBy, mergeProxyAllowlist } from '@repo/utils';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
+import { isNatPrefixSql } from 'src/ipam/prefix/nat-prefix.sql';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { OPEN_COMMISSION_JOB_STATUSES } from 'src/utils/settle-commission-job';
@@ -325,15 +326,7 @@ export class DhcpDerivationService {
         AND p."dhcpMode" <> 'OFF'
         AND p."zoneId" IS NOT NULL
         AND p."deletedAt" IS NULL
-        AND p.role IS DISTINCT FROM 'NAT'
-        AND (pr.slug IS NULL OR lower(pr.slug) NOT IN ('nat', 'nat-prefix'))
-        AND NOT EXISTS (
-          SELECT 1 FROM "TagAssignment" ta
-          JOIN "Tag" t ON t.id = ta."tagId"
-          WHERE ta."objectType" = 'PREFIX'
-            AND ta."objectId" = p.id
-            AND lower(t.slug) = 'nat-prefix'
-        )
+        AND NOT ${isNatPrefixSql('p', 'pr')}
         AND family(p.prefix) = 4
         ${prefixFilter}
     `;
@@ -435,7 +428,6 @@ export class DhcpDerivationService {
           AND assoc."zoneId" = p."zoneId"
           AND assoc."dhcpMode" IS NOT NULL
           AND assoc."dhcpMode" <> 'OFF'
-          AND assoc.role IS DISTINCT FROM 'NAT'
         LEFT JOIN "IpamPrefixVlanRole" apr ON apr.id = assoc."prefixRoleId"
         JOIN "IpAddress" ip
           ON ip.address <<= assoc.prefix
@@ -454,14 +446,7 @@ export class DhcpDerivationService {
         JOIN "Bridge" b
           ON b."deviceId" = dev.id
         WHERE p.id = ANY(${relayPrefixIds}::text[])
-          AND (apr.slug IS NULL OR lower(apr.slug) NOT IN ('nat', 'nat-prefix'))
-          AND NOT EXISTS (
-            SELECT 1 FROM "TagAssignment" ta
-            JOIN "Tag" t ON t.id = ta."tagId"
-            WHERE ta."objectType" = 'PREFIX'
-              AND ta."objectId" = assoc.id
-              AND lower(t.slug) = 'nat-prefix'
-          )
+          AND NOT ${isNatPrefixSql('assoc', 'apr')}
           AND NOT EXISTS (
             SELECT 1 FROM "Prefix" vp WHERE vp."vrrpVipId" = ip.id AND vp."deletedAt" IS NULL
           )

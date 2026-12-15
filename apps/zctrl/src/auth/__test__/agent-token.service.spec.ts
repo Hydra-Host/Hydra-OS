@@ -343,6 +343,32 @@ describe('AgentTokenService.mintOrReuseDevice', () => {
     expect(cache.acquireCalls).toBe(1);
   });
 
+  it('waits the poll interval and the lock timeout in seconds, not milliseconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const cache = new ScriptedLockCache([null, null, 'fresh-lock-token']);
+      const svc = new AgentTokenService(cache, makeLogger(), {
+        mintLockTimeoutS: 30,
+        mintPollIntervalS: 2,
+        mintPollIterations: 1,
+      });
+
+      const pending = svc.mintOrReuseDevice('1610');
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(cache.acquireCalls).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cache.acquireCalls).toBe(2);
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(cache.acquireCalls).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(cache.acquireCalls).toBe(3);
+
+      await expect(pending).resolves.toHaveLength(64);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('raises AgentTokenMintContentionError when the lock stays contended', async () => {
     const cache = new ScriptedLockCache([null, null]);
     const svc = new AgentTokenService(cache, makeLogger(), {

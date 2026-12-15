@@ -3,11 +3,11 @@ import { z } from 'zod';
 
 export const UpdateNoticeSchema = z
   .object({
-    version: z.string().describe('BOSS version Hydra Connect advertises as the latest.'),
+    version: z.string().describe('Hydra OS version Hydra Connect advertises as the latest.'),
     url: z.string().describe('Release notes or download URL for that version.'),
     at: z.coerce.date().describe('When Hydra Connect last sent the notice.'),
   })
-  .describe('A newer BOSS release that Hydra Connect told this hub about.');
+  .describe('A newer Hydra OS release that Hydra Connect told this hub about.');
 
 export const HydraConnectStatusSchema = z
   .object({

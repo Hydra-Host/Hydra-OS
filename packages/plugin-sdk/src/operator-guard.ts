@@ -19,3 +19,15 @@ export class PluginOperatorGuard implements CanActivate {
     return true;
   }
 }
+
+/** Checks who the caller acts for, then the permission of its role. An API key of the admin organization passes the first
+ * check with any role, so the permission is what limits it. An empty or absent `adminOrganizationId` gives no key that grant. */
+export function requireOperatorPermission(
+  ctx: Pick<PluginRequestContext, 'requireOperator' | 'requirePermission'>,
+  resource: string,
+  action: string,
+  adminOrganizationId?: string,
+): void {
+  ctx.requireOperator({ adminOrganizationId: adminOrganizationId ?? '' });
+  ctx.requirePermission(resource, action);
+}

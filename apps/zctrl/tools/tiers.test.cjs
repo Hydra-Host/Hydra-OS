@@ -19,3 +19,11 @@ test('maps svc files to features', () => {
 test('rejects unclassified files', () => {
   assert.throws(() => tier('unknown/new-file.ts'), /Unclassified zone controller file/);
 });
+
+test('classifies only the ICMP service module as features; other monitoring modules stay app', () => {
+  assert.equal(tier('monitoring/icmp/icmp-service.module.ts'), 'features');
+  assert.equal(tier('monitoring/icmp/icmp.module.ts'), 'app');
+  assert.equal(tier('monitoring/icmp/other.module.ts'), 'app');
+  assert.equal(tier('monitoring/snmp/icmp-service.module.ts'), 'app');
+  assert.equal(tier('monitoring/credentials/credentials.module.ts'), 'app');
+});

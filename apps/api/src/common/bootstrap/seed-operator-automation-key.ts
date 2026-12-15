@@ -18,34 +18,91 @@ import { hashApiKey } from './api-key-hash';
 export const OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS = 15_000;
 export const OPERATOR_AUTOMATION_KEY_NAME = 'operator automation (environment)';
 export const OPERATOR_AUTOMATION_USER_EMAIL = 'operator-automation@internal.brokkr';
-const OPERATOR_AUTOMATION_USER_NAME = 'Operator automation';
-const OPERATOR_AUTOMATION_ROLE_SLUG = 'hub-automation';
-const OPERATOR_AUTOMATION_ROLE_NAME = 'Hub automation';
-const OPERATOR_AUTOMATION_ROLE_DESCRIPTION =
-  'Managed by the hub for its automation API key. Each hub start restores this role and sets its permissions to the list in the hub environment.';
+export const EGRESS_READER_USER_EMAIL = 'egress-reader@internal.brokkr';
+export const EGRESS_READER_PERMISSIONS: readonly string[] = ['zctrl-egress:read'];
 const MIN_KEY_LENGTH = 40;
-// Frozen: a new value gives every seeded key a new id, and the next start then creates a second row.
-const OPERATOR_AUTOMATION_KEY_NAMESPACE = '3b0c6f52-8d1e-5a47-9c2b-7e4f1a6d9b08';
-// Frozen: a new value gives the role a new id, and the seed then refuses the role that holds the slug.
-const OPERATOR_AUTOMATION_ROLE_NAMESPACE = '5dc7a6a6-daae-4ec1-894c-491a82c2fc9f';
 const KEY_PATTERN = new RegExp(`^${API_KEY_PREFIX}[A-Za-z0-9_-]+$`);
+
+export interface SeededKeySpec {
+  readonly label: string;
+  readonly loggerName: string;
+  readonly keyVariable: string;
+  readonly permissionsSource: string;
+  readonly keyName: string;
+  readonly userEmail: string;
+  readonly userName: string;
+  readonly roleSlug: string;
+  readonly roleName: string;
+  readonly roleDescription: string;
+  readonly holder: string;
+  readonly slugConflictRemediation: string;
+  readonly keyNamespace: string;
+  readonly roleNamespace: string;
+  readonly operatorScopeGranted: boolean;
+}
+
+export const OPERATOR_AUTOMATION_KEY: SeededKeySpec = {
+  label: 'Operator automation key',
+  loggerName: 'OperatorAutomationKeySeed',
+  keyVariable: 'HYDRAOS_BOOTSTRAP_API_KEY',
+  permissionsSource: 'HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS',
+  keyName: OPERATOR_AUTOMATION_KEY_NAME,
+  userEmail: OPERATOR_AUTOMATION_USER_EMAIL,
+  userName: 'Operator automation',
+  roleSlug: 'hub-automation',
+  roleName: 'Hub automation',
+  roleDescription:
+    'Managed by the hub for its automation API key. Each hub start restores this role and sets its permissions to the list in the hub environment.',
+  holder: 'the automation service user',
+  slugConflictRemediation: 'Archive that role, or name a role in HYDRAOS_BOOTSTRAP_API_KEY_ROLE',
+  // Frozen: a new value gives every seeded key a new id, and the next start then creates a second row.
+  keyNamespace: '3b0c6f52-8d1e-5a47-9c2b-7e4f1a6d9b08',
+  // Frozen: a new value gives the role a new id, and the seed then refuses the role that holds the slug.
+  roleNamespace: '5dc7a6a6-daae-4ec1-894c-491a82c2fc9f',
+  // the scope is the list of the environment, which no staff session granted
+  operatorScopeGranted: false,
+};
+
+export const EGRESS_READER_KEY: SeededKeySpec = {
+  label: 'Egress reader key',
+  loggerName: 'EgressReaderKeySeed',
+  keyVariable: 'HYDRAOS_EGRESS_READER_API_KEY',
+  permissionsSource: 'The egress reader permission list',
+  keyName: 'egress reader (environment)',
+  userEmail: EGRESS_READER_USER_EMAIL,
+  userName: 'Egress reader',
+  roleSlug: 'hub-egress-reader',
+  roleName: 'Hub egress reader',
+  roleDescription:
+    'Managed by the hub for its egress reader API key. Each hub start restores this role and sets its permissions to zctrl-egress:read alone.',
+  holder: 'the egress reader service user',
+  slugConflictRemediation: 'Archive that role',
+  keyNamespace: '5582f2c5-af33-40cd-8843-1dd3db4b8f2d',
+  roleNamespace: 'e58124b2-c84f-404f-a97b-fa4f63fa564f',
+  operatorScopeGranted: true,
+};
+
+export const SEEDED_SERVICE_USER_EMAILS: ReadonlySet<string> = new Set([
+  OPERATOR_AUTOMATION_USER_EMAIL,
+  EGRESS_READER_USER_EMAIL,
+]);
 
 const emptyToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
 const optionalText = z.preprocess(emptyToUndefined, z.string().trim().optional());
-const requiredWithKey = z.preprocess(
-  emptyToUndefined,
-  z.string({ required_error: 'is required when HYDRAOS_BOOTSTRAP_API_KEY is set' }).trim(),
-);
+const requiredWith = (keyVariable: string) =>
+  z.preprocess(emptyToUndefined, z.string({ required_error: `is required when ${keyVariable} is set` }).trim());
+const requiredWithKey = requiredWith(OPERATOR_AUTOMATION_KEY.keyVariable);
+const keyText = z
+  .string()
+  .trim()
+  .regex(KEY_PATTERN, `must start with ${API_KEY_PREFIX} and hold only letters, digits, "-" and "_"`)
+  .min(MIN_KEY_LENGTH, `must be at least ${MIN_KEY_LENGTH} characters long`);
 
 const AutomationKeyPresenceSchema = z.object({ HYDRAOS_BOOTSTRAP_API_KEY: optionalText });
 
 const AutomationKeyEnvSchema = z
   .object({
-    HYDRAOS_BOOTSTRAP_API_KEY: z
-      .string()
-      .trim()
-      .regex(KEY_PATTERN, `must start with ${API_KEY_PREFIX} and hold only letters, digits, "-" and "_"`)
-      .min(MIN_KEY_LENGTH, `must be at least ${MIN_KEY_LENGTH} characters long`),
+    HYDRAOS_BOOTSTRAP_API_KEY: keyText,
     HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS: requiredWithKey
       .transform((raw) =>
         raw
@@ -62,30 +119,68 @@ const AutomationKeyEnvSchema = z
     HYDRAOS_OPERATOR_ORG_ID: requiredWithKey,
   })
   .transform((env) => ({
+    spec: OPERATOR_AUTOMATION_KEY,
     apiKey: env.HYDRAOS_BOOTSTRAP_API_KEY,
     permissions: [...new Set(env.HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS)].sort(),
     roleSlug: env.HYDRAOS_BOOTSTRAP_API_KEY_ROLE,
     organizationId: env.HYDRAOS_OPERATOR_ORG_ID,
   }));
 
-export type OperatorAutomationKeyConfig = z.infer<typeof AutomationKeyEnvSchema>;
+export type SeededKeyConfig = z.infer<typeof AutomationKeyEnvSchema>;
+
+const EgressReaderKeyPresenceSchema = z.object({ HYDRAOS_EGRESS_READER_API_KEY: optionalText });
+
+const EgressReaderKeyEnvSchema = z
+  .object({
+    HYDRAOS_EGRESS_READER_API_KEY: keyText,
+    HYDRAOS_OPERATOR_ORG_ID: requiredWith(EGRESS_READER_KEY.keyVariable),
+  })
+  .transform(
+    (env): SeededKeyConfig => ({
+      spec: EGRESS_READER_KEY,
+      apiKey: env.HYDRAOS_EGRESS_READER_API_KEY,
+      permissions: [...EGRESS_READER_PERMISSIONS],
+      roleSlug: undefined,
+      organizationId: env.HYDRAOS_OPERATOR_ORG_ID,
+    }),
+  );
+
+function invalidEnvironment(label: string, error: z.ZodError): Error {
+  const problems = error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ');
+  return new Error(`Invalid ${label.toLowerCase()} environment: ${problems}`);
+}
 
 /** Returns null when HYDRAOS_BOOTSTRAP_API_KEY is unset or empty: the seed is off and no other value is read. */
-export function parseOperatorAutomationKeyEnv(env: NodeJS.ProcessEnv): OperatorAutomationKeyConfig | null {
+export function parseOperatorAutomationKeyEnv(env: NodeJS.ProcessEnv): SeededKeyConfig | null {
   if (!AutomationKeyPresenceSchema.parse(env).HYDRAOS_BOOTSTRAP_API_KEY) return null;
   const parsed = AutomationKeyEnvSchema.safeParse(env);
   if (parsed.success) return parsed.data;
-  const problems = parsed.error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ');
-  throw new Error(`Invalid operator automation key environment: ${problems}`);
+  throw invalidEnvironment(OPERATOR_AUTOMATION_KEY.label, parsed.error);
+}
+
+/** Returns null when HYDRAOS_EGRESS_READER_API_KEY is unset or empty: the seed is off and no other value is read. */
+export function parseEgressReaderKeyEnv(env: NodeJS.ProcessEnv): SeededKeyConfig | null {
+  if (!EgressReaderKeyPresenceSchema.parse(env).HYDRAOS_EGRESS_READER_API_KEY) return null;
+  const parsed = EgressReaderKeyEnvSchema.safeParse(env);
+  if (parsed.success) return parsed.data;
+  throw invalidEnvironment(EGRESS_READER_KEY.label, parsed.error);
 }
 
 // The api-key table has no unique name, so a fixed id is what makes a second replica's create collide.
+export function seededKeyId(spec: SeededKeySpec, organizationId: string): string {
+  return uuidv5(organizationId, spec.keyNamespace);
+}
+
+export function seededRoleId(spec: SeededKeySpec, organizationId: string): string {
+  return uuidv5(organizationId, spec.roleNamespace);
+}
+
 export function operatorAutomationKeyId(organizationId: string): string {
-  return uuidv5(organizationId, OPERATOR_AUTOMATION_KEY_NAMESPACE);
+  return seededKeyId(OPERATOR_AUTOMATION_KEY, organizationId);
 }
 
 export function operatorAutomationRoleId(organizationId: string): string {
-  return uuidv5(organizationId, OPERATOR_AUTOMATION_ROLE_NAMESPACE);
+  return seededRoleId(OPERATOR_AUTOMATION_KEY, organizationId);
 }
 
 type RoleState = 'configured' | 'created' | 'changed' | 'unchanged';
@@ -116,7 +211,7 @@ interface SeedDeps {
   >;
 }
 
-function assertSeedablePermissions(deps: SeedDeps, config: OperatorAutomationKeyConfig): void {
+function assertSeedablePermissions(deps: SeedDeps, config: SeededKeyConfig): void {
   // the key belongs to the operator organization, so its catalog is the operator audience view
   const known = new Set(
     deps.rbac
@@ -125,12 +220,12 @@ function assertSeedablePermissions(deps: SeedDeps, config: OperatorAutomationKey
   );
   const unknown = config.permissions.filter((permission) => !known.has(permission));
   if (unknown.length > 0) {
-    throw new Error(`HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS names unknown permissions: ${unknown.join(', ')}`);
+    throw new Error(`${config.spec.permissionsSource} names unknown permissions: ${unknown.join(', ')}`);
   }
   const ungrantable = config.permissions.filter((permission) => !isGrantableApiKeyPermission(permission));
   if (ungrantable.length > 0) {
     throw new Error(
-      `HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS names permissions no API key can hold: ${ungrantable.join(', ')}`,
+      `${config.spec.permissionsSource} names permissions no API key can hold: ${ungrantable.join(', ')}`,
     );
   }
 }
@@ -145,11 +240,7 @@ async function requireOperatorOrganization(prisma: PrismaClient, organizationId:
   }
 }
 
-async function configuredRole(
-  deps: SeedDeps,
-  config: OperatorAutomationKeyConfig,
-  roleSlug: string,
-): Promise<AutomationRole> {
+async function configuredRole(deps: SeedDeps, config: SeededKeyConfig, roleSlug: string): Promise<AutomationRole> {
   const candidates = (await deps.rbac.listOrganizationRoles(config.organizationId)).filter(
     (candidate) => candidate.slug === roleSlug,
   );
@@ -168,9 +259,13 @@ async function configuredRole(
   return { id: role.id, slug: role.slug, isSystem: role.isSystem, state: 'configured' };
 }
 
-async function countOtherHolders(tx: Prisma.TransactionClient, roleId: string): Promise<OtherHolders | undefined> {
+async function countOtherHolders(
+  tx: Prisma.TransactionClient,
+  roleId: string,
+  userEmail: string,
+): Promise<OtherHolders | undefined> {
   const members = await tx.member.count({
-    where: { assignedRoleId: roleId, deletedAt: null, user: { email: { not: OPERATOR_AUTOMATION_USER_EMAIL } } },
+    where: { assignedRoleId: roleId, deletedAt: null, user: { email: { not: userEmail } } },
   });
   const pendingInvitations = await tx.invitation.count({
     where: { assignedRoleId: roleId, status: 'pending', expiresAt: { gt: new Date() } },
@@ -181,24 +276,24 @@ async function countOtherHolders(tx: Prisma.TransactionClient, roleId: string): 
     : undefined;
 }
 
-function otherHoldersText({ members, pendingInvitations, ssoRoleMappings }: OtherHolders): string {
-  return `The role "${OPERATOR_AUTOMATION_ROLE_SLUG}" is for the automation service user alone, and others hold it (members=${members} pendingInvitations=${pendingInvitations} ssoRoleMappings=${ssoRoleMappings})`;
+function otherHoldersText(spec: SeededKeySpec, { members, pendingInvitations, ssoRoleMappings }: OtherHolders): string {
+  return `The role "${spec.roleSlug}" is for ${spec.holder} alone, and others hold it (members=${members} pendingInvitations=${pendingInvitations} ssoRoleMappings=${ssoRoleMappings})`;
 }
 
 async function seedOwnedRole(
   deps: SeedDeps,
   tx: Prisma.TransactionClient,
-  config: OperatorAutomationKeyConfig,
+  config: SeededKeyConfig,
 ): Promise<AutomationRole> {
   if (deps.rbac.isOwnerCapable(config.permissions)) {
-    throw new Error('HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS is an owner-capable set; a service user cannot hold it');
+    throw new Error(`${config.spec.permissionsSource} is an owner-capable set; a service user cannot hold it`);
   }
-  const { organizationId } = config;
-  const id = operatorAutomationRoleId(organizationId);
+  const { organizationId, spec } = config;
+  const id = seededRoleId(spec, organizationId);
   const metadata = {
-    name: OPERATOR_AUTOMATION_ROLE_NAME,
-    slug: OPERATOR_AUTOMATION_ROLE_SLUG,
-    description: OPERATOR_AUTOMATION_ROLE_DESCRIPTION,
+    name: spec.roleName,
+    slug: spec.roleSlug,
+    description: spec.roleDescription,
     archivedAt: null,
   };
 
@@ -209,7 +304,7 @@ async function seedOwnedRole(
   });
   if (slugHolder && slugHolder.id !== id) {
     throw new Error(
-      `The operator organization has a role with the slug "${metadata.slug}" that the hub did not create (${slugHolder.id}); the hub does not write to it. Archive that role, or name a role in HYDRAOS_BOOTSTRAP_API_KEY_ROLE`,
+      `The operator organization has a role with the slug "${metadata.slug}" that the hub did not create (${slugHolder.id}); the hub does not write to it. ${spec.slugConflictRemediation}`,
     );
   }
   const records = await deps.rbac.resolvePermissionRecords(config.permissions, tx);
@@ -256,12 +351,12 @@ async function seedOwnedRole(
   const held = new Set(stored.rolePermissions.map(({ permissionId }) => permissionId));
   const dropped = [...held].filter((permissionId) => !wanted.includes(permissionId));
   const added = wanted.filter((permissionId) => !held.has(permissionId));
-  const otherHolders = await countOtherHolders(tx, id);
+  const otherHolders = await countOtherHolders(tx, id, spec.userEmail);
   // a person who holds the role would get each permission that the list adds
   if (added.length > 0 && otherHolders) {
     const addedKeys = added.map((permissionId) => keyById.get(permissionId));
     throw new Error(
-      `${otherHoldersText(otherHolders)}; the hub does not add ${addedKeys.join(', ')} to it. Give each of them another role`,
+      `${otherHoldersText(spec, otherHolders)}; the hub does not add ${addedKeys.join(', ')} to it. Give each of them another role`,
     );
   }
   if (restored) {
@@ -280,11 +375,7 @@ async function seedOwnedRole(
   return { ...role, state, otherHolders };
 }
 
-function resolveRole(
-  deps: SeedDeps,
-  tx: Prisma.TransactionClient,
-  config: OperatorAutomationKeyConfig,
-): Promise<AutomationRole> {
+function resolveRole(deps: SeedDeps, tx: Prisma.TransactionClient, config: SeededKeyConfig): Promise<AutomationRole> {
   return config.roleSlug === undefined
     ? seedOwnedRole(deps, tx, config)
     : configuredRole(deps, config, config.roleSlug);
@@ -292,6 +383,7 @@ function resolveRole(
 
 async function ensureServiceUser(
   tx: Prisma.TransactionClient,
+  spec: SeededKeySpec,
   organizationId: string,
   role: { id: string; slug: string; isSystem: boolean },
 ): Promise<{ userId: string; changed: boolean }> {
@@ -302,15 +394,15 @@ async function ensureServiceUser(
   };
 
   const user = await tx.user.findUnique({
-    where: { email: OPERATOR_AUTOMATION_USER_EMAIL },
+    where: { email: spec.userEmail },
     select: { id: true, kind: true },
   });
   if (!user) {
     const created = await tx.user.create({
       data: {
-        email: OPERATOR_AUTOMATION_USER_EMAIL,
+        email: spec.userEmail,
         emailVerified: true,
-        name: OPERATOR_AUTOMATION_USER_NAME,
+        name: spec.userName,
         kind: 'Service',
       },
     });
@@ -318,7 +410,7 @@ async function ensureServiceUser(
     return { userId: created.id, changed: true };
   }
   if (user.kind !== 'Service') {
-    throw new Error(`The address ${OPERATOR_AUTOMATION_USER_EMAIL} belongs to a user that is not a service user`);
+    throw new Error(`The address ${spec.userEmail} belongs to a user that is not a service user`);
   }
 
   const member = await tx.member.findUnique({
@@ -341,27 +433,35 @@ async function ensureServiceUser(
 
 async function ensureApiKey(
   tx: Prisma.TransactionClient,
-  config: OperatorAutomationKeyConfig,
+  config: SeededKeyConfig,
   userId: string,
 ): Promise<'created' | 'updated' | 'unchanged'> {
-  const id = operatorAutomationKeyId(config.organizationId);
+  const id = seededKeyId(config.spec, config.organizationId);
   const wanted = {
     key: hashApiKey(config.apiKey),
     permissions: JSON.stringify(permissionKeysToRecord(config.permissions)),
     userId,
     organizationId: config.organizationId,
     enabled: true,
+    operatorScopeGranted: config.spec.operatorScopeGranted,
   };
 
   const existing = await tx.apiKey.findUnique({
     where: { id },
-    select: { key: true, permissions: true, userId: true, organizationId: true, enabled: true },
+    select: {
+      key: true,
+      permissions: true,
+      userId: true,
+      organizationId: true,
+      enabled: true,
+      operatorScopeGranted: true,
+    },
   });
   if (!existing) {
     await tx.apiKey.create({
       data: {
         id,
-        name: OPERATOR_AUTOMATION_KEY_NAME,
+        name: config.spec.keyName,
         start: API_KEY_PREFIX,
         prefix: API_KEY_PREFIX,
         rateLimitEnabled: true,
@@ -379,7 +479,8 @@ async function ensureApiKey(
     sameScope &&
     existing.userId === userId &&
     existing.organizationId === config.organizationId &&
-    existing.enabled
+    existing.enabled &&
+    existing.operatorScopeGranted === config.spec.operatorScopeGranted
   ) {
     return 'unchanged';
   }
@@ -387,14 +488,14 @@ async function ensureApiKey(
   return 'updated';
 }
 
-async function reconcile(deps: SeedDeps, config: OperatorAutomationKeyConfig): Promise<SeedResult> {
+async function reconcile(deps: SeedDeps, config: SeededKeyConfig): Promise<SeedResult> {
   assertSeedablePermissions(deps, config);
   await requireOperatorOrganization(deps.prisma, config.organizationId);
   try {
     // one transaction, under the lock that a role grant to a member or an invitation takes
     return await deps.rbac.withOwnerLock(config.organizationId, async (tx) => {
       const role = await resolveRole(deps, tx, config);
-      const { userId, changed } = await ensureServiceUser(tx, config.organizationId, role);
+      const { userId, changed } = await ensureServiceUser(tx, config.spec, config.organizationId, role);
       const keyStatus = await ensureApiKey(tx, config, userId);
       const holderChanged = changed || role.state === 'created' || role.state === 'changed';
       return { status: keyStatus === 'unchanged' && holderChanged ? 'updated' : keyStatus, userId, role };
@@ -405,20 +506,21 @@ async function reconcile(deps: SeedDeps, config: OperatorAutomationKeyConfig): P
   }
 }
 
-function withoutKey(message: string, env: NodeJS.ProcessEnv): string {
-  const key = env.HYDRAOS_BOOTSTRAP_API_KEY?.trim();
+function withoutKey(message: string, env: NodeJS.ProcessEnv, spec: SeededKeySpec): string {
+  const key = env[spec.keyVariable]?.trim();
   return key ? message.replaceAll(key, '[redacted]') : message;
 }
 
-/** Stores the automation API key from HYDRAOS_BOOTSTRAP_API_KEY for a service user of the operator organization; a no-op without a key. Never rejects and returns within OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS. */
-export async function seedOperatorAutomationKey(
+async function seedKeyFromEnv(
   app: INestApplicationContext,
-  env: NodeJS.ProcessEnv = process.env,
+  env: NodeJS.ProcessEnv,
+  spec: SeededKeySpec,
+  parse: (env: NodeJS.ProcessEnv) => SeededKeyConfig | null,
 ): Promise<void> {
-  const logger = new Logger('OperatorAutomationKeySeed');
+  const logger = new Logger(spec.loggerName);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const config = parseOperatorAutomationKeyEnv(env);
+    const config = parse(env);
     if (!config) return;
 
     const seed = reconcile({ prisma: app.get(PrismaClient), rbac: app.get(RbacService) }, config);
@@ -428,17 +530,17 @@ export async function seedOperatorAutomationKey(
 
     const report = (result: SeedResult) => {
       if (result.status === 'created-elsewhere') {
-        logger.log('Operator automation key was created by another replica; nothing to do');
+        logger.log(`${spec.label} was created by another replica; nothing to do`);
         return;
       }
       logger.log(
-        `Operator automation key ${result.status} org=${config.organizationId} user=${result.userId}` +
+        `${spec.label} ${result.status} org=${config.organizationId} user=${result.userId}` +
           ` role=${result.role.slug} (${result.role.state}) roleId=${result.role.id}` +
           ` permissions=[${config.permissions.join(',')}]`,
       );
       if (result.role.otherHolders) {
         logger.warn(
-          `${otherHoldersText(result.role.otherHolders)}; the hub adds no permission to the role while they hold it. Give each of them another role`,
+          `${otherHoldersText(spec, result.role.otherHolders)}; the hub adds no permission to the role while they hold it. Give each of them another role`,
         );
       }
     };
@@ -447,21 +549,32 @@ export async function seedOperatorAutomationKey(
     if (result === 'limit') {
       // Nothing cancels the seed, so it can still end later; the handlers log that end and keep a late failure out of unhandledRejection.
       seed.then(report).catch((error: unknown) => {
-        logger.warn(
-          `Operator automation key seed failed after its time limit: ${withoutKey(getErrorMessage(error), env)}`,
-        );
+        logger.warn(`${spec.label} seed failed after its time limit: ${withoutKey(getErrorMessage(error), env, spec)}`);
       });
       logger.error(
-        `Operator automation key seed did not finish in ${OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS / 1000} s; the hub continues to boot`,
+        `${spec.label} seed did not finish in ${OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS / 1000} s; the hub continues to boot`,
       );
       return;
     }
     report(result);
   } catch (error) {
     logger.error(
-      `Operator automation key seed failed; the hub continues to boot: ${withoutKey(getErrorMessage(error), env)}`,
+      `${spec.label} seed failed; the hub continues to boot: ${withoutKey(getErrorMessage(error), env, spec)}`,
     );
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Stores the automation API key from HYDRAOS_BOOTSTRAP_API_KEY for a service user of the operator organization; a no-op without a key. Never rejects and returns within OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS. */
+export function seedOperatorAutomationKey(
+  app: INestApplicationContext,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
+  return seedKeyFromEnv(app, env, OPERATOR_AUTOMATION_KEY, parseOperatorAutomationKeyEnv);
+}
+
+/** Stores the egress reader API key from HYDRAOS_EGRESS_READER_API_KEY, scoped to zctrl-egress:read alone; a no-op without a key. Never rejects. */
+export function seedEgressReaderKey(app: INestApplicationContext, env: NodeJS.ProcessEnv = process.env): Promise<void> {
+  return seedKeyFromEnv(app, env, EGRESS_READER_KEY, parseEgressReaderKeyEnv);
 }

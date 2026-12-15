@@ -363,7 +363,6 @@ describe('NetrisDeviceService infiniband partition manager', () => {
       getServerClusters: vi.fn(),
       getTenants: vi.fn(),
       getHardwareById: vi.fn(),
-      getVpcs: vi.fn(),
       updateServerCluster: vi.fn(),
       createServerCluster: vi.fn(),
     };
@@ -389,7 +388,6 @@ describe('NetrisDeviceService infiniband partition manager', () => {
     });
     netris.getTenants.mockResolvedValue({ data: [{ id: 9, name: 'Admin' }] });
     netris.getHardwareById.mockResolvedValue({ data: [{ name: 'gpu-1' }] });
-    netris.getVpcs.mockResolvedValue({ data: [{ id: 2, name: 'vpc-1' }] });
   }
 
   const assign = (service: unknown) =>
@@ -503,7 +501,6 @@ describe('NetrisDeviceService infiniband partition manager', () => {
     });
     netris.getTenants.mockResolvedValue({ data: [{ id: 9, name: 'Admin' }] });
     netris.getHardwareById.mockResolvedValue({ data: [{ name: 'gpu-1' }] });
-    netris.getVpcs.mockResolvedValue({ data: [{ id: 2, name: 'vpc-1' }] });
 
     await Reflect.get(service, 'assignServerToNetrisCluster').call(service, ctx, 42);
 
@@ -1011,7 +1008,6 @@ describe('NetrisDeviceService Netris cluster membership writes', () => {
       ),
       getServerClusterTemplates: vi.fn().mockResolvedValue({ data: [{ id: 7, name: 'infiniband-abc12' }] }),
       getTenants: vi.fn().mockResolvedValue({ data: [{ id: 9, name: 'Admin' }] }),
-      getVpcs: vi.fn().mockResolvedValue({ data: [{ id: 2, name: 'vpc-1' }] }),
       getHardwareById: vi.fn(async (id: number) => ({ data: [{ name: `gpu-${id}` }] })),
     };
     const tx = { $executeRawUnsafe: vi.fn().mockResolvedValue(1) };

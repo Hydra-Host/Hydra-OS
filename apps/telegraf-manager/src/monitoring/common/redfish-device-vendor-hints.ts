@@ -137,7 +137,7 @@ export interface RedfishProbeClient {
   get(
     bmcIp: string,
     path: string,
-    options: { username: string; password: string; jobId?: string; signal?: AbortSignal },
+    options: { username: string; password: string; jobId?: string; signal?: AbortSignal; simThermal?: boolean },
   ): Promise<Record<string, unknown> | null>;
 }
 

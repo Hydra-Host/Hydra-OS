@@ -10,34 +10,54 @@ const intervalSeconds = (what: string) =>
     .describe(`Telegraf ${what} collection interval in seconds (10s to 1 day). Null uses the default.`);
 
 // the zone controller and process knobs default to null so a client that predates them still saves
+const nullableInt = (min: number, max: number) => z.number().int().min(min).max(max).nullable().default(null);
+
 const bridgeSeconds = (min: number, max: number, what: string) =>
-  z
-    .number()
-    .int()
-    .min(min)
-    .max(max)
-    .nullable()
-    .default(null)
-    .describe(
-      `${what} In seconds, ${min} to ${max}. Null or absent uses the zone controller env var, else the default.`,
-    );
+  nullableInt(min, max).describe(
+    `${what} In seconds, ${min} to ${max}. Null or absent uses the zone controller env var, else the default.`,
+  );
 
 const processInt = (min: number, max: number, what: string) =>
-  z
-    .number()
-    .int()
-    .min(min)
-    .max(max)
-    .nullable()
-    .default(null)
-    .describe(
-      `${what} Allowed: ${min} to ${max}. Null or absent uses the zone controller or telegraf-manager env var, else the default.`,
-    );
+  nullableInt(min, max).describe(
+    `${what} Allowed: ${min} to ${max}. Null or absent uses the zone controller or telegraf-manager env var, else the default.`,
+  );
+
+// mirrors TELEGRAF_AGENT_SETTING_BOUNDS in @repo/monitoring-common
+export const ZONE_TELEMETRY_AGENT_BOUNDS = {
+  agentIntervalSeconds: { min: 1, max: 3600 },
+  flushIntervalSeconds: { min: 1, max: 3600 },
+  metricBatchSize: { min: 1, max: 100_000 },
+  metricBufferLimit: { min: 100, max: 10_000_000 },
+} as const;
+
+const agentInt = (field: keyof typeof ZONE_TELEMETRY_AGENT_BOUNDS, what: string) => {
+  const { min, max } = ZONE_TELEMETRY_AGENT_BOUNDS[field];
+  return nullableInt(min, max).describe(
+    `${what} Allowed: ${min} to ${max}. Null or absent uses the telegraf-manager env var, else the default.`,
+  );
+};
 
 // mirrors TELEGRAF_COLLECTION_SOURCES in @repo/monitoring-common
 export const ZONE_TELEMETRY_SOURCES = ['icmp', 'ipmi', 'redfish', 'snmp'] as const;
 export const ZoneTelemetrySourceSchema = z.enum(ZONE_TELEMETRY_SOURCES);
 export type ZoneTelemetrySource = z.infer<typeof ZoneTelemetrySourceSchema>;
+
+// mirrors TELEGRAF_REMOTE_WRITE_MODES in @repo/monitoring-common
+export const ZONE_TELEMETRY_REMOTE_WRITE_MODES = ['thanos', 'thanos+clickhouse', 'clickhouse'] as const;
+export const ZONE_TELEMETRY_DEFAULT_REMOTE_WRITE = 'thanos';
+export const ZoneTelemetryRemoteWriteSchema = z.enum(ZONE_TELEMETRY_REMOTE_WRITE_MODES);
+
+export const ZoneTelemetryExtSchema = z
+  .record(
+    z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,63}$/)
+      .describe('A telegraf [agent] option name in snake_case.'),
+    z
+      .union([z.string().max(256), z.number(), z.boolean()])
+      .describe('The option value, written into the [agent] table as it is.'),
+  )
+  .refine((ext) => Object.keys(ext).length <= 32, 'At most 32 entries.');
 
 export const ZoneTelemetrySettingsSchema = z.object({
   icmpIntervalSeconds: intervalSeconds('ICMP ping'),
@@ -114,6 +134,26 @@ export const ZoneTelemetrySettingsSchema = z.object({
     120,
     'Timeout in seconds for one Redfish request in a sensor scrape; must be below the scrape timeout.',
   ),
+  agentIntervalSeconds: agentInt('agentIntervalSeconds', 'Telegraf agent default collection interval in seconds.'),
+  flushIntervalSeconds: agentInt('flushIntervalSeconds', 'How often telegraf sends its buffered metrics, in seconds.'),
+  metricBatchSize: agentInt(
+    'metricBatchSize',
+    'Metrics telegraf sends in one write; must not be above the buffer limit, else telegraf-manager uses the buffer limit.',
+  ),
+  metricBufferLimit: agentInt(
+    'metricBufferLimit',
+    'Metrics telegraf keeps per output while writes fail; the oldest are dropped past it.',
+  ),
+  remoteWrite: ZoneTelemetryRemoteWriteSchema.nullable()
+    .default(null)
+    .describe(
+      'Where telegraf sends metrics: thanos, thanos+clickhouse or clickhouse. If the zone controller job has no credentials for an output, telegraf-manager leaves it out, and sends to the configured output when none of the chosen ones is configured. Null or absent uses thanos.',
+    ),
+  ext: ZoneTelemetryExtSchema.nullable()
+    .default(null)
+    .describe(
+      'Extra telegraf [agent] options, stored and sent to telegraf-manager as they are. telegraf-manager applies the options it knows and ignores the rest with a warning. Null or absent adds none.',
+    ),
   disabledSources: z
     .array(ZoneTelemetrySourceSchema)
     .nullable()
@@ -131,7 +171,10 @@ export const ZoneTelemetrySettingsSchema = z.object({
 
 export type ZoneTelemetrySettings = z.infer<typeof ZoneTelemetrySettingsSchema>;
 
-const defaultsShape: Record<Exclude<keyof ZoneTelemetrySettings, 'addendum' | 'disabledSources'>, z.ZodNumber> = {
+const defaultsShape: Record<
+  Exclude<keyof ZoneTelemetrySettings, 'addendum' | 'disabledSources' | 'remoteWrite' | 'ext'>,
+  z.ZodNumber
+> = {
   icmpIntervalSeconds: z.number().int(),
   chassisStatusIntervalSeconds: z.number().int(),
   sensorsIntervalSeconds: z.number().int(),
@@ -156,6 +199,10 @@ const defaultsShape: Record<Exclude<keyof ZoneTelemetrySettings, 'addendum' | 'd
   redfishHostConcurrency: z.number().int(),
   ipmiHostConcurrency: z.number().int(),
   probeTimeoutSeconds: z.number().int(),
+  agentIntervalSeconds: z.number().int(),
+  flushIntervalSeconds: z.number().int(),
+  metricBatchSize: z.number().int(),
+  metricBufferLimit: z.number().int(),
 };
 
 export const ZoneTelemetryDefaultsSchema = z.object(defaultsShape);

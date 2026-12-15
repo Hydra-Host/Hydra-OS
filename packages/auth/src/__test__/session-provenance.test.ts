@@ -109,7 +109,7 @@ describe('session stamp', () => {
 
     expect(response.status).toBe(200);
     expect(tables['session']).toHaveLength(1);
-    expect(tables['session'][0]?.['ssoProviderId'] ?? null).toBeNull();
+    expect(tables['session']?.[0]?.['ssoProviderId'] ?? null).toBeNull();
   });
 
   it('d: drops a stamp that reaches session creation outside an SSO callback', async () => {
@@ -120,12 +120,12 @@ describe('session stamp', () => {
     await context.internalAdapter.createSession('user-1', false, { ssoProviderId: 'org-forged' });
 
     expect(tables['session']).toHaveLength(1);
-    expect(tables['session'][0]?.['ssoProviderId'] ?? null).toBeNull();
+    expect(tables['session']?.[0]?.['ssoProviderId'] ?? null).toBeNull();
   });
 
   it('e: returns the stamp from get-session and keeps it and the start time over a refresh', async () => {
     const { auth, callback, tables } = await signInViaSso(claims, { sharedCallback: true });
-    const [row] = tables['session'];
+    const [row] = tables['session'] ?? [];
     if (!row) throw new Error('no session row');
     const createdAt = row['createdAt'];
     const shortExpiry = new Date(Date.now() + 60_000);
@@ -163,7 +163,7 @@ describe('session stamp', () => {
       sharedCallback: true,
       secondaryStorage: memoryStorage(store),
     });
-    const [row] = tables['session'];
+    const [row] = tables['session'] ?? [];
     if (!row) throw new Error('no session row');
     const token = String(row['token']);
     const cached = (): { session: Row } => JSON.parse(store.get(token) ?? 'null');

@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { isRecord } from '@repo/utils';
+import { isRecord, sleep } from '@repo/utils';
 import type { z } from 'zod';
 
 import { getLogger } from '../../logger/logger.service';
@@ -77,10 +77,6 @@ function releaseSlot(atomKey: string, slot: InflightSlot): void {
 
 function nowMs(): number {
   return performance.now();
-}
-
-function sleepMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function waitWithTimeoutMs(promise: Promise<void>, ms: number): Promise<boolean> {
@@ -379,7 +375,7 @@ async function fetchAtom<T>(p: FetchAtomParams<T>): Promise<T | null> {
   );
 
   while (nowMs() < deadline) {
-    await sleepMs(p.pollIntervalS * 1000);
+    await sleep(p.pollIntervalS * 1000);
     const raw = await p.cache.get(p.atomKey, p.jobId);
     if (raw === null) continue;
     if (p.sinceMs !== undefined && p.sinceMs !== null) {

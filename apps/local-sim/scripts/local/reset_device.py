@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
 
 import psycopg
 import redis
@@ -15,6 +18,7 @@ from local.commission_baremetal import CommissionError, load_bmc_creds
 from local.config import get_settings
 from local.derived import bm_device_uuid, sim_device_uuid
 from local.fleet import load_fleet, resolve_index
+from local.hub_client import HubClient, HubUnreachable
 from local.logger import log
 from local.schema import BareMetalNodeResolved, Fleet
 
@@ -49,6 +53,198 @@ def _discover_affected_devices(cur: psycopg.Cursor, device_id: str) -> list[tupl
         (server_id, server_id),
     )
     return [(r[0], r[1], r[2]) for r in cur.fetchall()]
+
+
+# HOLDING_STATUSES of packages/plugins/ufm/backend/ufm-partition.repository.ts, pinned by test_reset_parity.py:
+# the host's GUIDs may still sit in a partition, and the plugin refuses to attach them to another rental.
+_UFM_HOLDING_STATUSES = ("apply_pending", "applied", "apply_failed", "release_pending", "release_failed")
+_UFM_RELEASE_TIMEOUT_S = 300.0
+_UFM_RELEASE_POLL_S = 5.0
+_JOB_FAILED_PHASES = ("FAILED", "ABORTED")
+_JOB_ENDED = ("COMPLETED", *_JOB_FAILED_PHASES)
+
+
+class UfmMembership(NamedTuple):
+    deployment_id: str
+    device_id: str
+    status: str
+    last_error: str | None
+    last_plan_id: str | None
+    deployment_open: bool
+
+
+def _ufm_memberships(cur: psycopg.Cursor, where: str, params: tuple[object, ...]) -> list[UfmMembership]:
+    """Read ``plugin_ufm.membership`` rows; none when the table is absent (a tree without the ufm plugin)."""
+    cur.execute("SELECT to_regclass('plugin_ufm.membership') IS NOT NULL")
+    row = cur.fetchone()
+    if not row or not row[0]:
+        return []
+    cur.execute(
+        "SELECT m.deployment_id, m.device_id, m.status, m.last_error, m.last_plan_id, "
+        '       (d.id IS NOT NULL AND d."endDate" IS NULL) '
+        "FROM plugin_ufm.membership m "
+        'LEFT JOIN "Deployment" d ON d.id = m.deployment_id '
+        f"WHERE {where} ORDER BY m.deployment_id",
+        params,
+    )
+    return [UfmMembership(*r) for r in cur.fetchall()]
+
+
+class DeprovisionJob(NamedTuple):
+    id: str
+    phase: str
+    error: str | None
+
+
+def _deprovision_job(cur: psycopg.Cursor, deployment_id: str) -> DeprovisionJob | None:
+    """The newest hub Deprovision job of the deployment; the DELETE's 200 body does not always carry its id."""
+    cur.execute(
+        'SELECT id, phase, error FROM "LifecycleJob" '
+        'WHERE "deploymentId" = %s AND "jobType" = \'Deprovision\' '
+        'ORDER BY "createdAt" DESC LIMIT 1',
+        (deployment_id,),
+    )
+    row = cur.fetchone()
+    return DeprovisionJob(*row) if row else None
+
+
+def _job_state(job: DeprovisionJob | None) -> str:
+    return f"job {job.id} is {job.phase}" if job else "the hub has no Deprovision job for it"
+
+
+def _ufm_row_cleanup(deployment_id: str) -> str:
+    return (
+        f"clear the plugin_ufm.membership row of deployment {deployment_id} and remove its GUIDs from the partition "
+        "(on the sim, a restart of the ufm-sim process clears every partition)"
+    )
+
+
+def _ufm_recovery(m: UfmMembership) -> str:
+    """Only before the hub ends the deployment: after that the DELETE answers 404, and the row cleanup is left."""
+    return (
+        f"end its rental from the hub (DELETE /api/v1/deployments/{m.deployment_id}/deprovision) before resetting, "
+        f"or {_ufm_row_cleanup(m.deployment_id)}"
+    )
+
+
+def _release_ufm_memberships(
+    dsn: str,
+    device_ids: list[str],
+    *,
+    timeout_s: float = _UFM_RELEASE_TIMEOUT_S,
+    poll_s: float = _UFM_RELEASE_POLL_S,
+    now: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """End through the hub every open deployment whose UFM membership still holds one of ``device_ids``, then
+    wait until the ufm plugin has released each one and the hub's Deprovision job has ended.
+
+    The SQL reset closes a Deployment without the hub, so the plugin never detaches and the next provision of
+    the node is refused. The plugin releases the membership before the hub enqueues the deprovision saga, and a
+    saga still running when the SQL reset lands writes the server back to INVENTORY under the next provision,
+    so the wait anchors on the job, not on the membership. Exits with the recovery when the hub is unreachable,
+    refuses, or the release or the job does not end in time; a membership whose deployment has already ended
+    cannot be released through the hub.
+    """
+    with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+        holding = _ufm_memberships(
+            cur, "m.device_id = ANY(%s) AND m.status = ANY(%s)", (device_ids, list(_UFM_HOLDING_STATUSES))
+        )
+        released = _ufm_memberships(cur, "m.device_id = ANY(%s) AND m.status = 'released'", (device_ids,))
+        # The hub ends the rental as it dispatches the deprovision saga, so a Deprovision job that has not ended,
+        # not an open deployment, is what says a saga may still be wiping the node: wait for it, end nothing.
+        running_deployments = {
+            d
+            for d in {m.deployment_id for m in [*holding, *released]}
+            if (job := _deprovision_job(cur, d)) and job.phase not in _JOB_ENDED
+        }
+    in_flight = [m for m in [*holding, *released] if m.deployment_id in running_deployments]
+    holding = [m for m in holding if m.deployment_id not in running_deployments]
+    if in_flight and not holding:
+        log.info(
+            f"deployment {in_flight[0].deployment_id} is already ending; waiting for its deprovision before resetting"
+        )
+    if not holding and not in_flight:
+        return
+    for m in holding:
+        if not m.deployment_open:
+            raise SystemExit(
+                f"device {m.device_id} still holds a UFM membership ({m.status}) of deployment {m.deployment_id}, "
+                f"which has already ended, so the hub cannot release it; {_ufm_row_cleanup(m.deployment_id)} "
+                "before resetting"
+            )
+
+    deadline = now() + timeout_s
+    if holding:
+        client = HubClient()
+        try:
+            client.sign_in()
+        except RuntimeError as e:
+            raise SystemExit(
+                f"cannot sign in to the hub to release the UFM membership ({e}); {_ufm_recovery(holding[0])}"
+            ) from None
+
+    for m in holding:
+        log.info(f"device {m.device_id} holds a UFM membership ({m.status}); ending deployment {m.deployment_id}")
+        while True:
+            try:
+                code, body = client.deprovision(m.deployment_id)
+            except HubUnreachable as e:
+                raise SystemExit(f"{e}; {_ufm_recovery(m)}") from None
+            if code == 200:
+                break
+            if code == 409 and now() < deadline:
+                log.detail(f"hub answered 409 for deployment {m.deployment_id} (a lifecycle operation is in flight)")
+                sleep(poll_s)
+                continue
+            raise SystemExit(
+                f"the hub refused to end deployment {m.deployment_id} ({code}: {body}); {_ufm_recovery(m)}"
+            )
+
+    plan_before = {m.deployment_id: m.last_plan_id for m in [*holding, *in_flight]}
+    while True:
+        with psycopg.connect(dsn) as conn, conn.cursor() as cur:
+            rows = _ufm_memberships(cur, "m.deployment_id = ANY(%s)", (list(plan_before),))
+            jobs = {d: _deprovision_job(cur, d) for d in plan_before}
+        failed = [r for r in rows if r.status == "release_failed" and r.last_plan_id != plan_before[r.deployment_id]]
+        if failed:
+            r = failed[0]
+            raise SystemExit(
+                f"the UFM release of deployment {r.deployment_id} failed ({r.last_error or 'no error recorded'}); "
+                f"{_ufm_row_cleanup(r.deployment_id)}"
+            )
+        pending = [r for r in rows if r.status in _UFM_HOLDING_STATUSES]
+        for deployment_id, job in jobs.items():
+            if job is None or job.phase not in _JOB_FAILED_PHASES:
+                continue
+            held = any(r.deployment_id == deployment_id for r in pending)
+            raise SystemExit(
+                f"the hub's deprovision of deployment {deployment_id} ended {job.phase} "
+                f"(job {job.id}: {job.error or 'no error recorded'}); "
+                + (
+                    _ufm_row_cleanup(deployment_id)
+                    if held
+                    else "run the reset again: its UFM membership is released and no deprovision is running, "
+                    "so the SQL reset can clean the node"
+                )
+            )
+        running = [(d, j) for d, j in jobs.items() if j is None or j.phase != "COMPLETED"]
+        if not pending and not running:
+            log.detail(f"ufm: released {len(plan_before)} membership(s); the hub finished each deprovision")
+            return
+        if now() >= deadline:
+            if pending:
+                r = pending[0]
+                raise SystemExit(
+                    f"the UFM membership of deployment {r.deployment_id} is still {r.status} after {timeout_s:.0f}s; "
+                    f"{_ufm_row_cleanup(r.deployment_id)}"
+                )
+            deployment_id, job = running[0]
+            raise SystemExit(
+                f"the hub's deprovision of deployment {deployment_id} is still running after {timeout_s:.0f}s "
+                f"({_job_state(job)}); wait for it to end before resetting again"
+            )
+        sleep(poll_s)
 
 
 def _reset_postgres(
@@ -263,6 +459,8 @@ def _main_baremetal(fleet: Fleet, arg: str) -> None:
     with psycopg.connect(settings.stores.hub_database_url) as conn, conn.cursor() as cur:
         affected = _discover_affected_devices(cur, device_id)
 
+    _release_ufm_memberships(settings.stores.hub_database_url, [d for d, _, _ in affected])
+
     cycle_nodes = _bm_cycle_targets(fleet, affected)
     if len(affected) > 1:
         log.info(f"co-reserved siblings will also reset: {len(affected) - 1} device(s)")
@@ -334,6 +532,8 @@ def _main_vm(fleet: Fleet, arg: str) -> None:
             f"no fleet nodes resolved for affected devices {[d for d, _, _ in affected]} — "
             f"hub seed is out of sync with the current fleet.yml? (re-run sim:seed)"
         )
+
+    _release_ufm_memberships(settings.stores.hub_database_url, [d for d, _, _ in affected])
 
     # Power-cycle every affected fleet node FIRST — any failure aborts before touching hub/spoke
     # state, else hub shows INVENTORY while VMs still host stale Hydra OS Live sessions.

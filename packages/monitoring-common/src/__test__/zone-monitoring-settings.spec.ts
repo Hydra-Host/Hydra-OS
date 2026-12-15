@@ -6,14 +6,21 @@ import {
   settingsToRowChanges,
   telegrafAtomFrom,
   ZONE_MONITORING_KEYS,
+  zoneMonitoringResponse,
 } from '../zone-monitoring-settings';
-import { zoneTelegrafConfigSchema } from '../zone-telegraf-config';
+import {
+  TELEGRAF_DEFAULT_AGENT_INTERVAL_SECONDS,
+  TELEGRAF_DEFAULT_FLUSH_INTERVAL_SECONDS,
+  TELEGRAF_DEFAULT_METRIC_BATCH_SIZE,
+  TELEGRAF_DEFAULT_METRIC_BUFFER_LIMIT,
+  zoneTelegrafConfigSchema,
+} from '../zone-telegraf-config';
 
 describe('zone monitoring rows', () => {
   // a setting stored in a row but left out of the atom would save fine and never reach a zone controller or the manager
   it('carries every numeric setting from its row into the atom the zone controllers read', () => {
     const numeric = Object.entries(ZONE_MONITORING_KEYS).filter(
-      ([field]) => field !== 'addendum' && field !== 'disabledSources',
+      ([field]) => !['addendum', 'disabledSources', 'remoteWrite', 'ext'].includes(field),
     );
     const atom = JSON.stringify(
       telegrafAtomFrom(settingsFromRows(numeric.map(([, key], i) => ({ key, value: 1000 + i }))), []),
@@ -144,5 +151,105 @@ describe('checkZoneMonitoringSettings', () => {
       'probeTimeoutSeconds (90) must be below scrapeTimeoutSeconds (90)',
       'stateRefreshSeconds (900) must be below stateTtlSeconds (900)',
     ]);
+  });
+});
+
+describe('telegraf agent and output settings', () => {
+  it('stores each one under its own row key', () => {
+    expect(ZONE_MONITORING_KEYS).toMatchObject({
+      agentIntervalSeconds: 'telegraf.agent.interval_seconds',
+      flushIntervalSeconds: 'telegraf.agent.flush_interval_seconds',
+      metricBatchSize: 'telegraf.agent.metric_batch_size',
+      metricBufferLimit: 'telegraf.agent.metric_buffer_limit',
+      remoteWrite: 'telegraf.remote_write',
+      ext: 'telegraf.ext',
+    });
+  });
+
+  it('defaults to the values the zone controller job renders today, so a zone with no rows keeps its telegraf', () => {
+    expect([
+      TELEGRAF_DEFAULT_AGENT_INTERVAL_SECONDS,
+      TELEGRAF_DEFAULT_FLUSH_INTERVAL_SECONDS,
+      TELEGRAF_DEFAULT_METRIC_BATCH_SIZE,
+      TELEGRAF_DEFAULT_METRIC_BUFFER_LIMIT,
+    ]).toEqual([30, 30, 1000, 100000]);
+    expect(zoneMonitoringResponse(EMPTY_ZONE_MONITORING_SETTINGS).defaults).toMatchObject({
+      agentIntervalSeconds: 30,
+      flushIntervalSeconds: 30,
+      metricBatchSize: 1000,
+      metricBufferLimit: 100000,
+    });
+    expect(telegrafAtomFrom(EMPTY_ZONE_MONITORING_SETTINGS, [])).toMatchObject({
+      remoteWrite: null,
+      agentIntervalSeconds: null,
+      flushIntervalSeconds: null,
+      metricBatchSize: null,
+      metricBufferLimit: null,
+      ext: null,
+    });
+  });
+
+  it('publishes saved values in the atom fields telegraf-manager parses, with ext as it was saved', () => {
+    const settings = settingsFromRows([
+      { key: 'telegraf.remote_write', value: 'thanos+clickhouse' },
+      { key: 'telegraf.agent.interval_seconds', value: 15 },
+      { key: 'telegraf.agent.metric_buffer_limit', value: 50000 },
+      { key: 'telegraf.ext', value: { flush_jitter: '5s', made_up: 7, debug: true } },
+    ]);
+    const atom = zoneTelegrafConfigSchema.parse(telegrafAtomFrom(settings, []));
+
+    expect(atom).toMatchObject({
+      remoteWrite: 'thanos+clickhouse',
+      agentIntervalSeconds: 15,
+      flushIntervalSeconds: null,
+      metricBatchSize: null,
+      metricBufferLimit: 50000,
+      ext: { flush_jitter: '5s', made_up: 7, debug: true },
+    });
+  });
+
+  it('round-trips the remote write and ext through rows', () => {
+    const settings = {
+      ...EMPTY_ZONE_MONITORING_SETTINGS,
+      remoteWrite: 'clickhouse' as const,
+      ext: { quiet: true },
+    };
+    const { upserts } = settingsToRowChanges(settings);
+
+    expect(upserts).toEqual([
+      { key: 'telegraf.remote_write', value: 'clickhouse' },
+      { key: 'telegraf.ext', value: { quiet: true } },
+    ]);
+    expect(settingsFromRows(upserts)).toEqual(settings);
+  });
+
+  it('skips a remote write mode it does not know and an ext value that is not a string, number or boolean', () => {
+    const settings = settingsFromRows([
+      { key: 'telegraf.remote_write', value: 'kafka' },
+      { key: 'telegraf.ext', value: { nested: { a: 1 }, kept: 'x' } },
+    ]);
+
+    expect(settings.remoteWrite).toBeNull();
+    expect(settings.ext).toEqual({ kept: 'x' });
+    expect(settingsFromRows([{ key: 'telegraf.ext', value: { nested: { a: 1 } } }]).ext).toBeNull();
+    expect(settingsFromRows([{ key: 'telegraf.ext', value: 'oops' }]).ext).toBeNull();
+  });
+
+  it('saves an empty ext as no row and refuses a batch above the buffer limit when the zone sets both', () => {
+    const { settings, problems } = checkZoneMonitoringSettings({
+      ...EMPTY_ZONE_MONITORING_SETTINGS,
+      ext: {},
+      metricBatchSize: 2000,
+      metricBufferLimit: 1000,
+    });
+
+    expect(settings.ext).toBeNull();
+    expect(problems).toEqual(['metricBatchSize (2000) must not be above metricBufferLimit (1000)']);
+    expect(checkZoneMonitoringSettings({ ...EMPTY_ZONE_MONITORING_SETTINGS, metricBufferLimit: 500 }).problems).toEqual(
+      [],
+    );
+    expect(
+      checkZoneMonitoringSettings({ ...EMPTY_ZONE_MONITORING_SETTINGS, metricBatchSize: 99_000 }).problems,
+    ).toEqual([]);
   });
 });

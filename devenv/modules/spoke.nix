@@ -25,6 +25,18 @@ let
   P = (import ./ports.nix).fromConfig config; # effective port/route map (overridable via config.ports)
   # the sim bridge and its telegraf-manager share this in place of the zone nomad variable
   simBridgeCredentialsToken = "sim-bridge-credentials";
+  # Read at start, not baked at eval, so a network apply needs only a restart; a BMC outside
+  # SIM_BMC_CIDR keeps https:443, and the gateway is the cidr's first host, as the iPXE embed derives it.
+  readSimFleetNetwork = ''
+    fleet_net=$(python -c '
+    import ipaddress, sys, yaml
+    net = yaml.safe_load(open(sys.argv[1]))["network"]
+    print(ipaddress.ip_network(net["bmc_cidr"], strict=False), ipaddress.ip_network(net["cidr"], strict=False).network_address + 1)
+    ' "$LOCAL_FLEET_PATH" 2>/dev/null) || fleet_net=
+    [ -n "$fleet_net" ] || echo "WARN: no fleet network readable at $LOCAL_FLEET_PATH — starting on the eval-time BMC cidr and gateway" >&2
+    read -r fleet_bmc_cidr fleet_gateway <<<"$fleet_net"
+    export SIM_BMC_CIDR="''${fleet_bmc_cidr:-${config.fleet.network.bmc_cidr}}"
+  '';
   Z = (import ./zones.nix) {
     inherit lib;
   }; # zoneUuid + port-block ordinal (mirrors zones.py)
@@ -463,6 +475,14 @@ let
           # Match the sink's 15s cadence — see the hub's OTEL_METRIC_EXPORT_INTERVAL note.
           OTEL_METRIC_EXPORT_INTERVAL = "15000";
         }
+        // lib.optionalAttrs config.ufmSim.enable {
+          # Simulated UFM (modules/ufm-sim.nix). The certificate is the CA, so UFM_TLS_VERIFY stays on.
+          BRIDGE_PLUGIN_UFM_ENABLED = "true";
+          UFM_URLS = config.ufmSim.url;
+          UFM_USERNAME = config.ufmSim.username;
+          UFM_PASSWORD = config.ufmSim.password;
+          UFM_CA_FILE = config.ufmSim.caFile;
+        }
         // lib.optionalAttrs hubKeyed {
           # zone-crypto (S1) enrollment, wired only when the hub is keyed (else absent → dormant).
           # BROKKR_HUB_URL is the bridge's master switch + the base for the hub /enroll call (public
@@ -500,6 +520,8 @@ let
           "spoke:cap"
         ]
         ++ lib.optionals hubKeyed [ "zone-crypto:mint-tokens" ]
+        # the bridge reads UFM_CA_FILE once, when the ufm plugin boots
+        ++ lib.optionals config.ufmSim.enable [ "ufm-sim:cert" ]
         # The spoke's REDIS_URL carries the zone-scoped ACL credential, so the user must exist
         # before the bridge's first Redis command (or it would sit in auth-retry until seeded).
         ++ lib.optionals (aclEnabled && !config.remoteInfra.enable) [ "redis-acl:seed" ];
@@ -518,16 +540,7 @@ let
           if [ -z "''${BROKKR_REGISTRATION_TOKEN:-}" ] && [ -s "''${BRIDGE_REGISTRATION_TOKEN_FILE:-}" ]; then
             export BROKKR_REGISTRATION_TOKEN="$(cat "$BRIDGE_REGISTRATION_TOKEN_FILE")"
           fi
-          # read at start, not baked at eval, so a network apply needs only a restart; a BMC outside
-          # SIM_BMC_CIDR keeps https:443, and the gateway is the cidr's first host, as the iPXE embed derives it
-          fleet_net=$(python -c '
-          import ipaddress, sys, yaml
-          net = yaml.safe_load(open(sys.argv[1]))["network"]
-          print(ipaddress.ip_network(net["bmc_cidr"], strict=False), ipaddress.ip_network(net["cidr"], strict=False).network_address + 1)
-          ' "$LOCAL_FLEET_PATH" 2>/dev/null) || fleet_net=
-          [ -n "$fleet_net" ] || echo "WARN: no fleet network readable at $LOCAL_FLEET_PATH — starting on the eval-time BMC cidr and gateway" >&2
-          read -r fleet_bmc_cidr fleet_gateway <<<"$fleet_net"
-          export SIM_BMC_CIDR="''${fleet_bmc_cidr:-${config.fleet.network.bmc_cidr}}"
+          ${readSimFleetNetwork}
           export BRIDGE_URL="''${BRIDGE_URL:-http://''${fleet_gateway:-${P.hosts.dataPlaneGateway}}:${toString port}}"
           # VRRP sim e2e (modules/vrrp-sim.nix, opt-in): put the fake `ip`/`arping` first on PATH
           # so the reconciler binds VIPs against a state file, not a real interface. No-op when unset.
@@ -621,9 +634,7 @@ let
       };
     };
 
-  # One telegraf-manager per bridge, co-located. The bridge pushes its owned-device set here; the
-  # manager reaches hardware only through the bridge OOB proxy, so decrypted BMC creds never leave
-  # bridge-api. Renders owned.conf into its own dir, which the sibling telegraf process watches.
+  # One telegraf-manager per bridge; its sibling telegraf watches the manager's owned.conf.
   mkTelegrafManager =
     r:
     let
@@ -631,30 +642,37 @@ let
       confDir = telegrafManagerConfDirFor proc;
       # inherit the per-tier interval knobs; sensor scrapes use the manager's own 90s scrape timeout.
       telegrafRenderEnv = lib.filterAttrs (n: _: lib.hasPrefix "TELEGRAF_INTERVAL_" n) spokeEnv;
-      env = telegrafRenderEnv // {
-        HOST = P.hosts.loopback;
-        PORT = toString telegrafManagerPort;
-        BRIDGE_API_URL = "http://${P.hosts.loopback}:${toString port}";
-        TELEGRAF_OWNED_CONF_PATH = "${confDir}/owned.conf";
-        TELEGRAF_MANAGER_VERSION = spokeEnv.BRIDGE_API_VERSION or "sim";
-        BRIDGE_CREDENTIALS_TOKEN = simBridgeCredentialsToken;
-      };
+      env =
+        telegrafRenderEnv
+        // {
+          HOST = P.hosts.loopback;
+          PORT = toString telegrafManagerPort;
+          BRIDGE_API_URL = "http://${P.hosts.loopback}:${toString port}";
+          TELEGRAF_OWNED_CONF_PATH = "${confDir}/owned.conf";
+          TELEGRAF_MANAGER_VERSION = spokeEnv.BRIDGE_API_VERSION or "sim";
+          BRIDGE_CREDENTIALS_TOKEN = simBridgeCredentialsToken;
+        }
+        // lib.optionalAttrs config.fleet.planes.vm {
+          inherit (config.env) LOCAL_FLEET_PATH;
+          inherit (spokeEnv) LOCAL_SIMULATION_ENABLED SIM_REDFISH_PORT;
+        };
     in
     {
       name = "${proc}-telegraf-manager";
       value = {
         process-compose = {
           environment = lib.mapAttrsToList (n: v: "${n}=${v}") env;
-          # Gate on the bridge being HEALTHY, not just started: the manager reaches hardware through
-          # the bridge OOB proxy, which only answers once Fastify is listening. Plain start-order
-          # (`after`) let the manager tick ahead of a still-booting bridge and log a spurious
-          # "fetch failed" WARN before self-healing on the next tick.
+          # Gate on the bridge being HEALTHY, not just started: the manager reads BMC credentials from the
+          # bridge, which only answers once Fastify is listening. Plain start-order (`after`) let the manager
+          # tick ahead of a still-booting bridge and log a spurious "fetch failed" WARN before self-healing
+          # on the next tick.
           depends_on."${proc}".condition = "process_healthy";
           namespace = "spoke";
           description = "Telegraf manager";
         };
         exec = ''
           ${cdRepo "HUB_REPO_PATH"}
+          ${lib.optionalString config.fleet.planes.vm readSimFleetNetwork}
           export TELEGRAF_MANAGER_ASSETS_DIR="$PWD/apps/telegraf-manager/assets"
           pnpm exec turbo run build --filter=telegraf-manager
           exec node apps/telegraf-manager/dist/main.js

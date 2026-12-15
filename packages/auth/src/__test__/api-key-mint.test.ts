@@ -68,6 +68,7 @@ describe('mintApiKeyWithOrgScope', () => {
       ...deps,
       body: { name: 'site-onboarding', userId: 'user-1' },
       organizationId: 'org-1',
+      operatorScopeGranted: false,
       logLabel: 'deployment key',
       ...overrides,
     });
@@ -77,9 +78,22 @@ describe('mintApiKeyWithOrgScope', () => {
     await expect(mint()).resolves.toEqual(created);
 
     expect(createApiKey).toHaveBeenCalledWith({ body: { name: 'site-onboarding', userId: 'user-1' } });
-    expect(apiKeyUpdate).toHaveBeenCalledWith({ where: { id: 'key-1' }, data: { organizationId: 'org-1' } });
+    expect(apiKeyUpdate).toHaveBeenCalledWith({
+      where: { id: 'key-1' },
+      data: { organizationId: 'org-1', operatorScopeGranted: false },
+    });
     expect(deleteApiKey).not.toHaveBeenCalled();
     expect(apiKeyDelete).not.toHaveBeenCalled();
+  });
+
+  it('stores the operator-scope grant that the caller names, in the write that pins the organization', async () => {
+    await mint({ operatorScopeGranted: true });
+
+    expect(apiKeyUpdate).toHaveBeenCalledTimes(1);
+    expect(apiKeyUpdate).toHaveBeenCalledWith({
+      where: { id: 'key-1' },
+      data: { organizationId: 'org-1', operatorScopeGranted: true },
+    });
   });
 
   it('rethrows the pin error once Better Auth deletes the orphaned key, without a second delete', async () => {

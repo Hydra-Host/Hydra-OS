@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import type { CreateDeviceDiagnosticsRequest } from '@repo/api-client';
 import { DeviceTokenContext } from '@repo/database';
 import { ContextService } from 'src/common/context/context.service';
+import { REDIS_CLIENT } from 'src/common/redis';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { PhoneHomeController } from '../phone-home.controller';
@@ -46,6 +47,11 @@ describe('PhoneHomeController + PhoneHomeGuard pipeline', () => {
         { provide: PhoneHomeService, useValue: phoneHomeService },
         { provide: DeviceTokensService, useValue: deviceTokensService },
         { provide: ContextService, useValue: contextService },
+        { provide: REDIS_CLIENT, useValue: { get: vi.fn().mockResolvedValue(null), multi: vi.fn() } },
+        {
+          provide: 'LoggerServicePhoneHomeGuard',
+          useValue: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+        },
         {
           provide: 'LoggerServicePhoneHomeController',
           useValue: {

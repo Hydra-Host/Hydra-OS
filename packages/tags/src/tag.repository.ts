@@ -62,7 +62,7 @@ export function assignableScope(organizationId: string | null): Prisma.TagWhereI
   return organizationId === null ? { organizationId: null } : readScope(organizationId);
 }
 
-// Nest-free tag persistence shared by the hub and admin-api. Construct with a
+// Nest-free tag persistence shared by every host. Construct with a
 // Prisma client (or `{ tag }` pick); the app owns DI, permissions, and audit.
 export class TagRepository {
   constructor(private readonly prisma: TagPrisma) {}

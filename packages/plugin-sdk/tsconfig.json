@@ -4,7 +4,7 @@
     "target": "ES2022",
     "lib": ["es2022", "DOM", "DOM.Iterable"],
     "module": "commonjs",
-    "moduleResolution": "node",
+    "moduleResolution": "bundler",
     "moduleDetection": "force",
     "strict": true,
     "noUncheckedIndexedAccess": true,
@@ -14,15 +14,15 @@
     "isolatedModules": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
+    "types": ["node"],
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
     "removeComments": false,
     "incremental": true,
     "tsBuildInfoFile": "./dist/tsconfig.tsbuildinfo",
-    "outDir": "./dist",
-    "rootDir": "./src"
+    "noEmit": true
   },
-  "include": ["src"],
-  "exclude": ["node_modules", "dist", "**/__test__/**"]
+  "include": ["src", "*.config.ts", "scripts/*.d.mts"],
+  "exclude": ["node_modules", "dist"]
 }

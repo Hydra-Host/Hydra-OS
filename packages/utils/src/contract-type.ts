@@ -1,12 +1,12 @@
 import { ContractType } from './enums';
 
-/** Contract types offered on provision/invite create-edit surfaces until commerce billing is ready. */
+/** Contract types offered on provision/invite create-edit surfaces. Only Reserved Rolling is selectable. */
 export const SELECTABLE_CONTRACT_TYPES: [ContractType, ...ContractType[]] = [ContractType.RESERVED_ROLLING];
 export type SelectableContractType = (typeof SELECTABLE_CONTRACT_TYPES)[number];
 
 // Shared select options for provision/invite UIs.
 export const CONTRACT_TYPE_OPTIONS: ReadonlyArray<{ label: string; value: ContractType }> = [
-  // Only Reserved Rolling until commerce billing can price the other terms.
+  // Only Reserved Rolling is selectable; the other terms stay commented out.
   // { label: 'On Demand', value: ContractType.ON_DEMAND },
   { label: 'Reserved Rolling', value: ContractType.RESERVED_ROLLING },
   // { label: 'Interruptible', value: ContractType.INTERRUPTIBLE },

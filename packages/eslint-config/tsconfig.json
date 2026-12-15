@@ -1,0 +1,5 @@
+{
+  "extends": "@repo/typescript-config/base.json",
+  "compilerOptions": { "noEmit": true },
+  "files": ["plugin-frontend-specimens.d.ts"]
+}

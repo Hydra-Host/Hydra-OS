@@ -96,6 +96,7 @@ import {
   DeviceRoleSummarySchema,
   FrontPortSummarySchema,
   InterfaceSummarySchema,
+  IpAddressSummarySchema,
   OrganizationSummarySchema,
   RackNameSummarySchema,
   RackRoleSummarySchema,
@@ -152,20 +153,37 @@ export const CableEndCircuitSchema = CircuitSummarySchema.extend({
 }).strict();
 export type CableEndCircuit = z.infer<typeof CableEndCircuitSchema>;
 
+export const ConnectedPduSchema = z
+  .object({
+    switchable: z
+      .boolean()
+      .nullable()
+      .describe('Whether the PDU has a web UI that manages its outlets; null = unknown'),
+    primaryIp4: IpAddressSummarySchema.nullable().describe('Primary IPv4 of the PDU, or null when unset'),
+  })
+  .strict();
+export type ConnectedPdu = z.infer<typeof ConnectedPduSchema>;
+
+/** Far-end fields both the hub and the admin contract read from the one far-end serializer; each adds its own `device`. */
+export const connectedEndpointFields = {
+  cable: ConnectionCableSchema.describe('Cable joining this port to the far end'),
+  port: z
+    .object({
+      id: z.string().uuid().describe('Far-end port UUID'),
+      name: z.string().describe('Far-end port name'),
+      type: DcimCableTerminationTypeSchema.describe('Far-end port kind'),
+    })
+    .strict()
+    .describe('Port on the other side of the cable'),
+  circuit: CableEndCircuitSchema.nullable().describe('Circuit side the far end lands on; null for a device port'),
+  pdu: ConnectedPduSchema.optional().describe('Set only when the far end is an outlet on a PDU'),
+};
+
 // The direct far end of a port's cable; the path through patch panels is the cable trace.
 export const ConnectedEndpointSchema = z
   .object({
-    cable: ConnectionCableSchema.describe('Cable joining this port to the far end'),
-    port: z
-      .object({
-        id: z.string().uuid().describe('Far-end port UUID'),
-        name: z.string().describe('Far-end port name'),
-        type: DcimCableTerminationTypeSchema.describe('Far-end port kind'),
-      })
-      .strict()
-      .describe('Port on the other side of the cable'),
+    ...connectedEndpointFields,
     device: DeviceRoleSummarySchema.nullable().describe('Device that hosts the far-end port; null for a circuit side'),
-    circuit: CableEndCircuitSchema.nullable().describe('Circuit side the far end lands on; null for a device port'),
   })
   .strict();
 export type ConnectedEndpoint = z.infer<typeof ConnectedEndpointSchema>;

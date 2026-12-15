@@ -35,7 +35,7 @@ export function ConnectionLine({ status }: { status: HydraConnectStatus }) {
       </p>
       {status.updateNotice && (
         <p className="text-muted-foreground text-xs">
-          BOSS {status.updateNotice.version} is available.{' '}
+          Hydra OS {status.updateNotice.version} is available.{' '}
           <a
             className="hover:text-foreground underline"
             href={status.updateNotice.url}

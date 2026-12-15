@@ -1,5 +1,5 @@
 import { TenantType } from '@repo/database/enums';
-import { isRecord } from '@repo/utils';
+import { isRecord, type OrganizationContactSource } from '@repo/utils';
 import { z } from 'zod';
 import { EmailSchema } from './email';
 import { zodEnumFromPrisma } from './prisma-enum';
@@ -132,6 +132,21 @@ export const SetActiveResponseSchema = z.object({
 
 export type SetActiveResponse = z.infer<typeof SetActiveResponseSchema>;
 
+export const OperatorOrganizationsTypeSchema = z.enum(['all', 'supply', 'supplyWithDevices']);
+export type OperatorOrganizationsType = z.infer<typeof OperatorOrganizationsTypeSchema>;
+
+export const OperatorOrganizationsQuerySchema = z.object({
+  type: OperatorOrganizationsTypeSchema.optional().describe(
+    'Which organizations to list: all live organizations, supply customers, or supply customers that supply at least one device. Defaults to all.',
+  ),
+});
+
+export const OperatorOrganizationSchema = z.object({
+  id: z.string().describe('Unique identifier for the organization'),
+  name: z.string().describe('Display name of the organization'),
+});
+export type OperatorOrganization = z.infer<typeof OperatorOrganizationSchema>;
+
 export const InvitationStatusSchema = z
   .enum(['pending', 'accepted', 'rejected', 'canceled', 'expired'])
   .describe(
@@ -175,3 +190,21 @@ export const InvitationWithOrganizationSchema = InvitationSchema.extend({
 });
 
 export type InvitationWithOrganization = z.infer<typeof InvitationWithOrganizationSchema>;
+
+export const OrganizationContactOptionSchema = z.object({
+  id: z.string().uuid().describe('Id of the organization contact'),
+  name: z.string().describe('Full name of the contact'),
+  title: z.string().nullable().describe('Job title, or null when the directory contact has none'),
+  email: z.string().describe('Email address of the contact'),
+  phone: z.string().nullable().describe('Phone number, or null when the directory contact has none'),
+}) satisfies z.ZodType<OrganizationContactSource>;
+
+export type OrganizationContactOption = z.infer<typeof OrganizationContactOptionSchema>;
+
+export const OrganizationContactsResponseSchema = z.object({
+  contacts: z
+    .array(OrganizationContactOptionSchema)
+    .describe('Contacts in the current organization directory, ordered by name'),
+});
+
+export type OrganizationContactsResponse = z.infer<typeof OrganizationContactsResponseSchema>;

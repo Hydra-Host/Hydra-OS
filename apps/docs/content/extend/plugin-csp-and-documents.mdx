@@ -80,7 +80,7 @@ export default definePlugin({
 });
 ```
 
-Each source of `staffCsp` is the capability item `csp-staff:<source>`, and it needs its own grant. A `csp:` grant does not cover it. A document page on the staff hostname gets the staff policy, and its headers still apply. `staffCsp` is `@experimental`.
+Each source of `staffCsp` is the capability item `csp-staff:<source>`, and it needs its own grant. A `csp:` grant does not cover it. A document page on the staff hostname gets the staff policy, and its headers still apply. The API docs paths get the staff policy there too, so the ReDoc pages render on the customer hostname only. The Swagger pages load each asset from the hub and render on both. `staffCsp` is `@experimental`.
 
 ## The grant each source needs
 

@@ -1,12 +1,12 @@
 import { useLocation } from '@tanstack/react-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import type { FilterFieldConfig } from '@repo/ui/hooks/use-filters';
 import { useFilters } from '@repo/ui/hooks/use-filters';
 import { useResponsiveColumns } from '@repo/ui/hooks/use-responsive-columns';
-import type { ColumnDef, HeaderContext } from '@tanstack/react-table';
+import type { ColumnDef, HeaderContext, Row, RowData } from '@tanstack/react-table';
 import {
-  buildColumnVisibility,
+  buildTableVisibility,
   defaultVisibleIds,
   getColumnId,
   parseColumnsParam,
@@ -15,6 +15,15 @@ import {
 } from './column-selection';
 import { usePagination } from './use-pagination';
 import { useUrlPanel } from './use-url-panel';
+
+declare module '@tanstack/table-core' {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- type parameter name must match ColumnDefBase
+  interface ColumnDefBase<TData extends RowData, TValue = unknown> {
+    // Rendered from the anchor column while this column is hidden. `footer` shares one row.
+    inlineCell?: (ctx: { row: Row<TData> }) => ReactNode;
+    inlineGroup?: 'footer';
+  }
+}
 
 type Breakpoint = 'mobile' | 'tablet' | 'desktop';
 
@@ -67,16 +76,20 @@ export function useServerTable<TData>({ name, columns, defaultPageSize, filterFi
   const responsiveVisibility = useResponsiveColumns(breakpointConfig, columnsExpanded);
   const filters = useFilters({ fields: filterFields ?? [] });
 
-  const columnOptions = useMemo(() => pickableColumns(columns), [columns]);
+  const allColumnOptions = useMemo(() => pickableColumns(columns), [columns]);
   const defaultColumnIds = useMemo(() => defaultVisibleIds(columns), [columns]);
-  const pickableIds = useMemo(() => columnOptions.map((col) => col.id), [columnOptions]);
+  const pickableIds = useMemo(() => allColumnOptions.map((col) => col.id), [allColumnOptions]);
+  const columnOptions = useMemo(
+    () => allColumnOptions.filter((col) => responsiveVisibility[col.id] ?? true),
+    [allColumnOptions, responsiveVisibility],
+  );
   const search: Record<string, unknown> = useLocation().search;
   const visibleColumnIds = useMemo(
     () => parseColumnsParam(search.columns, pickableIds) ?? defaultColumnIds,
     [search.columns, pickableIds, defaultColumnIds],
   );
   const columnVisibility = useMemo(
-    () => buildColumnVisibility(pickableIds, visibleColumnIds, responsiveVisibility),
+    () => buildTableVisibility(pickableIds, visibleColumnIds, responsiveVisibility),
     [pickableIds, visibleColumnIds, responsiveVisibility],
   );
 

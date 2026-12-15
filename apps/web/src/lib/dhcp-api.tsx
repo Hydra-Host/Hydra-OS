@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react';
 
 import type { DhcpApi } from '@repo/domain-ui/dhcp/dhcp-api';
 import { DhcpApiProvider } from '@repo/domain-ui/dhcp/dhcp-api';
-import { okBody } from '@repo/domain-ui/hooks/use-diagnostics-api';
+import { okBody } from '@repo/domain-ui/hooks/api-errors';
 
 import { tsr } from '~/lib/api';
 

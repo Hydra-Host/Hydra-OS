@@ -1,16 +1,15 @@
-import { HttpService } from '@nestjs/axios';
 import { BadRequestException, Inject, Injectable, NotFoundException, forwardRef } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { DeliveryStatus, Webhook, WebhookDelivery } from '@repo/database';
 import { hostOf, isSandbox, truncateString } from '@repo/utils';
-import { AxiosError } from 'axios';
+import { OutboundRequestError } from '@repo/utils/outbound-http';
 import * as crypto from 'crypto';
-import { firstValueFrom } from 'rxjs';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
 import { WebhookDeliveryRepository } from './webhook-delivery.repository';
+import { postWebhook } from './webhook-post';
 import { WebhookRepository } from './webhook.repository';
 import { WebhookService } from './webhook.service';
 import {
@@ -29,7 +28,6 @@ export class WebhookDeliveryService {
   private readonly disableCleanupCron: boolean;
 
   constructor(
-    private readonly httpService: HttpService,
     @Inject(forwardRef(() => WebhookService))
     private webhookService: WebhookService,
     private readonly repo: WebhookDeliveryRepository,
@@ -108,7 +106,8 @@ export class WebhookDeliveryService {
         rawHostname.startsWith('[') && rawHostname.endsWith(']') ? rawHostname.slice(1, -1) : rawHostname;
       const httpsAgent = new PinnedIpHttpsAgent(address, sniHostname);
 
-      const payloadBytes = Buffer.byteLength(JSON.stringify(delivery.payload));
+      const body = JSON.stringify(delivery.payload);
+      const payloadBytes = Buffer.byteLength(body);
       if (payloadBytes > WebhookConfig.MAX_PAYLOAD_BYTES) {
         await this.repo.updateToFailed(
           deliveryId,
@@ -120,16 +119,13 @@ export class WebhookDeliveryService {
       this.logger.debug(`Attempting webhook delivery to: ${targetWebhook.endpoint} (pinned to ${address})`);
       this.logger.debug(`Delivery ${delivery.id} (${delivery.eventType}) payload ${payloadBytes} bytes`);
 
-      const response = await firstValueFrom(
-        this.httpService.post(targetWebhook.endpoint, delivery.payload, {
-          headers,
-          timeout: WebhookConfig.TIMEOUT,
-          maxBodyLength: WebhookConfig.MAX_PAYLOAD_BYTES,
-          maxContentLength: WebhookConfig.MAX_PAYLOAD_BYTES,
-          validateStatus: null,
-          httpsAgent,
-        }),
-      );
+      const response = await postWebhook(targetWebhook.endpoint, {
+        headers,
+        body,
+        timeoutMs: WebhookConfig.TIMEOUT,
+        maxResponseBytes: WebhookConfig.MAX_PAYLOAD_BYTES,
+        httpsAgent,
+      });
 
       if (response.status >= 200 && response.status < 300) {
         await this.repo.updateToSuccess(deliveryId, response);
@@ -138,14 +134,7 @@ export class WebhookDeliveryService {
         this.logger.debug(`Webhook delivery ${delivery.id} successful`);
       } else {
         this.logger.warn(`Webhook delivery failed with status ${response.status}: ${response.statusText}`);
-        const axiosError = new AxiosError(
-          `HTTP ${response.status}: ${response.statusText}`,
-          response.status.toString(),
-          response.config,
-          response.request,
-          response,
-        );
-        throw axiosError;
+        throw new OutboundRequestError(`HTTP ${response.status}: ${response.statusText}`, undefined, response);
       }
     } catch (error) {
       await this.handleDeliveryError(deliveryId, error);
@@ -295,14 +284,14 @@ export class WebhookDeliveryService {
   }
 
   private getHttpStatus(error: any): number | null {
-    if (error instanceof AxiosError && error.response) {
+    if (error instanceof OutboundRequestError && error.response) {
       return error.response.status;
     }
     return null;
   }
 
   private getResponseBody(error: any): string | null {
-    if (error instanceof AxiosError && error.response?.data) {
+    if (error instanceof OutboundRequestError && error.response?.data) {
       return JSON.stringify(error.response.data);
     }
     return null;

@@ -48,6 +48,7 @@ function stableExportNames(checker, sourceFile) {
 }
 
 // `entries` maps each subpath to its declaration file; every .d.ts under `distDir` is reported
+/** @type {typeof import('./stable-api.d.mts').stableApiReport} */
 export function stableApiReport(packageDir, distDir, entries) {
   const files = readdirSync(distDir, { recursive: true })
     .map(String)

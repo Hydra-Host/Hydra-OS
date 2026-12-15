@@ -1,6 +1,5 @@
-// Pins the one-release compatibility promise of this package: the `bridge` preset stays valid and
-// instruments exactly what the new `zctrl` preset instruments. A later edit that drops `bridge`, or
-// that gives the two presets different instrumentation, fails here.
+// Pins the one-release compatibility promise: the `bridge` preset stays valid and instruments
+// exactly what the `zctrl` preset instruments. Dropping `bridge` or diverging the two fails here.
 import { describe, expect, it } from 'vitest';
 
 import type { TelemetryPreset } from '../sdk';
@@ -20,7 +19,7 @@ const OTEL_KEYS = [
 async function instrumentationsFor(preset: TelemetryPreset): Promise<string[]> {
   const { vi } = await import('vitest');
   vi.resetModules();
-  const nodeSdkCtor = vi.fn(function mockNodeSdk() {
+  const nodeSdkCtor = vi.fn(function mockNodeSdk(_options: { instrumentations?: Instrumentation[] }) {
     return { start: () => undefined, shutdown: () => Promise.resolve() };
   });
   vi.doMock('@opentelemetry/sdk-node', () => ({ NodeSDK: nodeSdkCtor }));
@@ -32,7 +31,8 @@ async function instrumentationsFor(preset: TelemetryPreset): Promise<string[]> {
   try {
     const sdkModule = await import('../sdk.js');
     sdkModule.startSdk({ serviceName: 'svc', exporter: 'console', preset });
-    const options = nodeSdkCtor.mock.calls[0]?.[0] as { instrumentations?: Instrumentation[] };
+    const options = nodeSdkCtor.mock.calls[0]?.[0];
+    if (!options) throw new Error('expected startSdk to construct NodeSDK');
     return (options.instrumentations ?? []).map((instrumentation) => instrumentation.constructor.name);
   } finally {
     vi.doUnmock('@opentelemetry/sdk-node');

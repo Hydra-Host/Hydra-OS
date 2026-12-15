@@ -18,7 +18,7 @@ import { RbacService, roleBelongsToCatalog } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, UserKind, type Prisma } from '@repo/database';
 import { paginateQuery, type PaginatedResult } from '@repo/database/pagination';
 import { randomUUID } from 'node:crypto';
-import { OPERATOR_AUTOMATION_USER_EMAIL } from 'src/common/bootstrap/seed-operator-automation-key';
+import { SEEDED_SERVICE_USER_EMAILS } from 'src/common/bootstrap/seed-operator-automation-key';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { buildContextEventWrite, type ContextEvent } from 'src/event-log/context-event-write';
@@ -34,7 +34,8 @@ import { requireServiceUserManageSession } from './service-user-manage-session';
 const SERVICE_USER_REMOVED_REASON = 'Service user removed';
 const SERVICE_USER_ENABLE_REFUSED_MESSAGE =
   'This service user was disabled outside the organization and cannot be enabled here';
-const AUTOMATION_USER_REMOVE_REFUSED_MESSAGE = 'The platform-managed automation service user cannot be removed';
+const AUTOMATION_USER_REMOVE_REFUSED_MESSAGE = 'A platform-managed service user cannot be removed';
+const AUTOMATION_USER_DISABLE_REFUSED_MESSAGE = 'A platform-managed service user cannot be disabled';
 const SERVICE_USER_EMAIL_DOMAIN = 'service-users.invalid';
 
 const serviceUserApiKeySelect = {
@@ -154,6 +155,9 @@ export class OrganizationServiceUsersService {
 
     const { row, changed } = await this.prisma.$transaction(async (tx) => {
       const existing = await this.requireServiceUser(tx, serviceUserId, organizationId);
+      if (SEEDED_SERVICE_USER_EMAILS.has(existing.user.email)) {
+        throw new ConflictException(AUTOMATION_USER_DISABLE_REFUSED_MESSAGE);
+      }
       if (this.rbacService.userIsBanned(existing.user)) {
         return { row: existing, changed: false };
       }
@@ -230,7 +234,7 @@ export class OrganizationServiceUsersService {
 
     await this.prisma.$transaction(async (tx) => {
       const existing = await this.requireServiceUser(tx, serviceUserId, organizationId);
-      if (existing.user.email === OPERATOR_AUTOMATION_USER_EMAIL) {
+      if (SEEDED_SERVICE_USER_EMAILS.has(existing.user.email)) {
         throw new ConflictException(AUTOMATION_USER_REMOVE_REFUSED_MESSAGE);
       }
       const keys = await tx.apiKey.findMany({

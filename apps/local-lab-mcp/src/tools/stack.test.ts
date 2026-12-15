@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestServer, runFixture, stubApi, type StubCall } from '../testkit.js';
+import { createTestServer, runFixture, stubApi, toolText, type StubCall } from '../testkit.js';
 
 const OPS = [
   {
@@ -72,7 +72,7 @@ describe('stack tools', () => {
     });
     expect(calls[1]?.body).toEqual({ opId: 'reconcile', allowDataLoss: undefined, force: undefined });
     expect(result.isError).toBeUndefined();
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('"status":"passed"');
     expect(text).toContain('ok');
   });
@@ -114,7 +114,7 @@ describe('stack tools', () => {
       arguments: { opId: 'nuke', wait: false },
     });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain("stack op 'nuke' is destructive");
     expect(text).toContain('LAB_MCP_ALLOW_DESTRUCTIVE=1');
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET http://lab.test/api/stack/ops']);
@@ -159,7 +159,7 @@ describe('stack tools', () => {
       arguments: { opId: 'fleet-rebuild', wait: false },
     });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain("stack op 'fleet-rebuild' is destructive");
     expect(text).toContain('LAB_MCP_ALLOW_DESTRUCTIVE=1');
     expect(calls[1]?.body).not.toHaveProperty('confirmDestructive', true);
@@ -178,7 +178,7 @@ describe('stack tools', () => {
     );
     const result = await client.callTool({ name: 'lab_redeploy_stack', arguments: { wait: false } });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('slot 0 to slot 2');
     expect(text).toContain('LAB_MCP_ALLOW_DESTRUCTIVE=1');
     expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
@@ -193,7 +193,7 @@ describe('stack tools', () => {
     );
     const result = await client.callTool({ name: 'lab_redeploy_stack', arguments: { wait: false } });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('unseeded');
     expect(text).toContain('LAB_MCP_ALLOW_DESTRUCTIVE=1');
   });

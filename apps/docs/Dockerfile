@@ -27,9 +27,8 @@ WORKDIR /app
 # cold-rebuilds every layer below. Bump alongside the root turbo devDependency.
 RUN pnpm add -g turbo@2.7.5
 COPY . .
-RUN turbo prune @repo/docs api --docker
-# turbo 2.7.5's pruner can drop peer-suffixed lockfile entries; repair in place so
-# the frozen install below stays deterministic (same fix as apps/api/Dockerfile).
+RUN turbo prune @repo/docs api --docker && cp .pnpmfile.cjs pnpm-lock.yaml out/json/
+# pnpm prunes the root lockfile, because turbo's pruned lockfile lacks vitest: see apps/api/Dockerfile.
 RUN cd out/json && pnpm install --lockfile-only --fix-lockfile
 
 # Stage 2: install deps, build the SPA, generate the Redoc reference, assemble dist.

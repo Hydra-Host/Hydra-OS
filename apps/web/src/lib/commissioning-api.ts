@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import type { CommissioningApi } from '@repo/domain-ui/commissioning/commissioning-api';
-import { okBody } from '@repo/domain-ui/hooks/use-diagnostics-api';
+import { okBody } from '@repo/domain-ui/hooks/api-errors';
 
 import { tsr } from '~/lib/api';
 

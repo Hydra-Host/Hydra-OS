@@ -11,7 +11,7 @@ import { API_DOCS_PATHS } from './docs-paths';
 import { type GrantedCspMap, grantedSources, type ServedPluginDocument } from './plugin-documents';
 import { isStaffHostRequest, type StaffHost } from './staff-host';
 
-// the API docs pages load ReDoc from jsdelivr and fonts from Google Fonts, so they get no CSP.
+// the API docs pages load ReDoc from jsdelivr and fonts from Google Fonts, so they get no CSP off the staff hostname.
 const API_DOCS_PREFIXES = Object.values(API_DOCS_PATHS);
 
 export interface PluginCspEntry {
@@ -78,10 +78,12 @@ export function applyContentSecurityPolicy(app: NestExpressApplication, options:
   );
 
   app.use((req: Request, res: Response, next: NextFunction) => {
-    if (!isApiDocsPath(req.path)) {
+    // the staff hostname has no docs exemption: a CDN script must not load next to a staff session.
+    if (isStaffHostRequest(req.headers.host, options.staffHost)) {
+      res.setHeader('Content-Security-Policy', staffPolicy);
+    } else if (!isApiDocsPath(req.path)) {
       const claimed = documentPolicies.find(({ paths }) => paths.has(req.path));
-      const onStaffHost = isStaffHostRequest(req.headers.host, options.staffHost);
-      res.setHeader('Content-Security-Policy', onStaffHost ? staffPolicy : (claimed?.policy ?? appPolicy));
+      res.setHeader('Content-Security-Policy', claimed?.policy ?? appPolicy);
     }
     next();
   });

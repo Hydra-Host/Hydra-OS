@@ -7,7 +7,12 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { DeviceTokenGuard } from '../device-token.guard';
 import { DeviceTokensService } from '../device-tokens.service';
 
-function createExecutionContext(request: { headers: Record<string, string>; ip?: string }): ExecutionContext {
+function createExecutionContext(request: {
+  headers: Record<string, string>;
+  ip?: string;
+  method?: string;
+  route?: { path: string };
+}): ExecutionContext {
   return {
     getClass: vi.fn(),
     getHandler: vi.fn(),
@@ -77,6 +82,8 @@ describe('DeviceTokenGuard', () => {
         createExecutionContext({
           headers: { authorization: 'Bearer test-os-token', 'user-agent': 'vitest' },
           ip: '127.0.0.1',
+          method: 'POST',
+          route: { path: '/api/v1/devices/me/live-token/rotate' },
         }),
       ),
     ).resolves.toBe(true);
@@ -86,6 +93,7 @@ describe('DeviceTokenGuard', () => {
       allowedContexts: [DeviceTokenContext.DEPLOYMENT_OS],
       ip: '127.0.0.1',
       userAgent: 'vitest',
+      route: 'POST /api/v1/devices/me/live-token/rotate',
     });
     expect(contextService.deviceIdentity).toBe(identity);
   });

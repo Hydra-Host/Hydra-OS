@@ -145,7 +145,7 @@ export class CommandPollerService implements OnApplicationBootstrap, OnApplicati
     switch (command.type) {
       case 'update_notice': {
         const { version, url } = command.payload;
-        this.logger.log(`Hydra Connect reports BOSS ${version} is available: ${url}`);
+        this.logger.log(`Hydra Connect reports Hydra OS ${version} is available: ${url}`);
         await this.instances.recordUpdateNotice({ version, url, at: new Date(command.createdAt) });
         return {};
       }

@@ -2,8 +2,8 @@ import { JobType } from '@repo/database/enums';
 import { describe, expect, it } from 'vitest';
 import {
   MAINTENANCE_GATED_JOB_TYPES,
-  OPERATOR_DEPROVISION_MAINTENANCE_GATE,
   maintenanceGatedActions,
+  RESCUE_MODE_MAINTENANCE_GATE,
 } from '../contract/maintenance-gate';
 
 describe('maintenance gate policy', () => {
@@ -18,8 +18,8 @@ describe('maintenance gate policy', () => {
     expect(
       maintenanceGatedActions({
         a: [JobType.Provision],
-        b: [JobType.Reboot, OPERATOR_DEPROVISION_MAINTENANCE_GATE],
+        b: [JobType.Reboot, RESCUE_MODE_MAINTENANCE_GATE],
       }),
-    ).toEqual(new Set([JobType.Provision, JobType.Reboot, OPERATOR_DEPROVISION_MAINTENANCE_GATE]));
+    ).toEqual(new Set([JobType.Provision, JobType.Reboot, RESCUE_MODE_MAINTENANCE_GATE]));
   });
 });

@@ -28,6 +28,34 @@ export {
   type ZoneZctrlSetupColumn,
 } from './zone-zctrl-setup-aad';
 
+export {
+  ZoneRedisCredentialEncryptor,
+  assertZoneRedisCredentialKeyDistinct,
+  decryptZoneRedisCredential,
+  encryptZoneRedisCredential,
+  type ZoneRedisCredential,
+  type ZoneRedisCredentialColumns,
+} from './zone-redis-credential';
+
 export { SealKeyUnknownError, SealOpenError, type SealDirection, type SealErrorContext } from './errors';
 
 export { KEK_WRAP_KEY_BYTES, deriveKekWrappingKey, unwrapWithKek, wrapWithKek } from './kek-wrap';
+
+export type { SealOpenErrorInit } from './errors';
+
+export {
+  CURRENT_AAD_VERSION,
+  CURRENT_ENVELOPE_VERSION,
+  DIRECTION_HUB_TO_ZCTRL,
+  DIRECTION_ZCTRL_TO_HUB,
+  FRESHNESS_WINDOW_MS,
+  REASON_FUTURE_SKEW,
+  REASON_KEY_UNKNOWN,
+  REASON_MALFORMED_ENVELOPE,
+  REASON_ROUTING_MISMATCH,
+  REASON_SEAL_FAILED,
+  REASON_STALE,
+  REASON_TAMPER,
+  SKEW_TOLERANCE_MS,
+  isSealedEnvelope,
+} from './envelope';

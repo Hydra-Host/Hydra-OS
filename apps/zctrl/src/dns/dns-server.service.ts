@@ -4,13 +4,14 @@ import * as net from 'node:net';
 import { ipInCidr, ipv4ToInt } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils.js';
+import type { BackgroundService } from '../core/lifecycle.port.js';
 import { logDebug, logError, logInfo, logWarning } from '../logger/logger.service.js';
-import type { BackgroundService } from '../startup/orchestrator.js';
 
 import { DnsCache } from './cache.js';
 import { atomToDnsConfig, dnsConfigChanged, mergePrefixOverrides } from './dns-atom-merger.js';
 import type { DnsPrefixOverrideAtomValue } from './dns-atom-value.schema.js';
-import type { DnsConfigReaderService } from './dns-config-reader.service.js';
+import type { DnsConfigSource } from './dns-config-source.port.js';
+import { toDnsLabel } from './dns-label.js';
 import type { DnsRecordsLookup } from './dns-records-reader.js';
 import type { DnsConfig } from './dns.config.js';
 import {
@@ -90,7 +91,7 @@ export interface DnsServerDeps {
   createSocket?: () => dgram.Socket;
   createTcpServer?: () => TcpServer;
   logger?: DnsLogger;
-  configReader?: DnsConfigReaderService;
+  configReader?: DnsConfigSource;
   readRecords?: (jobId: string) => Promise<DnsRecordsReadResult | null>;
   onPrefixOverrides?: (overrides: ReadonlyMap<string, DnsPrefixOverrideAtomValue>) => void;
   onStop?: () => void | Promise<void>;
@@ -99,10 +100,7 @@ export interface DnsServerDeps {
 // Served name: booting machines resolve `brokkr.<domain>`.
 export const BOOT_HOST_LABEL = 'brokkr';
 
-export function toDnsLabel(hostname: string): string {
-  if (!hostname) return '';
-  return hostname.split('.')[0].toLowerCase().replace(/_/g, '-');
-}
+export { toDnsLabel };
 
 export function buildOwnedNames(host: string, ownedDomain = 'lan', hostnames: string[] = []): Set<string> {
   const domain = ownedDomain || 'lan';
@@ -258,7 +256,7 @@ export class DnsServerService implements BackgroundService {
 
   private config: DnsConfig;
   private readonly baseConfig: DnsConfig;
-  private readonly configReader: DnsConfigReaderService | null;
+  private readonly configReader: DnsConfigSource | null;
   private readonly listInterfaces: ListInterfacesFn;
   private readonly forward: ForwardFn;
   private readonly forwardTcp: ForwardFn;

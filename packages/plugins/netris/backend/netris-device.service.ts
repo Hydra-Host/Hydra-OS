@@ -665,10 +665,9 @@ export class NetrisDeviceService {
     const { ctx } = first;
     const site = await this.vpcService.resolveNetrisSite(ctx.zoneId);
 
-    const [template, tenantsResponse, vpcsResponse, hardwareResponses] = await Promise.all([
+    const [template, tenantsResponse, hardwareResponses] = await Promise.all([
       this.resolveNetrisClusterTemplate(first),
       this.netris.getTenants(),
-      this.netris.getVpcs(),
       Promise.all(adds.map((add) => this.netris.getHardwareById(add.netrisServerId))),
     ]);
 
@@ -680,14 +679,12 @@ export class NetrisDeviceService {
       if (!hardware) throw new Error(`Netris server ${add.netrisServerId} not found`);
       servers.set(add.netrisServerId, { id: add.netrisServerId, name: hardware.name, shared: false });
     }
-    const vpc = vpcsResponse.data.find((candidate) => candidate.id === ctx.vpc.netrisVpcId);
-    if (!vpc) throw new NotFoundException(`Netris VPC ${ctx.vpc.netrisVpcId} not found`);
-
     const { ipv4Gateways, ipv6Gateways } = templateGateways(template);
     return {
       site: { id: site.id, name: site.name },
       admin: { id: admin.id, name: admin.name },
-      vpc: { id: vpc.id, name: vpc.name },
+      // Netris refuses an Admin-owned cluster in a tenant's VPC; "Create New" gives it its own Admin-owned VPC.
+      vpc: { id: 0, name: 'Create New' },
       template: {
         id: template.id,
         name: template.name,

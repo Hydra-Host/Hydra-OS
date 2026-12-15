@@ -1,6 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CallToolResultSchema, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Run } from '@repo/local-lab-contract';
 import { createLabContext, type LabApiFetcher } from './client.js';
 import { registerAllTools } from './tools/index.js';
@@ -74,6 +75,21 @@ export function runFixture(overrides: Partial<Run> = {}): Run {
     hasResult: false,
     ...overrides,
   };
+}
+
+export function toolContent(result: unknown): CallToolResult['content'] {
+  return CallToolResultSchema.parse(result).content;
+}
+
+export function toolText(result: unknown): string {
+  return toolContent(result)
+    .map((c) => (c.type === 'text' ? c.text : ''))
+    .join('');
+}
+
+export function firstToolText(result: unknown): string | undefined {
+  const [first] = toolContent(result);
+  return first?.type === 'text' ? first.text : undefined;
 }
 
 export async function createTestServer(

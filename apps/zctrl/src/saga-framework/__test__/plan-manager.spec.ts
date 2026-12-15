@@ -202,7 +202,7 @@ describe('plan-manager Pattern B: TTL overrides', () => {
     });
 
     expect(calls[0].ex).toBe(ENRICH_PLAN_TTL_S);
-    expect(ENRICH_PLAN_TTL_S).toBe(840);
+    expect(ENRICH_PLAN_TTL_S).toBe(960);
   });
 
   it('falls back to default plan_ttl for unknown job class', async () => {

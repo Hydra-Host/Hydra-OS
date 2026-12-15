@@ -25,6 +25,6 @@ describe('CloudInitTemplatesService.list sort keys', () => {
     const { service, findMany } = await buildService();
 
     await expect(service.list({ sort })).resolves.toMatchObject({ data: [] });
-    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ createdAt: 'desc' }] }));
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] }));
   });
 });

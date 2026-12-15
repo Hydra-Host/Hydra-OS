@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { describe, expect, it, vi } from 'vitest';
 import { createProgram } from '../program.js';
 
 vi.mock('../config/env.js', async (importOriginal) => ({

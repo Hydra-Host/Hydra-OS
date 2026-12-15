@@ -119,7 +119,10 @@ services:
     depends_on:
       - telegraf-manager
     environment:
-      METRICS_REMOTE_WRITE_URL: ${METRICS_REMOTE_WRITE_URL}
+      METRICS_REMOTE_WRITE_URL: ${METRICS_REMOTE_WRITE_URL:-http://127.0.0.1:19291/api/v1/receive}
+      # required: a blank pair would start telegraf healthy and 401 on every write
+      METRICS_REMOTE_WRITE_USERNAME: ${METRICS_REMOTE_WRITE_USERNAME:?set METRICS_REMOTE_WRITE_USERNAME in .env}
+      METRICS_REMOTE_WRITE_PASSWORD: ${METRICS_REMOTE_WRITE_PASSWORD:?set METRICS_REMOTE_WRITE_PASSWORD in .env}
     volumes:
       - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
       - telegraf-conf:/telegraf.d

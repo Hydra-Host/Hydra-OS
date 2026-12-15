@@ -74,6 +74,17 @@ export function failedStepCode(step: SagaStep | null): BootCode | null {
   return bootCodeInText(step?.error ?? null);
 }
 
+// what a row shows between the commission click and the hub's first progress report
+export const PENDING_COMMISSION_STATE: OnboardingRowState = {
+  kind: 'commissioning',
+  phase: 'Starting',
+  operation: null,
+  deadlineAtMs: null,
+  budgetMs: null,
+  doneSteps: 0,
+  totalSteps: 0,
+};
+
 export function commissionRowState(item: CommissioningProgressItem, status: CommissioningStatus): OnboardingRowState {
   switch (status) {
     case 'Done':

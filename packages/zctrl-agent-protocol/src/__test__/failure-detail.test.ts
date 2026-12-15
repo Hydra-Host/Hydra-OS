@@ -145,9 +145,24 @@ describe('setupSecretValues', () => {
       'shared_volumes',
       'ca_certificates',
       'client_meta',
+      'ssh_user_ca_public_key',
+      'failure_detail_level',
+    ],
+    'setup.applyFirewall': [
+      'apply',
+      'trial_timeout_s',
+      'protected_interface',
+      'incoming',
+      'incoming_default',
+      'routed',
+      'routed_default',
+      'nat_masquerade',
+      'forwarding',
+      'allow_ssh_lockout',
       'failure_detail_level',
     ],
     'setup.collectNetworkPath': ['hub_address', 'failure_detail_level'],
+    'setup.collectNetworkFacts': ['failure_detail_level'],
     'setup.deliverZoneFacts': [
       'zone_uuid',
       'nomad_node_pool',
@@ -157,7 +172,8 @@ describe('setupSecretValues', () => {
     ],
     'setup.deliverStaticSecrets': ['ssh_public_key', 'failure_detail_level'],
     'setup.deliverNetbirdSetupKey': ['management_url', 'failure_detail_level'],
-    'setup.deliverNomadCerts': ['certificate', 'ca_chain', 'expires_at', 'failure_detail_level'],
+    'setup.deliverNomadCerts': ['certificate', 'ca_chain', 'server_ca_chain', 'expires_at', 'failure_detail_level'],
+    'setup.deliverZctrlTls': ['certificate', 'ca_chain', 'expires_at', 'failure_detail_level'],
     'setup.deliverNetworkConfig': [
       'netplan_yaml',
       'hosts_entries',
@@ -172,7 +188,10 @@ describe('setupSecretValues', () => {
   };
 
   function inputKeys(operation: keyof typeof setupCatalog): string[] {
-    const schema = setupCatalog[operation].input as z.ZodTypeAny;
+    const declaredSchema = setupCatalog[operation].input as z.ZodTypeAny;
+    // A refined input (setup.applyFirewall) wraps its object schema.
+    const schema =
+      declaredSchema instanceof z.ZodEffects ? (declaredSchema.innerType() as z.ZodTypeAny) : declaredSchema;
     const options = schema instanceof z.ZodDiscriminatedUnion ? (schema.options as z.ZodTypeAny[]) : [schema];
     const keys = new Set<string>();
     for (const option of options) {

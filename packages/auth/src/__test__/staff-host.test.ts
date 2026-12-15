@@ -97,7 +97,7 @@ describe('createAuthClient with a staff hostname', () => {
 
     expect(onStaffHost.callback.status).toBe(302);
     expect(onStaffHost.callback.headers.get('location')).toBe(`https://${STAFF_HOST}/`);
-    expect(tables.session.at(-1)).toMatchObject({ staffHost: true });
+    expect(tables.session?.at(-1)).toMatchObject({ staffHost: true });
     const sessionCookies = onStaffHost.callback.headers.getSetCookie().filter((cookie) => cookie.includes('session_token'));
     expect(sessionCookies).toHaveLength(1);
     expect(sessionCookies[0]).not.toMatch(/domain=/i);
@@ -106,14 +106,14 @@ describe('createAuthClient with a staff hostname', () => {
 
     expect(onCustomerHost.callback.status).toBe(302);
     expect(onCustomerHost.callback.headers.get('location')).toBe(`https://${CUSTOMER_HOST}/`);
-    expect(tables.session.at(-1)).toMatchObject({ staffHost: false });
+    expect(tables.session?.at(-1)).toMatchObject({ staffHost: false });
   });
 
   it('refuses a client write of the stamp', async () => {
     const customer = await signIn(CUSTOMER_HOST);
-    const customerRow = tables.session.at(-1);
+    const customerRow = tables.session?.at(-1);
     const staff = await signIn(STAFF_HOST);
-    const staffRow = tables.session.at(-1);
+    const staffRow = tables.session?.at(-1);
 
     const raise = await post(CUSTOMER_HOST, '/update-session', { staffHost: true }, { cookie: customer.cookie });
     const lower = await post(STAFF_HOST, '/update-session', { staffHost: false }, { cookie: staff.cookie });

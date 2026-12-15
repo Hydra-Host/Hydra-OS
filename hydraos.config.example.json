@@ -1,9 +1,14 @@
 {
+  "$schema": "/app/packages/plugins-config/dist/hydraos.config.schema.json",
+  "extends": ["@hydrahost/preset-recommended"],
   "plugins": [
     {
       "package": "@example/hydraos-plugin-foo",
       "enabled": true,
       "settings": {}
     }
-  ]
+  ],
+  "grants": {
+    "foo": ["csp:https://cdn.example.com"]
+  }
 }

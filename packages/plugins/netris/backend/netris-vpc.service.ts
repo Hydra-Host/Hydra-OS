@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import type { NetrisConfig } from '../schemas';
 import { NetrisClient } from './netris-client';
-import { resolveByStoredNetrisId, type NetrisIdMapping } from './netris-id-mapping';
+import { resolveByStoredNetrisId, storedNetrisId, type NetrisIdMapping } from './netris-id-mapping';
 import { driverAdapterUniqueViolationMessage } from './unique-violation';
 
 const NETRIS_CONFIG = getPluginConfigToken('netris');
@@ -51,7 +51,13 @@ const VPC_COPIED_COLUMNS = [
 ].join(', ');
 const VPC_INSERT_COLUMNS = `(cluster_id, organization_id, ${VPC_COPIED_COLUMNS})`;
 
-const ZONE_SITE_TX_TIMEOUT_MS = 60_000;
+/** Budget of every transaction that takes the zone site lock: the longest holder makes Netris calls under it. */
+export const ZONE_SITE_TX_OPTIONS = { timeout: 60_000 };
+
+/** Advisory-lock key held by a write of a zone's site mapping and by the insert of a VPC row in that zone. */
+export function netrisZoneSiteLockKey(zoneId: string): string {
+  return `netris-zone-site:${zoneId}`;
+}
 
 /** Advisory-lock key every writer of one Netris VPC's subnet/VNet site list must hold. */
 export const netrisVpcSitesLockKey = (netrisVpcId: number) => `netris-vpc-sites:${netrisVpcId}`;
@@ -136,27 +142,26 @@ export class NetrisVpcService {
     zoneId: string,
     source: OrgVpcRow,
   ): Promise<NetrisVpcRow> {
-    await this.db.$transaction(
-      async (tx) => {
-        await tx.$executeRawUnsafe(
-          'SELECT pg_advisory_xact_lock(hashtext($1))',
-          netrisVpcSitesLockKey(source.netrisVpcId),
-        );
-        await this.ensureZoneSite(source, zoneId);
-        await tx.$executeRawUnsafe(
-          `INSERT INTO plugin_netris.vpc ${VPC_INSERT_COLUMNS} ` +
-            `SELECT $1, $2, ${VPC_COPIED_COLUMNS} FROM plugin_netris.vpc WHERE cluster_id = $3`,
-          clusterId,
-          organizationId,
-          source.sourceClusterId,
-        );
-        await tx.cluster.update({
-          where: { id: clusterId },
-          data: { providerClusterId: String(source.netrisVpcId) },
-        });
-      },
-      { timeout: ZONE_SITE_TX_TIMEOUT_MS },
-    );
+    await this.db.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        'SELECT pg_advisory_xact_lock(hashtext($1))',
+        netrisVpcSitesLockKey(source.netrisVpcId),
+      );
+      // Held before the site is resolved, so a mapping write waits and then sees this zone's VPC row.
+      await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', netrisZoneSiteLockKey(zoneId));
+      await this.ensureZoneSite(source, zoneId);
+      await tx.$executeRawUnsafe(
+        `INSERT INTO plugin_netris.vpc ${VPC_INSERT_COLUMNS} ` +
+          `SELECT $1, $2, ${VPC_COPIED_COLUMNS} FROM plugin_netris.vpc WHERE cluster_id = $3`,
+        clusterId,
+        organizationId,
+        source.sourceClusterId,
+      );
+      await tx.cluster.update({
+        where: { id: clusterId },
+        data: { providerClusterId: String(source.netrisVpcId) },
+      });
+    }, ZONE_SITE_TX_OPTIONS);
     const reused = await this.load(clusterId);
     if (!reused) throw new Error(`Reused Netris VPC row for cluster ${clusterId} was not written`);
     return reused;
@@ -328,6 +333,14 @@ export class NetrisVpcService {
 
       // One transaction: a failed cluster update must not leave a stale plugin_netris.vpc row.
       await this.db.$transaction(async (tx) => {
+        // The Netris objects above took minutes to create in `site`; a mapping write in that time saw no VPC row.
+        await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', netrisZoneSiteLockKey(zoneId));
+        const mappedSiteId = await storedNetrisId(tx, ZONE_SITE_MAPPING, [zoneId]);
+        if (mappedSiteId !== site.id) {
+          throw new Error(
+            `Zone ${zoneId} was remapped from Netris site ${site.id} while its VPC was being created; retry the provision`,
+          );
+        }
         await tx.$executeRawUnsafe(
           `INSERT INTO plugin_netris.vpc ${VPC_INSERT_COLUMNS} VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
           clusterId,
@@ -342,7 +355,7 @@ export class NetrisVpcService {
           gatewayIpId,
         );
         await tx.cluster.update({ where: { id: clusterId }, data: { providerClusterId: String(netrisVpcId) } });
-      });
+      }, ZONE_SITE_TX_OPTIONS);
 
       return {
         netrisTenantId,
@@ -509,16 +522,21 @@ export class NetrisVpcService {
       kind: 'site',
       owner: `zone ${zoneId}`,
       list: async () => (await this.netris.getSites()).data.map(({ id, name }) => ({ id, name })),
-      fallbackName: async () => `S-${await this.loadZoneUuidSuffix(zoneId)}`,
+      fallbackName: async () => netrisZoneSiteFallbackName(zoneId, await this.loadZoneUuidSuffix(zoneId)),
       logger: this.logger,
     });
   }
 
-  private async loadZoneUuidSuffix(zoneId: string): Promise<string> {
+  private async loadZoneUuidSuffix(zoneId: string): Promise<string | null> {
     const zone = await this.db.zone.findUnique({ where: { id: zoneId }, select: { uuidSuffix: true } });
     if (!zone) throw new Error(`Zone ${zoneId} not found`);
-    return netrisZoneSuffix(zoneId, zone.uuidSuffix);
+    return zone.uuidSuffix;
   }
+}
+
+/** The name of the Netris site a zone uses while no site id is stored for it. */
+export function netrisZoneSiteFallbackName(zoneId: string, uuidSuffix: string | null): string {
+  return `S-${netrisZoneSuffix(zoneId, uuidSuffix)}`;
 }
 
 /** The fallback site and server-cluster template names derive from the zone's uuidSuffix. */

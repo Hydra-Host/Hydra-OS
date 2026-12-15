@@ -20,6 +20,19 @@ export interface PluginAuditPayload {
   readonly extra: Readonly<Record<string, unknown>>;
 }
 
+/** @experimental */
+export type PluginRequestEvidence = {
+  ipAddress: string | null;
+  userAgent: string | null;
+  apiKeyId: string | null;
+  apiKeyLabel: string | null;
+};
+
+/** @experimental */
+export function formatAuditActor(audit: PluginAuditPayload): string {
+  return `actor=${audit.triggeredByEmail} (${audit.triggeredBy})`;
+}
+
 export interface PluginRequestContext {
   readonly userId: string;
 
@@ -66,4 +79,7 @@ export interface PluginRequestContext {
 
   /** Caller data goes under `extra`, so it cannot replace the actor fields. @experimental */
   buildAuditPayload(extra?: Readonly<Record<string, unknown>>): PluginAuditPayload;
+
+  /** The caller IP, user agent and acting API key of the request. @experimental */
+  requestEvidence?(): PluginRequestEvidence;
 }

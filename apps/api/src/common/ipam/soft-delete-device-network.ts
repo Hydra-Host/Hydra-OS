@@ -1,5 +1,5 @@
 import { Prisma } from '@repo/database';
-import { retireIpsOnInterfaces, softDeleteDeviceCables } from '@repo/device-domain';
+import { softDeleteDeviceCables, softDeleteDeviceInterfaces } from '@repo/device-domain';
 import { DeviceSecretActor } from 'src/device-secret/device-secret-audit.service';
 import { DeviceSecretService } from 'src/device-secret/device-secret.service';
 
@@ -13,9 +13,6 @@ export async function softDeleteDeviceNetworkAndSecrets(
   now: Date,
 ): Promise<void> {
   await softDeleteDeviceCables(tx, [deviceId]);
-  const ifaces = await tx.interface.findMany({ where: { deviceId, deletedAt: null }, select: { id: true } });
-  const ifaceIds = ifaces.map((i) => i.id);
-  await retireIpsOnInterfaces(tx, ifaceIds, now);
-  await tx.interface.updateMany({ where: { deviceId, deletedAt: null }, data: { deletedAt: now } });
+  await softDeleteDeviceInterfaces(tx, deviceId, now);
   await deviceSecretService.invalidateAll(deviceId, actor, cause, tx);
 }

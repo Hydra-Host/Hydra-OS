@@ -6,6 +6,10 @@ All notable changes to `@hydrahost/plugin-rediscloud-zone-acl` are documented in
 
 ### Added
 
+- The provisioner stores a zone's Redis credential in the zone setup record through the optional host port
+  `PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD` before it calls `createAclUser`, and a resume reads it from the record. The
+  port keeps the key in the host. Without it (a host that does not provide it) the plugin works as before. The same holds when the host answers `not_configured` (no Redis credential key or the feature is off): the provisioner logs a
+  warning and keeps the credential only in its ledger.
 - `mode` (`REDISCLOUD_MODE`, `plan` or `apply`, default `apply`; any other value fails the settings). In `plan` the
   cron, the reconcile and provision routes and the zone events compute every provision, adoption, teardown and zone
   secret and send none of them to RedisCloud, the ledger or the zone secrets. The API client refuses every non-GET and

@@ -1,15 +1,16 @@
 // DeviceContext -> FirewallRuleset. Rule order is load-bearing: evaluated
 // top-to-bottom, so denies precede allows and defaults/enable come last.
 
-import { InterfaceType, TagObjectType, ZoneNetworkType } from '@repo/database';
+import { DeviceRole, InterfaceType, TagObjectType, ZoneNetworkType } from '@repo/database';
+import { OVERLAY_IFACE_NAME } from '../../common/netbird-overlay';
 import type { DeviceContext, DeviceWithRelations, PrefixWithRelations } from '../device-context/device-context.types';
-import { isEligibleInterface } from '../netplan/netplan-planner';
 import { withoutDeprecatedIps } from '../netplan/network-plan';
 import { planNetplan } from '../netplan/render/netplan';
 import {
   HYDRA_DATACENTER_SUBNETS,
   NON_VPC_BLOCKED_PORTS,
   PUBLIC_ACCESS_PORTS,
+  SSH_PORT,
   VPC_DRBD_PORT,
   VPC_INTERNAL_DENY_PORTS,
   VPC_NAT_EXTRA_SUBNETS,
@@ -17,12 +18,15 @@ import {
   VPC_WIREGUARD_PORT,
   ZCTRL_NETWORK_ROLE_SLUGS,
 } from './constants';
+import { deriveRolelessZonePrefixes, eligibleInterfaces } from './roleless-topology';
 import type { FirewallBlock, FirewallRule, FirewallRuleset } from './types';
 
 type DeviceInterface = DeviceWithRelations['interfaces'][number];
 
+const TUNNEL_NAME = /^(wt|wg|nb|tun)\d+$/i;
+
 /** VPC-only derivations, from the device's zone controller prefixes + the `oob` tags. */
-interface VpcDerivations {
+export interface VpcDerivations {
   /** UFM HA DRBD sync sources: the OOB subnet + the device's primary zone controller subnet(s). */
   drbdSources: { cidr: string; label: string }[];
   /** The `oob`-tagged interface, or null. */
@@ -35,17 +39,48 @@ interface VpcDerivations {
   spoofedOnEgress: PrefixWithRelations[];
 }
 
-export function planFirewallRuleset(ctx: DeviceContext): FirewallRuleset {
+export interface ZctrlNetworkOptions {
+  /** With no role-bearing prefix, use the zone's roleless prefixes on the device's own interfaces. */
+  rolelessFallback?: boolean;
+}
+
+export interface FirewallPlanOptions extends ZctrlNetworkOptions {
+  /** Lead the incoming and routed rules with an allow on wt0, whether or not the inventory has a wt0 row. */
+  overlayLead?: boolean;
+  /** Leave the IPv6 forwarding sysctl out of the defaults; a zone controller never touches it. */
+  omitIpv6Forwarding?: boolean;
+}
+
+/** The plan a zone controller gets, in the apply payload and in the Firewall tab alike. */
+export const ZONE_CONTROLLER_PLAN: FirewallPlanOptions = {
+  rolelessFallback: true,
+  overlayLead: true,
+  omitIpv6Forwarding: true,
+};
+
+/** The options for a device's rendered plan: the zone controller plan for a zone controller, the plain one for any other. */
+export function planOptionsFor(ctx: DeviceContext): FirewallPlanOptions {
+  return ctx.device.role === DeviceRole.Bridge ? ZONE_CONTROLLER_PLAN : {};
+}
+
+export function planFirewallRuleset(ctx: DeviceContext, opts: FirewallPlanOptions = {}): FirewallRuleset {
   const isVpc = ctx.device.zone?.networkType === ZoneNetworkType.VPC;
 
-  const zctrlPrefixes = deriveZctrlNetworkPrefixes(ctx);
+  const zctrlPrefixes = deriveZctrlNetworkPrefixes(ctx, opts);
   const zctrlInterfaceNames = deriveZctrlInterfaceNames(ctx);
   const overlayInterface = deriveOverlayVpnInterface(ctx);
   const vpc = isVpc ? deriveVpc(ctx, zctrlPrefixes) : null;
 
   const blocks: FirewallBlock[] = [
-    buildRulesBlock({ zctrlPrefixes, zctrlInterfaceNames, overlayInterface, vpc }),
-    buildDefaultsBlock(),
+    buildRulesBlock({
+      zctrlPrefixes,
+      zctrlInterfaceNames,
+      overlayInterface,
+      overlayLead: !!opts.overlayLead,
+      vpc,
+      isZoneController: ctx.device.role === DeviceRole.Bridge,
+    }),
+    buildDefaultsBlock(!opts.omitIpv6Forwarding),
   ];
 
   if (vpc) {
@@ -53,12 +88,6 @@ export function planFirewallRuleset(ctx: DeviceContext): FirewallRuleset {
   }
 
   return { deviceId: ctx.device.id, isVpc, blocks };
-}
-
-// mgmtOnly isn't excluded: VPC zone controllers flag their real NIC ports as mgmt, so only the ipmi name filter drops the BMC
-/** Eligible (non-wt0/ipmi/virtual) interfaces. */
-function eligibleInterfaces(ctx: DeviceContext) {
-  return ctx.device.interfaces.filter((iface) => isEligibleInterface(iface));
 }
 
 /** A prefix counts as a "zone controller network" when its role slug is primary/management. */
@@ -80,9 +109,9 @@ function oobPrefixOf(ctx: DeviceContext, iface: DeviceInterface): PrefixWithRela
   return nonZctrl[0] ?? candidates[0] ?? null;
 }
 
-/** The device's "zone controller networks": directly-attached prefixes (wt0/IPMI excluded) plus the prefixes
- * reached via `l3-route` IPs, primary/management role only, deduped and sorted by CIDR. */
-function deriveZctrlNetworkPrefixes(ctx: DeviceContext): PrefixWithRelations[] {
+/** The device's "zone controller networks": attached prefixes (wt0/IPMI excluded) plus `l3-route` ones, deduped and sorted by
+ * CIDR. Primary/management role only; with none and `rolelessFallback`, the connected roleless zone networks instead. */
+export function deriveZctrlNetworkPrefixes(ctx: DeviceContext, opts: ZctrlNetworkOptions = {}): PrefixWithRelations[] {
   const selected = new Map<string, PrefixWithRelations>();
   const attachedIds = new Set<string>();
 
@@ -102,7 +131,18 @@ function deriveZctrlNetworkPrefixes(ctx: DeviceContext): PrefixWithRelations[] {
     if (routed && isZctrlRole(routed)) selected.set(routed.id, routed);
   }
 
+  // operator-curated roles are never widened: the fallback runs only when no prefix carries one
+  if (selected.size === 0 && opts.rolelessFallback) {
+    for (const prefix of deriveRolelessZonePrefixes(ctx)) selected.set(prefix.id, prefix);
+  }
+
   return [...selected.values()].sort((a, b) => a.prefix.localeCompare(b.prefix));
+}
+
+/** How many networks the roleless fallback supplies for this device: 0 when a role-bearing prefix exists or none is eligible. */
+export function rolelessFallbackNetworkCount(ctx: DeviceContext): number {
+  if (deriveZctrlNetworkPrefixes(ctx).length > 0) return 0;
+  return deriveZctrlNetworkPrefixes(ctx, { rolelessFallback: true }).length;
 }
 
 /** The L3 interfaces netplan renders (VLAN subinterfaces, bond0): the netbird routed egress targets. */
@@ -116,25 +156,37 @@ function deriveZctrlInterfaceNames(ctx: DeviceContext): string[] {
   return names.sort((a, b) => a.localeCompare(b));
 }
 
-/** Overlay VPN interface: VIRTUAL with no MAC (VLAN subinterfaces are VIRTUAL but carry a MAC, so
- * they're excluded). Ties prefer the conventional `wt0` name, else the first alphabetically, for determinism. */
-function deriveOverlayVpnInterface(ctx: DeviceContext): string | null {
+/** Overlay VPN interface: a top-level VIRTUAL row with no MAC and a tunnel name, never one a network report recorded
+ * (a recorded `wg0` would get an allow-all rule). Ties prefer `wt0`, else the first alphabetically. */
+export function deriveOverlayVpnInterface(ctx: DeviceContext): string | null {
+  const recorded = new Set(ctx.networkFactInterfaceIds ?? []);
   const candidates = ctx.device.interfaces
-    .filter((i) => i.type === InterfaceType.VIRTUAL && !i.macAddress)
+    .filter(
+      (i) =>
+        i.type === InterfaceType.VIRTUAL &&
+        !i.macAddress &&
+        !i.parentId &&
+        TUNNEL_NAME.test(i.name) &&
+        !recorded.has(i.id),
+    )
     .sort((a, b) => a.name.localeCompare(b.name));
-  const netbird = candidates.find((i) => i.name.toLowerCase() === 'wt0');
+  const netbird = candidates.find((i) => i.name.toLowerCase() === OVERLAY_IFACE_NAME);
   return (netbird ?? candidates[0])?.name ?? null;
 }
 
-/** Eligible interface carrying tag `slug`; safe since oob/oob-upstream tags always sit on physical
+/** Eligible interfaces carrying tag `slug`; safe since oob/oob-upstream tags always sit on physical
  * ports, never wt0/IPMI. */
-function interfaceTaggedWith(ctx: DeviceContext, slug: string): DeviceInterface | null {
+function interfacesTaggedWith(ctx: DeviceContext, slug: string): DeviceInterface[] {
   const taggedIds = new Set(
     ctx.tagAssignments
       .filter((a) => a.objectType === TagObjectType.INTERFACE && a.tag.slug === slug)
       .map((a) => a.objectId),
   );
-  return eligibleInterfaces(ctx).find((iface) => taggedIds.has(iface.id)) ?? null;
+  return eligibleInterfaces(ctx).filter((iface) => taggedIds.has(iface.id));
+}
+
+function interfaceTaggedWith(ctx: DeviceContext, slug: string): DeviceInterface | null {
+  return interfacesTaggedWith(ctx, slug)[0] ?? null;
 }
 
 /** The oob-upstream interface, `.vid`-suffixed when its prefix is VLAN-tagged. */
@@ -150,7 +202,7 @@ function deriveNatEgressInterface(ctx: DeviceContext, oobUpstream: DeviceInterfa
 }
 
 /** BMC is the management-role subset; DRBD syncs from OOB + primary prefixes. */
-function deriveVpc(ctx: DeviceContext, zctrlPrefixes: PrefixWithRelations[]): VpcDerivations {
+export function deriveVpc(ctx: DeviceContext, zctrlPrefixes: PrefixWithRelations[]): VpcDerivations {
   const primaryPrefixes = zctrlPrefixes.filter((p) => p.prefixRole?.slug === 'primary');
 
   const oob = interfaceTaggedWith(ctx, 'oob');
@@ -175,19 +227,31 @@ interface RulesBlockInput {
   zctrlInterfaceNames: string[];
   /** Overlay VPN interface name (WireGuard/NetBird), or null when absent. */
   overlayInterface: string | null;
+  /** Lead with the wt0 allows; they stand in for the overlay rules when the overlay is wt0. */
+  overlayLead: boolean;
   vpc: VpcDerivations | null;
+  /** Zone controllers take SSH on wt0 only; zone controller prefixes and datacenter subnets are denied it. */
+  isZoneController: boolean;
 }
 
 function buildRulesBlock({
   zctrlPrefixes,
   zctrlInterfaceNames,
   overlayInterface,
+  overlayLead,
   vpc,
+  isZoneController,
 }: RulesBlockInput): FirewallBlock {
   const rules: FirewallRule[] = [];
 
   // Reset to a clean state first, so applying the full ruleset is idempotent.
   rules.push({ kind: 'reset', comment: 'Reset to a clean state before applying' });
+
+  // NetBird routes its own traffic: wt0 skips the denies below, and the host chains decide it.
+  if (overlayLead) {
+    rules.push({ kind: 'interface', action: 'allow', direction: 'in', iface: OVERLAY_IFACE_NAME, comment: 'Netbird' });
+    rules.push({ kind: 'route', action: 'allow', inIface: OVERLAY_IFACE_NAME, comment: 'Netbird' });
+  }
 
   // Deny internal service ports from each zone controller network (attached + routed L3).
   // VPC additionally blocks CIFS/NetBIOS.
@@ -202,6 +266,32 @@ function buildRulesBlock({
         proto: 'tcp',
         comment: `${vpc ? 'VPC - ' : ''}Block ${comment} from ${prefix.prefix}`,
       });
+    }
+  }
+
+  // Zone controllers take SSH on wt0 only (the immutable image's policy): deny it from every zone controller prefix
+  // (the primary block is the customer's) and every datacenter subnet, ahead of their blanket allows below (ufw is first-match).
+  if (isZoneController) {
+    // Never a lockout: admit SSH on wt0 by name when the overlay is absent or renamed (the wt0 lead already admits it).
+    // Before the denies: a source-only ufw deny matches every interface, so rule order keeps overlay SSH admitted.
+    const sshOverlayIfaces = new Set<string>();
+    if (!overlayLead && overlayInterface?.toLowerCase() !== OVERLAY_IFACE_NAME)
+      sshOverlayIfaces.add(OVERLAY_IFACE_NAME);
+    if (overlayInterface && overlayInterface !== OVERLAY_IFACE_NAME) sshOverlayIfaces.add(overlayInterface);
+    for (const iface of sshOverlayIfaces) {
+      rules.push({
+        kind: 'interface',
+        action: 'allow',
+        direction: 'in',
+        iface,
+        port: SSH_PORT,
+        proto: 'tcp',
+        comment: 'SSH over overlay',
+      });
+    }
+    const sshDenySources = new Set([...zctrlPrefixes.map((p) => p.prefix), ...HYDRA_DATACENTER_SUBNETS]);
+    for (const src of sshDenySources) {
+      rules.push({ kind: 'from', action: 'deny', src, port: SSH_PORT, proto: 'tcp', comment: `Block SSH from ${src}` });
     }
   }
 
@@ -224,7 +314,7 @@ function buildRulesBlock({
       kind: 'from',
       action: 'allow',
       src: prefix.prefix,
-      comment: `${prefix.prefixRole?.slug ?? 'Unknown'} network`,
+      comment: `${prefix.prefixRole?.slug ?? 'zone'} network`,
     });
   }
 
@@ -234,7 +324,7 @@ function buildRulesBlock({
   }
 
   // Overlay VPN (WireGuard/NetBird): incoming + routed to each zone controller interface.
-  if (overlayInterface) {
+  if (overlayInterface && !(overlayLead && overlayInterface === OVERLAY_IFACE_NAME)) {
     rules.push({ kind: 'interface', action: 'allow', direction: 'in', iface: overlayInterface, comment: 'Netbird' });
     for (const iface of zctrlInterfaceNames) {
       rules.push({ kind: 'route', action: 'allow', inIface: overlayInterface, outIface: iface, comment: 'Netbird' });
@@ -268,22 +358,34 @@ function buildRulesBlock({
     });
   }
 
-  // Public access ports.
-  for (const { port, comment } of PUBLIC_ACCESS_PORTS) {
+  // Zone controllers reach SSH on wt0 only (the overlay rules); only other devices open it to any source.
+  const publicPorts = isZoneController ? PUBLIC_ACCESS_PORTS.filter((p) => p.port !== SSH_PORT) : PUBLIC_ACCESS_PORTS;
+  for (const { port, comment } of publicPorts) {
     rules.push({ kind: 'port', action: 'allow', port, proto: 'tcp', comment });
   }
 
+  // The by-name wt0 SSH allow is emitted ahead of the SSH denies; with the wt0 lead the leading allow already admits SSH.
+  const sshWarnings: string[] = [];
+  if (isZoneController) {
+    if (!overlayInterface && !overlayLead) {
+      sshWarnings.push(
+        `no overlay interface in inventory — SSH is allowed on ${OVERLAY_IFACE_NAME} by name. Add the overlay interface`,
+      );
+    }
+  }
+
+  const baseDescription =
+    'Resets to a clean state, then applies rules in order. Denies precede allows; rules are evaluated top-to-bottom.';
   return {
     id: 'firewall-rules',
     title: 'Firewall Rules',
     vpcOnly: false,
-    description:
-      'Resets to a clean state, then applies rules in order. Denies precede allows; rules are evaluated top-to-bottom.',
+    description: sshWarnings.length ? `${baseDescription} Warning: ${sshWarnings.join('; ')}.` : baseDescription,
     rules,
   };
 }
 
-function buildDefaultsBlock(): FirewallBlock {
+function buildDefaultsBlock(ipv6Forwarding: boolean): FirewallBlock {
   return {
     id: 'firewall-defaults',
     title: 'Defaults & Enable',
@@ -296,12 +398,16 @@ function buildDefaultsBlock(): FirewallBlock {
       { kind: 'default', direction: 'routed', policy: 'allow' },
       { kind: 'sysctl', key: 'net.ipv4.ip_forward', value: '1', comment: 'Enable IP forwarding for routed traffic' },
       // the netbird route rules are emitted for both families; ip6 forwarding is off by default
-      {
-        kind: 'sysctl',
-        key: 'net.ipv6.conf.all.forwarding',
-        value: '1',
-        comment: 'Enable IPv6 forwarding for routed traffic',
-      },
+      ...(ipv6Forwarding
+        ? [
+            {
+              kind: 'sysctl',
+              key: 'net.ipv6.conf.all.forwarding',
+              value: '1',
+              comment: 'Enable IPv6 forwarding for routed traffic',
+            } as const,
+          ]
+        : []),
       { kind: 'logging', comment: 'Enable firewall logging' },
       { kind: 'enable' },
     ],

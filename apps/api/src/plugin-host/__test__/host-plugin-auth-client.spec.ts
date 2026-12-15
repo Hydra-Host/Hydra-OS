@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { HostPluginAuthClient } from '../host-plugin-auth-client';
 
 describe('HostPluginAuthClient', () => {
-  async function makeClient(verifyApiKey: ReturnType<typeof vi.fn>) {
+  async function makeClient(api: Record<string, ReturnType<typeof vi.fn>>) {
     const moduleRef = await Test.createTestingModule({
-      providers: [HostPluginAuthClient, { provide: 'AUTH_CLIENT', useValue: { api: { verifyApiKey } } }],
+      providers: [HostPluginAuthClient, { provide: 'AUTH_CLIENT', useValue: { api } }],
     }).compile();
     return { client: moduleRef.get(HostPluginAuthClient), moduleRef };
   }
@@ -17,7 +17,7 @@ describe('HostPluginAuthClient', () => {
       error: null,
       key: { id: 'ak-1', referenceId: 'user-1', name: 'grafana' },
     });
-    const { client, moduleRef } = await makeClient(verifyApiKey);
+    const { client, moduleRef } = await makeClient({ verifyApiKey });
 
     await expect(client.verifyApiKey('raw-key')).resolves.toEqual({
       valid: true,
@@ -29,7 +29,7 @@ describe('HostPluginAuthClient', () => {
 
   it('treats valid:true with a null key as invalid', async () => {
     const verifyApiKey = vi.fn().mockResolvedValue({ valid: true, error: null, key: null });
-    const { client, moduleRef } = await makeClient(verifyApiKey);
+    const { client, moduleRef } = await makeClient({ verifyApiKey });
 
     await expect(client.verifyApiKey('raw-key')).resolves.toEqual({ valid: false, error: null });
     await moduleRef.close();
@@ -41,7 +41,7 @@ describe('HostPluginAuthClient', () => {
       error: { code: 'RATE_LIMITED', message: 'Too many requests' },
       key: null,
     });
-    const { client, moduleRef } = await makeClient(verifyApiKey);
+    const { client, moduleRef } = await makeClient({ verifyApiKey });
 
     await expect(client.verifyApiKey('raw-key')).resolves.toEqual({
       valid: false,

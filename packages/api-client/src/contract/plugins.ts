@@ -76,6 +76,12 @@ export const pluginsRoutes = c.router({
           .boolean()
           .optional()
           .describe('Whether the staff policy says that the caller is staff. A server older than this field omits it.'),
+        organizationId: z
+          .string()
+          .optional()
+          .describe(
+            'The organization that the hub acts as for the caller. On the staff hostname it is the staff organization for its members. A server older than this field omits it.',
+          ),
       }),
       401: ErrorResponseSchema,
     },
@@ -93,9 +99,9 @@ export const pluginsRoutes = c.router({
       401: ErrorResponseSchema,
       403: ErrorResponseSchema,
     },
-    summary: 'Plugin status for the instance operator',
+    summary: 'Plugin status for the instance operator and staff',
     description:
-      'Returns the hub SDK version, the config layers in merge order and one row per discovered plugin package with why it is on or off and the source of each setting. It never returns a setting value. Only the instance operator can read it.',
+      'Returns the hub SDK version, the config layers in merge order and one row per discovered plugin package with why it is on or off and the source of each setting. It never returns a setting value. Only the instance operator and staff can read it.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

@@ -67,7 +67,7 @@ describe('DeviceModelRecord', () => {
     const result = await DeviceModelRecord.listPaginated({ page: 1, manufacturerId: 'mfr-1', search: 'r760' });
 
     const args = deviceModel.findMany.mock.calls[0][0];
-    expect(args.orderBy).toEqual([{ manufacturer: { name: 'asc' } }, { model: 'asc' }]);
+    expect(args.orderBy).toEqual([{ manufacturer: { name: 'asc' } }, { model: 'asc' }, { id: 'asc' }]);
     expect(args.include).toEqual(include);
     expect(args.where.AND).toEqual(
       expect.arrayContaining([

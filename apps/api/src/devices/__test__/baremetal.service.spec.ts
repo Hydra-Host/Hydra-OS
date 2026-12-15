@@ -159,7 +159,9 @@ describe('BaremetalService', () => {
     organizationId: ORG_ID,
     userId: USER_ID,
     requestSource: RequestSource.UI,
+    isOperatorAudience: false,
     requirePermission: vi.fn(),
+    requireOperatorPermission: ContextService.prototype.requireOperatorPermission,
     buildAuditPayload: vi.fn().mockReturnValue({
       triggeredBy: USER_ID,
       triggeredByEmail: 'unknown',
@@ -217,6 +219,7 @@ describe('BaremetalService', () => {
 
     service = module.get<BaremetalService>(BaremetalService);
     mockContextService.requirePermission.mockReset();
+    mockContextService.isOperatorAudience = false;
   });
 
   afterEach(() => {
@@ -259,6 +262,46 @@ describe('BaremetalService', () => {
         ],
         meta,
       });
+    });
+  });
+
+  describe('listForOperator', () => {
+    const page = {
+      data: [{ id: 'device-a', name: 'node-a', zoneName: 'Andromeda', gpuModel: 'H100', gpuCount: 2 }],
+      meta: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
+    };
+
+    it('refuses a caller outside the operator audience before it checks a permission or reads a row', async () => {
+      const findPage = vi.spyOn(BaremetalRecord, 'findOperatorServerPage').mockResolvedValue(page);
+
+      await expect(service.listForOperator({ page: 1 })).rejects.toThrow(
+        new ForbiddenException('Operator access required'),
+      );
+      expect(mockContextService.requirePermission).not.toHaveBeenCalled();
+      expect(findPage).not.toHaveBeenCalled();
+    });
+
+    it('refuses an operator-audience caller that does not hold admin.servers:read and reads no row', async () => {
+      mockContextService.isOperatorAudience = true;
+      const denied = new ForbiddenException('Missing permission admin.servers:read');
+      mockContextService.requirePermission.mockImplementation(() => {
+        throw denied;
+      });
+      const findPage = vi.spyOn(BaremetalRecord, 'findOperatorServerPage').mockResolvedValue(page);
+
+      await expect(service.listForOperator({ page: 1 })).rejects.toBe(denied);
+      expect(mockContextService.requirePermission).toHaveBeenCalledExactlyOnceWith('admin.servers', 'read');
+      expect(findPage).not.toHaveBeenCalled();
+    });
+
+    it('returns the page of the record to an operator-audience caller that holds the key', async () => {
+      mockContextService.isOperatorAudience = true;
+      const findPage = vi.spyOn(BaremetalRecord, 'findOperatorServerPage').mockResolvedValue(page);
+      const query = { page: 2, pageSize: 10, search: 'node' };
+
+      await expect(service.listForOperator(query)).resolves.toEqual(page);
+      expect(mockContextService.requirePermission).toHaveBeenCalledExactlyOnceWith('admin.servers', 'read');
+      expect(findPage).toHaveBeenCalledExactlyOnceWith(query);
     });
   });
 
@@ -559,6 +602,7 @@ describe('BaremetalService', () => {
           organizationId: ORG_ID,
           source: RequestSource.UI,
         });
+        expect(mockLifecycleService.requestPowerControl.mock.lastCall).toHaveLength(1);
         expect(result).toEqual({ jobId: lifecycleJob.data.id });
       },
     );
@@ -574,6 +618,7 @@ describe('BaremetalService', () => {
         organizationId: ORG_ID,
         source: RequestSource.UI,
       });
+      expect(mockLifecycleService.requestReboot.mock.lastCall).toHaveLength(1);
       expect(mockLifecycleService.requestPowerControl).not.toHaveBeenCalled();
       expect(result).toEqual({ jobId: lifecycleJob.data.id });
     });

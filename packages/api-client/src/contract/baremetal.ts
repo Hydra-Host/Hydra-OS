@@ -5,6 +5,8 @@ import {
   CommissionServerRequestSchema,
   CreateReservationInviteRequestSchema,
   EditReservationInviteRequestSchema,
+  OperatorServersQuerySchema,
+  OperatorServersResponseSchema,
   PowerServerRequestSchema,
   PowerServerResponseSchema,
   ProvisionBaremetalResponseSchema,
@@ -23,7 +25,12 @@ import { PaginationQuerySchema, createPaginatedResponseSchema } from '../schemas
 import { DeviceReservationInviteSchema } from '../schemas/reservation-invites';
 import { ErrorResponseSchema } from '../schemas/responses';
 import { type RouteMetadata } from './metadata';
-import { authedErrorResponses, authedRoleGatedErrorResponses, maintenanceGatedErrorResponses } from './responses';
+import {
+  authedErrorResponses,
+  authedRoleGatedErrorResponses,
+  maintenanceGatedErrorResponses,
+  maintenanceGatedNamedDeploymentErrorResponses,
+} from './responses';
 
 const c = initContract();
 
@@ -40,6 +47,20 @@ export const baremetalRoutes = c.router({
     description:
       'Returns a paginated list of all baremetal devices belonging to the authenticated organization. Supports filtering by device role and displayed Status label.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
+  },
+
+  listOperatorServers: {
+    method: 'GET',
+    path: '/operator/servers',
+    query: OperatorServersQuerySchema,
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      200: OperatorServersResponseSchema,
+    },
+    summary: 'List servers for the operator audience',
+    description:
+      'Returns one page of the live servers of the instance, ordered by name, for server pickers on operator pages. Restricted to the operator audience; requires admin.servers:read.',
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
   getServerFilterOptions: {
@@ -244,7 +265,7 @@ export const baremetalRoutes = c.router({
       ...authedRoleGatedErrorResponses,
       200: ProvisionBaremetalResponseSchema,
       404: ErrorResponseSchema,
-      ...maintenanceGatedErrorResponses,
+      ...maintenanceGatedNamedDeploymentErrorResponses,
     },
     summary: 'Provision a baremetal device',
     description:

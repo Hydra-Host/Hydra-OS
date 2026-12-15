@@ -6,6 +6,7 @@ import type { NomadConfig } from '../schemas';
 import { NOMAD_CONFIG_TOKEN } from './config.token';
 import { NomadHttpError } from './nomad.errors';
 import {
+  type DeleteVariableParams,
   type DeregisterJobParams,
   type DispatchJobParams,
   type GetAllocLogsParams,
@@ -33,12 +34,20 @@ import {
   NomadVariableSchema,
   type ParseJobParams,
   type PlanJobParams,
+  type PutVariableCasParams,
+  type PutVariableCasResult,
   type PutVariableParams,
   type SubmitParsedJobParams,
   type ValidateJobParams,
 } from './types/nomad-api';
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+
+/** Per-call options for a client request. */
+export interface NomadRequestOptions {
+  /** Aborts the request when it fires, on top of the configured per-request timeout. */
+  signal?: AbortSignal;
+}
 
 /** Default log tail size in bytes for single-shot alloc log reads. */
 export const DEFAULT_LOG_OFFSET_BYTES = 16_384;
@@ -191,12 +200,16 @@ export class NomadClient {
   }
 
   /** Read one Nomad Variable; returns null when it does not exist (404). Items are sensitive. */
-  async getVariable({ path, namespace = this.config.namespace }: GetVariableParams): Promise<NomadVariable | null> {
+  async getVariable(
+    { path, namespace = this.config.namespace }: GetVariableParams,
+    options: NomadRequestOptions = {},
+  ): Promise<NomadVariable | null> {
     try {
       return await this.request({
         method: 'GET',
         path: `/v1/var/${encodeVariablePath(path)}?namespace=${encodeURIComponent(namespace)}`,
         schema: NomadVariableSchema,
+        signal: options.signal,
       });
     } catch (error) {
       if (error instanceof NomadHttpError && error.status === 404) return null;
@@ -218,7 +231,7 @@ export class NomadClient {
     return stubs ?? [];
   }
 
-  /** Create-or-replace one Nomad Variable's Items. No CAS: a CAS conflict body would echo values. */
+  /** Create-or-replace one Nomad Variable's Items, unconditionally: it drops any key not in `items`. */
   async putVariable({ path, items, namespace = this.config.namespace }: PutVariableParams): Promise<NomadVariable> {
     return this.request({
       method: 'PUT',
@@ -226,6 +239,45 @@ export class NomadClient {
       body: { Items: items },
       schema: NomadVariableSchema,
     });
+  }
+
+  /** Delete one Nomad Variable by its exact path. Returns false when it did not exist (404). */
+  async deleteVariable(
+    { path, namespace = this.config.namespace }: DeleteVariableParams,
+    options: NomadRequestOptions = {},
+  ): Promise<boolean> {
+    try {
+      await this.fetchText({
+        method: 'DELETE',
+        path: `/v1/var/${encodeVariablePath(path)}?namespace=${encodeURIComponent(namespace)}`,
+        signal: options.signal,
+      });
+      return true;
+    } catch (error) {
+      if (error instanceof NomadHttpError && error.status === 404) return false;
+      throw error;
+    }
+  }
+
+  /** Check-and-set write: applies only while the stored ModifyIndex equals `cas` (0 = must not exist). */
+  async putVariableCas(
+    { path, items, cas, namespace = this.config.namespace }: PutVariableCasParams,
+    options: NomadRequestOptions = {},
+  ): Promise<PutVariableCasResult> {
+    try {
+      const variable = await this.request({
+        method: 'PUT',
+        path: `/v1/var/${encodeVariablePath(path)}?namespace=${encodeURIComponent(namespace)}&cas=${cas}`,
+        body: { Items: items },
+        schema: NomadVariableSchema,
+        signal: options.signal,
+      });
+      return { status: 'written', modifyIndex: variable.ModifyIndex };
+    } catch (error) {
+      // The 409 body is the stored variable, Items included; drop the error so no value outlives this call.
+      if (error instanceof NomadHttpError && error.status === 409) return { status: 'conflict' };
+      throw error;
+    }
   }
 
   /** Bounded single-shot log read (plain=true, follow=false) — returns raw text, never a stream. */
@@ -257,6 +309,7 @@ export class NomadClient {
     path: string;
     body?: unknown;
     schema: TSchema;
+    signal?: AbortSignal;
   }): Promise<z.infer<TSchema>> {
     const text = await this.fetchText(args);
     let parsedBody: unknown = null;
@@ -271,7 +324,12 @@ export class NomadClient {
   }
 
   /** Shared fetch + error mapping; returns the raw response body (JSON left unparsed). */
-  private async fetchText(args: { method: HttpMethod; path: string; body?: unknown }): Promise<string> {
+  private async fetchText(args: {
+    method: HttpMethod;
+    path: string;
+    body?: unknown;
+    signal?: AbortSignal;
+  }): Promise<string> {
     const url = `${this.config.address.replace(/\/$/, '')}${args.path}`;
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -287,7 +345,10 @@ export class NomadClient {
         method: args.method,
         headers,
         body: args.body === undefined ? undefined : JSON.stringify(args.body),
-        signal: AbortSignal.timeout(this.config.timeoutMs),
+        // The caller's signal (a deadline for the whole operation) can only shorten the per-request timeout.
+        signal: args.signal
+          ? AbortSignal.any([AbortSignal.timeout(this.config.timeoutMs), args.signal])
+          : AbortSignal.timeout(this.config.timeoutMs),
       });
     } catch (err) {
       if (err instanceof NomadHttpError) throw err;

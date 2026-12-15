@@ -58,15 +58,13 @@ Keep sample pages as `overview/<page>.tsx` + `overview/<page>.stories.tsx` for t
 
 ## Portability rule
 
-This app is mirrored between the Boss and Commerce repos and documents `@repo/ui` only, so
+This app documents `@repo/ui` only, so
 its stories import **only** through `@repo/ui` subpaths (`@repo/ui/components/*`,
 `@repo/ui/hooks/*`, `@repo/ui/utils`, …) plus the local `src/lib/*` helpers — never from
 `apps/web`, an api-client package, Boss's `@repo/domain-ui`, or anything else specific to
 one repo.
 
-## packages/ui and this app are mirrored from Boss
+## packages/ui and this app are the source of truth
 
-Boss's `packages/ui` and `apps/storybook` are the source of truth; the Commerce repo carries
-source-style copies. **Never edit either in Commerce alone.** Changes must be made in Boss
-(or in tandem) and re-copied; the only permitted divergence is Prettier formatting. If a
-story reveals a component bug, fix it upstream — don't patch the mirror.
+Changes to `packages/ui` and `apps/storybook` belong in this repository. If a
+story reveals a component bug, fix it here.

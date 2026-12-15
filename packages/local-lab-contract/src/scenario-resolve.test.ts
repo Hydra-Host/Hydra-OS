@@ -4,7 +4,7 @@ import { ParamsDocSchema, ScenarioManifestSchema, StepsDocSchema } from './schem
 
 const docs = {
   manifest: ScenarioManifestSchema.parse({
-    apiVersion: 'brokkr.scenario/v1',
+    apiVersion: 'hydraos.scenario/v1',
     kind: 'Scenario',
     id: 'lifecycle-quick',
     version: '1.0.0',
@@ -22,7 +22,7 @@ const docs = {
     },
   }),
   steps: StepsDocSchema.parse({
-    apiVersion: 'brokkr.scenario/v1',
+    apiVersion: 'hydraos.scenario/v1',
     kind: 'Steps',
     target: { select: "${{ 'provision' in params.include ? 'inventory' : 'any' }}", nodeParam: 'node' },
     steps: [{ step: 'provision' }, { id: 'call', step: 'hub.request', with: { route: 'getServer' } }],

@@ -1,4 +1,4 @@
-// Maximum PTY geometry dimension for cols/rows. The hub edge schema (admin-api-client) consumes
+// Maximum PTY geometry dimension for cols/rows. The hub edge schema consumes
 // the @repo/utils twin of this constant.
 export const MAX_CONSOLE_DIMENSION = 0xffff;
 

@@ -10,7 +10,7 @@ import { validateDnsRecordName, validateDnsRecordValue } from '@repo/api-client'
 import { isUniqueViolation, Prisma, type PrismaClient } from '@repo/database';
 import type { z } from 'zod';
 
-/** Hub and admin-api each map these to their own HTTP errors. */
+/** Each caller maps these to its own HTTP errors. */
 export interface DnsWriteErrors {
   notFound(message: string): Error;
   conflict(message: string): Error;

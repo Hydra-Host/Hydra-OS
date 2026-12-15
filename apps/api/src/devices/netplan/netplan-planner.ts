@@ -1,4 +1,5 @@
-import { InterfaceType } from '@repo/database';
+import { InterfaceType, IpStatus } from '@repo/database';
+import { OVERLAY_IFACE_NAME } from '../../common/netbird-overlay';
 import type { DeviceContext, DeviceWithRelations } from '../device-context/device-context.types';
 
 type DeviceInterface = DeviceWithRelations['interfaces'][number];
@@ -10,7 +11,7 @@ export interface AdditionalRoute {
   metric: number;
 }
 
-const EXCLUDED_NAME_LOWER = new Set(['wt0', 'ipmi']);
+const EXCLUDED_NAME_LOWER = new Set([OVERLAY_IFACE_NAME, 'ipmi']);
 
 // skips wt0/ipmi by name and virtual interfaces
 export function isEligibleInterface(iface: InterfaceEligibilityFields): boolean {
@@ -25,10 +26,6 @@ export function zoneNameservers(ctx: DeviceContext): string[] {
   return resolvers.length > 0 ? resolvers : PUBLIC_NAMESERVERS;
 }
 
-// ---------------------------------------------------------------------------
-// Address utilities
-// ---------------------------------------------------------------------------
-
 export function stripMask(addressWithMask: string): string {
   const idx = addressWithMask.indexOf('/');
   return idx === -1 ? addressWithMask : addressWithMask.slice(0, idx);
@@ -39,13 +36,26 @@ export function extractMask(cidr: string): string {
   return idx === -1 ? '' : cidr.slice(idx + 1);
 }
 
-/**
- * True iff `addressWithMask` is an IPv4 address. Hydra OS does not support
- * IPv6 in netplan rendering — the DeviceContextBuilder filters IPv6 at the
- * SQL boundary, but this helper provides defense in depth for any IPv6 IP
- * that somehow reaches the planner.
- */
+// True iff `addressWithMask` is IPv4. Netplan rendering has no IPv6: the DeviceContextBuilder filters it in SQL,
+// and this is the defense in depth for an IPv6 address that still reaches the planner.
 export function isIpv4(addressWithMask: string): boolean {
   const host = stripMask(addressWithMask);
   return !host.includes(':');
+}
+
+export interface OwnHostIpsOptions {
+  /** Keep only IPv4 addresses. */
+  ipv4Only: boolean;
+  /** Drop DEPRECATED addresses. */
+  skipDeprecated: boolean;
+}
+
+/** The bare host addresses the device holds on any interface, narrowed by `opts`. */
+export function ownHostIps(ctx: DeviceContext, opts: OwnHostIpsOptions): Set<string> {
+  const hosts = ctx.device.interfaces
+    .flatMap((iface) => iface.ipAddresses)
+    .filter((ip) => !(opts.skipDeprecated && ip.status === IpStatus.DEPRECATED))
+    .filter((ip) => !opts.ipv4Only || isIpv4(ip.address))
+    .map((ip) => stripMask(ip.address));
+  return new Set(hosts);
 }

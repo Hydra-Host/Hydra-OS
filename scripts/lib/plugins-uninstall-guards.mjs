@@ -68,8 +68,7 @@ export function followupSteps(info) {
   return [
     ...head,
     `  2. pnpm --filter @hydrahost/plugins-config remove ${pkg}`,
-    "  3. Remove the plugin's COPY directives from apps/api/Dockerfile (the dist, package.json, database, and node_modules lines)",
-    '  4. Rebuild + restart:',
+    '  3. Rebuild + restart:',
     '       pnpm --filter @hydrahost/plugins-config build',
     '       pnpm --filter api build',
     '       pnpm --filter web build',

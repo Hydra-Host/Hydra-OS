@@ -33,7 +33,12 @@ type CanEnter = () => boolean | Promise<boolean>;
 
 const at = (path: string) => `${MOUNT}${path}`;
 
-function start(href: string, canAccess: CanAccess = () => true, canEnter: CanEnter = () => true): AnyRouter {
+function start(
+  href: string,
+  canAccess: CanAccess = () => true,
+  canEnter: CanEnter = () => true,
+  rootRedirect?: string,
+): AnyRouter {
   const queryClient = createQueryClient();
   const host = createHost();
   const compiled = compilePluginRoutes({
@@ -42,6 +47,7 @@ function start(href: string, canAccess: CanAccess = () => true, canEnter: CanEnt
     getParentRoute: () => host.appRoute,
     canAccess,
     canEnter,
+    rootRedirect,
   });
   if ('problems' in compiled) throw new Error(compiled.problems.join('; '));
   host.appRoute.addChildren([host.splatRoute, compiled.route]);
@@ -56,21 +62,27 @@ async function go(router: AnyRouter, href: string): Promise<void> {
   });
 }
 
-function problemsOf(table: PluginRouteTable): string[] {
+function problemsOf(table: PluginRouteTable, rootRedirect?: string): string[] {
   const compiled = compilePluginRoutes({
     pluginId: PLUGIN_ID,
     routes: table,
     getParentRoute: () => createHost().appRoute,
     canAccess: () => true,
     canEnter: () => true,
+    rootRedirect,
   });
   return 'problems' in compiled ? compiled.problems : [];
 }
 
 const entry = (path: string): PluginRouteTable[number] => ({ kind: 'route', pluginId: PLUGIN_ID, path, options: {} });
 
+const PUBLIC_PATH = '/ext/example/listings';
+
 beforeEach(resetFixture);
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('compilePluginRoutes', () => {
   it('keeps the layout mounted when the user moves between its child routes', async () => {
@@ -269,6 +281,51 @@ describe('compilePluginRoutes', () => {
       'plugin "acme" declares the route path "/items" twice',
     ]);
     expect(problemsOf(routes)).toEqual([]);
+  });
+
+  it('sends the mount root to the public path with the search string, and renders a deeper path from its entry', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace });
+    start(
+      at('?offerId=1'),
+      () => true,
+      () => true,
+      PUBLIC_PATH,
+    );
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(`${PUBLIC_PATH}?offerId=1`));
+    expect(screen.queryByText('Page Not Found')).not.toBeInTheDocument();
+    expect(screen.queryByText('splat page')).not.toBeInTheDocument();
+    cleanup();
+    replace.mockClear();
+
+    start(
+      at('/items/1'),
+      () => true,
+      () => true,
+      PUBLIC_PATH,
+    );
+    expect(await screen.findByText('Overview of Anvil')).toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('keeps the not-found page of a path with no entry beside a root redirect', async () => {
+    start(
+      at('/nope'),
+      () => true,
+      () => true,
+      PUBLIC_PATH,
+    );
+
+    expect(await screen.findByText('Page Not Found')).toBeInTheDocument();
+  });
+
+  it('returns a problem for a table that declares the root path beside a public route', () => {
+    expect(problemsOf([entry('/'), entry('/items')], PUBLIC_PATH)).toEqual([
+      'plugin "acme" declares the route path "/" beside a public route',
+    ]);
+    expect(problemsOf([entry('/'), entry('/items')])).toEqual([]);
+    expect(problemsOf(routes, PUBLIC_PATH)).toEqual([]);
   });
 
   it('awaits an async canAccess before it loads the page', async () => {

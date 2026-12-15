@@ -12,6 +12,13 @@ A minor release can raise the floor of an optional peer to the version that the 
 
 ### Added
 
+- Optional `details` (`readonly PluginNotificationDetail[]`, `{ label, value }`) on `PluginNotificationPublishInput`:
+  renders a key-value summary block in the outbound notification email. A plugin that omits it is unaffected.
+- Optional `alertSeverity` (`PluginNotificationAlertSeverity`: `'error'` or `'warning'`) on
+  `PluginNotificationPublishInput`: attaches a live alert payload to the notification SSE ping when a visible
+  in-app row is newly created, and sets the outbound email accent. A plugin that omits it is unaffected.
+- `formatAuditActor(audit)` (`@experimental`): the actor text of a log line, `actor=<email> (<user id>)`, from a
+  `PluginAuditPayload`.
 - Optional `text` on `EmailMessage`: the plain-text part of an outbound email. A transport or caller that omits it is
   unaffected.
 - Optional `threadKey` on `PluginNotificationPublishInput`: a later notification with the same key for the same
@@ -19,6 +26,15 @@ A minor release can raise the floor of an optional peer to the version that the 
   unaffected.
 - `provisionThreadKey(deploymentId)`: the thread key of a deployment's provisioning notifications, so a plugin's
   notification about that deployment lands in the same inbox row as the hub's.
+- `requireOperatorPermission(ctx, resource, action, adminOrganizationId?)` from `@hydrahost/plugin-sdk/nest`:
+  `requireOperator`, then `requirePermission`, for a session and for an API key. An API key of the staff
+  organization now holds the operator-scope keys that its owner holds, so the permission limits a key of
+  the admin organization that `requireOperator` alone passes with any role.
+- `createManagedTestRequestContext(overrides?)` from `@hydrahost/plugin-sdk/nest` (`@experimental`): the spec context of
+  `createTestRequestContext` with the hub rules of `requireOperator` under a bound staff policy and of
+  `requirePermission`. It refuses a session outside the operator audience, an API key of another organization and a
+  caller without the permission, each with the `ForbiddenException` of the hub. It is in the `nest` entry because
+  the `testing` entry loads without the optional peers.
 - `PLUGIN_COMMISSIONING_REQUESTS`: a host token that runs a route of the hub's commissioning
   contract in any zone, as that zone's org. The plugin gates its own callers.
 - Optional `roleGrants` on the plugin manifest: system role slug (`member`, `reader`, `operator`,
@@ -55,12 +71,37 @@ A minor release can raise the floor of an optional peer to the version that the 
   (`PluginClearPrefixVrrpVipInput`) on `PluginIpamProvisioning`: assign or clear a prefix's VRRP VIP
   and its zone controller bindings. The host implements `PLUGIN_IPAM_PROVISIONING`, so a plugin that calls the
   token is unaffected; only code that implements the interface must add the two methods.
+- `PluginRenderNetplanResult.noPlan`, an optional flag. The renderer sets it to `true` when the device is a
+  zone controller with no enabled interface with a MAC address and no operator override. `yaml` is then only the catch-all
+  fallback, not a plan to deliver.
+
+### Changed
+
+- `PluginFrontendModule` accepts `rootRoute` and `routes` beside `publicRoutes`. The mount root
+  `/plugins/<id>` of such a plugin goes to its first public path for each viewer, so its
+  authenticated pages live at deeper paths and its table cannot declare `/`. A module that compiled
+  before compiles unchanged.
 
 ### Experimental
 
+- `PluginRequestEvidence` and an optional `requestEvidence()` on `PluginRequestContext`: the caller IP, user
+  agent and acting API key of the request, for an evidence row. A host that predates the method omits it.
+- `PLUGIN_API_KEY_MINT` and `PluginApiKeyMint` (`@experimental`), with `PluginCreateApiKeyBody` and
+  `PluginMintedApiKey`: mint and revoke an API key through the host auth client. `PluginAuthClient` stays
+  verify-only. The host provides the mint token per plugin, and only when that plugin holds `db:full`.
+- `usePluginPermissions`, `PluginPermissionsContext`, `PluginPermissions` and `PluginActionGate` from
+  `@hydrahost/plugin-sdk/react`: a plugin page reads the permissions of the caller, in the organization
+  that gates the plugin routes, to hide a control the caller cannot use. Outside a host provider the
+  hook denies each permission. The hub still checks each request.
 - `PLUGIN_DEVICE_FACTS`, `PluginDeviceFacts` and `DeviceFacts`: the hub reads the device an event
   names for a plugin with no database access. `read` gives null for a missing device and throws
-  when the read fails.
+  when the read fails. `DeviceFacts` is empty, like `HydraOsEventMap`: the hub declares its fields,
+  and a plugin declares the fields it reads.
+- `PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD`: a host token for the zone's Redis credential record. A plugin that mints a
+  zone's Redis credential calls `writeIfEmpty` before it uses the credential, and `read` to resume after a crash. The
+  host encrypts and stores it; the key never reaches the plugin.
+  `writeIfEmpty` answers `not_configured` when the host has no key to encrypt with (the feature is off or the key is
+  not set); the plugin then keeps its own behaviour without the record.
 - Optional `pathAliases` on the plugin manifest (`PluginPathAlias`, `PATH_ALIAS_METHODS`): old paths
   below `/api/v1/admin/` or at or below `/api/v1/<domain>` that the host rewrites to a route of the plugin until `endsOn`, with
   `Deprecation` and `Sunset` headers before that day and a 410 answer from it. A wrong entry stops
@@ -68,6 +109,13 @@ A minor release can raise the floor of an optional peer to the version that the 
 - Optional `audience` (`'tenant'`, `'operator'` or `'staff'`, default `'tenant'`) on `PluginFrontendManifest`.
   The web host checks it before it loads the frontend module, so a viewer outside the audience downloads
   no code of the plugin. It is UI-only, and the backend must still gate each route.
+- `PluginFirewallRenderer.renderApplyPayloadForDevice`, with `PluginRenderFirewallApplyPayloadRequest`,
+  `PluginRenderFirewallApplyPayloadResult`, `PluginFirewallApplyPayload`, `PluginFirewallApplyRule`,
+  `PluginFirewallApplyMissingInput` and `PluginFirewallApplyMissingCode`. It returns the typed firewall
+  ruleset that a zone controller applies for a zone controller, or the inputs that block it when the plan of the
+  device is incomplete. It rejects with a 400 `HttpException` for a device that is not a zone controller or has no
+  zone, and with a 404 for an unknown device. The host checks no permission, so the plugin must gate its callers. An implementer or test
+  double of `PluginFirewallRenderer` must add the method, and a caller needs a hub whose SDK has it.
 - Removed `contract` from `PluginFrontendManifest`. The web host never read it. A frontend
   manifest that sets it fails to compile, and the fix is to delete the `contract` line. The
   backend `PluginManifest` keeps its `contract`.
@@ -101,7 +149,8 @@ A minor release can raise the floor of an optional peer to the version that the 
   `Cache-Control: private, no-store, no-cache, must-revalidate`. The hub honors the `SECRET_RESPONSE`
   marker: it sends no `ETag` and never answers 304.
 - `dataAccess` on `PluginManifest`. `'full'` asks for the unrestricted host client. A plugin
-  without it gets `PLUGIN_SCHEMA_DB` only.
+  without it gets `PLUGIN_SCHEMA_DB` only. The hub does not boot when the backend of such a plugin injects the
+  host `PrismaClient` class, and the error names the plugin and the provider.
 - `CAPABILITY_KINDS`, `CAPABILITY_ITEM_PATTERN`, `CapabilityKind`, `CapabilityItem`, `CapabilitySource`,
   `isCapabilityItem` and `declaredCapabilities`: the capability grammar (`gate:`, `csp:` and `db:` items) and the flat
   list of what a manifest asks for.
@@ -167,6 +216,10 @@ A minor release can raise the floor of an optional peer to the version that the 
   key of the admin organization keeps the grant.
 - `operatorOnly` on `PluginFrontendManifest` and on `PluginManifestBase`, where `defineManifest` takes it.
   It is the same as `audience: 'operator'` on the frontend manifest.
+- The hub's copy of `@nestjs/axios`, `@nestjs/microservices`, `@nestjs/serve-static`, `@nestjs/swagger` and
+  `@nestjs/throttler`. The hub no longer uses these five packages and ships them only for the plugins of an
+  operator root, until a later major release takes them off the shared packages. Call `fetch` in place of
+  `HttpService`, and throw an `HttpException` with status 429 in place of `ThrottlerException`.
 
 ## 1.0.0
 

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { describe, expect, it } from 'vitest';
 import { registerAccountTools } from '../tools/account.js';
 import { registerDcimTools } from '../tools/dcim.js';
 import { registerDeploymentTools } from '../tools/deployments.js';

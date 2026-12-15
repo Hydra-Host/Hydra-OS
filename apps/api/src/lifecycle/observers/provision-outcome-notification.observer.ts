@@ -9,7 +9,7 @@ import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nest
 import '@repo/lifecycle';
 import { getErrorMessage } from 'src/common/error-utils';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
-import { NotificationService } from 'src/notifications/notification.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 
 @Injectable()
 export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnModuleDestroy {
@@ -18,7 +18,7 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
 
   constructor(
     @Inject(PLUGIN_EVENT_BUS) private readonly eventBus: PluginEventBus,
-    private readonly notifications: NotificationService,
+    private readonly notifications: NotificationPublisherService,
   ) {}
 
   onModuleInit(): void {
@@ -48,7 +48,7 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
         title: 'Provisioning complete',
         body: `Provisioning of ${target.displayName} completed successfully.`,
         href: target.href,
-        threadKey: provisionThreadKey(event.deploymentId),
+        threadKey: provisionThreadKey(target.deploymentId),
         channels: { inApp: true, email: true },
       });
     } catch (error) {
@@ -64,6 +64,7 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
       if (!target) return;
 
       const reason = event.error.trim() || 'unknown error';
+      const href = event.reason === 'dispatch_failed' || target.endDate != null ? undefined : target.href;
       await this.notifications.publish({
         type: 'provision.failed',
         idempotencyKey: `provision-failed:${event.jobId}`,
@@ -71,8 +72,14 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
         organizationId: target.organizationId,
         title: 'Provisioning failed',
         body: `Provisioning of ${target.displayName} failed: ${reason}`,
-        href: target.href,
-        threadKey: provisionThreadKey(event.deploymentId),
+        ...(href ? { href } : {}),
+        details: [
+          { label: 'Server', value: target.displayName },
+          { label: 'Deployment', value: target.deploymentId },
+          { label: 'Reason', value: reason },
+        ],
+        alertSeverity: 'error',
+        threadKey: provisionThreadKey(target.deploymentId),
         channels: { inApp: true, email: true },
       });
     } catch (error) {
@@ -93,7 +100,7 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
         title: 'Provisioning started',
         body: `Provisioning of ${target.displayName} has started.`,
         href: target.href,
-        threadKey: provisionThreadKey(event.deploymentId),
+        threadKey: provisionThreadKey(target.deploymentId),
         channels: { inApp: true, email: true },
       });
     } catch (error) {
@@ -101,10 +108,14 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
     }
   }
 
-  private async resolveAudience(event: {
-    deploymentId: string | null;
-    organizationId: string | null;
-  }): Promise<{ userId: string; organizationId?: string; displayName: string; href?: string } | null> {
+  private async resolveAudience(event: { deploymentId: string | null; organizationId: string | null }): Promise<{
+    userId: string;
+    organizationId?: string;
+    deploymentId: string;
+    displayName: string;
+    href: string;
+    endDate: Date | null;
+  } | null> {
     if (!event.deploymentId) {
       this.logger.warn('Skipping lifecycle notification: missing deployment id');
       return null;
@@ -123,8 +134,10 @@ export class ProvisionOutcomeNotificationObserver implements OnModuleInit, OnMod
     return {
       userId: aggregate.deployer.id,
       organizationId: organizationId || undefined,
+      deploymentId: event.deploymentId,
       displayName,
       href: `/deployments/${event.deploymentId}`,
+      endDate: aggregate.endDate,
     };
   }
 }

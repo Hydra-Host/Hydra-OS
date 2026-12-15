@@ -7,7 +7,7 @@ default: without an OTLP endpoint the SDK is never even `require`d.
 
 `initTelemetry({ serviceName, preset })` must run **before** the modules it
 instruments are loaded. The hub does this with a side-effect import at the top
-of `apps/api/src/main.ts` (`import './telemetry/init'`) — after `dotenv/config`,
+of `apps/api/src/main.ts` (`import './telemetry/init'`) — after `./load-env`,
 before `@hydrahost/plugins-config` / `@nestjs/core`. Do not move that import;
 `apps/api/src/telemetry/__test__/telemetry-import-order.spec.ts` guards it.
 

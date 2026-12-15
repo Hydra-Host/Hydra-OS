@@ -1,7 +1,16 @@
-import { ActiveRecordRegistry } from '@repo/active-record';
-import { DeploymentType, Prisma } from '@repo/database';
+import { ConflictException } from '@nestjs/common';
+import { ActiveRecordRegistry, DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE } from '@repo/active-record';
+import { DEPLOYMENT_ACTIVE_NICKNAME_INDEX, DeploymentType, isDeploymentNicknameTaken, Prisma } from '@repo/database';
+import { uniqueViolationFromIndex } from '@repo/database/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeploymentRecord } from '../deployment.record';
+
+// The check's query is covered where it lives (packages/database); here only the record's use of it matters.
+vi.mock('@repo/database', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@repo/database')>()),
+  isDeploymentNicknameTaken: vi.fn(),
+}));
+const nicknameTaken = vi.mocked(isDeploymentNicknameTaken);
 
 const mockDelegate = {
   findUnique: vi.fn(),
@@ -74,6 +83,12 @@ describe('DeploymentRecord', () => {
       record.rename('New Name');
       expect(record.data.nickname).toBe('New Name');
       expect(record.isDirty).toBe(true);
+    });
+
+    it('stores the trimmed name the nickname guard and index compare', () => {
+      const record = buildRecord();
+      record.rename('  box  ');
+      expect(record.data.nickname).toBe('box');
     });
 
     it('is chainable', () => {
@@ -161,9 +176,10 @@ describe('DeploymentRecord', () => {
     });
 
     it('findActiveAggregatesForCaller hides STACK deployments from the rentals list but keeps SELF_SERVICE rentals', async () => {
+      const device = () => ({ primaryIp4Id: null, primaryIp6Id: null, oobIpId: null });
       const rows = [
-        { id: 'rental', type: DeploymentType.SELF_SERVICE },
-        { id: 'stack-host', type: DeploymentType.STACK },
+        { id: 'rental', type: DeploymentType.SELF_SERVICE, server: { device: device() } },
+        { id: 'stack-host', type: DeploymentType.STACK, server: { device: device() } },
       ];
       mockDelegate.findMany.mockImplementation(async ({ where }: { where: { type?: { not?: DeploymentType } } }) =>
         rows.filter((row) => where.type?.not === undefined || row.type !== where.type.not),
@@ -177,6 +193,34 @@ describe('DeploymentRecord', () => {
           where: expect.objectContaining({ endDate: null, customerId: 'customer-1' }),
         }),
       );
+    });
+  });
+
+  describe('findActiveAggregatesForCaller primary IPs', () => {
+    it('lists without the nested slot includes and fills every device slot from one IpAddress read', async () => {
+      const ipAddress = {
+        findMany: vi.fn().mockResolvedValue([{ id: 'ip-4', address: '198.51.100.4', deletedAt: null, vrf: null }]),
+      };
+      ActiveRecordRegistry.configureForTest({ deployment: mockDelegate, ipAddress }, () => ({
+        organizationId: 'customer-1',
+        permissions: new Set<string>(['deployment:read']),
+      }));
+      mockDelegate.findMany.mockResolvedValue([
+        { id: 'dep-1', server: { device: { primaryIp4Id: 'ip-4', primaryIp6Id: null, oobIpId: null } } },
+        { id: 'dep-2', server: { device: { primaryIp4Id: 'ip-4', primaryIp6Id: null, oobIpId: 'ip-4' } } },
+      ]);
+
+      const result = await DeploymentRecord.findActiveAggregatesForCaller();
+
+      const deviceInclude = mockDelegate.findMany.mock.calls[0][0].include.server.include.device.include;
+      expect(deviceInclude).not.toHaveProperty('primaryIp4');
+      expect(deviceInclude).not.toHaveProperty('primaryIp6');
+      expect(deviceInclude).not.toHaveProperty('oobIp');
+      expect(deviceInclude).toHaveProperty('interfaces');
+      expect(ipAddress.findMany).toHaveBeenCalledTimes(1);
+      const ip = { id: 'ip-4', address: '198.51.100.4', deletedAt: null, vrf: null };
+      expect(result[0].server.device).toMatchObject({ primaryIp4: ip, primaryIp6: null, oobIp: null });
+      expect(result[1].server.device).toMatchObject({ primaryIp4: ip, primaryIp6: null, oobIp: ip });
     });
   });
 
@@ -347,6 +391,45 @@ describe('DeploymentRecord', () => {
       const createArg = mockDelegate.create.mock.calls[0][0];
       expect(createArg.data).not.toHaveProperty('selectedOperatingSystem');
     });
+
+    const createInput = {
+      nickname: '  box  ',
+      customIpxeScript: false,
+      sshKeyIds: ['key-a'],
+      deviceId: 'hydraos-device-1',
+      baseLayerId: 'layer-1',
+      deployerId: 'user-1',
+      customerId: 'other-org',
+      type: DeploymentType.SELF_SERVICE,
+      projectId: 'project-1',
+    };
+
+    it('stores the trimmed nickname', async () => {
+      mockDelegate.create.mockResolvedValue({ id: 'new-dep' });
+      await DeploymentRecord.createWithRelations(createInput);
+      expect(mockDelegate.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ nickname: 'box' }) }),
+      );
+    });
+
+    it('answers 409 when the active-nickname index rejects the name', async () => {
+      mockDelegate.create.mockRejectedValueOnce(uniqueViolationFromIndex(DEPLOYMENT_ACTIVE_NICKNAME_INDEX));
+      const error = await DeploymentRecord.createWithRelations(createInput).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error).toHaveProperty('message', DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE);
+    });
+
+    it('lets another unique violation through unchanged, not as a name conflict', async () => {
+      const serverTaken = uniqueViolationFromIndex('Deployment_active_server_unique');
+      mockDelegate.create.mockRejectedValueOnce(serverTaken);
+      await expect(DeploymentRecord.createWithRelations(createInput)).rejects.toBe(serverTaken);
+    });
+
+    it('lets a non-P2002 error through unchanged', async () => {
+      const notFound = new Prisma.PrismaClientKnownRequestError('missing', { code: 'P2025', clientVersion: 'test' });
+      mockDelegate.create.mockRejectedValueOnce(notFound);
+      await expect(DeploymentRecord.createWithRelations(createInput)).rejects.toBe(notFound);
+    });
   });
 
   describe('endDeploymentIfNotLocked', () => {
@@ -442,6 +525,26 @@ describe('DeploymentRecord', () => {
       );
     });
 
+    it('save() answers 409 when the active-nickname index rejects a rename', async () => {
+      mockDelegate.update.mockRejectedValueOnce(uniqueViolationFromIndex(DEPLOYMENT_ACTIVE_NICKNAME_INDEX));
+      const record = DeploymentRecord.fromRow(persistedRow());
+      record.rename('taken');
+      const error = await record.save().catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error).toHaveProperty('message', DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE);
+    });
+
+    it('save() lets another unique violation and non-P2002 errors through unchanged', async () => {
+      const record = DeploymentRecord.fromRow(persistedRow());
+      record.rename('free');
+      const sshKeyTaken = uniqueViolationFromIndex('DeploymentKey_pkey');
+      mockDelegate.update.mockRejectedValueOnce(sshKeyTaken);
+      await expect(record.save()).rejects.toBe(sshKeyTaken);
+      const unreachable = new Error('connection reset');
+      mockDelegate.update.mockRejectedValueOnce(unreachable);
+      await expect(record.save()).rejects.toBe(unreachable);
+    });
+
     it('save() on a record loaded as already-ended does NOT add endDate: null', async () => {
       mockDelegate.update.mockResolvedValue(
         persistedRow({ endDate: new Date('2025-01-01'), nickname: 'archived-name' }),
@@ -454,6 +557,25 @@ describe('DeploymentRecord', () => {
         where: { id: 'dep-1', customerId: 'customer-1' },
         data: { nickname: 'archived-name' },
       });
+    });
+  });
+
+  describe('assertNicknameAvailable', () => {
+    it('asks the shared check with the organization, the name and the deployment under rename', async () => {
+      nicknameTaken.mockResolvedValue(false);
+      await expect(DeploymentRecord.assertNicknameAvailable('customer-1', '  Box ', 'dep-1')).resolves.toBeUndefined();
+      expect(nicknameTaken).toHaveBeenCalledWith(ActiveRecordRegistry.client, {
+        customerId: 'customer-1',
+        nickname: '  Box ',
+        exceptDeploymentId: 'dep-1',
+      });
+    });
+
+    it('throws ConflictException when the shared check reports the name taken', async () => {
+      nicknameTaken.mockResolvedValue(true);
+      await expect(DeploymentRecord.assertNicknameAvailable('customer-1', 'box')).rejects.toThrow(
+        new ConflictException(DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE),
+      );
     });
   });
 });

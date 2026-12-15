@@ -1,5 +1,8 @@
 import { createSocket } from 'node:dgram';
 import { mkdir, stat } from 'node:fs/promises';
+
+import { sleep } from '@repo/utils';
+
 import { getErrorMessage, hasErrnoCode } from '../common/error-utils';
 import { logDebug } from '../logger/logger.service.js';
 
@@ -36,10 +39,6 @@ export interface TftpManagerDeps {
 
 const KEEPALIVE_INTERVAL_MS = 1000;
 
-function defaultSleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function probeUdpPort(host: string, port: number): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const socket = createSocket('udp4');
@@ -74,7 +73,7 @@ export class TFTPServerManager {
     this.jobId = deps.jobId;
     this.tftpConfig = deps.config;
     this.deps = deps;
-    this.sleep = deps.sleepMs ?? defaultSleep;
+    this.sleep = deps.sleepMs ?? sleep;
     deps.setJobId(deps.jobId);
   }
 

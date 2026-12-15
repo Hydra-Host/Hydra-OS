@@ -8,11 +8,17 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { CreateOrganizationRequest, UpdateOrganizationRequest } from '@repo/api-client';
+import {
+  CreateOrganizationRequest,
+  type OperatorOrganization,
+  type OperatorOrganizationsType,
+  UpdateOrganizationRequest,
+} from '@repo/api-client';
 import type { SecondaryStorage } from '@repo/auth';
 import { RbacResolverService, roleBelongsToCatalog } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, TenantType } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
+import { zoneContactSourceSelect } from '@repo/utils';
 import { NO_SESSION_FACTS, OperatorAudienceService, sessionAudienceFacts } from 'src/common/authz/operator-audience';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -138,6 +144,16 @@ export class OrganizationsService {
     return organization;
   }
 
+  async listContacts() {
+    this.contextService.requirePermission('organization', 'read');
+    const contacts = await this.prisma.contact.findMany({
+      where: { organizationId: this.contextService.organizationId, deletedAt: null },
+      select: zoneContactSourceSelect,
+      orderBy: { name: 'asc' },
+    });
+    return { contacts };
+  }
+
   async getOrganization(filters: OrganizationFilters) {
     return this.organizationsRepository.findOrganization(filters);
   }
@@ -224,7 +240,12 @@ export class OrganizationsService {
     return { success: true, organizationId };
   }
 
-  async getSupplyOrganizations(type: string): Promise<{ id: string; name: string }[]> {
+  async listForOperator(type: OperatorOrganizationsType = 'all'): Promise<OperatorOrganization[]> {
+    this.contextService.requireOperatorPermission('admin.organizations', 'read');
+    return this.getOperatorOrganizations(type);
+  }
+
+  private async getOperatorOrganizations(type: OperatorOrganizationsType): Promise<OperatorOrganization[]> {
     if (type === 'all') {
       return this.organizationsRepository.findAllActiveOrganizations();
     }

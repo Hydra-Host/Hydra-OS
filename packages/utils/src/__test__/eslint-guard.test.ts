@@ -1,5 +1,6 @@
 // Proves the browser-safety guard in packages/utils/eslint.config.mjs: it rejects Node, NestJS and zod
 // imports and the Node globals in utils source, allows everything else, and leaves test files alone.
+import { describe, expect, it } from 'vitest';
 import { resolve } from 'node:path';
 
 import { ESLint } from 'eslint';

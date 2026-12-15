@@ -95,6 +95,22 @@ describe('DeviceSensorsService', () => {
     expect(points.temp).toEqual([{ sensor: 'cpu', value: 40 }]);
   });
 
+  it('tells the probe client which request is the simulator thermal read, and only that one', async () => {
+    const get = vi.fn(async () => ({}));
+    const svc = new DeviceSensorsService(
+      hints,
+      makeProbe(get),
+      makeScrapePlan({ probes: [{ ...probeSpec('/thermal'), simThermal: true }, probeSpec('/other')] }),
+    );
+
+    await svc.collect('dev1', KIND_SERVER, 'all');
+
+    const simThermalByPath = Object.fromEntries(
+      get.mock.calls.map(([, path, options]: unknown[]) => [path, (options as { simThermal?: boolean }).simThermal]),
+    );
+    expect(simThermalByPath).toMatchObject({ '/thermal': true, '/other': false });
+  });
+
   it('reads every page of a paged collection, keeping the expand that ami drops from its next link', async () => {
     const pages: Record<string, Record<string, unknown>> = {
       '/Sensors?$expand=.($levels=1)': { Members: [{ Id: 'a' }], 'Members@odata.nextLink': '/Sensors?$skip=1' },

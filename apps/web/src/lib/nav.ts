@@ -18,6 +18,7 @@ import {
   Network,
   Paintbrush,
   Plug,
+  Puzzle,
   RectangleEllipsis,
   Rocket,
   Route as RouteIcon,
@@ -86,6 +87,8 @@ export interface AppNavOptions {
   docsUrl: string;
   pluginSections?: NavSection[];
   view?: NavView;
+  /** The instance operator and staff get the link to the plugin status page. */
+  isOperatorAudience?: boolean;
 }
 
 /** Every section is declared in menu order so plugin items land in place; sections left empty are dropped. */
@@ -94,6 +97,7 @@ export function buildAppNav({
   docsUrl,
   pluginSections = [],
   view = DEFAULT_NAV_VIEW,
+  isOperatorAudience = false,
 }: AppNavOptions): NavSection[] {
   switch (view) {
     case 'operator':
@@ -114,7 +118,10 @@ export function buildAppNav({
     {
       title: 'Support & Tools',
       icon: LifeBuoy,
-      items: [{ title: 'Documentation', url: docsUrl, icon: BookOpen, external: true }],
+      items: [
+        ...(isOperatorAudience ? [{ title: 'Plugins', url: '/plugins', icon: Puzzle }] : []),
+        { title: 'Documentation', url: docsUrl, icon: BookOpen, external: true },
+      ],
     },
   ];
   return mergeNavSections(host, pluginSections).filter((section) => section.items.length > 0);

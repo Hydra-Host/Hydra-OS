@@ -4,13 +4,17 @@ import { isNonEmptyString, serializeAadFlat } from './aad-internal';
 
 export const ZONE_ZCTRL_SETUP_AAD_VERSION = 1;
 
-/** The four encrypted columns of the zone controller setup row. The union (not a free string) makes
- * a typo'd column name a compile error instead of a permanently undecryptable envelope. */
+/** The encrypted columns of the zone controller setup row: the four setup secrets and the three-part zone Redis
+ * credential. The union (not a free string) makes a typo'd column name a compile error instead of a permanently
+ * undecryptable envelope. */
 export type ZoneZctrlSetupColumn =
   | 'secretIdEncrypted'
   | 'userPasswordEncrypted'
   | 'ipmiPasswordEncrypted'
-  | 'sshPrivateKeyEncrypted';
+  | 'sshPrivateKeyEncrypted'
+  | 'redisUrlEncrypted'
+  | 'redisPrefixEncrypted'
+  | 'redisEncryptionKeyEncrypted';
 
 export interface ZoneZctrlSetupAadFields {
   zoneId: string;

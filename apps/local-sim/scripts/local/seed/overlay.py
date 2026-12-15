@@ -8,7 +8,8 @@ from local.config import get_settings
 from local.derived import LOCAL_NS
 
 ACTIVE_OVERLAY = Path("scenario/active-overlay.json")
-_API_VERSION = "brokkr.scenario/v1"
+_API_VERSION = "hydraos.scenario/v1"
+_API_VERSIONS = (_API_VERSION, "brokkr.scenario/v1")
 _LAYER_NAMES = ["preset", "bundle"]
 
 
@@ -38,7 +39,7 @@ def range_uuid(zone_id: str, slug: str) -> str:
 
 # python cannot import the contract's ActiveOverlayFileSchema, so this checks every field it reads
 def active_overlay_layers(doc: object, path: Path) -> list[dict]:
-    if not isinstance(doc, dict) or doc.get("apiVersion") != _API_VERSION or doc.get("kind") != "ActiveOverlay":
+    if not isinstance(doc, dict) or doc.get("apiVersion") not in _API_VERSIONS or doc.get("kind") != "ActiveOverlay":
         raise ValueError(f"{path}: not a {_API_VERSION} ActiveOverlay file")
     layers = doc.get("layers")
     shaped = isinstance(layers, list) and all(isinstance(layer, dict) and "overlay" in layer for layer in layers)

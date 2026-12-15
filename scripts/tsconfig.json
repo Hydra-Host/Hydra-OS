@@ -1,0 +1,9 @@
+{
+  "extends": "@repo/typescript-config/base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // the TS scripts import .mjs helpers from scripts/lib
+    "allowJs": true
+  },
+  "include": ["**/*.ts"]
+}

@@ -2,7 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { FEED_SIDE_PATTERN } from '@repo/utils/feed-side';
 import { isRecord } from '@repo/utils/type-guards';
 import { Prisma, PrismaClient, UserKind, type IpamRole, type PrefixStatus } from '../generated/js/client.js';
-import type { AdvancedFilterFieldConfig } from './pagination/paginate';
+import type { AdvancedFilterFieldConfig } from './pagination/paginate.js';
 
 export * from '../generated/js/client.js';
 export { PrismaPg };
@@ -63,6 +63,39 @@ export async function retrySerializationConflicts<T>(run: () => Promise<T>, maxA
 /** Prisma's unique-constraint failure (P2002): the race-safe signal behind every "already exists" 409. */
 export const isUniqueViolation = (error: unknown): boolean =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+
+/** Partial unique index on active, non-blank deployment nicknames per organization, case-insensitive (raw-SQL migration). */
+export const DEPLOYMENT_ACTIVE_NICKNAME_INDEX = 'Deployment_customerId_nickname_active_key';
+
+// The index's own expression, lower(nickname) = lower(trimmed name); raw because Prisma renders insensitive equality
+// as an unescaped ILIKE, where % _ and \ are pattern characters.
+export async function isDeploymentNicknameTaken(
+  client: Pick<PrismaClient, '$queryRaw'>,
+  args: { customerId: string; nickname: string; exceptDeploymentId?: string },
+): Promise<boolean> {
+  const nickname = args.nickname.trim();
+  if (!nickname) return false;
+  const except = args.exceptDeploymentId ? Prisma.sql`AND id <> ${args.exceptDeploymentId}` : Prisma.empty;
+  const rows = await client.$queryRaw<Array<{ taken: boolean }>>(Prisma.sql`
+    SELECT EXISTS (
+      SELECT 1 FROM "Deployment"
+      WHERE "customerId" = ${args.customerId} AND "endDate" IS NULL AND lower(nickname) = lower(${nickname}) ${except}
+    ) AS taken
+  `);
+  return rows[0]?.taken === true;
+}
+
+/** A P2002 raised by the named index. adapter-pg names a raw-SQL index only in the driver message, never in meta.target. */
+export function isUniqueViolationOf(error: unknown, indexName: string): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return false;
+  const meta: unknown = error.meta;
+  if (!isRecord(meta)) return false;
+  if (typeof meta.target === 'string' && meta.target === indexName) return true;
+  const adapterError = meta.driverAdapterError;
+  if (!isRecord(adapterError) || !isRecord(adapterError.cause)) return false;
+  const message = adapterError.cause.originalMessage;
+  return typeof message === 'string' && message.includes(`"${indexName}"`);
+}
 
 /** Prisma's connectivity codes plus the raw socket codes adapter-pg rethrows unmapped (e.g. a resolver's EAI_AGAIN). */
 export const DATABASE_UNREACHABLE_CODES: readonly string[] = [

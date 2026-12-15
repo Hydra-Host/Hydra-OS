@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   intToIpv4,
   ipAtOffset,
@@ -5,6 +6,7 @@ import {
   ipv4ToInt,
   isIpv4,
   isNetworkAddress,
+  isPublicIpv4Cidr,
   isRoutableUnicastIpv4,
   isValidIpv4Cidr,
   netmaskToPrefix,
@@ -180,5 +182,42 @@ describe('netmaskToPrefix', () => {
     ['255..255.0'],
   ])('rejects malformed mask %s', (mask) => {
     expect(netmaskToPrefix(mask)).toBeNull();
+  });
+});
+
+describe('isPublicIpv4Cidr', () => {
+  it.each(['63.97.218.0/24', '8.8.8.8', '8.8.8.8/32', '100.128.0.1', '172.32.0.1', '1.0.0.0/8'])(
+    'accepts the public value %s',
+    (value) => {
+      expect(isPublicIpv4Cidr(value)).toBe(true);
+    },
+  );
+
+  it.each([
+    '10.1.2.3',
+    '172.16.5.5/32',
+    '192.168.0.0/16',
+    '100.64.0.1',
+    '127.0.0.1',
+    '169.254.1.1',
+    '0.0.0.0/0',
+    '224.0.0.1',
+    '255.255.255.255',
+    '192.0.2.10',
+    '198.51.100.7',
+    '203.0.113.0/24',
+    '198.18.0.1',
+  ])('refuses the non-public value %s', (value) => {
+    expect(isPublicIpv4Cidr(value)).toBe(false);
+  });
+
+  it('refuses a public-looking supernet that holds a private block', () => {
+    expect(isPublicIpv4Cidr('8.0.0.0/4')).toBe(false);
+  });
+
+  it('refuses IPv6 and malformed input', () => {
+    expect(isPublicIpv4Cidr('2001:db8::1')).toBe(false);
+    expect(isPublicIpv4Cidr('300.1.1.1')).toBe(false);
+    expect(isPublicIpv4Cidr('')).toBe(false);
   });
 });

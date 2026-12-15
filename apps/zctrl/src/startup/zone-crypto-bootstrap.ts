@@ -16,6 +16,9 @@ const APP_CLASS_NAME = 'zone-crypto';
 export const BOOTSTRAP_LOCK_KEY = ZONE_CRYPTO_BOOTSTRAP_LOCK_KEY;
 export const BOOTSTRAP_LOCK_TTL_SECONDS = 600;
 const ENROLL_NETWORK_RETRY_ATTEMPTS = 5;
+// One recovery hint for every no-crypto log line; edition-neutral on purpose.
+export const MINT_TOKEN_HINT =
+  'mint a registration token in the hub admin UI and set BROKKR_REGISTRATION_TOKEN (some managed deployments deliver it automatically)';
 
 export interface ZoneCryptoCache {
   secretGet(key: string, jobId?: string): Promise<string | null>;
@@ -55,9 +58,18 @@ type LeaderOutcome = 'ready' | 'failed' | 'await_cache' | 'enrolled_uncached';
 
 type PollReason = 'follower' | 'await_restore';
 
+// Closed set: a typo at a throw site or in the recovery ladder in enrollAsLeader fails to compile.
+type EnrollmentReason =
+  | 'token_consumed_no_cache'
+  | 'token_unusable'
+  | 'hub_rejected_token'
+  | 'network_error'
+  | 'hub_response_invalid'
+  | 'hub_response_mac_invalid';
+
 class EnrollmentError extends Error {
   constructor(
-    public reason: string,
+    public reason: EnrollmentReason,
     message: string,
   ) {
     super(message);
@@ -312,7 +324,7 @@ export class ZoneCryptoBootstrapService {
         `zone_crypto enrollment committed at the hub but the cache was not written; keeping the bootstrap lock ` +
           `until it expires in ${BOOTSTRAP_LOCK_TTL_SECONDS}s so the hub cannot restore the retired keypair. ` +
           `Inbound job processing stays paused until zone crypto loads (zone_crypto_missing); ` +
-          `mint a new registration token and redeploy`,
+          `${MINT_TOKEN_HINT}`,
         { appClassName: APP_CLASS_NAME, jobId: this.jobId },
       );
       return false;
@@ -337,7 +349,7 @@ export class ZoneCryptoBootstrapService {
     if (!this.config.registrationToken) {
       this.logger?.error(
         'zone_crypto cache missing and BROKKR_REGISTRATION_TOKEN not set; waiting for the hub to restore the cache ' +
-          'from its backup. If the hub has no backup, mint a token in the hub admin UI and redeploy',
+          `from its backup. If the hub has no backup, ${MINT_TOKEN_HINT}`,
         { appClassName: APP_CLASS_NAME, jobId: this.jobId },
       );
       return 'await_cache';
@@ -358,7 +370,7 @@ export class ZoneCryptoBootstrapService {
         break;
       } catch (exc) {
         if (!(exc instanceof EnrollmentError)) throw exc;
-        if (exc.reason === 'token_consumed_no_cache') {
+        if (exc.reason === 'token_consumed_no_cache' || exc.reason === 'token_unusable') {
           this.logger?.warn(
             `zone_crypto enrollment refused (reason=${exc.reason}): ${exc.message}; waiting for the hub to restore the cache from its backup`,
             { appClassName: APP_CLASS_NAME, jobId: this.jobId },
@@ -425,6 +437,10 @@ export class ZoneCryptoBootstrapService {
 
       if (resp.status === 409) {
         throw new EnrollmentError('token_consumed_no_cache', `hub returned 409: ${await resp.text()}`);
+      }
+      // A stale token (expired, invalidated, unknown) cannot enroll; a cache-lost bridge should still await a restore.
+      if (resp.status === 401 || resp.status === 410) {
+        throw new EnrollmentError('token_unusable', `hub returned ${resp.status}: ${await resp.text()}`);
       }
       if (resp.status >= 400) {
         throw new EnrollmentError('hub_rejected_token', `hub returned ${resp.status}: ${await resp.text()}`);
@@ -521,14 +537,14 @@ export class ZoneCryptoBootstrapService {
       this.logger?.error(
         `zone_crypto hub restore did not arrive within ${this.config.pollTotalTimeoutSeconds}s (the hub has no ` +
           `backup for this zone, or ZONE_CRYPTO_BACKUP_RESTORE_ENABLED is false); inbound job processing stays paused ` +
-          `until zone crypto loads (zone_crypto_missing). Mint a registration token in the hub admin UI and redeploy`,
+          `until zone crypto loads (zone_crypto_missing); ${MINT_TOKEN_HINT}`,
         { appClassName: APP_CLASS_NAME, jobId: this.jobId },
       );
       return false;
     }
     this.logger?.warn(
       `zone_crypto follower poll timed out after ${this.config.pollTotalTimeoutSeconds}s; ` +
-        `inbound job processing stays paused until zone crypto loads (zone_crypto_missing)`,
+        `inbound job processing stays paused until zone crypto loads (zone_crypto_missing); ${MINT_TOKEN_HINT}`,
       { appClassName: APP_CLASS_NAME, jobId: this.jobId },
     );
     return false;

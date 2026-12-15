@@ -17,12 +17,8 @@ end
 return 0
 `;
 
-// An independent third copy of the repo's owner-checked Redis mutex, alongside admin-api's
-// `withZctrlLock`/`RELEASE_LOCK_LUA` (apps/admin-api/src/zctrls/zctrl-agent-credentials.service.ts) and the
-// zone controller's `RedisClient.acquireLock`/`releaseLock`/`DELETE_LUA` (apps/zctrl/src/common/redis/redis-client/redis.client.ts).
-// The three guard unrelated resources and own their keys, TTLs and contention behavior, so none has to change when
-// another does; converging them on one `acquire(key, ttlMs)`/`release(key, token)` primitive in a package all three
-// apps consume is a cross-app refactor on its own, not part of this guard.
+// Independent owner-checked Redis mutex. Other hosts keep their own copies, including apps/zctrl.
+// Each guards unrelated keys and TTLs, so none shares code with the others.
 @Injectable()
 export class DeviceLifecycleClaim {
   constructor(

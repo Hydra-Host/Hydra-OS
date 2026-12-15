@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import { INTERNAL_CLIENT_IP_HEADER, IP_ADDRESS_HEADERS } from '../index';
 
 describe('IP_ADDRESS_HEADERS', () => {

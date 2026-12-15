@@ -243,6 +243,7 @@ describe('RbacService owner-role creation policy', () => {
       $executeRaw: vi.fn(),
       organizationMemberRole: {
         count: vi.fn().mockResolvedValue(0),
+        findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn().mockResolvedValue({ ...created, _count: { members: 0 } }),
       },
     };

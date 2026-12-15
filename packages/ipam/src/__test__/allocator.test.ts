@@ -1,3 +1,5 @@
+import { describe, expect, it } from 'vitest';
+
 import { allocateIpInPrefix, type IpamTxClient } from '../allocator';
 
 function makeTx(opts: {
@@ -33,8 +35,8 @@ describe('allocateIpInPrefix', () => {
     expect(result.address).toBe('10.0.0.3');
     expect(result.vrfId).toBe('vrf-1');
 
-    expect(calls[0].sql).toContain('pg_advisory_xact_lock');
-    expect(calls[0].values[0]).toBe('ipam-allocate-ip:pfx-1');
+    expect(calls[0]?.sql).toContain('pg_advisory_xact_lock');
+    expect(calls[0]?.values[0]).toBe('ipam-allocate-ip:pfx-1');
 
     const insert = calls.find((c) => c.sql.includes('INSERT INTO "IpAddress"'));
     expect(insert).toBeDefined();

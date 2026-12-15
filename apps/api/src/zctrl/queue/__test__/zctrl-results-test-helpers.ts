@@ -1,5 +1,7 @@
 import { JobType, LifecycleJobPhase, RequestSource } from '@repo/database';
 import { LifecycleJobRecord } from '@repo/lifecycle';
+import { vi } from 'vitest';
+import { ZctrlQueueService } from '../zctrl-queue.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
 
 export class TestableConsumer extends ZctrlResultsConsumer {
@@ -20,4 +22,11 @@ export function provisionJob(id: string, deviceId: string): LifecycleJobRecord {
     source: RequestSource.API,
     payload: {},
   });
+}
+
+export function zctrlQueueServiceProvider() {
+  return {
+    provide: ZctrlQueueService,
+    useValue: { addQueueJobsCallback: vi.fn(), removeQueueJobsCallback: vi.fn() },
+  };
 }

@@ -4,7 +4,7 @@ export class TelegrafCacheNotBoundError extends Error {
   constructor() {
     super(
       'Telegraf cache holder not populated; AppModule must call setTelegrafCache ' +
-        'via an OnApplicationBootstrap hook before the telegraf config writer ticks.',
+        'via an OnModuleInit hook before the telegraf config writer ticks.',
     );
     this.name = 'TelegrafCacheNotBoundError';
   }

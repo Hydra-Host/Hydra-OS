@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { isOwnerCapable, OWNER_MANAGEMENT_PERMISSION, strictlyDominates, type PermissionDefinition } from '../rbac';
 
 const catalog: PermissionDefinition[] = [
-  { resource: 'organization', action: 'manage-owners', description: '' },
-  { resource: 'member', action: 'read', description: '' },
-  { resource: 'member', action: 'change-role', description: '' },
+  { resource: 'organization', action: 'manage-owners', description: '', audit: 'mutating' },
+  { resource: 'member', action: 'read', description: '', audit: 'read-only' },
+  { resource: 'member', action: 'change-role', description: '', audit: 'mutating' },
 ];
 
 describe('permission-set authority', () => {
@@ -37,7 +37,10 @@ describe('permission-set authority', () => {
   });
 
   it('treats a composed full catalog as owner-capable in both catalog contexts', () => {
-    const adminCatalog = [...catalog, { resource: 'admin.users', action: 'read', description: '' }];
+    const adminCatalog: PermissionDefinition[] = [
+      ...catalog,
+      { resource: 'admin.users', action: 'read', description: '', audit: 'read-only' },
+    ];
     const localAdmin = adminCatalog.map(({ resource, action }) => `${resource}:${action}`);
     expect(isOwnerCapable(catalog, localAdmin)).toBe(true);
     expect(isOwnerCapable(adminCatalog, localAdmin)).toBe(true);

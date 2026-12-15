@@ -10,6 +10,11 @@ import type { AssembledRegistry } from './assemble.js';
 import { type NamedEnv, pluginEnvMatrix, snapshotRegistry, type SnapshotRow } from './registry-snapshot.js';
 
 const VALUES: Record<string, Record<string, string>> = {
+  'device-monitoring': {
+    AIVEN_THANOS_BASE_URL: 'http://thanos-query:10902/api/v1',
+    AIVEN_THANOS_USERNAME: '',
+    AIVEN_THANOS_PASSWORD: '',
+  },
   'hydra-connect': {
     HYDRA_CONNECT_URL: 'https://connect.example.test',
     HYDRA_CONNECT_ENABLED: 'true',
@@ -27,6 +32,7 @@ const VALUES: Record<string, Record<string, string>> = {
     NETRIS_API_URL: 'https://netris.example.test',
     NETRIS_USERNAME: 'golden',
     NETRIS_PASSWORD: 'netris-password',
+    HYDRAOS_OPERATOR_ORG_ID: 'admin-org',
   },
   nomad: {
     HYDRAOS_PLUGIN_NOMAD_ENABLED: 'true',

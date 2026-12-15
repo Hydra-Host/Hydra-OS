@@ -1,6 +1,6 @@
 import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@repo/database';
-import { vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { RbacResolverService } from '../rbac/rbac-resolver.service';
 import { RbacService } from '../rbac/rbac.service';
@@ -9,7 +9,7 @@ import type { RbacConfig } from '../rbac/types';
 const asPrisma = (mock: object) => mock as unknown as PrismaClient;
 
 const baseCatalog: RbacConfig = {
-  permissions: [{ resource: 'device', action: 'read', description: '' }],
+  permissions: [{ resource: 'device', action: 'read', description: '', audit: 'read-only' }],
   systemRoles: [],
 };
 
@@ -203,7 +203,10 @@ describe('RbacService role visibility fencing', () => {
         },
       }),
       {
-        permissions: [...baseCatalog.permissions, { resource: 'admin.servers', action: 'read', description: '' }],
+        permissions: [
+          ...baseCatalog.permissions,
+          { resource: 'admin.servers', action: 'read', description: '', audit: 'read-only' },
+        ],
         systemRoles: [],
       },
     );

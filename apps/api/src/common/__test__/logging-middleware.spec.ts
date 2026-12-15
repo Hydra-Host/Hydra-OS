@@ -2,24 +2,75 @@ import { Test } from '@nestjs/testing';
 import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthType, type IdentityContext } from '../../auth/identity-context';
+import { DesignationOperatorPolicy, OPERATOR_POLICY } from '../authz/operator-policy';
+import { ContextMiddleware } from '../context/context.middleware';
+import { ContextService } from '../context/context.service';
 import { HUB_PROBE_USER_AGENT, LoggingMiddleware } from '../logging-middleware';
+import { STAFF_HOST } from '../staff-host';
 
 const REMOTE_CLIENT = '203.0.113.9';
+
+function accessFields(line: string): Record<string, unknown> {
+  const match = line.match(/ access=(\{.*\})$/);
+  if (!match?.[1]) throw new Error(`access suffix missing: ${line}`);
+  return JSON.parse(match[1]);
+}
+
+function sessionIdentity(): IdentityContext {
+  return {
+    authType: AuthType.Session,
+    role: 'Member',
+    organizationId: 'org-1',
+    organization: { id: 'org-1' },
+    permissions: new Set<string>(),
+    session: {
+      user: { id: 'user-1', email: 'caller@example.com', firstName: 'First', lastName: 'Last' },
+      session: { createdAt: new Date('2026-01-01T00:00:00.000Z') },
+    },
+  } as unknown as IdentityContext;
+}
+
+function apiKeyIdentity(): IdentityContext {
+  return {
+    authType: AuthType.ApiKey,
+    role: 'Admin',
+    organizationId: 'org-9',
+    organization: { id: 'org-9' },
+    permissions: new Set<string>(),
+    apiKey: { id: 'ak-1', name: 'ci-bot', referenceId: 'user-key', organizationId: 'org-9' },
+    user: { id: 'user-key', email: 'apikey@example.com', firstName: 'Api', lastName: 'Key' },
+  } as unknown as IdentityContext;
+}
 
 describe('LoggingMiddleware request line', () => {
   const log = vi.fn();
   let server: express.Express;
+  let contextService: ContextService;
+  let logging: LoggingMiddleware;
+  let contextMiddleware: ContextMiddleware;
 
   beforeEach(async () => {
     log.mockReset();
     const moduleRef = await Test.createTestingModule({
-      providers: [LoggingMiddleware, { provide: `LoggerService${LoggingMiddleware.name}`, useValue: { log } }],
+      providers: [
+        LoggingMiddleware,
+        ContextMiddleware,
+        ContextService,
+        { provide: OPERATOR_POLICY, useClass: DesignationOperatorPolicy },
+        { provide: STAFF_HOST, useValue: null },
+        { provide: `LoggerService${LoggingMiddleware.name}`, useValue: { log } },
+      ],
     }).compile();
-    const middleware = moduleRef.get(LoggingMiddleware);
+    logging = moduleRef.get(LoggingMiddleware);
+    contextService = moduleRef.get(ContextService);
+    contextMiddleware = moduleRef.get(ContextMiddleware);
 
     server = express();
     server.set('trust proxy', true);
-    server.use((req, res, next) => middleware.use(req, res, next));
+    // AppModule mounts ContextMiddleware ahead of logging, so anonymous requests run with a live store
+    server.use((req, res, next) => contextMiddleware.use(req, res, next));
+    server.use((req, res, next) => logging.use(req, res, next));
     server.use((_req, res) => {
       res.status(200).send('OK');
     });
@@ -65,7 +116,10 @@ describe('LoggingMiddleware request line', () => {
 
   it('skips a probe path that carries a query string', async () => {
     await request(server).get('/healthcheck/ready?source=lb').set('X-Forwarded-For', REMOTE_CLIENT);
-    await request(server).get('/healthcheck?source=lb').set('X-Forwarded-For', REMOTE_CLIENT).set('User-Agent', 'Nomad/1');
+    await request(server)
+      .get('/healthcheck?source=lb')
+      .set('X-Forwarded-For', REMOTE_CLIENT)
+      .set('User-Agent', 'Nomad/1');
     await request(server).get('/api/v1/marker').set('X-Forwarded-For', REMOTE_CLIENT);
 
     await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
@@ -77,5 +131,79 @@ describe('LoggingMiddleware request line', () => {
 
     await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
     expect(log).toHaveBeenCalledWith(expect.stringContaining('/healthcheck/ready/deep'));
+  });
+
+  it('logs an anonymous request that has no visitor headers', async () => {
+    await request(server)
+      .get('/api/v1/inventory')
+      .set('User-Agent', 'Mozilla/5.0')
+      .set('Cookie', 'session=super-secret')
+      .set('Authorization', 'Bearer secret-token')
+      .set('X-Forwarded-For', REMOTE_CLIENT);
+
+    await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+    const line = String(log.mock.calls[0]?.[0]);
+    expect(line).toContain('GET /api/v1/inventory 200');
+    expect(accessFields(line)).toEqual({});
+    expect(line).not.toContain('super-secret');
+    expect(line).not.toContain('secret-token');
+  });
+
+  it('logs the user id when the request already has an identity', async () => {
+    const app = express();
+    app.use((req, res, next) => contextMiddleware.use(req, res, next));
+    app.use((req, res, next) => logging.use(req, res, next));
+    app.use((_req, res) => {
+      contextService.identity = sessionIdentity();
+      res.status(200).send('OK');
+    });
+
+    await request(app).get('/api/v1/inventory').set('User-Agent', 'Mozilla/5.0');
+
+    await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+    const line = String(log.mock.calls[0]?.[0]);
+    expect(accessFields(line)).toEqual({
+      userId: 'user-1',
+      organizationId: 'org-1',
+      authType: 'session',
+    });
+    expect(line).not.toContain('caller@example.com');
+  });
+
+  it('logs the api key user id and not the key', async () => {
+    const app = express();
+    app.use((req, res, next) => contextMiddleware.use(req, res, next));
+    app.use((req, res, next) => logging.use(req, res, next));
+    app.use((_req, res) => {
+      contextService.identity = apiKeyIdentity();
+      res.status(200).send('OK');
+    });
+
+    await request(app).get('/api/v1/inventory');
+
+    await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+    const line = String(log.mock.calls[0]?.[0]);
+    expect(accessFields(line)).toEqual({
+      userId: 'user-key',
+      organizationId: 'org-9',
+      authType: 'api-key',
+    });
+    expect(line).not.toContain('ak-1');
+    expect(line).not.toContain('apikey@example.com');
+  });
+
+  it('logs the Cloudflare bot score when the header is present', async () => {
+    await request(server)
+      .get('/api/v1/inventory')
+      .set('CF-Connecting-IP', '203.0.113.50')
+      .set('CF-Bot-Score', '17')
+      .set('CF-Verified-Bot', 'false');
+
+    await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
+    expect(accessFields(String(log.mock.calls[0]?.[0]))).toEqual({
+      cfConnectingIp: '203.0.113.50',
+      cfBotScore: '17',
+      cfVerifiedBot: 'false',
+    });
   });
 });

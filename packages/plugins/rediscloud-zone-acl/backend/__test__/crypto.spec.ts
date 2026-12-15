@@ -15,7 +15,9 @@ describe('crypto', () => {
   it('rejects a tampered blob', () => {
     const blob = wrapSecret(KEK_HEX, 'z1', 'password', 'sensitive');
     const raw = Buffer.from(blob, 'base64');
-    raw[raw.length - 1] ^= 0xff;
+    const last = raw.at(-1);
+    if (last === undefined) throw new Error('expected a non-empty blob');
+    raw[raw.length - 1] = last ^ 0xff;
     expect(() => unwrapSecret(KEK_HEX, 'z1', 'password', raw.toString('base64'))).toThrow();
   });
 

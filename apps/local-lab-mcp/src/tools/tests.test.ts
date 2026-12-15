@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestServer, runFixture, stubApi, type StubCall } from '../testkit.js';
+import { createTestServer, firstToolText, runFixture, stubApi, toolText, type StubCall } from '../testkit.js';
 
 const CATALOG = [
   { id: 'smoke', label: 'Smoke', description: 'd', pinNode: false, destructive: false },
@@ -34,7 +34,7 @@ describe('test-scenario tools', () => {
       arguments: { scenarioId: 'smoke', nodeIndex: 0, wait: true },
     });
     expect(calls[1]?.body).toMatchObject({ scenarioId: 'smoke', nodeIndex: 0 });
-    const text = String(result.content[0]?.text);
+    const text = String(firstToolText(result));
     expect(text).toContain('"passed":3');
     expect(text).toContain('pxe boot');
     expect(text).toContain('vitest ok');
@@ -55,7 +55,7 @@ describe('test-scenario tools', () => {
       arguments: { scenarioId: 'smoke', wait: true },
     });
     expect(result.isError).toBeUndefined();
-    expect(String(result.content[0]?.text)).toContain('"result":null');
+    expect(String(firstToolText(result))).toContain('"result":null');
   });
 
   it('lab_run_test surfaces a server error from the result fetch instead of mapping it to null', async () => {
@@ -72,7 +72,7 @@ describe('test-scenario tools', () => {
       arguments: { scenarioId: 'smoke', wait: true },
     });
     expect(result.isError).toBe(true);
-    expect(String(result.content[0]?.text)).toContain('getTestResult: db exploded');
+    expect(String(firstToolText(result))).toContain('getTestResult: db exploded');
   });
 
   it('lab_run_test with wait=false returns just the runId', async () => {
@@ -94,7 +94,7 @@ describe('test-scenario tools', () => {
       arguments: { scenarioId: 'lifecycle-full', wait: false },
     });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain("test scenario 'lifecycle-full' is destructive");
     expect(text).toContain('LAB_MCP_ALLOW_DESTRUCTIVE=1');
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET http://lab.test/api/tests']);
@@ -127,6 +127,6 @@ describe('test-scenario tools', () => {
       arguments: { scenarioId: 'no-such-scenario', wait: false },
     });
     expect(result.isError).toBe(true);
-    expect(String(result.content[0]?.text)).toContain('startTest: unknown scenario');
+    expect(String(firstToolText(result))).toContain('startTest: unknown scenario');
   });
 });

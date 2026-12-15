@@ -28,7 +28,7 @@ export function writeMinimalBundle(dir: string, extra: Record<string, string> = 
   mkdirSync(dir, { recursive: true });
   const files: Record<string, string> = {
     'scenario.yaml': [
-      'apiVersion: brokkr.scenario/v1',
+      'apiVersion: hydraos.scenario/v1',
       'kind: Scenario',
       'id: unit',
       'version: 1.0.0',
@@ -42,7 +42,7 @@ export function writeMinimalBundle(dir: string, extra: Record<string, string> = 
       additionalProperties: false,
       properties: {},
     }),
-    'steps.yaml': ['apiVersion: brokkr.scenario/v1', 'kind: Steps', 'steps:', '  - step: suite.run', '    with: { file: test-smoke.test.ts }'].join('\n'),
+    'steps.yaml': ['apiVersion: hydraos.scenario/v1', 'kind: Steps', 'steps:', '  - step: suite.run', '    with: { file: test-smoke.test.ts }'].join('\n'),
     ...extra,
   };
   for (const [name, text] of Object.entries(files)) {

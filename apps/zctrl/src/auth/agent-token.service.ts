@@ -10,6 +10,7 @@ import type {
   BootstrapSubject,
   DeviceCredentialMsg,
 } from '@repo/agent-channel-server';
+import { sleep } from '@repo/utils';
 
 import { RedisConnectionError, RedisOperationError } from '../common/redis/redis-client';
 
@@ -81,10 +82,6 @@ interface TokenClass {
 }
 
 const NO_POLL = async (): Promise<null> => null;
-
-function sleep(seconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, seconds * 1000));
-}
 
 function isTransientRotateError(error: unknown): boolean {
   return (
@@ -371,7 +368,7 @@ export class AgentTokenService implements AgentTokenServicePort {
 
     if (lockToken === null) {
       for (let i = 0; i < this.mintPollIterations; i += 1) {
-        await sleep(this.mintPollIntervalS);
+        await sleep(this.mintPollIntervalS * 1000);
         const polled = await poll();
         if (polled !== null) return polled;
         // Retry in-loop so a lock the holder already released is picked up without waiting out the full lock TTL.
@@ -384,7 +381,7 @@ export class AgentTokenService implements AgentTokenServicePort {
           `agent-token mint lock contended on ${label} lock_key=${lockKey}; waiting ${lockTimeout}s for lock TTL and retrying`,
           { jobId },
         );
-        await sleep(lockTimeout);
+        await sleep(lockTimeout * 1000);
 
         const postWait = await poll();
         if (postWait !== null) return postWait;

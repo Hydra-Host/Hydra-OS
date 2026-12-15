@@ -1,18 +1,14 @@
 // Mirrors hub's DhcpAtomSchema (apps/api/src/zctrl/dhcp/dhcp-atom.schema.ts). Top-level
 // .strict() is deliberately omitted so hub-first rolling upgrades don't reject unknown fields.
 
-import { isIPv4 } from 'node:net';
-
 import { z } from 'zod';
 
-import { isRoutableUnicastIpv4 } from '@repo/utils';
+import { isIpv4, isRoutableUnicastIpv4, isValidIpv4Cidr } from '@repo/utils';
 
-import { isValidHostMaskCidr } from '../vrrp/cidr.js';
-
-const ipv4 = z.string().refine(isIPv4, 'must be a valid IPv4 address');
+const ipv4 = z.string().refine(isIpv4, 'must be a valid IPv4 address');
 const relayAgentIpv4 = z.string().refine(isRoutableUnicastIpv4, 'must be a routable unicast IPv4 address');
 
-const cidr = z.string().refine(isValidHostMaskCidr, 'must be IPv4 CIDR, e.g. "10.0.1.0/24"');
+const cidr = z.string().refine(isValidIpv4Cidr, 'must be IPv4 CIDR, e.g. "10.0.1.0/24"');
 
 const mac = z
   .string()
@@ -48,6 +44,7 @@ export const DhcpAtomValueSchema = z.object({
     z.object({
       code: z.number().int().min(1).max(254),
       value: z.string(),
+      force: z.boolean().optional(),
     }),
   ),
   nextServer: ipv4.nullable(),

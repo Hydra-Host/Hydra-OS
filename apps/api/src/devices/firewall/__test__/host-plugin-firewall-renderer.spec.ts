@@ -18,4 +18,17 @@ describe('HostPluginFirewallRenderer', () => {
     ).resolves.toEqual(rules);
     expect(renderForDevice).toHaveBeenCalledWith(DEVICE_ID, 'iptables');
   });
+
+  it('passes the device to the host apply-payload renderer and returns its result unchanged', async () => {
+    const result = { ok: false, missing: [{ code: 'no_zctrl_networks', message: 'm' }] };
+    const renderApplyPayloadForDevice = vi.fn().mockResolvedValue(result);
+    const module = await Test.createTestingModule({
+      providers: [HostPluginFirewallRenderer, { provide: FirewallService, useValue: { renderApplyPayloadForDevice } }],
+    }).compile();
+
+    await expect(
+      module.get(HostPluginFirewallRenderer).renderApplyPayloadForDevice({ deviceId: DEVICE_ID }),
+    ).resolves.toBe(result);
+    expect(renderApplyPayloadForDevice).toHaveBeenCalledWith(DEVICE_ID);
+  });
 });

@@ -1,3 +1,5 @@
+import { posix } from 'node:path';
+
 import { isRecord, SSH_KEY_TYPES } from '@repo/utils';
 import { NODE_DESC_PATTERN } from '@repo/zctrl-agent-protocol';
 import yaml from 'js-yaml';
@@ -116,7 +118,23 @@ function sanitizePubkeys(pubkeys: string[]): string[] {
   return pubkeys.flatMap(sanitizePubkey);
 }
 
-const LOCKED_BASE_KEYS = ['hostname', 'preserve_hostname', 'manage_etc_hosts', 'ssh_pwauth'] as const;
+const LOCKED_BASE_KEYS = ['hostname', 'preserve_hostname', 'ssh_pwauth'] as const;
+
+const CLOUD_INIT_FALSE_VALUES = new Set(['false', 'f', 'off', 'no', 'n', '0', 'none']);
+
+function isExplicitFalse(value: unknown): boolean {
+  if (value === false || value === 0) return true;
+  return typeof value === 'string' && CLOUD_INIT_FALSE_VALUES.has(value.trim().toLowerCase());
+}
+
+function writesEtcHosts(customUserData: Record<string, unknown>): boolean {
+  const entries = customUserData['write_files'];
+  if (!Array.isArray(entries)) return false;
+  return entries.some(
+    (entry) =>
+      isRecord(entry) && typeof entry['path'] === 'string' && posix.resolve('/', entry['path'].trim()) === '/etc/hosts',
+  );
+}
 
 // `users` must merge into the seed, not a cloud.cfg.d fragment — cloud-init doesn't merge list keys across sources, so customer accounts would silently never get created.
 function mergeCloudConfig(base: Record<string, unknown>, customer: Record<string, unknown>): Record<string, unknown> {
@@ -168,7 +186,6 @@ export function renderUserData(input: {
   const base: Record<string, unknown> = {
     hostname: input.hostname,
     preserve_hostname: false,
-    manage_etc_hosts: true,
     ssh_pwauth: false,
     users: [user],
     bootcmd: [
@@ -184,6 +201,12 @@ export function renderUserData(input: {
   if (input.customUserData) {
     doc = mergeCloudConfig(base, input.customUserData);
     for (const key of LOCKED_BASE_KEYS) doc[key] = base[key];
+    // Only false may reach user-data; user-data outranks cloud.cfg.d, so true/localhost would undo an image's opt-out.
+    if (isExplicitFalse(doc['manage_etc_hosts']) || writesEtcHosts(input.customUserData)) {
+      doc['manage_etc_hosts'] = false;
+    } else {
+      delete doc['manage_etc_hosts'];
+    }
     if (Array.isArray(doc['users'])) {
       const seen = new Set<string>();
       doc['users'] = doc['users'].filter((u) => {

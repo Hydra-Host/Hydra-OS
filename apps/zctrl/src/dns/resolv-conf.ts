@@ -44,9 +44,8 @@ export function readResolvConfNameservers(deps: ResolvConfDeps = {}): string[] {
     const line = rawLine.split(/[#;]/, 1)[0]!.trim();
     if (line.length === 0) continue;
     const match = /^nameserver\s+(\S+)$/.exec(line);
-    if (!match) continue;
-    const candidate = match[1];
-    if (!isIPv4(candidate)) continue;
+    const candidate = match?.[1];
+    if (candidate === undefined || !isIPv4(candidate)) continue;
     if (candidate.startsWith('127.')) continue;
     if (selfIps.has(candidate)) continue;
     if (seen.has(candidate)) continue;

@@ -55,6 +55,29 @@ describe('buildScrapePlan chassis power', () => {
       probe,
     );
     expect(points.bmc_chassis_power_watts).toEqual([{ value: 1875 }]);
+    expect(points.psu_total_power_consumed_watts).toEqual([{ value: 1875 }]);
+  });
+
+  it('reads the simulator power resource as the psu total', () => {
+    const plan = buildScrapePlan(defaultVendorHints());
+    const probe = plan.find((p) => p.url === '/redfish/v1/Chassis/1/Power');
+    expect(probe).toBeDefined();
+    if (!probe) return;
+
+    const points = extractPoints(
+      {
+        PowerControl: [
+          {
+            MemberId: '0',
+            Name: 'Chassis Power Control',
+            PowerConsumedWatts: 180,
+          },
+        ],
+      },
+      probe,
+    );
+    expect(points.psu_total_power_consumed_watts).toEqual([{ value: 180 }]);
+    expect(points.bmc_chassis_power_watts).toEqual([{ value: 180 }]);
   });
 });
 

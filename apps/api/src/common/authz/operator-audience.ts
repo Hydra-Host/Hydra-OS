@@ -63,6 +63,31 @@ export function isOperatorAudienceFor(
   return operatorPolicy.isInstanceOperator(facts.organization) || isStaffFor(staffPolicy, facts);
 }
 
+/** The stored marker of a key. Null is a key from before the marker, which keeps the grant. */
+export type OperatorScopeGrant = boolean | null;
+
+function isStaffOrganizationKey(staffPolicy: StaffPolicy, facts: AudienceFacts, granted: OperatorScopeGrant): boolean {
+  if (facts.authType !== 'api-key') return false;
+  // a member can make a key from a session that is not staff, so the organization alone is not enough
+  if (granted !== true && granted !== null) return false;
+  const staffOrganizationId = staffPolicy.staffOrganizationId();
+  // fail closed: with no staff organization, null or empty, no key matches
+  return staffOrganizationId !== null && staffOrganizationId !== '' && facts.organization.id === staffOrganizationId;
+}
+
+/** Whether the role of the caller resolves with operator-scope keys. A key of the staff organization does when the operator audience granted it, and it stays outside the operator audience. */
+export function resolvesOperatorScopeFor(
+  operatorPolicy: OperatorPolicy,
+  staffPolicy: StaffPolicy,
+  facts: AudienceFacts,
+  operatorScopeGranted: OperatorScopeGrant,
+): boolean {
+  return (
+    isOperatorAudienceFor(operatorPolicy, staffPolicy, facts) ||
+    isStaffOrganizationKey(staffPolicy, facts, operatorScopeGranted)
+  );
+}
+
 /** The organization that a session request of one of its members acts as, whatever its active organization is. */
 export function pinnedStaffOrganizationId(staffPolicy: StaffPolicy, onStaffHost: boolean): string | null {
   return onStaffHost ? staffPolicy.staffOrganizationId() : null;
@@ -81,6 +106,10 @@ export class OperatorAudienceService {
 
   isOperatorAudience(facts: AudienceFacts): boolean {
     return isOperatorAudienceFor(this.operatorPolicy, this.staffPolicy, facts);
+  }
+
+  resolvesOperatorScope(facts: AudienceFacts, operatorScopeGranted: OperatorScopeGrant): boolean {
+    return resolvesOperatorScopeFor(this.operatorPolicy, this.staffPolicy, facts, operatorScopeGranted);
   }
 
   pinnedStaffOrganizationId(onStaffHost: boolean): string | null {

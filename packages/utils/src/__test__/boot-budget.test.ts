@@ -13,7 +13,7 @@ const MINUTE = 60_000;
 describe('boot budget', () => {
   it('authors the three wait steps in seconds the zctrl can wait', () => {
     expect(BOOT_STEP_BUDGET_MS).toEqual({
-      wait_for_dhcp_offer: 3 * MINUTE,
+      wait_for_dhcp_offer: 5 * MINUTE,
       wait_for_ipxe_chain: 4 * MINUTE,
       wait_for_live_contact: 4 * MINUTE,
     });
@@ -21,10 +21,10 @@ describe('boot budget', () => {
   });
 
   it('derives the wall clock, plan ttl, hub grace and client timeout a minute apart', () => {
-    expect(ENRICH_WALL_CLOCK_MS).toBe(13 * MINUTE);
-    expect(ENRICH_PLAN_TTL_S).toBe(14 * 60);
-    expect(ENRICH_HUB_GRACE_MS).toBe(15 * MINUTE);
-    expect(ENRICH_CLIENT_TIMEOUT_MS).toBe(16 * MINUTE);
+    expect(ENRICH_WALL_CLOCK_MS).toBe(15 * MINUTE);
+    expect(ENRICH_PLAN_TTL_S).toBe(16 * 60);
+    expect(ENRICH_HUB_GRACE_MS).toBe(17 * MINUTE);
+    expect(ENRICH_CLIENT_TIMEOUT_MS).toBe(18 * MINUTE);
   });
 
   it('orders client timeout above hub grace above plan ttl above wall clock', () => {

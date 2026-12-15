@@ -290,6 +290,31 @@ describe('SOLService.monitorSession', () => {
     expect(logger.info).toHaveBeenCalledWith('boot line one', { jobId: 'job-1', appClassName: 'sol-logs' });
   });
 
+  it('masks secret-shaped console text before it reaches the redis log, the job log and telemetry', async () => {
+    const rpush = vi.fn().mockResolvedValue(1);
+    const logger = noopLogger();
+    const streamFactory = (): SolStream =>
+      streamOf(['boot line one\nPW=hunter2-marker\n', 'rootpw --plaintext hunter2-marker']);
+    const service = new SOLService(
+      'job-1',
+      makeDeps({ cache: { rpush, expire: vi.fn().mockResolvedValue(true) }, streamFactory, logger }),
+    );
+
+    await service.monitorSession({ ...SESSION_ARGS, timeout: 0 });
+
+    const persisted = rpush.mock.calls.flatMap((call) => (call[1] as string[]).map((raw) => parseEntry(raw).message));
+    const logged = vi.mocked(logger.info).mock.calls.map((call) => call[0]);
+    expect(persisted).toEqual([
+      'BEGIN LOG COLLECTION',
+      'boot line one',
+      'PW=***',
+      'rootpw --plaintext ***',
+      'END LOG COLLECTION',
+    ]);
+    expect(logged).toContain('PW=***');
+    expect([...persisted, ...logged].some((message) => message.includes('hunter2-marker'))).toBe(false);
+  });
+
   it('detects the fail condition', async () => {
     const streamFactory = (): SolStream => streamOf(['grub> ']);
     const service = new SOLService('job-1', makeDeps({ streamFactory }));

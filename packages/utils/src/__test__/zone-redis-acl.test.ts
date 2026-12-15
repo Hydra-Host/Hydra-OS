@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import {
   generateZoneAclPassword,
   ZONE_ACL_USERNAME_PREFIX,

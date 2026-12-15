@@ -17,7 +17,7 @@ export function registerDoctorCommand(parent: Command): void {
       `
 Shows the hub SDK version, the config layers in merge order, one row per discovered plugin
 package and the source of each setting. It never prints a setting value. Only the instance
-operator can read the hub plugin status.
+operator and staff can read the hub plugin status.
 
 Examples:
   brokkr plugins doctor              Render the hub plugin status

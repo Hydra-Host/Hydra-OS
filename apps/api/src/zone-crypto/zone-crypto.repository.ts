@@ -5,7 +5,7 @@ import { PrismaClient } from 'src/prisma/prisma.client';
 export type ConsumeTokenAndEnrollInput = {
   tokenId: string;
   zoneId: string;
-  zonePublicKey: Buffer;
+  zonePublicKey: Buffer<ArrayBuffer>;
 };
 
 export type BridgeCryptoBackupRow = {

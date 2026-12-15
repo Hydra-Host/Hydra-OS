@@ -54,13 +54,13 @@ function sessionIdentity(
   } as unknown as IdentityContext;
 }
 
-function apiKeyIdentity(orgId = 'org-1'): IdentityContext {
+function apiKeyIdentity(orgId = 'org-1', name: string | null = null): IdentityContext {
   return {
     authType: AuthType.ApiKey,
     role: 'Admin' as IdentityContext['role'],
     organizationId: orgId,
     organization: { id: orgId } as IdentityContext['organization'],
-    apiKey: { id: 'ak-1', userId: 'user-1' },
+    apiKey: { id: 'ak-1', name, userId: 'user-1' },
     user: { id: 'user-1', email: 'apikey@example.com', firstName: 'Api', lastName: 'Key' },
   } as unknown as IdentityContext;
 }
@@ -68,11 +68,14 @@ function apiKeyIdentity(orgId = 'org-1'): IdentityContext {
 function runWith(
   identity: IdentityContext | undefined,
   body: (ctx: HostPluginRequestContext) => void,
-  staffPolicy: HubStaffPolicy = new StaffPolicyStub({ bound: false }),
+  {
+    staffPolicy = new StaffPolicyStub({ bound: false }),
+    request = {},
+  }: { staffPolicy?: HubStaffPolicy; request?: { ipAddress?: string; userAgent?: string } } = {},
 ): void {
   const contextService = new ContextService(new DesignationOperatorPolicy(), staffPolicy);
   const requestCtx = new HostPluginRequestContext(contextService, staffPolicy);
-  contextService.run({ requestId: 'req-1', identity }, () => body(requestCtx));
+  contextService.run({ requestId: 'req-1', identity, ...request }, () => body(requestCtx));
 }
 
 describe('HostPluginRequestContext', () => {
@@ -127,6 +130,63 @@ describe('HostPluginRequestContext', () => {
     });
   });
 
+  it('returns request evidence for a session caller', () => {
+    runWith(
+      sessionIdentity(),
+      (ctx) => {
+        expect(ctx.requestEvidence()).toEqual({
+          ipAddress: '203.0.113.9',
+          userAgent: 'vitest',
+          apiKeyId: null,
+          apiKeyLabel: null,
+        });
+      },
+      { request: { ipAddress: '203.0.113.9', userAgent: 'vitest' } },
+    );
+  });
+
+  it('returns null request evidence fields the request did not supply', () => {
+    runWith(sessionIdentity(), (ctx) => {
+      expect(ctx.requestEvidence()).toEqual({
+        ipAddress: null,
+        userAgent: null,
+        apiKeyId: null,
+        apiKeyLabel: null,
+      });
+    });
+  });
+
+  it('returns the acting API key on request evidence', () => {
+    runWith(
+      apiKeyIdentity('org-1', 'Automation'),
+      (ctx) => {
+        expect(ctx.authType).toBe('api-key');
+        expect(ctx.requestEvidence()).toEqual({
+          ipAddress: '198.51.100.14',
+          userAgent: 'brokkr-cli/1.2.3',
+          apiKeyId: 'ak-1',
+          apiKeyLabel: 'Automation',
+        });
+      },
+      { request: { ipAddress: '198.51.100.14', userAgent: 'brokkr-cli/1.2.3' } },
+    );
+  });
+
+  it('returns a null API key label when the key has no name', () => {
+    runWith(
+      apiKeyIdentity(),
+      (ctx) => {
+        expect(ctx.requestEvidence()).toEqual({
+          ipAddress: '203.0.113.9',
+          userAgent: 'vitest',
+          apiKeyId: 'ak-1',
+          apiKeyLabel: null,
+        });
+      },
+      { request: { ipAddress: '203.0.113.9', userAgent: 'vitest' } },
+    );
+  });
+
   it('builds an audit payload with the caller data under extra', () => {
     runWith(sessionIdentity(), (ctx) => {
       expect(ctx.buildAuditPayload({ reason: 'probe' })).toEqual({
@@ -155,7 +215,7 @@ describe('HostPluginRequestContext', () => {
         expect(ctx.isStaff).toBe(true);
         expect(() => ctx.requireStaff()).not.toThrow();
       },
-      new StaffPolicyStub({ bound: true, staff: true }),
+      { staffPolicy: new StaffPolicyStub({ bound: true, staff: true }) },
     );
   });
 
@@ -211,7 +271,7 @@ describe('HostPluginRequestContext', () => {
           expect(ctx.isOperatorAudience).toBe(true);
           expect(() => ctx.requireOperator()).not.toThrow();
         },
-        new StaffPolicyStub({ bound: true, staff: true }),
+        { staffPolicy: new StaffPolicyStub({ bound: true, staff: true }) },
       );
     });
 
@@ -222,7 +282,7 @@ describe('HostPluginRequestContext', () => {
           expect(ctx.isOperatorAudience).toBe(false);
           expect(() => ctx.requireOperator({ adminOrganizationId: 'admin-org' })).toThrow(ForbiddenException);
         },
-        new StaffPolicyStub({ bound: true }),
+        { staffPolicy: new StaffPolicyStub({ bound: true }) },
       );
     });
 
@@ -233,7 +293,7 @@ describe('HostPluginRequestContext', () => {
           expect(ctx.isOperatorAudience).toBe(false);
           expect(() => ctx.requireOperator({ adminOrganizationId: 'admin-org' })).not.toThrow();
         },
-        new StaffPolicyStub({ bound: true }),
+        { staffPolicy: new StaffPolicyStub({ bound: true }) },
       );
     });
 
@@ -243,7 +303,7 @@ describe('HostPluginRequestContext', () => {
         (ctx) => {
           expect(() => ctx.requireOperator({ adminOrganizationId: 'admin-org' })).toThrow(ForbiddenException);
         },
-        new StaffPolicyStub({ bound: true }),
+        { staffPolicy: new StaffPolicyStub({ bound: true }) },
       );
     });
 
@@ -254,7 +314,7 @@ describe('HostPluginRequestContext', () => {
           expect(() => ctx.requireOperator({ adminOrganizationId: '' })).toThrow(ForbiddenException);
           expect(() => ctx.requireOperator()).toThrow(ForbiddenException);
         },
-        new StaffPolicyStub({ bound: true }),
+        { staffPolicy: new StaffPolicyStub({ bound: true }) },
       );
     });
 
@@ -265,7 +325,7 @@ describe('HostPluginRequestContext', () => {
           expect(ctx.isOperatorAudience).toBe(true);
           expect(() => ctx.requireOperator()).not.toThrow();
         },
-        new StaffPolicyStub({ bound: true }),
+        { staffPolicy: new StaffPolicyStub({ bound: true }) },
       );
     });
   });

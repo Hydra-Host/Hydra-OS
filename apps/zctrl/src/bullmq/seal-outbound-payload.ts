@@ -1,11 +1,14 @@
 import { canonicalizeAad, SealOpenError as CryptoSealOpenError, seal } from '@repo/crypto';
 
 import { SealOpenError } from '../zone-crypto/auth-dh.types';
-import { REASON_SEAL_FAILED } from '../zone-crypto/sealed-envelope.types';
+import {
+  CURRENT_AAD_VERSION,
+  CURRENT_ENVELOPE_VERSION,
+  DIRECTION_ZCTRL_TO_HUB,
+  REASON_SEAL_FAILED,
+} from '../zone-crypto/sealed-envelope.types';
 
-export const CURRENT_AAD_VERSION = 1;
-export const CURRENT_ENVELOPE_VERSION = 1;
-export const DIRECTION_ZCTRL_TO_HUB = 'bridge_to_hub';
+export { CURRENT_AAD_VERSION, CURRENT_ENVELOPE_VERSION, DIRECTION_ZCTRL_TO_HUB };
 
 export interface ZoneCryptoState {
   zonePriv: Buffer;
@@ -61,6 +64,7 @@ export function sealZctrlToHub(plaintext: Buffer, aadFields: SealedAad, zoneCryp
   try {
     sealed = seal(zoneCrypto.zonePriv, zoneCrypto.hubPub, plaintext, aadBytes);
   } catch (error) {
+    // Wrap only the primitive call: zctrl-level SealOpenErrors are the same class and would be re-tagged.
     if (error instanceof CryptoSealOpenError) {
       throw new SealOpenError(error.message, {
         reason: REASON_SEAL_FAILED,

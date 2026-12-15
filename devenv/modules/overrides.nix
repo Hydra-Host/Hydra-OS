@@ -155,6 +155,12 @@ let
       editable = false;
       description = "Thanos query frontend, serving the Prometheus HTTP API the dashboards read.";
     };
+    ufmSim = port slotPorts.ufmSim {
+      label = "Simulated UFM";
+      group = "Networking";
+      editable = false;
+      description = "https listener of the simulated UFM (ufmSim.enable). Bound only while the knob is on; the bridges dial it as UFM_URLS.";
+    };
     thanosQueryGrpc = port slotPorts.thanosQueryGrpc {
       label = "Thanos query gRPC";
       group = "Observability";
@@ -843,8 +849,8 @@ let
     # Gate the spoke's dev hot-reload: `node --watch` + the sibling `spoke-watch` (`nest build --watch`)
     # compiler. When false, the spoke runs the already-built dist ONCE (spoke:init builds it) with no
     # watcher. Set false for automated / CI / CONCURRENT sim: the decoupled build:watch -> dist-rewrite
-    # -> `node --watch` restart races fleet:apply and flakes bring-up. (The hub avoids this by running
-    # an integrated `nest start --watch` — see hub.nix.)
+    # -> `node --watch` restart races fleet:apply and flakes bring-up. (The hub avoids this: its dev
+    # runner, apps/api/dev.mjs, compiles and restarts in one process — see hub.nix.)
     spoke.watch = knob {
       type = lib.types.bool;
       default = true;

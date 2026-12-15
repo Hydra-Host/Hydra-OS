@@ -53,8 +53,8 @@ export function resolvePluginNav(
   entries: ReadonlyArray<{ pluginId: string; contribution: unknown }>,
   can: (resource: string, action: string) => boolean,
   isLoadingPermissions: boolean,
-  isInstanceOperator: boolean,
+  isOperatorAudience: boolean,
 ): { available: boolean; operatorSections: NavSection[] } {
   const operatorSections = buildPluginSections(entries, can, isLoadingPermissions, 'operator');
-  return { available: isInstanceOperator && operatorSections.length > 0, operatorSections };
+  return { available: isOperatorAudience && operatorSections.length > 0, operatorSections };
 }

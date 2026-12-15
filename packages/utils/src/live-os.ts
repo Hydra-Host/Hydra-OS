@@ -15,6 +15,10 @@ export const DEFAULT_LIVE_OS: LiveOsSlug = 'brokkr-live';
 // the rescue layer the lifecycle sets while a provision or wipe boots live; never a live OS choice
 export const LIFECYCLE_LIVE_BOOT_SLUG = 'brokkr-discovery';
 
+export function isLifecycleLiveBoot(slug: unknown): boolean {
+  return slug === LIFECYCLE_LIVE_BOOT_SLUG;
+}
+
 export function isLiveOsSlug(slug: unknown): slug is LiveOsSlug {
   return LIVE_OS_SLUGS.some((candidate) => candidate === slug);
 }

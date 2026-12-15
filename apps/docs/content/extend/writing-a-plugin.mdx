@@ -253,18 +253,21 @@ The hub applies an operator scope in these places:
 - In the operator audience, an owner-capable role holds every operator-scope key of the catalog with no grant step. A role is owner-capable when it holds every tenant-scope key: the Owner role, or a custom role with the same keys. The Admin role is not owner-capable, so it does not get the key by this rule.
 - The hub adds each new tenant-scope key of a plugin to the Owner role when it starts. A custom role with the same keys gets no new row, so it stops being owner-capable when a plugin adds a tenant-scope key, and its members lose the operator-scope keys of this rule. A role edit cannot make it owner-capable again.
 - A member with an owner-capable role is the first holder of the key. That member can put the key in a custom role and assign the role. A grant still never exceeds the permissions of the member who makes it.
-- A request outside the operator audience has no operator-scope key in its permission set, even when its role holds the key. For that request `requirePermission` throws and `hasPermission` returns `false`.
+- A request outside the operator audience has no operator-scope key in its permission set, even when its role holds the key. For that request `requirePermission` throws and `hasPermission` returns `false`. The one exception is an API key of the staff organization.
 - An API key follows the same rule as a session. Its permissions are its own scope, limited to what the role of its owner holds for the audience of the key.
+- An API key of the staff organization of a bound staff policy is not staff and is outside the operator audience, but the role of its owner resolves with the operator-scope keys when the key has an operator-scope grant. The key then holds the ones that its owner holds and that its own scope includes.
+- The hub stores the grant when a request in the operator audience creates the key or changes its scope. A key that another request creates has no grant, and a scope change from another request removes it. A key from before the grant existed keeps the operator-scope keys until its scope changes.
 - The permission picker of the role editor lists operator-scope keys only to a caller in the operator audience.
 
 <Warning>
   The Owner of the instance operator organization receives every operator-scope key of every enabled plugin, also a key
   that a later plugin release adds. Each API key of that Owner with an inherited scope receives the same keys. No grant
   step and no prompt comes first, so read the operator-scope keys of a plugin before you enable it. With a bound staff
-  policy, each request that the policy accepts as staff receives the same keys when its role is owner-capable.
+  policy, each request that the policy accepts as staff receives the same keys when its role is owner-capable, and so
+  does each API key with an inherited scope of an Owner of the staff organization that has an operator-scope grant.
 </Warning>
 
-On an instance with no instance operator organization, the rule has no effect until a staff policy is bound. Then the rule follows that policy: a request that the policy accepts as staff holds the keys when its role is owner-capable. A policy that accepts no API key as staff gives no API key an operator-scope key.
+On an instance with no instance operator organization, the rule has no effect until a staff policy is bound. Then the rule follows that policy: a request that the policy accepts as staff holds the keys when its role is owner-capable. An API key holds them only when its organization is the staff organization that the policy names and the key has an operator-scope grant. A policy that names no staff organization gives no API key an operator-scope key.
 
 A `roleGrants` entry of `operator: ['acme-billing:refund-any']` in the example above stops the boot with this error:
 
@@ -404,7 +407,7 @@ Each `sidebar-nav` entry appears in the host sidebar. `pluginHref` builds its `t
 
 Plugin frontend code cannot import through the host aliases `@/` and `~/`. Lint and the build reject such an import.
 
-Public-only frontends declare `publicRoutes` instead of `rootRoute`. A public route may use any absolute product URL. Unlike authenticated plugin pages (mounted at `/plugins/{id}`), public routes are not required to live under a plugin-id prefix. Query strings and fragments belong in navigation, not the declaration. The host disables plugins whose paths collide with another enabled plugin or a concrete host route; unaffected plugins continue loading.
+A frontend with public pages declares them in `publicRoutes`. A public-only frontend declares no `rootRoute`. A module can also hold `publicRoutes` beside `rootRoute` and `routes`: its mount root `/plugins/{id}` then goes to its first public path with the search string, so its authenticated pages live at deeper paths, and its route table cannot declare `/`. A public route may use any absolute product URL. Unlike authenticated plugin pages (mounted at `/plugins/{id}`), public routes are not required to live under a plugin-id prefix. Query strings and fragments belong in navigation, not the declaration. The host disables plugins whose paths collide with another enabled plugin or a concrete host route; unaffected plugins continue loading.
 
 Every slot the host renders is wrapped in an error boundary, as is the root route. A plugin render crash never takes down the host page. A page of a route table has the error state of its own route. The plugin owns the whole URL namespace below `/plugins/hello-world`. A plugin with no route table has one page: the host renders the root route component at each path below that URL and passes the rest of the path as the `splat` prop.
 

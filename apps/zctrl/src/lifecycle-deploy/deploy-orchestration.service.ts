@@ -3,19 +3,40 @@ import { z } from 'zod';
 import { getErrorMessage } from '../common/error-utils';
 
 import { isRecord, normalizeSshKey, toHostname } from '@repo/utils';
-import { NODE_DESC_PATTERN, type OperationName, type OperationOutput } from '@repo/zctrl-agent-protocol';
+import { NODE_DESC_PATTERN } from '@repo/zctrl-agent-protocol';
 
 import { NonRetryableSagaError } from '../saga-framework/saga-runner.service.js';
-import { buildPhoneHomeCreds, CloudInitPayloadError } from './cloud-init-payload.js';
+import { buildPhoneHomeCreds } from './cloud-init-payload.js';
 import { createCurtinService } from './curtin.service.js';
+import { diskLayoutsForAgent, resolvedDiskLayoutSchema, toCurtinArch } from './deploy-agent-io.js';
+import { isPermanentDeployError, isValueError } from './deploy-error-kinds.js';
+import type {
+  DeployDispatchFn,
+  DeployOrchestrationDeps,
+  NetplanNormalizer,
+  OsPayload,
+  PreparedStorage,
+  ResolvedDeployTarget,
+} from './deploy-orchestration.types.js';
+import { hasValue, iterableLength, rawDiskLayoutsField, toArray, typeName } from './deploy-payload-values.js';
 import { cleanFstab } from './deploy-templates.js';
-import { HTTPSLayerConfigError, sortedKeysRepr, SUPPORTED_DECOMPRESSORS } from './https-layer.service.js';
-import type { OsLayer } from './image-source-builder.js';
 import { buildHttpsCustomizations, buildHttpsImageSource } from './image-source-builder.js';
 import { needsPciReallocOffFromSlug } from './kernel-quirks.js';
 import { getDeploymentConfig, getDocaRepoUrl } from './lifecycle-deploy.config.js';
+import { parseOsLayers } from './os-layers.js';
 
 import { getLogger } from '../logger/logger.service';
+
+export { diskLayoutsForAgent, toCurtinArch } from './deploy-agent-io.js';
+export { parseOsLayers } from './os-layers.js';
+export type {
+  DeployDispatchFn,
+  DeployOrchestrationDeps,
+  NetplanNormalizer,
+  OsPayload,
+  PreparedStorage,
+  ResolvedDeployTarget,
+};
 
 const logInfo = (msg: string, ctx?: { jobId?: string }): void => void getLogger().info(msg, ctx);
 const logWarning = (msg: string, ctx?: { jobId?: string }): void => void getLogger().warning(msg, ctx);
@@ -28,198 +49,11 @@ const dispatchToDevice: DeployDispatchFn = () => {
   );
 };
 
-// Deterministic payload errors that can never succeed on retry; converted to NonRetryableSagaError so the runner fails fast instead of burning retries plus a destructive re-partition/reboot cycle.
-function isPermanentDeployError(e: unknown): boolean {
-  return e instanceof CloudInitPayloadError || e instanceof HTTPSLayerConfigError;
-}
-
-const SHA256_RE = /^[0-9a-f]{64}$/;
-
-const resolvedDiskLayoutSchema = z.object({
-  mountpoint: z.string(),
-  size_bytes: z.number().int(),
-  disks: z.array(z.string()).default([]),
-});
-
-function typeName(value: unknown): string {
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
-  if (Array.isArray(value)) return 'Array';
-  return typeof value;
-}
-
-function hasValue(value: unknown): boolean {
-  if (value === null || value === undefined || value === false || value === 0 || value === '') return false;
-  if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === 'object') return Object.keys(value).length > 0;
-  return true;
-}
-
-function iterableLength(value: unknown): number {
-  if (Array.isArray(value)) return value.length;
-  if (typeof value === 'string') return value.length;
-  if (isRecord(value)) return Object.keys(value).length;
-  throw new TypeError(`expected string | array | object for length check, got ${typeName(value)}`);
-}
-
-function toArray(value: unknown): unknown[] {
-  if (value === null || value === undefined) return [];
-  if (Array.isArray(value)) return [...value];
-  if (typeof value === 'string') {
-    if (value === '') return [];
-    return Array.from(value);
-  }
-  if (typeof value === 'number' || typeof value === 'boolean') {
-    if (!value) return [];
-    throw new TypeError(`'${typeof value}' object is not iterable`);
-  }
-  if (isRecord(value)) {
-    return Object.keys(value);
-  }
-  throw new TypeError(`'${typeof value}' object is not iterable`);
-}
-
-export function parseOsLayers(value: unknown): OsLayer[] | null {
-  if (value === null || value === undefined) return null;
-  if (!Array.isArray(value)) {
-    throw new Error('os_layers must be a list');
-  }
-
-  for (let i = 0; i < value.length; i += 1) {
-    const entry: unknown = value[i];
-    if (!isRecord(entry)) {
-      throw new Error(`os_layers[${i}] must be a dict`);
-    }
-    for (const key of ['layer', 'sha256', 'compression', 'stack_position']) {
-      if (!(key in entry)) {
-        throw new Error(`os_layers[${i}] missing required key '${key}'`);
-      }
-    }
-    const layer = entry['layer'];
-    if (typeof layer !== 'string' || layer === '') {
-      throw new Error(`os_layers[${i}].layer must be a non-empty string`);
-    }
-    const sha256 = entry['sha256'];
-    if (typeof sha256 !== 'string' || sha256 === '') {
-      throw new Error(`os_layers[${i}].sha256 must be a non-empty string`);
-    }
-    if (!SHA256_RE.test(sha256)) {
-      throw new Error(`os_layers[${i}].sha256 must be 64 lowercase hex chars (got '${sha256}')`);
-    }
-    const compression = entry['compression'];
-    if (typeof compression !== 'string' || !Object.hasOwn(SUPPORTED_DECOMPRESSORS, compression)) {
-      throw new Error(`os_layers[${i}].compression must be one of ${sortedKeysRepr(SUPPORTED_DECOMPRESSORS)}`);
-    }
-    const stackPosition = entry['stack_position'];
-    if (typeof stackPosition !== 'number' || !Number.isInteger(stackPosition)) {
-      throw new Error(`os_layers[${i}].stack_position must be an int`);
-    }
-  }
-  return value as OsLayer[];
-}
-
 export class DeployOrchestrationError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'DeployOrchestrationError';
   }
-}
-
-const KERNEL_TO_CURTIN_ARCH: Readonly<Record<string, string>> = {
-  x86_64: 'amd64',
-  aarch64: 'arm64',
-};
-
-export function toCurtinArch(kernelArch: unknown): string {
-  if (typeof kernelArch === 'string' && Object.hasOwn(KERNEL_TO_CURTIN_ARCH, kernelArch)) {
-    return KERNEL_TO_CURTIN_ARCH[kernelArch] as string;
-  }
-  throw new NonRetryableSagaError(`unsupported architecture from agent: ${JSON.stringify(kernelArch)}`);
-}
-
-export function diskLayoutsForAgent(diskLayouts: readonly Record<string, unknown>[]): Record<string, unknown>[] {
-  const normalized: Record<string, unknown>[] = [];
-  for (const g of diskLayouts) {
-    const entry: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(g)) {
-      if (k !== 'format') entry[k] = v;
-    }
-    if ('format' in g) {
-      entry['fs_type'] = g['format'];
-    }
-    if (!('wipe' in entry)) {
-      entry['wipe'] = true;
-    }
-    normalized.push(entry);
-  }
-  return normalized;
-}
-
-export interface OsPayload {
-  [key: string]: unknown;
-  device_id: string;
-  job_id: string;
-  os_distro: unknown;
-  os_version: unknown;
-  os_codename: unknown;
-  os_variant: unknown;
-  disk_layouts: unknown;
-  hostname: unknown;
-  pubkeys: unknown;
-  user_data: unknown;
-  boot_device: unknown;
-  os_layers: OsLayer[] | null;
-  password_hash: unknown;
-  server_token: unknown;
-}
-
-export interface ResolvedDeployTarget {
-  [key: string]: unknown;
-  os_payload: OsPayload;
-  disk_layouts: unknown;
-}
-
-export interface PreparedStorage {
-  [key: string]: unknown;
-  arch?: string;
-  uefi?: unknown;
-  efi_disks?: string[];
-  grub_disks?: string[] | null;
-  fstab?: unknown;
-  crypttab?: unknown;
-  disk_layouts?: unknown;
-  encrypted_volumes?: unknown[] | null;
-  preserved_encrypted_volumes?: unknown;
-  target_path?: string;
-}
-
-export type DeployDispatchFn = <N extends OperationName>(
-  deviceId: string,
-  operation: N,
-  input: unknown,
-  options?: { jobId?: string; timeoutS?: number },
-) => Promise<OperationOutput<N>>;
-
-export type NetplanNormalizer = (netplanYaml: string) => string | null;
-
-export interface DeployOrchestrationDeps {
-  normalizeNetplanYaml: NetplanNormalizer;
-  dispatch?: DeployDispatchFn;
-}
-
-// Explicit null must survive (only a missing key defaults to []) so downstream crashes fire instead of a silent empty dispatch.
-function rawDiskLayoutsField(lifecycleData: Record<string, unknown>): unknown {
-  if (!('disk_layouts' in lifecycleData)) return [];
-  return lifecycleData['disk_layouts'];
-}
-
-// Only ValueError-equivalents downgrade to `roce.enabled=false`; TypeError/ReferenceError/SyntaxError must propagate.
-function isValueError(e: unknown): boolean {
-  if (!(e instanceof Error)) return false;
-  if (e instanceof TypeError) return false;
-  if (e instanceof ReferenceError) return false;
-  if (e instanceof SyntaxError) return false;
-  return true;
 }
 
 export class DeployOrchestrationService {

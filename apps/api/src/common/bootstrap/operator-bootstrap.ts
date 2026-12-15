@@ -1,5 +1,6 @@
 import { INestApplicationContext, Logger } from '@nestjs/common';
-import { OrganizationMembershipRole, TenantType } from '@repo/database';
+import { isUniqueViolation, OrganizationMembershipRole, TenantType } from '@repo/database';
+import { isSandbox } from '@repo/utils';
 import { PrismaClient } from '../../prisma/prisma.client';
 import { OPERATOR_POLICY, type OperatorPolicy } from '../authz/operator-policy';
 import { BRAND_NAME } from '../branding';
@@ -12,13 +13,17 @@ const DEFAULT_ORG_NAME = BRAND_NAME;
 const DEFAULT_ADMIN_EMAIL = 'admin@brokkr.local';
 const DEFAULT_ADMIN_PASSWORD = 'brokkr';
 const OPERATOR_TENANT_TYPE = TenantType.SupplyCustomer;
+const DENIED_DESIGNATION = 'Operator policy denies designation (managed edition)';
+
+type UndesignatedOrganization = 'present' | 'created' | 'restored';
 
 export async function bootstrapInstanceOperator(app: INestApplicationContext): Promise<void> {
   const logger = new Logger('OperatorBootstrap');
 
   const policy = app.get<OperatorPolicy>(OPERATOR_POLICY);
+  // Denied designation still needs the row for the automation key and SSO seed, without the flag or an Owner.
   if (!policy.isInstanceOperator({ isInstanceOperator: true })) {
-    logger.log('Operator policy denies designation (managed edition) — skipping operator bootstrap');
+    await ensureUndesignatedOperatorOrganization(app, logger);
     return;
   }
 
@@ -59,4 +64,69 @@ export async function bootstrapInstanceOperator(app: INestApplicationContext): P
   });
 
   logger.log(`Instance operator ready: org "${orgName}" (${org.id}), admin Owner ${email}`);
+}
+
+async function ensureUndesignatedOperatorOrganization(app: INestApplicationContext, logger: Logger): Promise<void> {
+  // The sandbox seed names this row and does not rename an existing one.
+  if (isSandbox(process.env)) {
+    logger.log(`${DENIED_DESIGNATION} — sandbox seed creates the operator organization`);
+    return;
+  }
+
+  const orgId = operatorOrgId(process.env);
+  if (!orgId) {
+    logger.log(`${DENIED_DESIGNATION} — HYDRAOS_OPERATOR_ORG_ID is unset, skipping operator organization`);
+    return;
+  }
+
+  const orgName = operatorOrgName(process.env) ?? DEFAULT_ORG_NAME;
+  const prisma = app.get(PrismaClient);
+  const outcome = await ensureOperatorOrganizationRow(prisma, orgId, orgName);
+  switch (outcome) {
+    case 'created':
+      logger.log(`${DENIED_DESIGNATION} — created operator organization "${orgName}" (${orgId})`);
+      return;
+    case 'restored':
+      logger.log(`${DENIED_DESIGNATION} — restored operator organization ${orgId}`);
+      return;
+    case 'present':
+      logger.log(`${DENIED_DESIGNATION} — operator organization ${orgId} is present`);
+      return;
+    default: {
+      const _exhaustive: never = outcome;
+      return _exhaustive;
+    }
+  }
+}
+
+async function ensureOperatorOrganizationRow(
+  prisma: PrismaClient,
+  orgId: string,
+  orgName: string,
+): Promise<UndesignatedOrganization> {
+  const existing = await prisma.organization.findUnique({
+    where: { id: orgId },
+    select: { deletedAt: true },
+  });
+  if (existing && !existing.deletedAt) return 'present';
+  if (existing) {
+    await prisma.organization.update({ where: { id: orgId }, data: { deletedAt: null } });
+    return 'restored';
+  }
+
+  try {
+    await prisma.organization.create({
+      data: {
+        id: orgId,
+        name: orgName,
+        tenantType: OPERATOR_TENANT_TYPE,
+        isInstanceOperator: false,
+      },
+    });
+    return 'created';
+  } catch (error) {
+    // Two replicas can pass the read and insert the same id.
+    if (isUniqueViolation(error)) return 'present';
+    throw error;
+  }
 }

@@ -38,8 +38,9 @@ function sortStringToState(sort: string | undefined, fieldToColumnMap: Record<st
 }
 
 function stateToSortString(state: SortingState, columnToFieldMap: Record<string, string>): string | undefined {
-  if (state.length === 0) return undefined;
-  const { id, desc } = state[0];
+  const [first] = state;
+  if (!first) return undefined;
+  const { id, desc } = first;
   const field = columnToFieldMap[id] ?? id;
   return `${field}:${desc ? 'desc' : 'asc'}`;
 }

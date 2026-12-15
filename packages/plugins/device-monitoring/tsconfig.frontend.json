@@ -1,0 +1,24 @@
+{
+  "extends": "@repo/typescript-config/nestjs.json",
+  "compilerOptions": {
+    "outDir": "./dist/esm",
+    "rootDir": ".",
+    "composite": true,
+    "jsx": "react-jsx",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "tsBuildInfoFile": "./dist/esm/tsconfig.frontend.tsbuildinfo",
+    "module": "esnext",
+    "moduleResolution": "bundler"
+  },
+  "include": [
+    "aliases.ts",
+    "lender-access.ts",
+    "manifest.ts",
+    "plugin-frontend.ts",
+    "contract/**/*.ts",
+    "schemas/**/*.ts",
+    "frontend/**/*.ts",
+    "frontend/**/*.tsx"
+  ],
+  "exclude": ["node_modules", "dist", "**/__test__/**"]
+}

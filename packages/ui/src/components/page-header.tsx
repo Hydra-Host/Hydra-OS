@@ -30,12 +30,15 @@ function markOuterCorners(strip: HTMLElement) {
   for (const box of strip.children) {
     if (!(box instanceof HTMLElement)) continue;
     const row = rows.at(-1);
-    if (row && row[0].offsetTop === box.offsetTop) row.push(box);
+    if (row && row[0]?.offsetTop === box.offsetTop) row.push(box);
     else rows.push([box]);
   }
   const rightOf = (box: HTMLElement) => box.offsetLeft + box.offsetWidth;
   // A neighbour row that ends left of a box's right edge leaves that corner on the outline.
-  const exposes = (row: HTMLElement[] | undefined, right: number) => !row || rightOf(row[row.length - 1]) < right - 1;
+  const exposes = (row: HTMLElement[] | undefined, right: number) => {
+    const last = row?.at(-1);
+    return !last || rightOf(last) < right - 1;
+  };
   rows.forEach((row, r) => {
     row.forEach((box, i) => {
       const last = i === row.length - 1;
@@ -90,7 +93,7 @@ export function PageHeader({
   children,
 }: PageHeaderProps) {
   const heading = <Heading className="text-accent text-2xl font-medium">{title}</Heading>;
-  const actionGroup = actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>;
+  const actionGroup = actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>;
   const descriptionLine = description && <p className="text-text-muted text-sm">{description}</p>;
 
   if (variant === 'detail') {
@@ -98,8 +101,8 @@ export function PageHeader({
       <div className="space-y-4 font-mono">
         {/* -mx-4/-mt-4 bleed the band to the edges of the app shell's px-4 pt-4 content area. */}
         <div className="bg-bg-secondary border-border-dim -mx-4 -mt-4 space-y-4 border-b p-4">
-          <div className="flex items-start justify-between gap-8">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+          <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+            <div className="flex min-w-[min(100%,15rem)] flex-1 flex-wrap items-center gap-x-6 gap-y-2">
               {heading}
               {descriptionLine}
               {meta && <div className="flex flex-wrap items-center gap-2">{meta}</div>}
@@ -116,8 +119,8 @@ export function PageHeader({
 
   return (
     <div className="space-y-4 font-mono">
-      <div className="flex items-start justify-between gap-8">
-        <div className="min-w-0 space-y-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
+        <div className="min-w-[min(100%,15rem)] flex-1 space-y-2">
           {heading}
           {descriptionLine}
           {meta && <div className="text-text-muted flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">{meta}</div>}

@@ -98,13 +98,13 @@ Published files are copied as written, with no content redaction step. Proprieta
 
 Internal builds layer proprietary packages on top of the same core. The open-source tree withholds these areas:
 
-| Withheld area                                              | What it adds                                                                                                                                      |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Edition policies**                                       | Provide the five policy contracts above. Under the managed policy, instance-operator designation is denied and the operator bootstrap is skipped. |
-| **Operator Hub** (`operator-hub`)                          | An operator panel for users, deployments, and provision approvals. It registers on the `provision.authorize` gate.                                |
-| **Admin panel**                                            | The managed service's admin UI and its API                                                                                                        |
-| **Analytics and helpdesk plugins**                         | Analytics and helpdesk integration                                                                                                                |
-| **Operator lifecycle and zone controller request plugins** | APIs whose access is gated to the operator or the admin organization                                                                              |
+| Withheld area                      | What it adds                                                                                                                                                                                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Edition policies**               | Provide the five policy contracts above. Under the managed policy, instance-operator designation is denied. The bootstrap still creates the organization named by `HYDRAOS_OPERATOR_ORG_ID`, without the operator flag and without the Owner login. |
+| **Operator Hub** (`operator-hub`)  | An operator panel for users, deployments, and provision approvals. It registers on the `provision.authorize` gate.                                                                                                                                  |
+| **Admin panel**                    | The managed service's admin UI and its API                                                                                                                                                                                                          |
+| **Analytics and helpdesk plugins** | Analytics and helpdesk integration                                                                                                                                                                                                                  |
+| **Operator lifecycle plugin**      | APIs whose access is gated to the operator or the admin organization                                                                                                                                                                                |
 
 None of these paths appear in `.public-paths`, so none of them reach the public mirror or the published images.
 

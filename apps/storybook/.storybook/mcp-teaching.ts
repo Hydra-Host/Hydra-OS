@@ -1,6 +1,6 @@
-import type { StorybookConfig } from '@storybook/react-vite';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { ServerApp } from 'storybook/internal/types';
 
 const GUIDE = path.join(import.meta.dirname, '../src/docs/building-pages.mdx');
 
@@ -41,7 +41,7 @@ export function withInstructions(body: string, text: string): string {
   });
 }
 
-export const experimental_devServer: NonNullable<StorybookConfig['experimental_devServer']> = (app) => {
+export const experimental_devServer = (app: ServerApp): ServerApp => {
   const text = teachingInstructions();
   app.post('/mcp', (_req, res, next) => {
     const chunks: Buffer[] = [];
@@ -50,8 +50,8 @@ export const experimental_devServer: NonNullable<StorybookConfig['experimental_d
       chunks.push(Buffer.from(chunk));
       return true;
     };
-    res.end = (chunk?: Uint8Array | string) => {
-      if (chunk) chunks.push(Buffer.from(chunk));
+    res.end = (chunk?: Uint8Array | string | (() => void)) => {
+      if (chunk && typeof chunk !== 'function') chunks.push(Buffer.from(chunk));
       res.removeHeader('content-length');
       return end(withInstructions(Buffer.concat(chunks).toString('utf8'), text));
     };

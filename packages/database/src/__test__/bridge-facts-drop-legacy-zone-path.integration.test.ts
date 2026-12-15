@@ -1,5 +1,5 @@
 // Runs the shipped legacy-zone-path delete inside a rolled-back transaction, including the case where a
-// new admin-api already wrote the uuidSuffix row for the same node, and deleted zones whose rows must stay.
+// a later writer already wrote the uuidSuffix row for the same node, and deleted zones whose rows must stay.
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPrismaClient, type PrismaClient } from '../index.js';

@@ -375,4 +375,51 @@ describe('OsNetworkInterfaceEnumerator.enumerate with mocked route table', () =>
       },
     ]);
   });
+
+  describe('wan address of the lowest-metric default route', () => {
+    const table = [
+      'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT',
+      'eth0\t00000000\t0100A8C0\t0003\t0\t0\t200\t00000000\t0\t0\t0',
+      'eth1\t00000000\t0100000A\t0003\t0\t0\t100\t00000000\t0\t0\t0',
+      '',
+    ].join('\n');
+    const nics = () => ({
+      eth0: [ipv4({ address: '192.168.0.5', netmask: '255.255.255.0' })],
+      eth1: [ipv4({ address: '10.0.0.5', netmask: '255.255.255.0' })],
+    });
+
+    it('tags only the interface the internet-bound traffic leaves from, looked up from its own address', async () => {
+      const { readFile } = await import('node:fs/promises');
+      vi.mocked(readFile).mockResolvedValue(table);
+      const lookup = vi.fn().mockResolvedValue('203.0.113.7');
+
+      const entries = await new OsNetworkInterfaceEnumerator(nics, lookup).enumerate();
+
+      expect(lookup).toHaveBeenCalledExactlyOnceWith('10.0.0.5');
+      expect(entries.find((e) => e.iface === 'eth1')?.wan_ip).toBe('203.0.113.7');
+      expect(entries.find((e) => e.iface === 'eth0')?.wan_ip).toBeUndefined();
+    });
+
+    it('keeps the startup answer across heartbeats, even a failed one', async () => {
+      const { readFile } = await import('node:fs/promises');
+      vi.mocked(readFile).mockResolvedValue(table);
+      const lookup = vi.fn().mockResolvedValue(null);
+      const enumerator = new OsNetworkInterfaceEnumerator(nics, lookup);
+
+      await enumerator.enumerate();
+      const entries = await enumerator.enumerate();
+
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(entries.some((e) => 'wan_ip' in e)).toBe(false);
+    });
+
+    it('reports no nat when the interface holds the public address itself', async () => {
+      const { readFile } = await import('node:fs/promises');
+      vi.mocked(readFile).mockResolvedValue(table);
+
+      const entries = await new OsNetworkInterfaceEnumerator(nics, vi.fn().mockResolvedValue('10.0.0.5')).enumerate();
+
+      expect(entries.some((e) => 'wan_ip' in e)).toBe(false);
+    });
+  });
 });

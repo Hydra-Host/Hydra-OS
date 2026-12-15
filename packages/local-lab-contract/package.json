@@ -10,6 +10,11 @@
       "types": "./src/index.ts",
       "require": "./dist/index.js",
       "import": "./src/index.ts"
+    },
+    "./schemas/ufm": {
+      "types": "./src/schemas/ufm.ts",
+      "require": "./dist/schemas/ufm.js",
+      "import": "./src/schemas/ufm.ts"
     }
   },
   "files": [
@@ -17,8 +22,8 @@
     "src/"
   ],
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "tsc6 -p tsconfig.build.json",
+    "dev": "tsc6 --watch -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist *.tsbuildinfo",
@@ -35,7 +40,8 @@
     "@repo/database": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.19.3",
-    "typescript": "^5.5.4",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

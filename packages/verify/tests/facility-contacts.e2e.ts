@@ -1,5 +1,5 @@
 // Proves: facility and colocation Contacts tabs list their contacts with no way to add, edit or remove one.
-// Setup: a fresh facility and colocation with a contact each, written to the database since only the admin app adds them.
+// Setup: a fresh facility and colocation with a contact each, written to the database since the operator surface adds them.
 import { test } from '@e2e-dev/web';
 import type { Screen } from 'e2e';
 import { expect } from 'e2e';

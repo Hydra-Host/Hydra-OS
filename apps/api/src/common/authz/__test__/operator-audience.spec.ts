@@ -9,6 +9,7 @@ import {
   NO_SESSION_FACTS,
   OperatorAudienceService,
   pinnedStaffOrganizationId,
+  resolvesOperatorScopeFor,
   sessionAudienceFacts,
   sessionFactsOf,
   staffCandidateFrom,
@@ -167,6 +168,59 @@ describe('operator audience', () => {
     expect(service.isStaff(facts({ userId: 'staff-user' }))).toBe(true);
     expect(service.isOperatorAudience(facts({ userId: 'staff-user' }))).toBe(true);
     expect(service.isOperatorAudience(facts())).toBe(false);
+  });
+
+  it('resolves operator scope for a granted key of the staff organization and keeps the key outside the audience', () => {
+    const staffPolicy = staffWhen(() => false);
+    const staffKey = apiKeyAudienceFacts({ id: 'staff-org', isInstanceOperator: false }, 'user-1', false);
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffPolicy, staffKey, true)).toBe(true);
+    expect(isOperatorAudienceFor(operatorPolicy, staffPolicy, staffKey)).toBe(false);
+    expect(new OperatorAudienceService(operatorPolicy, staffPolicy).resolvesOperatorScope(staffKey, true)).toBe(true);
+  });
+
+  it('resolves no operator scope for a key of the staff organization that has no grant', () => {
+    const staffPolicy = staffWhen(() => false);
+    const staffKey = apiKeyAudienceFacts({ id: 'staff-org', isInstanceOperator: false }, 'user-1', true);
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffPolicy, staffKey, false)).toBe(false);
+    expect(new OperatorAudienceService(operatorPolicy, staffPolicy).resolvesOperatorScope(staffKey, false)).toBe(false);
+  });
+
+  it('resolves operator scope for a key of the staff organization from before the marker', () => {
+    const staffKey = apiKeyAudienceFacts({ id: 'staff-org', isInstanceOperator: false }, 'user-1', false);
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffWhen(() => false), staffKey, null)).toBe(true);
+  });
+
+  it('resolves no operator scope for a session of the staff organization that the staff policy refuses', () => {
+    const staffSession = facts({ organization: { id: 'staff-org', isInstanceOperator: false } });
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffWhen(() => false), staffSession, true)).toBe(false);
+  });
+
+  it.each([true, null])('resolves no operator scope for a key of another organization with the grant %s', (granted) => {
+    const tenantKey = apiKeyAudienceFacts({ id: 'org-tenant', isInstanceOperator: false }, 'user-1', true);
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffWhen(() => false), tenantKey, granted)).toBe(false);
+  });
+
+  it.each([
+    ['no staff policy', new NoStaffPolicy(), 'staff-org'],
+    ['a staff policy with an empty organization id', { staffOrganizationId: () => '', isStaff: () => false }, ''],
+  ])('resolves no operator scope for a key with %s', (_, staffPolicy, organizationId) => {
+    const key = apiKeyAudienceFacts({ id: organizationId, isInstanceOperator: false }, 'user-1', true);
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffPolicy, key, true)).toBe(false);
+  });
+
+  it('resolves operator scope for each caller in the operator audience, whatever the grant is', () => {
+    const operatorKey = apiKeyAudienceFacts({ id: 'org-operator', isInstanceOperator: true }, 'user-1', false);
+    const staffPolicy = staffWhen((candidate) => candidate.userId === 'user-1');
+
+    expect(resolvesOperatorScopeFor(operatorPolicy, new NoStaffPolicy(), operatorKey, false)).toBe(true);
+    expect(resolvesOperatorScopeFor(operatorPolicy, staffPolicy, facts(), false)).toBe(true);
+    expect(resolvesOperatorScopeFor(operatorPolicy, new NoStaffPolicy(), facts(), true)).toBe(false);
   });
 
   it('names the staff organization only on the staff hostname', () => {

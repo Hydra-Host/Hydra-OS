@@ -7,6 +7,7 @@ import type { StaffCandidate } from 'src/common/authz/staff-policy';
 import type { DeviceIdentityContext } from 'src/device-tokens/device-tokens.types';
 import { describe, expect, it, vi } from 'vitest';
 import { ContextService, type RequestContext } from '../context.service';
+import { selectIntents } from '../permission-intents';
 
 function makeService() {
   return new ContextService(new DesignationOperatorPolicy());
@@ -638,7 +639,7 @@ describe('ContextService system intent drain', () => {
   function withFinalizer() {
     const finalize = vi.fn().mockResolvedValue(undefined);
     const svc = makeService();
-    svc.setSystemIntentFinalizer({ finalize });
+    svc.setSystemIntentFinalizer({ select: (source) => selectIntents(source, undefined), finalize });
     return { svc, finalize };
   }
 
@@ -818,5 +819,63 @@ describe('ContextService system intent drain', () => {
         return 'ok';
       }),
     ).resolves.toBe('ok');
+  });
+
+  it('still empties the scope store when no finalizer has been wired', async () => {
+    const svc = makeService();
+    let drainScope = () => svc.drainIntents();
+
+    await svc.runAsSystem('org-sys', async () => {
+      svc.requirePermission('ipam', 'create');
+      drainScope = svc.bindStore(() => svc.drainIntents());
+    });
+
+    expect(drainScope()).toEqual([]);
+  });
+});
+
+describe('ContextService.bindStore', () => {
+  it('sees identity written onto the store after run returns', () => {
+    const svc = makeService();
+    let read = (): string => '';
+    svc.run({ requestId: 'r' }, () => {
+      read = svc.bindStore(() => (svc.identity ? svc.userId : ''));
+      svc.identity = sessionIdentity('user-later');
+    });
+    expect(read()).toBe('user-later');
+  });
+
+  it('invokes the function with no store when nothing is active', () => {
+    const svc = makeService();
+    const read = svc.bindStore(() => svc.identity?.organizationId ?? '');
+    expect(read()).toBe('');
+  });
+});
+
+describe('ContextService.requireOperatorPermission', () => {
+  it('refuses a caller outside the operator audience before the permission check', () => {
+    const svc = makeService();
+    const requirePermission = vi.spyOn(svc, 'requirePermission');
+
+    svc.run({ requestId: 'r', identity: apiKeyIdentity() }, () => {
+      expect(() => svc.requireOperatorPermission('admin.zones', 'read')).toThrow(
+        new ForbiddenException('Operator access required'),
+      );
+    });
+
+    expect(requirePermission).not.toHaveBeenCalled();
+  });
+
+  it('checks the permission of the resource and the action inside the operator audience', () => {
+    const svc = makeService();
+    const requirePermission = vi.spyOn(svc, 'requirePermission').mockReturnValue('intent-1');
+    const identity = apiKeyIdentity();
+    identity.organization.isInstanceOperator = true;
+
+    svc.run({ requestId: 'r', identity }, () => {
+      expect(svc.requireOperatorPermission('admin.zones', 'read')).toBe('intent-1');
+    });
+
+    expect(requirePermission).toHaveBeenCalledExactlyOnceWith('admin.zones', 'read');
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createTestServer, runFixture, stubApi, type StubCall } from '../testkit.js';
+import { createTestServer, runFixture, stubApi, toolText, type StubCall } from '../testkit.js';
 
 const ROSTER = [
   { name: 'cpu-1', kind: 'vm', power: 'on', configured: true, deviceId: null, bmc: null },
@@ -37,7 +37,7 @@ describe('fleet tools', () => {
     });
     expect(powerCalls(calls).map((c) => c.body)).toEqual([{ name: 'cpu-1', action: 'cycle' }]);
     expect(result.isError).toBeUndefined();
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('"status":"passed"');
     expect(text).toContain('cycled');
   });
@@ -77,7 +77,7 @@ describe('fleet tools', () => {
       arguments: { name: 'rack-7', action: 'cycle', wait: false },
     });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain("bare-metal power on 'rack-7' is destructive");
     expect(text).toContain('LAB_MCP_ALLOW_DESTRUCTIVE=1');
     expect(powerCalls(calls)).toEqual([]);
@@ -115,7 +115,7 @@ describe('fleet tools', () => {
       arguments: { name: 'ghost', action: 'on', wait: false },
     });
     expect(result.isError).toBe(true);
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toBe("powerMachine: unknown machine 'ghost'");
   });
 

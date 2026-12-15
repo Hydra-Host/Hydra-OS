@@ -4,10 +4,11 @@ import {
 } from '@repo/domain-ui/components/diagnostic-logs-indicator';
 import { DeviceDiagnosticsCard } from '~/components/device-diagnostics-card';
 import { tsr } from '~/lib/api';
+import { deploymentQueryKey } from '~/lib/query-keys';
 
 function useActiveDeployment(deploymentId: string) {
   const query = tsr.getDeploymentById.useQuery({
-    queryKey: ['deployment', deploymentId],
+    queryKey: deploymentQueryKey(deploymentId),
     queryData: { params: { id: deploymentId } },
   });
   return query.data?.status === 200 ? query.data.body : null;

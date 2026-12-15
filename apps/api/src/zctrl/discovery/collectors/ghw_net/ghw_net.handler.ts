@@ -9,6 +9,7 @@ const PSEUDO_NAMES = new Set(['bonding_masters']);
 @Injectable()
 export class GhwNetHandler implements CollectorHandler<GhwNetInput> {
   readonly name = 'ghw_net' as const;
+  readonly vpcSkip = true;
   readonly schema = ghwNetSchema;
 
   async handle(input: GhwNetInput, ctx?: CollectorContext): Promise<DeviceMutation> {

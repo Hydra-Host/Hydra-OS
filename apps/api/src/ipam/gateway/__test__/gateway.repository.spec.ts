@@ -197,7 +197,7 @@ describe('GatewayRepository', () => {
 
     expect(mockPrisma.gateway.findMany).toHaveBeenCalledWith({
       where: { prefix: { organizationId: 'caller-org' }, AND: [{ prefixId: 'pfx-1' }] },
-      orderBy: [{ createdAt: 'desc' }],
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       skip: 0,
       take: 50,
       include: expectedInclude,
@@ -214,7 +214,7 @@ describe('GatewayRepository', () => {
 
     expect(mockPrisma.gateway.findMany).toHaveBeenCalledWith({
       where: {},
-      orderBy: [{ routingPriority: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+      orderBy: [{ routingPriority: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }],
       skip: 10,
       take: 10,
       include: expectedInclude,

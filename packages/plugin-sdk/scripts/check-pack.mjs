@@ -10,7 +10,7 @@ import { stableApiReport } from './stable-api.mjs';
 
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const fromPackage = createRequire(join(PACKAGE_DIR, 'package.json'));
-const TSC = fromPackage.resolve('typescript/bin/tsc');
+const TSC6 = fromPackage.resolve('typescript/bin/tsc6');
 const REPOSITORY_URL = 'git+https://github.com/Hydra-Host/Hydra-OS.git';
 const REPOSITORY_DIRECTORY = 'packages/plugin-sdk';
 const SOURCE_MANIFEST = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
@@ -79,11 +79,16 @@ const EXPERIMENTAL = [
   'plugin-route.d.ts:PluginRouteStaticData',
   'plugin-route.d.ts:PluginRouteTable',
   'plugin-route.d.ts:defineRoutes',
+  'react.d.ts:PluginActionGate',
+  'react.d.ts:PluginPermissions',
+  'react.d.ts:PluginPermissionsContext',
   'react.d.ts:SlotContributionsContext',
+  'react.d.ts:usePluginPermissions',
   'react.d.ts:useSlotContributions',
   'router.d.ts:createPluginLinks',
   'router.d.ts:createPluginRoutes',
   'test-request-context.d.ts:createTestRequestContext',
+  'managed-test-request-context.d.ts:createManagedTestRequestContext',
   'sealed-secrets.d.ts:PLUGIN_SEALED_SECRETS',
   'sealed-secrets.d.ts:PluginDeviceSecretRevealStatusRequest',
   'sealed-secrets.d.ts:PluginRequestDeviceSecretRevealRequest',
@@ -93,6 +98,10 @@ const EXPERIMENTAL = [
   'sealed-secrets.d.ts:PluginSecretVersion',
   'sealed-secrets.d.ts:PluginWriteDeviceSecretRequest',
   'sealed-secrets.d.ts:PluginWriteZoneSecretRequest',
+  'zone-redis-credential-record.d.ts:PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD',
+  'zone-redis-credential-record.d.ts:PluginZoneRedisCredential',
+  'zone-redis-credential-record.d.ts:PluginZoneRedisCredentialRecord',
+  'zone-redis-credential-record.d.ts:PluginZoneRedisCredentialWriteOutcome',
   'slots.d.ts:ActionSlotContribution',
   'slots.d.ts:BannerSlotContribution',
   'slots.d.ts:BlockSlotContribution',
@@ -127,6 +136,10 @@ const EXPERIMENTAL = [
   'geocoder.d.ts:GeocoderSuggestion',
   'env-default.d.ts:collectEnvSources',
   'env-default.d.ts:source',
+  'plugin-auth-client.d.ts:PLUGIN_API_KEY_MINT',
+  'plugin-auth-client.d.ts:PluginApiKeyMint',
+  'plugin-auth-client.d.ts:PluginCreateApiKeyBody',
+  'plugin-auth-client.d.ts:PluginMintedApiKey',
   'plugin-redis.d.ts:deleteIfValue',
   'plugin-redis.d.ts:extendIfValue',
   'plugin-redis.d.ts:expire',
@@ -157,6 +170,7 @@ const EXPERIMENTAL = [
   'core-policies.d.ts:StaffPolicy',
   'core-policies.d.ts:organizationSsoProviderId',
   'request-context.d.ts:PluginAuditPayload',
+  'request-context.d.ts:formatAuditActor',
   'request-context.d.ts:requestId',
   'request-context.d.ts:isStaff',
   'request-context.d.ts:isOperatorAudience',
@@ -164,10 +178,19 @@ const EXPERIMENTAL = [
   'request-context.d.ts:hasPermission',
   'request-context.d.ts:requireStaff',
   'request-context.d.ts:buildAuditPayload',
+  'request-context.d.ts:PluginRequestEvidence',
+  'request-context.d.ts:requestEvidence',
   'plugin-audit.d.ts:PLUGIN_AUDIT',
   'plugin-audit.d.ts:PluginAuditJsonValue',
   'plugin-audit.d.ts:PluginAuditEntry',
   'plugin-audit.d.ts:PluginAudit',
+  'firewall-renderer.d.ts:PluginRenderFirewallApplyPayloadRequest',
+  'firewall-renderer.d.ts:PluginFirewallApplyRule',
+  'firewall-renderer.d.ts:PluginFirewallApplyPayload',
+  'firewall-renderer.d.ts:PluginFirewallApplyMissingCode',
+  'firewall-renderer.d.ts:PluginFirewallApplyMissingInput',
+  'firewall-renderer.d.ts:PluginRenderFirewallApplyPayloadResult',
+  'firewall-renderer.d.ts:renderApplyPayloadForDevice',
   'device-facts.d.ts:PLUGIN_DEVICE_FACTS',
   'device-facts.d.ts:DeviceFacts',
   'device-facts.d.ts:PluginDeviceFacts',
@@ -181,7 +204,8 @@ const TYPE_PACKAGES = ['@types/node', '@types/react'];
 const CONSUMERS = {
   'esm-nodenext': { type: 'module', module: 'nodenext', moduleResolution: 'nodenext' },
   'cjs-node16': { type: 'commonjs', module: 'node16', moduleResolution: 'node16' },
-  'cjs-node10': { type: 'commonjs', module: 'commonjs', moduleResolution: 'node10' },
+  // TypeScript 6 deprecates node10: typesVersions is in the manifest for the consumers that still set it
+  'cjs-node10': { type: 'commonjs', module: 'commonjs', moduleResolution: 'node10', ignoreDeprecations: '6.0' },
   'esm-bundler': { type: 'module', module: 'esnext', moduleResolution: 'bundler' },
 };
 const CONSUMER_SOURCE = `import { definePlugin, defineRoutes, defineSlot, pluginPath } from '@hydrahost/plugin-sdk';
@@ -243,6 +267,11 @@ export const unvalidated = consumerRoutes.definePluginRoute('/pages')<{ page: nu
 // @ts-expect-error an optional key is not in the raw search either
 export const unvalidatedOptional = consumerRoutes.definePluginRoute('/tabs')<{ tab?: string }>({});
 export const routedModule = defineFrontendModule({ rootRoute: { component: () => null, label: 'Consumer' }, routes });
+export const publicRootedModule = defineFrontendModule({
+  rootRoute: { component: () => null, label: 'Consumer' },
+  publicRoutes: [{ component: () => null, path: '/ext/consumer', layout: 'navbar' }],
+  routes,
+});
 export function useUsersPage(): { userId: string; page: number; loaded: string } {
   return { userId: usersRoute.useParams().userId, page: usersRoute.useSearch().page, loaded: usersRoute.useLoaderData() };
 }
@@ -444,7 +473,7 @@ function run(command, args, cwd) {
 
 function typeErrors(dir) {
   try {
-    run(process.execPath, [TSC, '-p', dir], dir);
+    run(process.execPath, [TSC6, '-p', dir], dir);
     return [];
   } catch (error) {
     return String(error.stdout)
@@ -560,7 +589,14 @@ function checkConsumer(root, name, options) {
   writeFileSync(
     join(dir, 'tsconfig.json'),
     JSON.stringify({
-      compilerOptions: { ...compilerOptions, target: 'es2022', strict: true, skipLibCheck: false, noEmit: true },
+      compilerOptions: {
+        ...compilerOptions,
+        target: 'es2022',
+        strict: true,
+        skipLibCheck: false,
+        noEmit: true,
+        types: ['node'],
+      },
       files: ['consumer.ts', 'control.ts'],
     }),
   );
@@ -595,7 +631,7 @@ function checkSourceConsumer(root) {
     }),
   );
   writeFileSync(join(dir, 'consumer.ts'), SOURCE_CONSUMER_SOURCE);
-  const program = run(process.execPath, [TSC, '-p', dir, '--listFilesOnly'], dir);
+  const program = run(process.execPath, [TSC6, '-p', dir, '--listFilesOnly'], dir);
   expect(
     program.split('\n').some((file) => file.endsWith('/plugin-sdk/src/router.ts')),
     'source-router: the program does not hold src/router.ts, so the consumer compiled no router source',

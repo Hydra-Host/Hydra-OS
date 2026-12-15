@@ -95,6 +95,7 @@ export class ZctrlPowerControlService {
     jobId: string,
   ): Promise<Job<LifecycleJobData>> {
     return this.enqueueWithPickupCheck(zoneId, 'power_status', jobId, {
+      // no device exists before commissioning, so the device slot carries the plan id
       device_id: jobId,
       bmc_ip: bmcIp,
       ...bmcSecretDispatchFields(bmcSecret),

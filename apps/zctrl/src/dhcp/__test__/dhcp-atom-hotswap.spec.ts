@@ -23,6 +23,12 @@ import {
   type DhcpRuntimeConfig,
 } from './test-factories.js';
 
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no element at index ${index}`);
+  return item;
+}
+
 function resolverFrom(interfaces: NetworkInterface[]): typeof selfPrimary {
   return (opts, discover): SelfPrimaryInterface | null => selfPrimary(opts, discover ?? (() => interfaces));
 }
@@ -408,7 +414,7 @@ describe('DHCP atom hot-swap', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(fromSubnetsSpy).toHaveBeenCalledTimes(1);
-    const firstEngine = fromSubnetsSpy.mock.results[0].value as DhcpEngine;
+    const firstEngine = at(fromSubnetsSpy.mock.results, 0).value as DhcpEngine;
     expect(firstEngine.getPeerServerIds()).toEqual(peerIds);
     expect(firstEngine.getPeerDnsIp()).toBe(peerDnsIp);
 
@@ -416,7 +422,7 @@ describe('DHCP atom hot-swap', () => {
     await vi.advanceTimersByTimeAsync(POLL_MS + 10);
 
     expect(fromSubnetsSpy).toHaveBeenCalledTimes(2);
-    const secondEngine = fromSubnetsSpy.mock.results[1].value as DhcpEngine;
+    const secondEngine = at(fromSubnetsSpy.mock.results, 1).value as DhcpEngine;
     expect(secondEngine.getPeerServerIds()).toEqual(peerIds);
     expect(secondEngine.getPeerDnsIp()).toBe(peerDnsIp);
 
@@ -438,7 +444,7 @@ describe('DHCP atom hot-swap', () => {
     vi.spyOn(leaseStore, 'loadAll').mockImplementation(async () => {
       loadCalls += 1;
       if (loadCalls === 2 && oldEngineRef !== null) {
-        oldEngineRef.getSubnets()[0].block('10.0.1.120');
+        at(oldEngineRef.getSubnets(), 0).block('10.0.1.120');
       }
       return realLoadAll();
     });
@@ -459,14 +465,14 @@ describe('DHCP atom hot-swap', () => {
     const fromSubnetsSpy = vi.spyOn(DhcpEngine, 'fromSubnets');
     const start = service.start('job-1');
     await vi.advanceTimersByTimeAsync(0);
-    const firstEngine = fromSubnetsSpy.mock.results[0].value as DhcpEngine;
+    const firstEngine = at(fromSubnetsSpy.mock.results, 0).value as DhcpEngine;
     oldEngineRef = firstEngine;
 
     readAtomsFn.mockResolvedValue(atoms2);
     await vi.advanceTimersByTimeAsync(POLL_MS + 10);
 
-    expect(firstEngine.getSubnets()[0].isBlocked('10.0.1.120')).toBe(true);
-    const secondEngine = fromSubnetsSpy.mock.results[1].value as DhcpEngine;
+    expect(at(firstEngine.getSubnets(), 0).isBlocked('10.0.1.120')).toBe(true);
+    const secondEngine = at(fromSubnetsSpy.mock.results, 1).value as DhcpEngine;
     expect(secondEngine).not.toBe(firstEngine);
     expect(secondEngine.getSubnets().some((s) => s.isBlocked('10.0.1.120'))).toBe(true);
 

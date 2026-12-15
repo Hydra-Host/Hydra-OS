@@ -43,6 +43,12 @@ import { request } from './test-factories.js';
 
 const SERVER_ID = '10.0.0.1';
 
+function at<T>(items: readonly T[], index: number): T {
+  const item = items[index];
+  if (item === undefined) throw new Error(`no element at index ${index}`);
+  return item;
+}
+
 function makeSubnetConfig(overrides: Partial<SubnetConfig> = {}): SubnetConfig {
   return {
     serverId: SERVER_ID,
@@ -1231,7 +1237,7 @@ describe('DhcpEngine persists the granted lease time (#28)', () => {
     await Promise.resolve();
 
     expect(puts).toHaveLength(1);
-    expect(puts[0].expiresAt).toBe(now + 200);
+    expect(at(puts, 0).expiresAt).toBe(now + 200);
   });
 
   it('persists the config lease when the client sends no opt-51', async () => {
@@ -1253,7 +1259,7 @@ describe('DhcpEngine persists the granted lease time (#28)', () => {
     await Promise.resolve();
 
     expect(puts).toHaveLength(1);
-    expect(puts[0].expiresAt).toBe(now + 3600);
+    expect(at(puts, 0).expiresAt).toBe(now + 3600);
   });
 });
 
@@ -1278,7 +1284,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     const first = decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply);
     expect(first.yiaddr).toBe('10.0.0.10');
     expect(first.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(3600);
-    expect(puts[0].expiresAt).toBe(1_000 + 3600);
+    expect(at(puts, 0).expiresAt).toBe(1_000 + 3600);
 
     now = 1_100;
     const second = decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply);
@@ -1294,7 +1300,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now, recordingStore(puts));
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
-    expect(puts[0].expiresAt).toBe(4_600);
+    expect(at(puts, 0).expiresAt).toBe(4_600);
 
     now = 1_500;
     const ack = decodeReply(
@@ -1344,7 +1350,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     );
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
-    expect(puts[0].ip).toBe('10.0.0.11');
+    expect(at(puts, 0).ip).toBe('10.0.0.11');
 
     now = 2_000;
     const ack = decodeReply(
@@ -1877,7 +1883,7 @@ describe('DhcpEngine AUTHORITATIVE contract lock (#13)', () => {
     expect(decodeReply(offer!.reply).messageType).toBe(DHCPOFFER);
     expect(decodeReply(offer!.reply).yiaddr).toBe('10.0.0.10');
     expect(engine.leases()).toHaveLength(1);
-    expect(engine.leases()[0].ip).toBe('10.0.0.10');
+    expect(at(engine.leases(), 0).ip).toBe('10.0.0.10');
   });
 
   it('ignores the proxy MAC allowlist on the :4011 PXE ACK (allowlist is PROXY-only)', () => {
@@ -1921,6 +1927,7 @@ function countOption(reply: Buffer, code: number): number {
     if (c === 0xff) break;
     const len = reply[offset + 1];
     if (c === code) count += 1;
+    if (len === undefined) break;
     offset += 2 + len;
   }
   return count;
@@ -2279,6 +2286,57 @@ describe('DhcpEngine operator DHCP_OPTIONS (--dhcp-option)', () => {
     expect(decoded.options.has(OPT_DOMAIN_SEARCH)).toBe(false);
   });
 
+  it('36b — a forced operator opt-43 reaches a non-PXE client whose PRL omits it', () => {
+    const encap = Buffer.from([0x01, 0x02, 0x61, 0x62]);
+    const engine = buildEngine({ dhcpOptions: [opt(OPT_VENDOR_ENCAP, encap, true)] });
+    const decoded = decodeReply(engine.handle(request(DHCPDISCOVER, { options: prl(1, 3, 6) }), SERVER_ID)!.reply);
+    expect(decoded.options.get(OPT_VENDOR_ENCAP)).toEqual(encap);
+  });
+
+  it('36c — an operator opt-43 is never sent to a PXE client, even forced', () => {
+    const engine = buildEngine({ dhcpOptions: [opt(OPT_VENDOR_ENCAP, Buffer.from([0x01, 0x00]), true)] });
+    const decoded = decodeReply(
+      engine.handle(
+        request(DHCPDISCOVER, {
+          options: new Map([
+            [OPT_VENDOR_CLASS, Buffer.from('PXEClient:Arch:00007', 'ascii')],
+            [OPT_PARAM_REQ_LIST, Buffer.from([OPT_VENDOR_ENCAP])],
+          ]),
+        }),
+        SERVER_ID,
+      )!.reply,
+    );
+    expect(decoded.options.has(OPT_VENDOR_ENCAP)).toBe(false);
+  });
+
+  it('36d — a PXE client still gets other forced options while the operator 43 is withheld', () => {
+    const engine = buildEngine({
+      dhcpOptions: [opt(OPT_VENDOR_ENCAP, Buffer.from([0x01, 0x00]), true), opt(OPT_DOMAIN_SEARCH, Buffer.from([0x00]), true)],
+    });
+    const decoded = decodeReply(
+      engine.handle(
+        request(DHCPDISCOVER, {
+          options: new Map([
+            [OPT_VENDOR_CLASS, Buffer.from('PXEClient:Arch:00007', 'ascii')],
+            [OPT_PARAM_REQ_LIST, Buffer.from([1, 3, 6])],
+          ]),
+        }),
+        SERVER_ID,
+      )!.reply,
+    );
+    expect(decoded.options.has(OPT_VENDOR_ENCAP)).toBe(false);
+    expect(decoded.options.has(OPT_DOMAIN_SEARCH)).toBe(true);
+  });
+
+  it('36e — a client sending option 93 counts as PXE, so the operator 43 is withheld', () => {
+    const engine = buildEngine({ dhcpOptions: [opt(OPT_VENDOR_ENCAP, Buffer.from([0x01, 0x00]), true)] });
+    const decoded = decodeReply(
+      engine.handle(request(DHCPDISCOVER, { options: new Map([[OPT_CLIENT_ARCH, Buffer.from([0x00, 0x07])]]) }), SERVER_ID)!
+        .reply,
+    );
+    expect(decoded.options.has(OPT_VENDOR_ENCAP)).toBe(false);
+  });
+
   it('38 — an INFORM ACK folds in a forced operator option, with no lease time or yiaddr', () => {
     const engine = buildEngine({ dhcpOptions: [opt(OPT_DOMAIN_SEARCH, Buffer.from([0x09]), true)] });
     const ack = engine.handle(request(DHCPINFORM, { ciaddr: '10.0.0.50' }), SERVER_ID)!.reply;
@@ -2502,23 +2560,23 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
 
   it('re-homes decline backoffs from a prior engine into the containing subnet of a fresh one', () => {
     const old = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.50', declineBackoffSeconds: 600 }, now);
-    old.getSubnets()[0].block('10.0.0.20');
-    expect(old.getSubnets()[0].isBlocked('10.0.0.20')).toBe(true);
+    at(old.getSubnets(), 0).block('10.0.0.20');
+    expect(at(old.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(true);
 
     const fresh = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.50', declineBackoffSeconds: 600 }, now);
-    expect(fresh.getSubnets()[0].isBlocked('10.0.0.20')).toBe(false);
+    expect(at(fresh.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(false);
 
     fresh.seedDeclinesFrom(old);
-    expect(fresh.getSubnets()[0].isBlocked('10.0.0.20')).toBe(true);
+    expect(at(fresh.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(true);
   });
 
   it('drops a decline whose IP no longer maps into any subnet of the new engine', () => {
     const old = buildEngine({ declineBackoffSeconds: 600 }, now);
-    old.getSubnets()[0].block('10.0.0.20');
+    at(old.getSubnets(), 0).block('10.0.0.20');
 
     const fresh = buildEngine({ serverId: '192.168.5.1', rangeStart: '192.168.5.10', rangeEnd: '192.168.5.50' }, now);
     fresh.seedDeclinesFrom(old);
-    expect(fresh.getSubnets()[0].isBlocked('10.0.0.20')).toBe(false);
+    expect(at(fresh.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(false);
   });
 
   it('re-homes a decline into EVERY containing subnet, not just the first match', () => {
@@ -2541,7 +2599,7 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
 
     const old = build();
     expect(old.getSubnets().length).toBe(2);
-    old.getSubnets()[1].block('10.0.0.21');
+    at(old.getSubnets(), 1).block('10.0.0.21');
 
     const fresh = build();
     fresh.seedDeclinesFrom(old);
@@ -2570,8 +2628,8 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
     const fresher = now() + 900_000;
     const staler = now() + 100_000;
     const old = build();
-    old.getSubnets()[0].blockedUntil.set('10.0.0.21', fresher);
-    old.getSubnets()[1].blockedUntil.set('10.0.0.21', staler);
+    at(old.getSubnets(), 0).blockedUntil.set('10.0.0.21', fresher);
+    at(old.getSubnets(), 1).blockedUntil.set('10.0.0.21', staler);
 
     const fresh = build();
     fresh.seedDeclinesFrom(old);

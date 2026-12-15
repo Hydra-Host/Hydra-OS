@@ -35,7 +35,9 @@ function walkGraph(entry: string): { visited: Set<string>; offenders: string[] }
     if (REACT_QUERY.test(source)) offenders.push(file);
 
     for (const match of source.matchAll(IMPORT_FROM)) {
-      const next = resolveRelative(file, match[1]);
+      const spec = match[1];
+      if (!spec) continue;
+      const next = resolveRelative(file, spec);
       if (next && !visited.has(next)) stack.push(next);
     }
   }

@@ -34,8 +34,11 @@ DeploymentHeaderActionsContribution
 DeploymentOverviewCardsContribution
 DeploymentSlotProps
 DetailTabEntity
+EMAIL_SEND_TIMEOUT_MS
+ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY
 EmailMessage
 EmailSender
+EntityDetailTabAppliesInput
 EntityDetailTabSlotProps
 EntityDetailTabsContribution
 EnvDefault
@@ -103,6 +106,7 @@ PLUGIN_REDIS_CLIENT
 PLUGIN_REQUEST_CONTEXT
 PLUGIN_ZONE_CONTROLLER_RESULTS
 PLUGIN_ZONE_CONTROLLER_SAGAS
+PermanentEmailSendError
 PluginActivateRescueModeRequest
 PluginAuthClient
 PluginAuthType
@@ -165,7 +169,9 @@ PluginNetplanPhase
 PluginNetplanPublisher
 PluginNetplanRefreshResult
 PluginNetplanRenderer
+PluginNotificationAlertSeverity
 PluginNotificationChannels
+PluginNotificationDetail
 PluginNotificationPublishInput
 PluginNotifications
 PluginOperatorPolicy
@@ -275,6 +281,7 @@ PluginOperatorGuard
 PluginRateLimit
 PluginRateLimitGuard
 PublicRoute
+requireOperatorPermission
 
 ## exports ./testing
 
@@ -495,12 +502,16 @@ export interface PluginDnsRequests {
 
 ## dist/email-transport.d.ts
 
+export declare const EMAIL_SEND_TIMEOUT_MS = 15000;
 export interface EmailMessage {
     to: string | string[];
     subject: string;
     html: string;
     text?: string;
     from?: string;
+}
+export declare class PermanentEmailSendError extends Error {
+    constructor(message: string);
 }
 export interface EmailSender {
     readonly enabled: boolean;
@@ -840,6 +851,7 @@ export interface PluginRenderNetplanRequest {
 }
 export interface PluginRenderNetplanResult {
     yaml: string;
+    noPlan?: boolean;
 }
 export interface PluginNetplanRenderer {
     renderForDevice(input: PluginRenderNetplanRequest): Promise<PluginRenderNetplanResult>;
@@ -854,6 +866,7 @@ export declare class PluginOperatorGuard implements CanActivate {
     constructor(ctx: PluginRequestContext, adminOrganizationId?: string | undefined);
     canActivate(): boolean;
 }
+export declare function requireOperatorPermission(ctx: Pick<PluginRequestContext, 'requireOperator' | 'requirePermission'>, resource: string, action: string, adminOrganizationId?: string): void;
 
 ## dist/operator-org-env.d.ts
 
@@ -1156,6 +1169,11 @@ export interface PluginNotificationChannels {
     inApp: boolean;
     email: boolean;
 }
+export interface PluginNotificationDetail {
+    readonly label: string;
+    readonly value: string;
+}
+export type PluginNotificationAlertSeverity = 'error' | 'warning';
 export interface PluginNotificationPublishInput {
     type: string;
     idempotencyKey: string;
@@ -1164,6 +1182,8 @@ export interface PluginNotificationPublishInput {
     title: string;
     body: string;
     href?: string;
+    readonly details?: readonly PluginNotificationDetail[];
+    readonly alertSeverity?: PluginNotificationAlertSeverity;
     threadKey?: string;
     channels: PluginNotificationChannels;
 }
@@ -1434,12 +1454,19 @@ export interface EntityDetailTabSlotProps {
     entityId: string;
     organizationId: string;
 }
+export declare const ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY = "plugin-detail-tab-applies";
+export interface EntityDetailTabAppliesInput {
+    entityId: string;
+    organizationId: string;
+    signal: AbortSignal;
+}
 export interface EntityDetailTabsContribution {
     entity: DetailTabEntity;
     segment: string;
     label: string;
     component: ComponentType<EntityDetailTabSlotProps>;
     requiredPermission?: PluginRequiredPermission;
+    applies?: (input: EntityDetailTabAppliesInput) => Promise<boolean>;
 }
 export interface AppSearchResult {
     label: string;
@@ -1474,13 +1501,10 @@ type PluginFrontendSlots = {
         [K in Exclude<SlotId, ExtensionSlot>]?: SlotContributions[K][];
     };
 };
-export type PluginFrontendModule = PluginFrontendSlots & ({
+export type PluginFrontendModule = PluginFrontendSlots & {
     rootRoute?: PluginRoute;
-    publicRoutes?: never;
-} | {
-    rootRoute?: never;
-    publicRoutes: PluginPublicRoute[];
-});
+    publicRoutes?: PluginPublicRoute[];
+};
 export declare function defineFrontendModule(module: PluginFrontendModule): PluginFrontendModule;
 
 ## dist/version.d.ts

@@ -107,12 +107,10 @@ function build(
 
   const membershipsRepository = { create: vi.fn().mockResolvedValue({}) };
   const eventBus = { emit: vi.fn() };
-  const emailService = {
-    send: {
-      organizationInvite: vi.fn(async () => {
-        order.push('email');
-      }),
-    },
+  const emailQueue = {
+    enqueueBestEffort: vi.fn(async () => {
+      order.push('email');
+    }),
   };
   const logger = { log: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), verbose: vi.fn() };
 
@@ -120,7 +118,7 @@ function build(
   const service = new OrganizationInvitationsService(
     contextService,
     rbacService as never,
-    emailService as never,
+    emailQueue as never,
     eventBus as never,
     repository as never,
     membershipsRepository as never,

@@ -30,6 +30,8 @@ describe('step registry', () => {
         'provision-ipxe-custom',
         'spoke-failover',
         'spoke-resume',
+        'verify-ufm-partition',
+        'verify-ufm-released',
       ]),
     );
   });

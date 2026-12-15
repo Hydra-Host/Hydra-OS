@@ -40,7 +40,7 @@ export class UnifiedIdentityGuard implements CanActivate {
     @Inject(OperatorAudienceService)
     private readonly operatorAudience: Pick<
       OperatorAudienceService,
-      'isOperatorAudience' | 'pinnedStaffOrganizationId'
+      'isOperatorAudience' | 'resolvesOperatorScope' | 'pinnedStaffOrganizationId'
     >,
     private readonly configService: ConfigService,
     @Logger(UnifiedIdentityGuard.name) protected readonly logger: LoggerService,

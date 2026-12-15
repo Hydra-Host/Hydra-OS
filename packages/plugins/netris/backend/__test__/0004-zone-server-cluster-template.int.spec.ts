@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { netrisManifest } from '../../plugin';
 import { ZONE_SERVER_CLUSTER_TEMPLATE_MAPPING } from '../netris-device.service';
-import { recordNetrisId, storedNetrisId } from '../netris-id-mapping';
+import { deleteNetrisId, recordNetrisId, replaceNetrisId, storedNetrisId } from '../netris-id-mapping';
 import { migrationsDir, migrationVersions } from './migration-versions';
 
 const connectionString = process.env.DATABASE_URL;
@@ -34,6 +34,10 @@ function serviceOverPg() {
       storedNetrisId(db, ZONE_SERVER_CLUSTER_TEMPLATE_MAPPING, [zoneId, networkType]),
     record: (zoneId: string, networkType: string, netrisTemplateId: number) =>
       recordNetrisId(db, ZONE_SERVER_CLUSTER_TEMPLATE_MAPPING, [zoneId, networkType], netrisTemplateId),
+    replace: (zoneId: string, networkType: string, netrisTemplateId: number) =>
+      replaceNetrisId(db, ZONE_SERVER_CLUSTER_TEMPLATE_MAPPING, [zoneId, networkType], netrisTemplateId),
+    remove: (zoneId: string, networkType: string) =>
+      deleteNetrisId(db, ZONE_SERVER_CLUSTER_TEMPLATE_MAPPING, [zoneId, networkType]),
   };
 }
 
@@ -78,5 +82,20 @@ describe('0004 zone_server_cluster_template', () => {
     expect(await stored('zone-1', 'infiniband')).toBe(61);
     expect(await stored('zone-1', 'roce')).toBe(88);
     expect((await pg.query('SELECT 1 FROM plugin_netris.zone_server_cluster_template')).rows).toHaveLength(2);
+  });
+
+  it('replaces and removes the id of one network type and leaves the other', async () => {
+    await new PluginMigrator(connectionString, quiet).applyAll([manifest]);
+    const { stored, record, replace, remove } = serviceOverPg();
+    await record('zone-1', 'infiniband', 61);
+    await record('zone-1', 'roce', 88);
+
+    await replace('zone-1', 'infiniband', 77);
+    await replace('zone-1', 'ethernet', 5);
+    await remove('zone-1', 'roce');
+
+    expect(await stored('zone-1', 'infiniband')).toBe(77);
+    expect(await stored('zone-1', 'ethernet')).toBe(5);
+    expect(await stored('zone-1', 'roce')).toBeNull();
   });
 });

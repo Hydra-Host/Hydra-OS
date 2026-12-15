@@ -36,6 +36,9 @@ ON CONFLICT (id) DO UPDATE SET
     "supplierId" = EXCLUDED."supplierId",
     architecture = EXCLUDED.architecture,
     "deletedAt" = NULL, "updatedAt" = NOW();
+UPDATE "Device"
+SET "internalName" = next_device_internal_name("zoneId", 'cpu'), "updatedAt" = NOW()
+WHERE id = '00000000-0000-0000-0000-000000000001' AND "internalName" IS NULL;
 INSERT INTO "Server" (id, "deviceId", "powerStatus", "createdAt", "updatedAt")
 VALUES (gen_random_uuid(), '00000000-0000-0000-0000-000000000001', 'On'::"ServerPowerStatus", NOW(), NOW())
 ON CONFLICT ("deviceId") DO NOTHING;
@@ -362,6 +365,9 @@ ON CONFLICT (id) DO UPDATE SET
     "supplierId" = EXCLUDED."supplierId",
     architecture = EXCLUDED.architecture,
     "deletedAt" = NULL, "updatedAt" = NOW();
+UPDATE "Device"
+SET "internalName" = next_device_internal_name("zoneId", 'cpu'), "updatedAt" = NOW()
+WHERE id = '00000000-0000-0000-0000-000000000002' AND "internalName" IS NULL;
 INSERT INTO "Server" (id, "deviceId", "powerStatus", "createdAt", "updatedAt")
 VALUES (gen_random_uuid(), '00000000-0000-0000-0000-000000000002', 'On'::"ServerPowerStatus", NOW(), NOW())
 ON CONFLICT ("deviceId") DO NOTHING;
@@ -682,6 +688,9 @@ ON CONFLICT (id) DO UPDATE SET
     "supplierId" = EXCLUDED."supplierId",
     architecture = EXCLUDED.architecture,
     "deletedAt" = NULL, "updatedAt" = NOW();
+UPDATE "Device"
+SET "internalName" = next_device_internal_name("zoneId", 'cpu'), "updatedAt" = NOW()
+WHERE id = '00000000-0000-0000-0000-000000000004' AND "internalName" IS NULL;
 INSERT INTO "Server" (id, "deviceId", "powerStatus", "createdAt", "updatedAt")
 VALUES (gen_random_uuid(), '00000000-0000-0000-0000-000000000004', 'On'::"ServerPowerStatus", NOW(), NOW())
 ON CONFLICT ("deviceId") DO NOTHING;

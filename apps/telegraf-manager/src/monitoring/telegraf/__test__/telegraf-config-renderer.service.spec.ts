@@ -126,7 +126,67 @@ describe('renderOwnedDevicesConf exporter metric names', () => {
     );
     const blocks = processorBlocks(conf);
     expect(blocks.length).toBeGreaterThan(1);
-    expect(blocks[blocks.length - 1]).toContain('metric.fields.pop("value")');
+    expect(blocks[blocks.length - 2]).toContain('metric.fields.pop("value")');
+    expect(blocks[blocks.length - 1]).toContain('ALLOWED = {');
+  });
+
+  it('drops by default: the last processor has no namepass and allows only the names the config renders', () => {
+    const conf = renderOwnedDevicesConf([SERVER], CONFIG);
+    const gate = processorBlocks(conf).at(-1) ?? '';
+
+    expect(gate).not.toContain('namepass');
+    expect(gate).toContain('"internal_write_buffer_size": True');
+    expect(gate).toContain('"gpu_power_watts": True');
+    expect(gate).toContain('"bmc_fru_info": True');
+    expect(gate).not.toContain('internal_memstats');
+    expect(gate).not.toContain('last_power_event');
+    expect(gate).not.toContain('"switch_interface_bits_in"');
+    expect(gate).toContain('metric.tags.pop("agent_host")');
+  });
+
+  it('allows every series name the rendered inputs and processors can emit', () => {
+    const conf = renderOwnedDevicesConf(
+      [
+        SERVER,
+        { device_id: 'pdu-1', internal_name: 'pdu-1', kind: 'pdu', pdu_profile: 'apc', bmc_ip: '10.0.0.9' },
+        { device_id: 'cdu-1', internal_name: 'cdu-1', kind: 'cdu', bmc_ip: '10.0.0.8' },
+        {
+          device_id: 'sw-1',
+          internal_name: 'sw-1',
+          kind: 'switch',
+          switch_nos: 'cumulus',
+          snmp_community: 'c',
+          bmc_ip: '10.0.0.5',
+        },
+      ],
+      CONFIG,
+    );
+    const allowed = new Set(
+      [...(processorBlocks(conf).at(-1) ?? '').matchAll(/^ {4}"([a-z0-9_]+)": True,$/gm)].map((m) => m[1]),
+    );
+    const emitted = new Set<string>();
+    for (const block of conf.split('[[inputs.http.json_v2]]').slice(1)) {
+      const name = /measurement_name = "([a-z0-9_]+)"/.exec(block)?.[1];
+      if (name === undefined) continue;
+      if (/rename = "ok"/.test(block)) emitted.add(`${name}_ok`);
+      else if (/included_keys = \["info"\]/.test(block)) emitted.add(`${name}_info`);
+      else emitted.add(name);
+    }
+    for (const input of conf.split('[[inputs.snmp]]').slice(1)) {
+      const measurement = /name = "([a-z0-9_]+)"/.exec(input)?.[1] ?? '';
+      if (measurement !== 'pdu') continue;
+      for (const [, table, rest] of input.matchAll(
+        /\[\[inputs\.snmp\.table\]\]\n {4}name = "([a-z_]+)"([\s\S]*?)(?=\[\[inputs\.snmp\.table\]\]\n|$)/g,
+      )) {
+        for (const [, field] of (rest ?? '').matchAll(/name = "([a-z0-9_]+)"\n {6}oid = "[0-9.]+"\n(?! {6}is_tag)/g)) {
+          emitted.add(`${table}_${field}`);
+        }
+      }
+    }
+    for (const [, name] of conf.matchAll(/point\(m, "(switch_[a-z_]+)"/g)) emitted.add(name ?? '');
+
+    expect(emitted.size).toBeGreaterThan(50);
+    expect([...emitted].filter((name) => !allowed.has(name))).toEqual([]);
   });
 
   it('ships the bmc auth flag as bmc_auth_ok on every server and cdu scrape', () => {

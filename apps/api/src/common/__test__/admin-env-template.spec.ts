@@ -1,4 +1,4 @@
-// Proves that only the managed hub gives the admin app the break glass provider, from the record that terraform writes.
+// Proves that only the managed hub gives the admin surface the break glass provider, from the record that terraform writes.
 // Reads nomad/admin.env.tpl, nomad/sandbox.env.tpl, nomad/hub.hcl and nomad/instance.hcl as text.
 import { envTemplateKeys } from '@repo/utils';
 import { describe, expect, it } from 'vitest';

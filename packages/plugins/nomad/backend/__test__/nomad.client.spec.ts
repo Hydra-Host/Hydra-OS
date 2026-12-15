@@ -21,6 +21,7 @@ const config: NomadConfig = {
   namespace: 'default',
   timeoutMs: 5_000,
   tlsSkipVerify: false,
+  adminOrganizationId: '',
 };
 
 function stubJsonFetch(status: number, body: unknown) {
@@ -57,9 +58,7 @@ describe('NomadClient', () => {
 
     const client = new NomadClient({ ...config, tlsSkipVerify: true });
     expect(AgentMock).toHaveBeenCalledOnce();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining('NOMAD_SKIP_VERIFY is enabled'),
-    );
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining('NOMAD_SKIP_VERIFY is enabled'));
 
     const globalFetch = vi.fn();
     vi.stubGlobal('fetch', globalFetch);
@@ -100,9 +99,7 @@ describe('NomadClient', () => {
     const client = new NomadClient(config);
 
     await client.planJob({ jobId: 'bridge-services', job: { ID: 'bridge-services' } });
-    expect((fetchMock.mock.calls[0] as [string])[0]).toContain(
-      '/v1/job/bridge-services/plan?namespace=default',
-    );
+    expect((fetchMock.mock.calls[0] as [string])[0]).toContain('/v1/job/bridge-services/plan?namespace=default');
   });
 
   it('submitParsedJob posts to /v1/jobs with token header', async () => {
@@ -255,9 +252,7 @@ describe('NomadClient', () => {
     const result = await client.deregisterJob({ jobId: 'bridge-services-smoke', purge: true });
     expect(result.EvalID).toBe('eval-stop-1');
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(
-      'http://nomad.test:4646/v1/job/bridge-services-smoke?namespace=default&purge=true',
-    );
+    expect(url).toBe('http://nomad.test:4646/v1/job/bridge-services-smoke?namespace=default&purge=true');
     expect(init.method).toBe('DELETE');
     expect((init.headers as Record<string, string>)['X-Nomad-Token']).toBe('test-acl-token');
   });
@@ -316,9 +311,7 @@ describe('NomadClient', () => {
     expect(allocs[0]?.NodeID).toBe('node-1');
     expect(allocs[0]?.CreateTime).toBe(1_722_890_000_000_000_000);
     const [url] = fetchMock.mock.calls[0] as [string];
-    expect(url).toBe(
-      'http://nomad.test:4646/v1/job/facts%2Fdispatch-1722890000-abcdef/allocations?namespace=default',
-    );
+    expect(url).toBe('http://nomad.test:4646/v1/job/facts%2Fdispatch-1722890000-abcdef/allocations?namespace=default');
   });
 
   it('listNodes reads /v1/nodes without a namespace param', async () => {
@@ -478,6 +471,67 @@ describe('NomadClient', () => {
     expect(JSON.parse(init.body as string)).toEqual({ Items: { HH_ENV: 'lab' } });
   });
 
+  it('deleteVariable DELETEs the exact /v1/var/:path in the namespace and reports it existed', async () => {
+    const fetchMock = stubJsonFetch(200, null);
+    const client = new NomadClient(config);
+
+    const existed = await client.deleteVariable({ path: 'nomad/jobs/j/api/bridge-api', namespace: 'brokkr-bridge' });
+
+    expect(existed).toBe(true);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://nomad.test:4646/v1/var/nomad/jobs/j/api/bridge-api?namespace=brokkr-bridge');
+    expect(init.method).toBe('DELETE');
+  });
+
+  it('deleteVariable maps a 404 to false and rethrows any other error', async () => {
+    stubJsonFetch(404, { message: 'variable not found' });
+    await expect(new NomadClient(config).deleteVariable({ path: 'a/b' })).resolves.toBe(false);
+
+    stubJsonFetch(403, { message: 'Permission denied' });
+    await expect(new NomadClient(config).deleteVariable({ path: 'a/b' })).rejects.toBeInstanceOf(NomadHttpError);
+  });
+
+  it('putVariableCas PUTs with cas=<ModifyIndex> and reports written', async () => {
+    const fetchMock = stubJsonFetch(200, { Path: 'brokkr-bridge/env', Items: { HH_ENV: 'lab' }, ModifyIndex: 9 });
+    const client = new NomadClient(config);
+
+    const result = await client.putVariableCas({
+      path: 'brokkr-bridge/env',
+      items: { HH_ENV: 'lab' },
+      cas: 8,
+      namespace: 'brokkr-bridge',
+    });
+
+    expect(result).toEqual({ status: 'written', modifyIndex: 9 });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://nomad.test:4646/v1/var/brokkr-bridge/env?namespace=brokkr-bridge&cas=8');
+    expect(init.method).toBe('PUT');
+  });
+
+  it('putVariableCas sends cas=0 to create only, and maps a 409 to conflict without keeping the stored Items', async () => {
+    const fetchMock = stubJsonFetch(409, {
+      Path: 'brokkr-bridge/env',
+      Items: { SECRET: 'stored-value' },
+      ModifyIndex: 12,
+    });
+    const client = new NomadClient(config);
+
+    const result = await client.putVariableCas({ path: 'brokkr-bridge/env', items: { A: 'b' }, cas: 0 });
+
+    expect(result).toEqual({ status: 'conflict' });
+    expect(JSON.stringify(result)).not.toContain('stored-value');
+    expect((fetchMock.mock.calls[0] as [string, RequestInit])[0]).toContain('&cas=0');
+  });
+
+  it('putVariableCas rethrows a non-conflict Nomad rejection', async () => {
+    stubJsonFetch(403, { message: 'Permission denied' });
+    const client = new NomadClient(config);
+
+    await expect(
+      client.putVariableCas({ path: 'brokkr-bridge/env', items: { A: 'b' }, cas: 1 }),
+    ).rejects.toBeInstanceOf(NomadHttpError);
+  });
+
   it('surfaces Nomad 4xx as NomadHttpError and still sent X-Nomad-Token', async () => {
     const fetchMock = stubJsonFetch(403, { message: 'Permission denied' });
     const client = new NomadClient(config);
@@ -492,10 +546,7 @@ describe('NomadClient', () => {
   });
 
   it('surfaces network failures as NomadHttpError with status 0', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockRejectedValue(new Error('fetch failed: ECONNREFUSED')),
-    );
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed: ECONNREFUSED')));
     const client = new NomadClient(config);
 
     await expect(client.getJob({ jobId: 'missing' })).rejects.toMatchObject({

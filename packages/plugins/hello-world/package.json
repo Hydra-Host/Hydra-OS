@@ -62,9 +62,9 @@
     "frontend"
   ],
   "scripts": {
-    "build": "tsc --build",
-    "dev": "tsc --build --watch",
-    "typecheck": "tsc --build",
+    "build": "tsc6 --build",
+    "dev": "tsc6 --build --watch",
+    "typecheck": "tsc6 --build",
     "test": "vitest run",
     "lint": "eslint ."
   },
@@ -90,7 +90,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "react": "^19.2.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.0.0"
   }

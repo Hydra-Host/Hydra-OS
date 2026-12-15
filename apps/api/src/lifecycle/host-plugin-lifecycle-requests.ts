@@ -14,8 +14,7 @@ import { RequestSource } from '@repo/database';
 import type { LifecycleJobRecord } from '@repo/lifecycle';
 import { z } from 'zod';
 
-import { LifecycleService, type LifecycleJobAudit } from './lifecycle.service';
-import { MaintenanceGateService } from './maintenance-gate.service';
+import { LifecycleService, type LifecycleJobAudit, type LifecycleRequestOptions } from './lifecycle.service';
 import { ProvisionRequestSchema } from './operations/provision.operation';
 
 // The SDK's structural types are looser than the engine's (plain-string OS slug,
@@ -37,6 +36,8 @@ const PluginReprovisionRequestSchema = z.object({
 });
 
 const RequestSourceSchema = z.nativeEnum(RequestSource);
+
+const OPERATOR_OPTIONS: LifecycleRequestOptions = { bypassMaintenanceGate: true };
 
 function toJobRef(job: LifecycleJobRecord): PluginLifecycleJobRef {
   return { jobId: job.data.id, jobType: job.data.jobType, phase: job.data.phase };
@@ -61,17 +62,15 @@ function takeAudit(input: {
 
 // No authz here by design: plugins gate their own callers (operator-only) — the
 // trust boundary is documented on the `PLUGIN_LIFECYCLE_REQUESTS` SDK token.
+// This is the operator surface, so maintenance windows do not refuse it.
 @Injectable()
 export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
-  constructor(
-    private readonly lifecycle: LifecycleService,
-    private readonly maintenanceGate: MaintenanceGateService,
-  ) {}
+  constructor(private readonly lifecycle: LifecycleService) {}
 
   async requestProvision(input: PluginProvisionRequest): Promise<PluginLifecycleJobRef> {
     const audit = takeAudit(input);
     const request = ProvisionRequestSchema.parse(input);
-    return toJobRef(await this.lifecycle.requestProvisionAsOperator(request, audit));
+    return toJobRef(await this.lifecycle.requestProvisionAsOperator(request, audit, OPERATOR_OPTIONS));
   }
 
   async requestReprovision(input: PluginReprovisionRequest): Promise<PluginLifecycleJobRef> {
@@ -97,13 +96,12 @@ export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
           source: parsed.source,
         },
         audit,
+        OPERATOR_OPTIONS,
       ),
     );
   }
 
-  // The OPERATOR_DEPROVISION_MAINTENANCE_GATE exception: Deprovision is outside MAINTENANCE_GATED_JOB_TYPES, so gate here.
   async requestDeprovision(input: PluginDeprovisionRequest): Promise<PluginLifecycleJobRef> {
-    await this.maintenanceGate.assertDeviceNotUnderMaintenance(input.deviceId);
     return toJobRef(
       await this.lifecycle.requestDeprovision({
         deviceId: input.deviceId,
@@ -116,9 +114,7 @@ export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
     );
   }
 
-  // Operator-only deprovision, gated here for the same reason as requestDeprovision.
   async requestLifecycleDeprovision(input: PluginLifecycleDeprovisionRequest): Promise<PluginLifecycleJobRef> {
-    await this.maintenanceGate.assertDeviceNotUnderMaintenance(input.deviceId);
     return toJobRef(
       await this.lifecycle.requestDeprovisionWithoutDeployment({
         deviceId: input.deviceId,
@@ -131,26 +127,32 @@ export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
 
   async requestReboot(input: PluginRebootRequest): Promise<PluginLifecycleJobRef> {
     return toJobRef(
-      await this.lifecycle.requestReboot({
-        deviceId: input.deviceId,
-        userId: input.userId,
-        organizationId: input.organizationId,
-        source: RequestSourceSchema.parse(input.source),
-        triggeredByEmail: input.triggeredByEmail,
-      }),
+      await this.lifecycle.requestReboot(
+        {
+          deviceId: input.deviceId,
+          userId: input.userId,
+          organizationId: input.organizationId,
+          source: RequestSourceSchema.parse(input.source),
+          triggeredByEmail: input.triggeredByEmail,
+        },
+        OPERATOR_OPTIONS,
+      ),
     );
   }
 
   async requestPowerControl(input: PluginPowerControlRequest): Promise<PluginLifecycleJobRef> {
     return toJobRef(
-      await this.lifecycle.requestPowerControl({
-        operation: input.operation,
-        deviceId: input.deviceId,
-        userId: input.userId,
-        organizationId: input.organizationId,
-        source: RequestSourceSchema.parse(input.source),
-        triggeredByEmail: input.triggeredByEmail,
-      }),
+      await this.lifecycle.requestPowerControl(
+        {
+          operation: input.operation,
+          deviceId: input.deviceId,
+          userId: input.userId,
+          organizationId: input.organizationId,
+          source: RequestSourceSchema.parse(input.source),
+          triggeredByEmail: input.triggeredByEmail,
+        },
+        OPERATOR_OPTIONS,
+      ),
     );
   }
 }

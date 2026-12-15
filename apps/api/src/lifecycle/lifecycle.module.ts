@@ -34,7 +34,7 @@ import { DeploymentLifecycleActionObserver } from './observers/deployment-lifecy
 import { DeploymentWebhookObserver } from './observers/deployment-webhook.observer';
 import { FabricHoldObserver } from './observers/fabric-hold.observer';
 import { InfrastructureAlertNotificationObserver } from './observers/infrastructure-alert-notification.observer';
-import { InterruptionEmailObserver } from './observers/interruption-email.observer';
+import { InterruptionNotificationObserver } from './observers/interruption-notification.observer';
 import { ProvisionOutcomeNotificationObserver } from './observers/provision-outcome-notification.observer';
 import { DeprovisionOperation } from './operations/deprovision.operation';
 import { PowerControlOperation } from './operations/power-control.operation';
@@ -83,7 +83,7 @@ import { PowerStatusWatchdogCron } from './power-status-watchdog.cron';
     ReprovisionOperation,
     ProvisionOperation,
     DeploymentLifecycleActionObserver,
-    InterruptionEmailObserver,
+    InterruptionNotificationObserver,
     ProvisionOutcomeNotificationObserver,
     InfrastructureAlertNotificationObserver,
     DeploymentWebhookObserver,

@@ -85,6 +85,7 @@ describe('LeaderElectionModule cron registration', () => {
             leaderRenewIntervalSeconds: 7,
             leaderHeartbeatTimeoutSeconds: 11,
             registryTtlSeconds: 120,
+            wanIpCheckUrls: [],
             leaderKey: 'bridge:leader',
             registryKeyPrefix: 'bridge:instance:',
           },

@@ -146,11 +146,11 @@ Every detail page of a taggable entity edits its tags in the header, the same wa
 
 - Pass the editor as `PageHeader`'s `tags` prop. It renders on its own line under `facts`, left
   aligned with the title. Never put tags inside `meta`, a card, a `SummaryRow` or a tab body.
-- In an app route, pass the wired editor: `TagsEditor` (`~/components/tags-editor`) in `apps/web`,
-  `AdminTagsEditor` (`@/components/admin-tags-editor`) in `apps/admin-web`. Each one loads the
+- In an app route, pass the wired editor: `TagsEditor` (`~/components/tags-editor`) in `apps/web`.
+  It loads the
   object's tags, checks the update permission and saves through the API. Mount it with
   `key={objectId}`.
-- Both wrap `StagedTagList` (`@repo/ui/components/staged-tag-list`), the presentational list that
+- It wraps `StagedTagList` (`@repo/ui/components/staged-tag-list`), the presentational list that
   Storybook templates render with mock data. Never use `StagedTagList` directly in a route.
 - Each assigned tag is a chip with a colored left bar and an `x`; clicking it stages the removal
   (dashed, faded, undo icon). `+ Add tag` opens a searchable list of the remaining tags. Save and

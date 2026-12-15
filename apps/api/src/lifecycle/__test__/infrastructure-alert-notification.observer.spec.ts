@@ -1,6 +1,7 @@
 import { PLUGIN_EVENT_BUS } from '@hydrahost/plugin-sdk';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { NotificationService } from 'src/notifications/notification.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -35,7 +36,7 @@ describe('InfrastructureAlertNotificationObserver', () => {
       providers: [
         InfrastructureAlertNotificationObserver,
         { provide: PLUGIN_EVENT_BUS, useValue: eventBus },
-        { provide: NotificationService, useValue: notifications },
+        { provide: NotificationPublisherService, useValue: notifications },
         { provide: PrismaClient, useValue: prisma },
       ],
     }).compile();
@@ -49,6 +50,8 @@ describe('InfrastructureAlertNotificationObserver', () => {
       deviceId: 'device-1',
       deviceName: 'host-1',
       primaryIp: '10.0.0.1',
+      lifecycleJobId: 'job-1',
+      occurredAt: new Date('2030-01-02T00:00:00.000Z'),
       deployment: {
         id: 'dep-1',
         customerOrganizationId: 'org-1',
@@ -63,12 +66,19 @@ describe('InfrastructureAlertNotificationObserver', () => {
     });
     expect(notifications.publish).toHaveBeenCalledWith({
       type: 'device.failed',
-      idempotencyKey: 'device-failed:device-1:dep-1',
+      idempotencyKey: 'device-failed:device-1:dep-1:job-1',
       userIds: ['deployer-1'],
       organizationId: 'org-1',
       title: 'Device failed',
       body: 'Device host-1 reported a failure while deployed.',
       href: '/deployments/dep-1',
+      details: [
+        { label: 'Device', value: 'host-1' },
+        { label: 'Primary IP', value: '10.0.0.1' },
+        { label: 'Deployment', value: 'dep-1' },
+        { label: 'OS', value: 'Ubuntu' },
+      ],
+      alertSeverity: 'error',
       threadKey: 'device:device-1',
       channels: { inApp: true, email: true },
     });
@@ -130,17 +140,33 @@ describe('InfrastructureAlertNotificationObserver', () => {
       where: { organizationId: { in: ['sup-a', 'sup-b'] }, deletedAt: null, user: { kind: 'Human' } },
       select: { organizationId: true, user: { select: { id: true } } },
     });
-    expect(notifications.publish).toHaveBeenCalledWith({
+    expect(notifications.publish).toHaveBeenNthCalledWith(1, {
       type: 'zone.alert',
-      idempotencyKey: `zone-alert:zone-1:${lastHeartbeatAt.toISOString()}`,
-      userIds: ['u-a', 'u-b'],
-      organizationId: undefined,
+      idempotencyKey: `zone-alert:zone-1:${lastHeartbeatAt.toISOString()}:sup-a`,
+      userIds: ['u-a'],
+      organizationId: 'sup-a',
       title: 'Zone offline',
       body: `Zone iad-1 is offline. Last heartbeat ${lastHeartbeatAt.toISOString()} (120s ago). 10 devices, 3 active rentals.`,
       href: '/dcim/zones/zone-1',
-      threadKey: 'zone:zone-1',
+      details: [
+        { label: 'Zone', value: 'iad-1' },
+        { label: 'Last heartbeat', value: `${lastHeartbeatAt.toISOString()} (120s ago)` },
+        { label: 'Devices', value: '10' },
+        { label: 'Active rentals', value: '3' },
+      ],
+      alertSeverity: 'error',
+      threadKey: 'zone:zone-1:sup-a',
       channels: { inApp: true, email: true },
     });
+    expect(notifications.publish).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        idempotencyKey: `zone-alert:zone-1:${lastHeartbeatAt.toISOString()}:sup-b`,
+        userIds: ['u-b'],
+        organizationId: 'sup-b',
+        threadKey: 'zone:zone-1:sup-b',
+      }),
+    );
   });
 
   it('does not notify members of orgs that have no device in the zone', async () => {
@@ -204,13 +230,20 @@ describe('InfrastructureAlertNotificationObserver', () => {
     });
     expect(notifications.publish).toHaveBeenCalledWith({
       type: 'bridge.alert',
-      idempotencyKey: `bridge-alert:zctrl-device:${lastSeenAt.toISOString()}`,
+      idempotencyKey: `bridge-alert:zctrl-device:${lastSeenAt.toISOString()}:sup-a`,
       userIds: ['u-a'],
       organizationId: 'sup-a',
       title: 'Zone controller offline',
       body: `Zone controller zctrl-1 in zone iad-1 is offline. Last seen ${lastSeenAt.toISOString()} (90s ago).`,
       href: '/dcim/zones/zone-1',
-      threadKey: 'bridge:zctrl-device',
+      details: [
+        { label: 'Zone controller', value: 'zctrl-1' },
+        { label: 'Zone', value: 'iad-1' },
+        { label: 'Last seen', value: `${lastSeenAt.toISOString()} (90s ago)` },
+        { label: 'Version', value: '1.0.0' },
+      ],
+      alertSeverity: 'error',
+      threadKey: 'bridge:zctrl-device:sup-a',
       channels: { inApp: true, email: true },
     });
   });
@@ -249,13 +282,20 @@ describe('InfrastructureAlertNotificationObserver', () => {
 
     expect(notifications.publish).toHaveBeenCalledWith({
       type: 'deployment.fabric_failed',
-      idempotencyKey: 'fabric-failed:dep-1:plan-9',
+      idempotencyKey: 'fabric-failed:dep-1:plan-9:sup-a',
       userIds: ['u-a'],
       organizationId: 'sup-a',
       title: 'InfiniBand partition update failed',
       body: 'Host gpu-0001 could not leave InfiniBand partition 0x100 for deployment dep-1 (remove_unsupported): this UFM cannot remove host gpu-0001 from partition 0x100',
       href: '/dcim/zones/zone-1',
-      threadKey: 'fabric:dep-1',
+      details: [
+        { label: 'Host', value: 'gpu-0001' },
+        { label: 'Partition', value: '0x100' },
+        { label: 'Deployment', value: 'dep-1' },
+        { label: 'Error code', value: 'remove_unsupported' },
+      ],
+      alertSeverity: 'error',
+      threadKey: 'fabric:dep-1:sup-a',
       channels: { inApp: true, email: true },
     });
   });
@@ -295,6 +335,68 @@ describe('InfrastructureAlertNotificationObserver', () => {
     expect(notifications.publish).not.toHaveBeenCalled();
   });
 
+  it('publishes later supplier orgs when an earlier publish fails', async () => {
+    const warnings: string[] = [];
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation((message: unknown) => {
+      warnings.push(String(message));
+    });
+    prisma.device.findMany.mockResolvedValue([{ supplierId: 'sup-a' }, { supplierId: 'sup-b' }]);
+    prisma.member.findMany.mockResolvedValue([
+      { organizationId: 'sup-a', user: { id: 'u-1' } },
+      { organizationId: 'sup-b', user: { id: 'u-1' } },
+    ]);
+    notifications.publish.mockReset();
+    notifications.publish.mockRejectedValueOnce(new Error('db down')).mockResolvedValueOnce(undefined);
+
+    await handlers.get('zone.alert')!({
+      zoneId: 'zone-1',
+      zoneName: 'iad-1',
+      lastHeartbeatAt: new Date('2030-01-01T00:00:00.000Z'),
+      timeSinceHeartbeatSeconds: 120,
+      deviceCount: 10,
+      activeRentalsCount: 3,
+    });
+
+    expect(notifications.publish).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ organizationId: 'sup-a', threadKey: 'zone:zone-1:sup-a', userIds: ['u-1'] }),
+    );
+    expect(notifications.publish).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ organizationId: 'sup-b', threadKey: 'zone:zone-1:sup-b', userIds: ['u-1'] }),
+    );
+    expect(warnings.some((line) => line.includes('supplier org sup-a'))).toBe(true);
+    expect(warnings.some((line) => line.includes('Failed to publish zone.alert notification'))).toBe(false);
+  });
+
+  it('still reports a zone.alert when every supplier publish fails', async () => {
+    const warnings: string[] = [];
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation((message: unknown) => {
+      warnings.push(String(message));
+    });
+    prisma.device.findMany.mockResolvedValue([{ supplierId: 'sup-a' }, { supplierId: 'sup-b' }]);
+    prisma.member.findMany.mockResolvedValue([
+      { organizationId: 'sup-a', user: { id: 'u-a' } },
+      { organizationId: 'sup-b', user: { id: 'u-b' } },
+    ]);
+    notifications.publish.mockReset();
+    notifications.publish.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      handlers.get('zone.alert')!({
+        zoneId: 'zone-1',
+        zoneName: 'iad-1',
+        lastHeartbeatAt: new Date('2030-01-01T00:00:00.000Z'),
+        timeSinceHeartbeatSeconds: 120,
+        deviceCount: 10,
+        activeRentalsCount: 3,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(notifications.publish).toHaveBeenCalledTimes(2);
+    expect(warnings.some((line) => line.includes('Failed to publish zone.alert notification'))).toBe(true);
+  });
+
   it('reuses the same zone.alert idempotency key for the same timestamp', async () => {
     prisma.device.findMany.mockResolvedValue([{ supplierId: 'sup-a' }]);
     prisma.member.findMany.mockResolvedValue([{ organizationId: 'sup-a', user: { id: 'u-a' } }]);
@@ -313,7 +415,7 @@ describe('InfrastructureAlertNotificationObserver', () => {
 
     expect(notifications.publish).toHaveBeenCalledTimes(2);
     expect(notifications.publish.mock.calls[0][0].idempotencyKey).toBe(
-      `zone-alert:zone-1:${lastHeartbeatAt.toISOString()}`,
+      `zone-alert:zone-1:${lastHeartbeatAt.toISOString()}:sup-a`,
     );
     expect(notifications.publish.mock.calls[1][0].idempotencyKey).toBe(
       notifications.publish.mock.calls[0][0].idempotencyKey,

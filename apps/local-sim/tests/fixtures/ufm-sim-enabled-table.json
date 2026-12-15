@@ -1,0 +1,15 @@
+[
+  { "raw": null, "enabled": false },
+  { "raw": "", "enabled": false },
+  { "raw": "  ", "enabled": false },
+  { "raw": "false", "enabled": false },
+  { "raw": " FALSE ", "enabled": false },
+  { "raw": "true", "enabled": true },
+  { "raw": "True", "enabled": true },
+  { "raw": " TRUE ", "enabled": true },
+  { "raw": "1", "enabled": null },
+  { "raw": "0", "enabled": null },
+  { "raw": "yes", "enabled": null },
+  { "raw": "on", "enabled": null },
+  { "raw": "maybe", "enabled": null }
+]

@@ -25,6 +25,7 @@ export function fakeDiagnosticsApi(overrides: Partial<DiagnosticsApi> = {}): Dia
       health: (deviceId) => `/servers/${deviceId}/health`,
       prefix: (prefixId) => `/prefixes/${prefixId}/dhcp`,
       zone: () => null,
+      server: () => '',
       zoneCommission: () => null,
     },
     ...overrides,

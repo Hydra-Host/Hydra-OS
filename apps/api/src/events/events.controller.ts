@@ -1,5 +1,5 @@
 import { Controller, Sse } from '@nestjs/common';
-import { NOTIFICATION_EVENTS_PATH } from '@repo/api-client';
+import { NOTIFICATION_EVENTS_PATH, NOTIFICATION_SSE_EVENT_TYPE, type NotificationSseEvent } from '@repo/api-client';
 import { EMPTY, Observable, filter, map } from 'rxjs';
 import { isSessionIdentity } from 'src/auth/identity-context';
 import { ContextService } from 'src/common/context/context.service';
@@ -47,7 +47,13 @@ export class EventsController {
     if (!userId) return EMPTY;
     return this.redisPubSub.notificationPings$.pipe(
       filter((ping) => ping.userId === userId),
-      map(() => ({ data: JSON.stringify({ type: 'notifications.changed' }) })),
+      map((ping) => {
+        const frame = {
+          type: NOTIFICATION_SSE_EVENT_TYPE,
+          ...(ping.alert ? { alert: ping.alert } : {}),
+        } satisfies NotificationSseEvent;
+        return { data: JSON.stringify(frame) };
+      }),
     );
   }
 }

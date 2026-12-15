@@ -53,8 +53,8 @@ vi.mock('~/lib/api', () => {
 });
 
 vi.mock('~/hooks/use-active-organization-id', () => ({ useActiveOrganizationId: () => 'org-a' }));
-vi.mock('~/hooks/use-is-instance-operator', () => ({
-  useIsInstanceOperator: () => ({ isInstanceOperator: false, isPending: false }),
+vi.mock('~/hooks/use-viewer-audience-facts', () => ({
+  useViewerAudienceFacts: () => ({ isOperatorAudience: false, isStaff: false, isPending: false }),
 }));
 vi.mock('~/hooks/use-nav-view', () => ({ useNavView: () => ({ view: 'tenant', setView: vi.fn() }) }));
 vi.mock('~/hooks/use-permissions', () => ({ usePermissions: () => ({ can: () => true, isLoading: false }) }));

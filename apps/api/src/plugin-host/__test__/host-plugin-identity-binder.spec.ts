@@ -46,7 +46,12 @@ function makeMember() {
 }
 
 async function makeBinder(
-  opts: { member?: ReturnType<typeof makeMember> | null; apiKeyOrgId?: string | null; staffPolicy?: StaffPolicy } = {},
+  opts: {
+    member?: ReturnType<typeof makeMember> | null;
+    apiKeyOrgId?: string | null;
+    staffPolicy?: StaffPolicy;
+    operatorScopeGranted?: boolean | null;
+  } = {},
 ) {
   const member = 'member' in opts ? opts.member : makeMember();
   const apiKeyOrgId = 'apiKeyOrgId' in opts ? opts.apiKeyOrgId : ORG_ID;
@@ -63,6 +68,7 @@ async function makeBinder(
       findUnique: vi.fn().mockResolvedValue({
         organizationId: apiKeyOrgId,
         permissions: null,
+        operatorScopeGranted: 'operatorScopeGranted' in opts ? opts.operatorScopeGranted : false,
       }),
     },
   };
@@ -125,6 +131,23 @@ describe('HostPluginIdentityBinder', () => {
     });
     expect(operator.rbacResolver.resolveEffectivePermissions).toHaveBeenCalledWith('role-member', {
       operatorAudience: true,
+    });
+  });
+
+  it.each([
+    ['a stored grant', true, true],
+    ['a refused grant', false, false],
+    ['no stored value', null, true],
+  ])('resolves a key of the staff organization with %s as operator scope %s', async (_case, operatorScopeGranted, expected) => {
+    const { binder, rbacResolver } = await makeBinder({
+      staffPolicy: { staffOrganizationId: () => ORG_ID, isStaff: () => false },
+      operatorScopeGranted,
+    });
+
+    await binder.bindVerifiedApiKey({ id: API_KEY_ID, referenceId: USER_ID, name: 'grafana' });
+
+    expect(rbacResolver.resolveEffectivePermissions).toHaveBeenCalledWith('role-member', {
+      operatorAudience: expected,
     });
   });
 

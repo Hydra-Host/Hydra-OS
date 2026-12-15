@@ -79,6 +79,12 @@ export type ComboboxProps = {
   emptyMessage?: React.ReactNode;
   /** Renders a "create from search text" row when the typed value is creatable */
   createOption?: ComboboxCreateOption;
+  /** Show the raw value when no option label is known. Off by default for server-search comboboxes. */
+  showRawValue?: boolean;
+  /** When false, clicking the already-selected item keeps the value. Defaults to true. */
+  allowDeselect?: boolean;
+  /** Forwards a ref onto the trigger button (e.g. react-hook-form field.ref). */
+  triggerRef?: React.Ref<HTMLButtonElement>;
 };
 
 function Combobox({
@@ -101,6 +107,9 @@ function Combobox({
   shouldFilter,
   emptyMessage,
   createOption,
+  showRawValue,
+  allowDeselect = true,
+  triggerRef,
 }: ComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [internalSearch, setInternalSearch] = React.useState('');
@@ -120,9 +129,10 @@ function Combobox({
   ) {
     setKnownSelection({ value: selectedOption.value, label: selectedOption.label });
   }
-  const triggerLabel =
+  const knownLabel =
     selectedOption?.label ??
-    (hasValue && knownSelection?.value.toLowerCase() === value.toLowerCase() ? knownSelection.label : placeholder);
+    (hasValue && knownSelection?.value.toLowerCase() === value.toLowerCase() ? knownSelection.label : undefined);
+  const triggerLabel = knownLabel ?? (hasValue && showRawValue ? value : placeholder);
 
   // cmdk bug (issues #389/#374): list scrolls to a stale item on search change — defer past cmdk's scrollSelectedIntoView, then snap to top.
   const handleSearchChange = React.useCallback(
@@ -170,6 +180,7 @@ function Combobox({
     >
       <PopoverTrigger asChild>
         <button
+          ref={triggerRef}
           id={id}
           type="button"
           role="combobox"
@@ -226,9 +237,8 @@ function Combobox({
                         (opt) => (opt.value || opt.label).toLowerCase() === currentValue.toLowerCase(),
                       );
                       const originalValue = selectedOption ? selectedOption.value : currentValue;
-                      setValue(
-                        value !== undefined && originalValue.toLowerCase() === value.toLowerCase() ? '' : originalValue,
-                      );
+                      const isSelected = value !== undefined && originalValue.toLowerCase() === value.toLowerCase();
+                      setValue(allowDeselect && isSelected ? '' : originalValue);
                       setOpen(false);
                     }}
                     className={commandItemClassName}

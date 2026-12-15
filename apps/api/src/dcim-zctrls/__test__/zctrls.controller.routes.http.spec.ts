@@ -22,6 +22,7 @@ import { DeviceCoreUpdateEffects } from 'src/device-telemetry/device-core-update
 import { PrismaClient } from 'src/prisma/prisma.client';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZctrlEgressService } from '../zctrl-egress.service';
 import { ZctrlsController } from '../zctrls.controller';
 import { ZctrlsService } from '../zctrls.service';
 
@@ -161,6 +162,7 @@ describe('zone controller route aliases (HTTP)', () => {
       controllers: [ZctrlsController],
       providers: [
         ZctrlsService,
+        ZctrlEgressService,
         ContextService,
         { provide: OPERATOR_POLICY, useClass: DesignationOperatorPolicy },
         {

@@ -11,6 +11,8 @@ import { formatLiveMs, useNow } from './step-clock';
 
 export const STOPPED_FOCUS_NOTE = 'The job ended before this step finished. The steps after it did not run.';
 export const RENTER_RETRY_NOTE = 'Use Reprovision at the top of this page to try again.';
+export const NODE_NOT_BACK_NOTE = 'Waiting for the node to come back online.';
+export const WAITING_FOR_NODE_NOTE = `Steps finished. ${NODE_NOT_BACK_NOTE}`;
 
 const TONE_BORDER: Record<RunStatus, string> = {
   running: 'border-l-status-info',
@@ -89,9 +91,11 @@ export interface SagaStepFocusProps {
   run: TimelineRun;
   /** Renter view: no reasons or errors, and the way to try again. */
   redact?: boolean;
+  /** The install's steps are done and the new OS has not phoned home. */
+  pendingPhoneHome?: boolean;
 }
 
-export function SagaStepFocus({ run, redact = false }: SagaStepFocusProps) {
+export function SagaStepFocus({ run, redact = false, pendingPhoneHome = false }: SagaStepFocusProps) {
   const now = useNow(run.running !== null);
   if (run.steps.length === 0) return null;
   const elapsed =
@@ -138,6 +142,13 @@ export function SagaStepFocus({ run, redact = false }: SagaStepFocusProps) {
       <Frame tone="stopped" meta={position(run, run.stopped)}>
         <Title step={run.stopped} />
         <p className="text-text-muted text-sm">{STOPPED_FOCUS_NOTE}</p>
+      </Frame>
+    );
+  }
+  if (pendingPhoneHome) {
+    return (
+      <Frame tone="running" meta={`${run.doneCount} of ${run.steps.length} steps`}>
+        <p className="font-medium">{WAITING_FOR_NODE_NOTE}</p>
       </Frame>
     );
   }

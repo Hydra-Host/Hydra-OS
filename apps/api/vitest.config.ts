@@ -6,6 +6,9 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
+    // Worker threads in one process run these files faster than the default, a child process for each file.
+    pool: 'threads',
+    globalSetup: ['test/setup/hold-native-addons.ts'],
     setupFiles: ['test/setup/mock-redis-bullmq.ts'],
     include: ['src/**/*.spec.ts', 'src/**/*.test.ts'],
     exclude: ['**/node_modules/**', '**/*.int.spec.ts'],

@@ -64,7 +64,7 @@ describe.skipIf(!connectionString)('api key list filters (integration, live DB)'
       prisma,
       { api: {} } as never,
       { resolveEffectivePermissions: vi.fn() } as never,
-      { isOperatorAudience: () => false } as never,
+      { resolvesOperatorScope: () => false } as never,
       { record: vi.fn() } as never,
       logger as never,
     );

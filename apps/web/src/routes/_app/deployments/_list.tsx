@@ -8,9 +8,15 @@ import { Clock, Edit, Folder, MoreVertical, Plus, Search, Server } from 'lucide-
 import { useMemo, useState } from 'react';
 import { z } from 'zod';
 
-import type { Deployment, InterruptibleClaim, ReservationInviteForUser } from '@repo/api-client';
+import {
+  type Deployment,
+  deploymentProvisionFact,
+  type InterruptibleClaim,
+  type ReservationInviteForUser,
+} from '@repo/api-client';
 import { DeviceStatusBadge } from '@repo/domain-ui/components/device-status-badge';
 import { ServerDataTable } from '@repo/domain-ui/components/server-data-table';
+import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/card';
@@ -32,10 +38,12 @@ import { AccessDeniedCard } from '~/components/access-denied-card';
 import { useDeploymentListEvents } from '~/hooks/use-device-events';
 import { tsr } from '~/lib/api';
 import { BRAND_NAME } from '~/lib/branding';
+import { formatProvisionInstant, formatProvisionTitle } from '~/lib/deployment-provision';
 import { DEPLOYMENT_PROJECTS_KEY } from '~/lib/query-keys';
 
 const searchSchema = z.object({
   project: z.string().optional(),
+  unavailable: z.enum(['ended']).optional(),
 });
 
 export const Route = createFileRoute('/_app/deployments/_list')({
@@ -91,6 +99,23 @@ function getDeploymentColumns(): ColumnDef<Deployment>[] {
         const label = row.original.status?.label;
         if (!label) return null;
         return <DeviceStatusBadge status={label} />;
+      },
+    },
+    {
+      id: 'lastProvisioned',
+      accessorFn: (row) => deploymentProvisionFact(row).at ?? '',
+      header: ({ column }) => <DataTableSortHeader column={column} label="Last provisioned" />,
+      cell: ({ row }) => {
+        const fact = deploymentProvisionFact(row.original);
+        if (!fact.at) return <span className="text-muted-foreground">-</span>;
+        return (
+          <div className="flex flex-col">
+            <span className="text-sm whitespace-nowrap" title={formatProvisionTitle(fact.at)}>
+              {formatProvisionInstant(fact.at)}
+            </span>
+            <span className="text-muted-foreground text-xs">{fact.label}</span>
+          </div>
+        );
       },
     },
     {
@@ -419,7 +444,14 @@ function DeploymentsListLayout() {
   useDocumentTitle('Deployments');
   useDeploymentListEvents();
   const { projects, canReadProjects } = Route.useLoaderData();
-  const { project: selectedProjectId } = Route.useSearch();
+  const { project: selectedProjectId, unavailable } = Route.useSearch();
+  const endedNotice =
+    unavailable === 'ended' ? (
+      <Alert>
+        <AlertTitle>Deployment ended</AlertTitle>
+        <AlertDescription>That deployment is no longer active.</AlertDescription>
+      </Alert>
+    ) : null;
   const navigate = useNavigate({ from: Route.fullPath });
 
   const [projectFilter, setProjectFilter] = useState('');
@@ -449,6 +481,7 @@ function DeploymentsListLayout() {
         d.networking?.ipv6 || '',
         d.specs?.operating_system || '',
         d.location || '',
+        deploymentProvisionFact(d).label,
       ];
       return fields.some((f) => f.toLowerCase().includes(lower));
     });
@@ -468,6 +501,7 @@ function DeploymentsListLayout() {
       <>
         <div className="space-y-6">
           {deploymentsHeader}
+          {endedNotice}
           <AccessDeniedCard message="You do not have permission to view this organization's deployment projects." />
         </div>
         <Outlet />
@@ -479,6 +513,7 @@ function DeploymentsListLayout() {
     <>
       <div className="space-y-6">
         {deploymentsHeader}
+        {endedNotice}
 
         <ReservationInvitesSection />
 

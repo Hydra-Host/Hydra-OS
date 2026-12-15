@@ -1,9 +1,19 @@
 import { z } from 'zod/v4';
 import { typeIdSchema } from './typeid';
 
-export const RegisterInstanceBodySchema = z.strictObject({
-  bossVersion: z.string().min(1).max(64),
+const hydraosVersionSchema = z.string().min(1).max(64);
+
+// shortcut: hubs released up to 1.8.1-patch1 send bossVersion; once none report it, delete this and both
+// legacy branches that use it (register and heartbeat).
+const fromBossVersion = <T extends { bossVersion: string }>({ bossVersion, ...rest }: T) => ({
+  ...rest,
+  hydraosVersion: bossVersion,
 });
+
+export const RegisterInstanceBodySchema = z.union([
+  z.strictObject({ hydraosVersion: hydraosVersionSchema }),
+  z.strictObject({ bossVersion: hydraosVersionSchema }).transform(fromBossVersion),
+]);
 
 export type RegisterInstanceBody = z.infer<typeof RegisterInstanceBodySchema>;
 
@@ -23,22 +33,28 @@ export const InstanceMeResponseSchema = z.object({
 
 export type InstanceMeResponse = z.infer<typeof InstanceMeResponseSchema>;
 
+export const HeartbeatPluginsSchema = z
+  .array(
+    z.strictObject({
+      name: z.string().min(1).max(128),
+      version: z.string().min(1).max(64),
+      enabled: z.boolean(),
+    }),
+  )
+  .max(500);
+
 // Liveness and version only, so nothing more identifying belongs here.
-// BOSS's docs must list every field below.
-export const HeartbeatBodySchema = z.strictObject({
-  bossVersion: z.string().min(1).max(64),
+// The hydra-connect plugin README must list every field below.
+const heartbeatFields = {
   // True when the hub runs with LOCAL_SIMULATION_ENABLED=true.
   sim: z.boolean(),
-  plugins: z
-    .array(
-      z.strictObject({
-        name: z.string().min(1).max(128),
-        version: z.string().min(1).max(64),
-        enabled: z.boolean(),
-      }),
-    )
-    .max(500),
-});
+  plugins: HeartbeatPluginsSchema,
+};
+
+export const HeartbeatBodySchema = z.union([
+  z.strictObject({ hydraosVersion: hydraosVersionSchema, ...heartbeatFields }),
+  z.strictObject({ bossVersion: hydraosVersionSchema, ...heartbeatFields }).transform(fromBossVersion),
+]);
 
 export type HeartbeatBody = z.infer<typeof HeartbeatBodySchema>;
 

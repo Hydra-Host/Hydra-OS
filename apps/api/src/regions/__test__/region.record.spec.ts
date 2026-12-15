@@ -59,7 +59,7 @@ describe('RegionRecord', () => {
             },
           ],
         },
-        orderBy: [{ priority: 'asc' }, { name: 'asc' }],
+        orderBy: [{ priority: 'asc' }, { name: 'asc' }, { id: 'asc' }],
         take: 50,
       }),
     );

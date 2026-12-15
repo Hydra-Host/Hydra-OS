@@ -244,6 +244,119 @@ function updateZoneNameIssues(name: string): string[] {
   return result.success ? [] : result.error.issues.map((issue) => issue.message);
 }
 
+describe('CreateZoneRequestSchema contacts', () => {
+  it('accepts a copy of an organization contact', () => {
+    const parsed = CreateZoneRequestSchema.parse({
+      ...CREATE_ZONE_REQUEST,
+      name: 'Austin',
+      contacts: [
+        {
+          existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+          contactType: 'Technical',
+          isShippingContact: true,
+        },
+      ],
+    });
+
+    expect(parsed.contacts).toEqual([
+      {
+        existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+        contactType: 'Technical',
+        isShippingContact: true,
+      },
+    ]);
+  });
+
+  it('still accepts a typed contact', () => {
+    expect(CreateZoneRequestSchema.parse({ ...CREATE_ZONE_REQUEST, name: 'Austin' }).contacts).toEqual(
+      CREATE_ZONE_REQUEST.contacts,
+    );
+  });
+
+  it('keeps title and phone overrides on an assignment, trimmed', () => {
+    const parsed = CreateZoneRequestSchema.parse({
+      ...CREATE_ZONE_REQUEST,
+      name: 'Austin',
+      contacts: [
+        {
+          existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+          contactType: 'Technical',
+          isShippingContact: false,
+          title: '  Site Manager  ',
+          phone: '+15125550100',
+        },
+      ],
+    });
+
+    expect(parsed.contacts).toEqual([
+      {
+        existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+        contactType: 'Technical',
+        isShippingContact: false,
+        title: 'Site Manager',
+        phone: '+15125550100',
+      },
+    ]);
+  });
+
+  it('rejects a whitespace-only title override with the override message', () => {
+    const result = CreateZoneRequestSchema.safeParse({
+      ...CREATE_ZONE_REQUEST,
+      name: 'Austin',
+      contacts: [
+        {
+          existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+          contactType: 'Main',
+          isShippingContact: false,
+          title: '   ',
+        },
+      ],
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.message)).toContain('Title override cannot be empty');
+  });
+
+  it('rejects a non-UUID existingContactId', () => {
+    const result = CreateZoneRequestSchema.safeParse({
+      ...CREATE_ZONE_REQUEST,
+      name: 'Austin',
+      contacts: [{ existingContactId: 'not-a-uuid', contactType: 'Main', isShippingContact: false }],
+    });
+
+    expect(result.success).toBe(false);
+  });
+
+  it('resolves a hybrid payload to the typed contact and drops existingContactId (union first match)', () => {
+    const parsed = CreateZoneRequestSchema.parse({
+      ...CREATE_ZONE_REQUEST,
+      name: 'Austin',
+      contacts: [
+        {
+          name: 'Ada',
+          title: 'Net',
+          email: 'ada@acme.test',
+          phone: '+15125550123',
+          contactType: 'Main',
+          isShippingContact: true,
+          existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+        },
+      ],
+    });
+
+    expect(parsed.contacts).toEqual([
+      {
+        name: 'Ada',
+        title: 'Net',
+        email: 'ada@acme.test',
+        phone: '+15125550123',
+        contactType: 'Main',
+        isShippingContact: true,
+      },
+    ]);
+  });
+});
+
 describe('CreateZoneRequestSchema.name', () => {
   it('trims surrounding whitespace', () => {
     expect(CreateZoneRequestSchema.parse({ ...CREATE_ZONE_REQUEST, name: '  Austin  ' }).name).toBe('Austin');

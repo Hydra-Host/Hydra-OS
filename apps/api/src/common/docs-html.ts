@@ -321,3 +321,48 @@ export const swaggerCss = `
   .swagger-ui .scopes { background-color: ${t.bg}; color: ${t.textPrimary}; }
   .swagger-ui .scopes h2 { color: ${t.textPrimary}; }
 `;
+
+/** `assetBase` is the directory of the Swagger UI assets as the page's URL sees it, with a trailing slash. */
+export function getSwaggerUiHtml(title: string, assetBase: string) {
+  return `<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8"/>
+    <title>${title}</title>
+    <link rel="stylesheet" type="text/css" href="${assetBase}swagger-ui.css">
+    <link rel="icon" type="image/png" href="${assetBase}favicon-32x32.png" sizes="32x32">
+    <link rel="icon" type="image/png" href="${assetBase}favicon-16x16.png" sizes="16x16">
+    <style>
+      html { box-sizing: border-box; overflow-y: scroll; }
+      *, *:before, *:after { box-sizing: inherit; }
+      body { margin: 0; background: #fafafa; }
+      ${swaggerCss}
+      .swagger-ui .topbar .download-url-wrapper { display: none }
+    </style>
+  </head>
+  <body>
+    <div id="swagger-ui"></div>
+    <script src="${assetBase}swagger-ui-bundle.js"></script>
+    <script src="${assetBase}swagger-ui-standalone-preset.js"></script>
+    <script src="${assetBase}swagger-ui-init.js"></script>
+  </body>
+</html>`;
+}
+
+// persistAuthorization stays off: with it on, the page keeps the API key that a visitor enters in the browser's storage.
+export function getSwaggerUiInitScript(specJson: string) {
+  return `window.onload = function () {
+  window.ui = SwaggerUIBundle({
+    spec: ${specJson},
+    dom_id: '#swagger-ui',
+    deepLinking: true,
+    presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
+    plugins: [SwaggerUIBundle.plugins.DownloadUrl],
+    layout: 'StandaloneLayout',
+    tagsSorter: 'alpha',
+    operationsSorter: 'alpha',
+    persistAuthorization: false,
+  });
+};
+`;
+}

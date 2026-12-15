@@ -12,6 +12,7 @@ import {
   AgentNotConnected,
   AgentNotResponsive,
   AgentVersionMismatch,
+  DISPATCH_META_PUBLISH_FAILED_CODE,
   DispatchFailed,
   DispatchStalled,
   DispatchTimeout,
@@ -19,7 +20,8 @@ import {
 import type { ProgressSnapshot } from './progress-snapshot';
 
 const DEFAULT_TIMEOUT_S = 300;
-const QUEUE_PUT_TIMEOUT_S = 5;
+/** How long a dispatch may wait to put its work request on a session queue, before its own deadline starts. */
+export const QUEUE_PUT_TIMEOUT_S = 5;
 
 export interface DispatcherQueue<T> {
   put(message: T, timeoutMs?: number): Promise<void>;
@@ -319,7 +321,7 @@ export class Dispatcher {
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new DispatchFailed(
-        'META_PUBLISH_FAILED',
+        DISPATCH_META_PUBLISH_FAILED_CODE,
         `failed to publish dispatch metadata for work_id=${args.workIdStr} on device '${args.deviceId}': ${reason}; not enqueueing work the agent would be unable to report against`,
         null,
       );

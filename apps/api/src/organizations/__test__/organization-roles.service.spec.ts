@@ -163,6 +163,7 @@ describe('OrganizationRolesService operator-scope key of a resolved actor', () =
       $executeRaw: vi.fn().mockResolvedValue(0),
       organizationMemberRole: {
         count: vi.fn().mockResolvedValue(0),
+        findFirst: vi.fn().mockResolvedValue(null),
         create,
         findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'role-new' }),
       },

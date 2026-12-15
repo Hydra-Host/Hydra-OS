@@ -42,6 +42,7 @@ export type {
   MintApiKeyBody,
   MintApiKeyWithOrgScopeInput,
   MintedApiKey,
+  MintedApiKeySummary,
 } from './api-key-mint.ts';
 export {
   apiKeyScopePermissions,

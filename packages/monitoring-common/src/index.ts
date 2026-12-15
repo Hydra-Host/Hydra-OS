@@ -4,6 +4,7 @@ export * from './host-concurrency-governor';
 export * from './infra-targets';
 export * from './monitoring-tier';
 export * from './redfish-tls';
+export * from './sim-redfish';
 export * from './snmp-credentials';
 export * from './telegraf-addendum';
 export * from './telegraf-targets';

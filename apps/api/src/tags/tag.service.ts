@@ -28,6 +28,7 @@ import {
   visibleObjectIds,
   type TaggableObject,
 } from '@repo/tags';
+import { changelogSnapshot } from '@repo/utils';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -77,17 +78,24 @@ export class TagService {
 
   async create(input: CreateTagRequest) {
     this.contextService.requirePermission('tag', 'create');
-    return this.repo.create(input, this.organizationId);
+    const created = await this.repo.create(input, this.organizationId);
+    await this.changelog.record('Tag', created.id, null, changelogSnapshot(created));
+    return created;
   }
 
   async update(id: string, input: UpdateTagRequest) {
     this.contextService.requirePermission('tag', 'update');
-    return this.repo.update(id, input, this.organizationId);
+    const before = await this.repo.findById(id, this.organizationId);
+    const updated = await this.repo.update(id, input, this.organizationId);
+    await this.changelog.record('Tag', id, changelogSnapshot(before), changelogSnapshot(updated));
+    return updated;
   }
 
   async delete(id: string) {
     this.contextService.requirePermission('tag', 'delete');
-    return this.repo.delete(id, this.organizationId);
+    const deleted = await this.repo.delete(id, this.organizationId);
+    await this.changelog.record('Tag', id, changelogSnapshot(deleted), null);
+    return deleted;
   }
 
   async assign(tagId: string, input: TagAssignmentInput): Promise<TagAssignment> {

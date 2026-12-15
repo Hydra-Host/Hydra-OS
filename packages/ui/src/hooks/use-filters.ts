@@ -36,6 +36,8 @@ export interface FilterFieldConfig {
   label: string;
   type: FilterFieldType;
   options?: string[];
+  /** Kept out of the add-filter menu; a pill a link put in the URL still renders and edits. */
+  hidden?: boolean;
 }
 
 export interface ActiveFilter {

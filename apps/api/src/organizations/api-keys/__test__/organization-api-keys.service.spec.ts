@@ -4,10 +4,14 @@ import { type PermissionDefinition, RbacResolverService } from '@repo/auth/rbac'
 import { OrganizationMembershipRole, UserKind } from '@repo/database';
 import { AuthType } from 'src/auth/identity-context';
 import { ssoStaffRuleFor } from 'src/common/authz/__test__/staff-rule-test-helpers';
-import { type AudienceFacts, OperatorAudienceService } from 'src/common/authz/operator-audience';
+import {
+  type AudienceFacts,
+  OperatorAudienceService,
+  type OperatorScopeGrant,
+} from 'src/common/authz/operator-audience';
 import { DesignationOperatorPolicy } from 'src/common/authz/operator-policy';
-import { NoStaffPolicy } from 'src/common/authz/staff-policy';
-import { describe, expect, it, vi } from 'vitest';
+import { NoStaffPolicy, type StaffPolicy } from 'src/common/authz/staff-policy';
+import { describe, expect, it, type Mock, vi } from 'vitest';
 import type { ContextService } from '../../../common/context/context.service';
 import { SERVICE_USER_SESSION_REQUIRED_MESSAGE } from '../../service-users/service-user-manage-session';
 import { OrganizationApiKeysService } from '../organization-api-keys.service';
@@ -116,8 +120,8 @@ function build(
       : vi.fn().mockResolvedValue(new Set(ownerPermissions)),
   };
   const operatorAudience = {
-    isOperatorAudience: vi.fn((facts: AudienceFacts) =>
-      audience.service ? audience.service.isOperatorAudience(facts) : (audience.key ?? false),
+    resolvesOperatorScope: vi.fn((facts: AudienceFacts, granted: OperatorScopeGrant) =>
+      audience.service ? audience.service.resolvesOperatorScope(facts, granted) : (audience.key ?? false),
     ),
   };
 
@@ -135,7 +139,7 @@ function build(
   );
   return {
     service,
-    isOperatorAudience: operatorAudience.isOperatorAudience,
+    resolvesOperatorScope: operatorAudience.resolvesOperatorScope,
     pushIntent,
     finalizeIntents,
     createApiKey,
@@ -143,6 +147,8 @@ function build(
     findFirst: prisma.apiKey.findUnique,
     resolveEffectivePermissions: rbacResolver.resolveEffectivePermissions,
     prismaDelete: prisma.apiKey.delete,
+    prismaUpdate: prisma.apiKey.update,
+    eventLogRecord: eventLog.record,
     findMany: prisma.apiKey.findMany,
     count: prisma.apiKey.count,
     memberFindUnique: prisma.member.findUnique,
@@ -534,7 +540,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
   }
 
   it('asks for the audience of the owner with the facts of an API key', async () => {
-    const { service, findFirst, isOperatorAudience, resolveEffectivePermissions } = build(
+    const { service, findFirst, resolvesOperatorScope, resolveEffectivePermissions } = build(
       Admin,
       MANAGER,
       undefined,
@@ -545,19 +551,22 @@ describe('OrganizationApiKeysService key owner audience', () => {
 
     await service.updateApiKey('key-1', ['device:read']);
 
-    expect(isOperatorAudience).toHaveBeenCalledWith({
-      organization: ORGANIZATION,
-      userId: 'svc-1',
-      authType: AuthType.ApiKey,
-      sessionProviderId: null,
-      sessionCreatedAt: null,
-      onStaffHost: false,
-    });
+    expect(resolvesOperatorScope).toHaveBeenCalledWith(
+      {
+        organization: ORGANIZATION,
+        userId: 'svc-1',
+        authType: AuthType.ApiKey,
+        sessionProviderId: null,
+        sessionCreatedAt: null,
+        onStaffHost: false,
+      },
+      true,
+    );
     expect(resolveEffectivePermissions).toHaveBeenCalledWith('owner-role', { operatorAudience: true });
   });
 
   it('asks for the audience of the key with the hostname of the request', async () => {
-    const { service, findFirst, isOperatorAudience } = build(Admin, MANAGER, undefined, AuthType.Session, {
+    const { service, findFirst, resolvesOperatorScope } = build(Admin, MANAGER, undefined, AuthType.Session, {
       caller: true,
       key: true,
       onStaffHost: true,
@@ -567,14 +576,16 @@ describe('OrganizationApiKeysService key owner audience', () => {
 
     await service.updateApiKey('key-1', ['device:read']);
 
-    expect(isOperatorAudience).toHaveBeenCalledWith(
+    expect(resolvesOperatorScope).toHaveBeenCalledWith(
       expect.objectContaining({ authType: AuthType.ApiKey, onStaffHost: true }),
+      true,
     );
   });
 
   describe('with a staff rule that accepts a session of the staff organization on the staff hostname', () => {
     const STAFF_ORGANIZATION = { id: 'org-1', isInstanceOperator: false };
     const staffRule = ssoStaffRuleFor(STAFF_ORGANIZATION.id);
+    const EMPTY_STAFF_ORGANIZATION: StaffPolicy = { staffOrganizationId: () => '', isStaff: () => false };
     const staffSession = (resolver: RbacResolverService, organization = STAFF_ORGANIZATION): AudienceSetup => ({
       caller: true,
       onStaffHost: true,
@@ -586,8 +597,8 @@ describe('OrganizationApiKeysService key owner audience', () => {
     it.each([
       ['a service user key', serviceUserKey],
       ['the own key of the staff member', ownKey],
-    ])('refuses the operator-scope key for %s, because a key is never staff', async (_, key) => {
-      const { service, updateApiKey, findFirst, resolveEffectivePermissions } = build(
+    ])('grants the operator-scope key that the owner holds for %s of the staff organization', async (_, key) => {
+      const { service, updateApiKey, findFirst } = build(
         Admin,
         MANAGER,
         undefined,
@@ -595,6 +606,50 @@ describe('OrganizationApiKeysService key owner audience', () => {
         staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
       );
       findFirst.mockResolvedValue(key);
+
+      await service.updateApiKey('key-1', ['scope-probe:read']);
+
+      expect(updateApiKey).toHaveBeenCalledWith({
+        body: { keyId: 'key-1', userId: key.userId, permissions: { 'scope-probe': ['read'] } },
+      });
+    });
+
+    it('refuses the operator-scope key for a key of the staff organization whose owner does not hold it', async () => {
+      const { service, updateApiKey, findFirst, resolveEffectivePermissions } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(['device:read'])),
+      );
+      findFirst.mockResolvedValue(serviceUserKey);
+
+      await expect(service.updateApiKey('key-1', ['scope-probe:read'])).rejects.toThrow(
+        'Cannot grant permissions the key owner does not hold: scope-probe:read',
+      );
+      expect(resolveEffectivePermissions).toHaveBeenCalledWith('owner-role', { operatorAudience: true });
+      expect(updateApiKey).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another organization is the staff organization', ssoStaffRuleFor('org-staff'), 'org-1'],
+      ['no staff policy is bound', new NoStaffPolicy(), 'org-1'],
+      ['the staff organization and the organization of the key are empty strings', EMPTY_STAFF_ORGANIZATION, ''],
+    ])('refuses the operator-scope key for a key of an owner-capable role when %s', async (_, staffPolicy, id) => {
+      const { service, updateApiKey, findFirst, resolveEffectivePermissions } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        {
+          caller: true,
+          onStaffHost: true,
+          organization: { id, isInstanceOperator: false },
+          service: new OperatorAudienceService(new DesignationOperatorPolicy(), staffPolicy),
+          resolver: resolverForRole(OWNER_CAPABLE_ROLE),
+        },
+      );
+      findFirst.mockResolvedValue(serviceUserKey);
 
       await expect(service.updateApiKey('key-1', ['scope-probe:read'])).rejects.toThrow(
         'Cannot grant permissions the key owner does not hold: scope-probe:read',
@@ -620,8 +675,8 @@ describe('OrganizationApiKeysService key owner audience', () => {
       });
     });
 
-    it('refuses the operator-scope key for a new own key of the staff member, with the message of an update', async () => {
-      const { service, createApiKey, resolveEffectivePermissions } = build(
+    it('mints a new own key of the staff member with the operator-scope key that the member holds', async () => {
+      const { service, createApiKey } = build(
         Admin,
         MANAGER,
         undefined,
@@ -629,11 +684,11 @@ describe('OrganizationApiKeysService key owner audience', () => {
         staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
       );
 
-      await expect(service.createApiKey({}, { name: 'k', permissions: ['scope-probe:read'] })).rejects.toThrow(
-        'Cannot grant permissions the key owner does not hold: scope-probe:read',
+      await service.createApiKey({}, { name: 'k', permissions: ['scope-probe:read'] });
+
+      expect(createApiKey).toHaveBeenCalledWith(
+        expect.objectContaining({ body: expect.objectContaining({ permissions: { 'scope-probe': ['read'] } }) }),
       );
-      expect(resolveEffectivePermissions).toHaveBeenCalledWith('owner-role', { operatorAudience: false });
-      expect(createApiKey).not.toHaveBeenCalled();
     });
 
     it('mints a new own key of the staff member with a tenant-scope key', async () => {
@@ -653,7 +708,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
     });
 
     it('mints a new own key with an inherited scope and asks for no audience', async () => {
-      const { service, createApiKey, isOperatorAudience, resolveEffectivePermissions } = build(
+      const { service, createApiKey, resolvesOperatorScope, resolveEffectivePermissions } = build(
         Admin,
         MANAGER,
         undefined,
@@ -665,8 +720,279 @@ describe('OrganizationApiKeysService key owner audience', () => {
 
       expect(result.permissions).toBeNull();
       expect(createApiKey.mock.calls[0][0].body).not.toHaveProperty('permissions');
-      expect(isOperatorAudience).not.toHaveBeenCalled();
+      expect(resolvesOperatorScope).not.toHaveBeenCalled();
       expect(resolveEffectivePermissions).not.toHaveBeenCalled();
+    });
+
+    const otherMemberKey = {
+      ...keyRow,
+      userId: 'u2',
+      user: { kind: UserKind.Human, name: 'B', email: 'b@example.com', members: [] },
+    };
+    const sessionThatIsNotStaff = (resolver: RbacResolverService): AudienceSetup => ({
+      caller: false,
+      onStaffHost: false,
+      organization: STAFF_ORGANIZATION,
+      service: new OperatorAudienceService(new DesignationOperatorPolicy(), staffRule),
+      resolver,
+    });
+
+    it('stores the grant on a key that a staff session creates', async () => {
+      const { service, prismaUpdate } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+
+      await service.createApiKey({}, { name: 'k' });
+
+      expect(prismaUpdate).toHaveBeenCalledWith({
+        where: { id: 'key-1' },
+        data: { organizationId: 'org-1', operatorScopeGranted: true },
+      });
+    });
+
+    it('stores no grant on a key that a session of a staff member creates when the session is not staff', async () => {
+      const { service, prismaUpdate } = build(
+        Admin,
+        ['api-key:create', 'device:read'],
+        undefined,
+        AuthType.Session,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+
+      await service.createApiKey({}, { name: 'k' });
+
+      expect(prismaUpdate).toHaveBeenCalledWith({
+        where: { id: 'key-1' },
+        data: { organizationId: 'org-1', operatorScopeGranted: false },
+      });
+    });
+
+    it('stores no grant when the request names one', async () => {
+      const { service, createApiKey, prismaUpdate } = build(
+        Admin,
+        ['api-key:create', 'device:read'],
+        undefined,
+        AuthType.Session,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      const body = { name: 'k', operatorScopeGranted: true };
+
+      await service.createApiKey({}, body);
+
+      expect(createApiKey.mock.calls[0][0].body).not.toHaveProperty('operatorScopeGranted');
+      expect(prismaUpdate).toHaveBeenCalledWith({
+        where: { id: 'key-1' },
+        data: { organizationId: 'org-1', operatorScopeGranted: false },
+      });
+    });
+
+    it('stores no grant on a key that an API key of the staff organization creates', async () => {
+      const { service, prismaUpdate } = build(
+        Admin,
+        ['api-key:create', 'device:read', 'scope-probe:read'],
+        undefined,
+        AuthType.ApiKey,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+
+      await service.createApiKey({}, { name: 'k' });
+
+      expect(prismaUpdate).toHaveBeenCalledWith({
+        where: { id: 'key-1' },
+        data: { organizationId: 'org-1', operatorScopeGranted: false },
+      });
+    });
+
+    it('refuses the operator-scope key for a new key of a granted API key that holds it', async () => {
+      const { service, createApiKey, resolveEffectivePermissions } = build(
+        Admin,
+        ['api-key:create', 'device:read', 'scope-probe:read'],
+        undefined,
+        AuthType.ApiKey,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+
+      await expect(service.createApiKey({}, { name: 'k', permissions: ['scope-probe:read'] })).rejects.toThrow(
+        'Cannot grant permissions the key owner does not hold: scope-probe:read',
+      );
+      expect(resolveEffectivePermissions).toHaveBeenCalledWith('owner-role', { operatorAudience: false });
+      expect(createApiKey).not.toHaveBeenCalled();
+    });
+
+    it('refuses the operator-scope key for the key of another member when the session is not staff', async () => {
+      const { service, updateApiKey, findFirst, resolveEffectivePermissions } = build(
+        Admin,
+        ['api-key:update', 'device:read'],
+        undefined,
+        AuthType.Session,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue(otherMemberKey);
+
+      await expect(service.updateApiKey('key-1', ['scope-probe:read'])).rejects.toThrow(
+        'Cannot grant permissions the key owner does not hold: scope-probe:read',
+      );
+      expect(resolveEffectivePermissions).toHaveBeenCalledWith('owner-role', { operatorAudience: false });
+      expect(updateApiKey).not.toHaveBeenCalled();
+    });
+
+    it('clears the grant before the scope write when the session that changes the scope is not staff', async () => {
+      const { service, updateApiKey, findFirst, prismaUpdate } = build(
+        Admin,
+        ['api-key:update', 'device:read'],
+        undefined,
+        AuthType.Session,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue(otherMemberKey);
+
+      await service.updateApiKey('key-1', ['device:read']);
+
+      expect(prismaUpdate).toHaveBeenCalledTimes(1);
+      expect(prismaUpdate).toHaveBeenCalledWith({ where: { id: 'key-1' }, data: { operatorScopeGranted: false } });
+      expect(prismaUpdate.mock.invocationCallOrder[0]).toBeLessThan(updateApiKey.mock.invocationCallOrder[0]);
+    });
+
+    it('clears the grant when a session that is not staff restores the inherited scope', async () => {
+      const { service, findFirst, prismaUpdate } = build(
+        Admin,
+        ['api-key:update', 'device:read'],
+        undefined,
+        AuthType.Session,
+        sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue(otherMemberKey);
+
+      await service.updateApiKey('key-1', null);
+
+      expect(prismaUpdate).toHaveBeenCalledWith({ where: { id: 'key-1' }, data: { operatorScopeGranted: false } });
+    });
+
+    it('stores the grant after the scope write when a staff session changes the scope', async () => {
+      const { service, updateApiKey, findFirst, prismaUpdate } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue(otherMemberKey);
+
+      await service.updateApiKey('key-1', ['scope-probe:read']);
+
+      expect(prismaUpdate).toHaveBeenCalledTimes(1);
+      expect(prismaUpdate).toHaveBeenCalledWith({ where: { id: 'key-1' }, data: { operatorScopeGranted: true } });
+      expect(updateApiKey.mock.invocationCallOrder[0]).toBeLessThan(prismaUpdate.mock.invocationCallOrder[0]);
+    });
+
+    it('records the scope change with the grant that the key keeps when the grant write of a staff session fails', async () => {
+      const { service, findFirst, prismaUpdate, eventLogRecord } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: null });
+      prismaUpdate.mockRejectedValue(new Error('database down'));
+
+      await expect(service.updateApiKey('key-1', ['scope-probe:read'])).rejects.toThrow('database down');
+
+      expect(eventLogRecord).toHaveBeenCalledTimes(1);
+      expect(eventLogRecord.mock.calls[0][0].metadata).toEqual({
+        scope: 'explicit',
+        grantedKeys: ['scope-probe:read'],
+        operatorScopeGranted: null,
+      });
+    });
+
+    it('stores no grant when the scope write of a staff session fails', async () => {
+      const { service, updateApiKey, findFirst, prismaUpdate } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue(otherMemberKey);
+      updateApiKey.mockResolvedValue(null);
+
+      await expectHttpStatus(service.updateApiKey('key-1', ['device:read']), HttpStatus.BAD_REQUEST);
+
+      expect(prismaUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['returns nothing', (updateApiKey: Mock) => updateApiKey.mockResolvedValue(null), HttpStatus.BAD_REQUEST],
+      ['rejects', (updateApiKey: Mock) => updateApiKey.mockRejectedValue(new Error('auth store down')), undefined],
+    ])(
+      'keeps the grant cleared and writes it once when the scope write of a session that is not staff %s',
+      async (_case, fail, status) => {
+        const { service, updateApiKey, findFirst, prismaUpdate, logger } = build(
+          Admin,
+          ['api-key:update', 'device:read'],
+          undefined,
+          AuthType.Session,
+          sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
+        );
+        findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: null });
+        fail(updateApiKey);
+
+        const request = service.updateApiKey('key-1', ['device:read']);
+        if (status === undefined) await expect(request).rejects.toThrow('auth store down');
+        else await expectHttpStatus(request, status);
+
+        expect(prismaUpdate).toHaveBeenCalledTimes(1);
+        expect(prismaUpdate).toHaveBeenCalledWith({ where: { id: 'key-1' }, data: { operatorScopeGranted: false } });
+        expect(prismaUpdate.mock.invocationCallOrder[0]).toBeLessThan(updateApiKey.mock.invocationCallOrder[0]);
+        expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('operator scope grant null -> false id=key-1'));
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('operator scope grant stays cleared after a failed scope write id=key-1 org=org-1'),
+        );
+      },
+    );
+
+    it('logs no cleared grant when the scope write of a staff session rejects', async () => {
+      const { service, updateApiKey, findFirst, prismaUpdate, logger } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue(otherMemberKey);
+      updateApiKey.mockRejectedValue(new Error('auth store down'));
+
+      await expect(service.updateApiKey('key-1', ['device:read'])).rejects.toThrow('auth store down');
+
+      expect(prismaUpdate).not.toHaveBeenCalled();
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('logs the grant change with the actor when a staff session changes the scope', async () => {
+      const { service, findFirst, logger, eventLogRecord } = build(
+        Admin,
+        MANAGER,
+        undefined,
+        AuthType.Session,
+        staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
+      );
+      findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: false });
+
+      await service.updateApiKey('key-1', ['scope-probe:read']);
+
+      expect(logger.log).toHaveBeenCalledWith(
+        'API key operator scope grant false -> true id=key-1 org=org-1 | actor=a@example.com (u1)',
+      );
+      expect(eventLogRecord.mock.calls[0][0].metadata).toEqual({
+        scope: 'explicit',
+        grantedKeys: ['scope-probe:read'],
+        operatorScopeGranted: true,
+      });
     });
 
     it('gives the operator-scope key to a key of the instance operator organization, where the staff rule is not asked', async () => {
@@ -842,12 +1168,12 @@ describe('OrganizationApiKeysService.createApiKey owner check', () => {
   });
 
   it('refuses a key that the caller does not hold before the owner check', async () => {
-    const { service, createApiKey, isOperatorAudience } = build(Admin, ['api-key:create', 'device:read']);
+    const { service, createApiKey, resolvesOperatorScope } = build(Admin, ['api-key:create', 'device:read']);
 
     await expect(service.createApiKey({}, { name: 'k', permissions: ['scope-probe:read'] })).rejects.toThrow(
       'Cannot grant permissions you do not hold: scope-probe:read',
     );
-    expect(isOperatorAudience).not.toHaveBeenCalled();
+    expect(resolvesOperatorScope).not.toHaveBeenCalled();
     expect(createApiKey).not.toHaveBeenCalled();
   });
 

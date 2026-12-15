@@ -11,6 +11,7 @@ import {
   DeviceTokenStatus,
   Prisma,
 } from '@repo/database';
+import { getTelemetryMeter } from '@repo/telemetry';
 import type Redis from 'ioredis';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -76,6 +77,10 @@ type LockedTokenRow = { id: string; status: DeviceTokenStatus; jobId: string | n
 @Injectable()
 export class DeviceTokensService {
   private readonly pepper: string;
+  // Labelled by route only: never the IP or token id, to keep cardinality bounded.
+  private readonly unknownTokens = getTelemetryMeter('brokkr-hub').createCounter('brokkr.device_token.unknown', {
+    description: 'Bearer auth attempts with a device token that matches no row, by route',
+  });
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -307,6 +312,10 @@ export class DeviceTokensService {
     allowedContexts: DeviceTokenContext[];
     ip?: string | null;
     userAgent?: string | null;
+    route?: string;
+    // Set by a caller that already throttles this client, so a revoked/expired token replayed over its budget
+    // writes no audit rows.
+    skipFailureAudit?: boolean;
   }): Promise<DeviceIdentityContext> {
     const tokenHash = hashDeviceToken(args.plaintext, this.pepper);
     const token = await this.prisma.deviceToken.findUnique({
@@ -315,6 +324,10 @@ export class DeviceTokensService {
     });
 
     if (!token) {
+      this.logger.warn(
+        `device_token.unknown token=${displayIdFromHash(tokenHash)} ip=${args.ip ?? '-'} route=${args.route ?? '-'}`,
+      );
+      this.unknownTokens.add(1, { route: args.route ?? 'unknown' });
       throw new UnauthorizedException('Unknown device token');
     }
 
@@ -328,11 +341,13 @@ export class DeviceTokensService {
 
     if (token.expiresAt && token.expiresAt.getTime() <= Date.now()) {
       this.logger.warn(`expired device token used context=${token.context}`);
-      await this.createAuditEvent(this.prisma, token.id, DeviceTokenAuditEventType.USED_AFTER_EXPIRY, {
-        actor: this.currentActor(),
-        ip: args.ip ?? null,
-        userAgent: args.userAgent ?? null,
-      });
+      if (!args.skipFailureAudit) {
+        await this.createAuditEvent(this.prisma, token.id, DeviceTokenAuditEventType.USED_AFTER_EXPIRY, {
+          actor: this.currentActor(),
+          ip: args.ip ?? null,
+          userAgent: args.userAgent ?? null,
+        });
+      }
       throw new UnauthorizedException('Device token has expired');
     }
 
@@ -355,14 +370,16 @@ export class DeviceTokensService {
 
   private async rejectRevokedToken(
     token: VerifiedDeviceToken,
-    args: { ip?: string | null; userAgent?: string | null },
+    args: { ip?: string | null; userAgent?: string | null; skipFailureAudit?: boolean },
   ): Promise<never> {
     this.logger.warn(`revoked device token used context=${token.context}`);
-    await this.createAuditEvent(this.prisma, token.id, DeviceTokenAuditEventType.USED_AFTER_REVOKE, {
-      actor: this.currentActor(),
-      ip: args.ip ?? null,
-      userAgent: args.userAgent ?? null,
-    });
+    if (!args.skipFailureAudit) {
+      await this.createAuditEvent(this.prisma, token.id, DeviceTokenAuditEventType.USED_AFTER_REVOKE, {
+        actor: this.currentActor(),
+        ip: args.ip ?? null,
+        userAgent: args.userAgent ?? null,
+      });
+    }
     throw new UnauthorizedException('Device token has been revoked');
   }
 

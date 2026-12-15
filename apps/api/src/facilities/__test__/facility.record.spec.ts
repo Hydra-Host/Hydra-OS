@@ -59,7 +59,7 @@ describe('FacilityRecord', () => {
             },
           ],
         },
-        orderBy: [{ name: 'asc' }],
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
         take: 50,
         include: countInclude,
       }),

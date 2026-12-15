@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
 import { getErrorMessage } from '@repo/utils';
+import { PROTOCOL_VERSION, REPORTLOGS_MAX_ENTRIES, REPORTTRACES_MAX_BYTES } from '@repo/zctrl-agent-protocol';
 import { normalizeAgentLogEntry } from '../agent-log/agent-log-normalize';
 import { REPORTLOGS_MAX_FIELDS_JSON_BYTES, type AgentLogEmitter } from '../agent-log/logging-constants';
 import type { BootstrapSubject, DeviceSubject, DiscoverySubject, ZctrlSubject } from '../auth-subject';
@@ -42,13 +43,6 @@ import {
   type WorkProgressRequest,
   type WorkResponseRequest,
 } from './agent.servicer.types';
-
-// Must match the constant in agent.proto; bump in lockstep with envelope changes.
-export const SUPPORTED_PROTOCOL_VERSION = 1;
-
-const REPORTLOGS_MAX_ENTRIES = 1000;
-
-const REPORTTRACES_MAX_BYTES = 1024 * 1024;
 
 // boot_id is caller-controlled and forwarded verbatim to hub payloads + logs; reject over-length or control-char values (log/payload injection).
 const MAX_BOOT_ID_LENGTH = 128;
@@ -180,10 +174,10 @@ export class AgentServicer {
   }
 
   async *OpenSession(request: AgentRegistrationRequest, context: ServicerContextLike): AsyncIterable<unknown> {
-    if (request.protocolVersion !== SUPPORTED_PROTOCOL_VERSION) {
+    if (request.protocolVersion !== PROTOCOL_VERSION) {
       await context.abort(
         GrpcStatusCode.FAILED_PRECONDITION,
-        `unsupported protocol_version ${request.protocolVersion}; the zone controller speaks ${SUPPORTED_PROTOCOL_VERSION}`,
+        `unsupported protocol_version ${request.protocolVersion}; the zone controller speaks ${PROTOCOL_VERSION}`,
       );
       return;
     }

@@ -101,10 +101,7 @@ function slowProbes(): SensorProbe[] {
     },
     {
       url: '/redfish/v1/Managers/CDU',
-      extracts: [
-        makeExtract('cdu_manager_health_ok', 'Status.Health', { okValue: 'OK' }),
-        makeExtract('cdu_manager_last_reset', 'LastResetTime', { asInfo: true }),
-      ],
+      extracts: [makeExtract('cdu_manager_health_ok', 'Status.Health', { okValue: 'OK' })],
       tags: {},
     },
     {

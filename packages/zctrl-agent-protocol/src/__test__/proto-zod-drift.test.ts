@@ -11,8 +11,20 @@ import { operations } from '../operations/index.js';
 import {
   BootstrapCaCertificate,
   BootstrapHostVolume,
+  FIREWALL_STEP_NAMES,
+  FirewallAction,
+  FirewallDefaultAction,
+  FirewallForwarding,
+  FirewallNatMasquerade,
+  FirewallPortRange,
+  FirewallProtocol,
+  FirewallRule,
+  FirewallStepStatus,
+  IP_ADDRESS_ORIGINS,
+  IP_FAMILIES,
   NETPLAN_TRIAL_KINDS,
   NETWORK_CONFIG_STEP_NAMES,
+  NETWORK_INTERFACE_KINDS,
   NON_KEYPAIR_SECRET_KINDS,
   NetplanFileDigest,
   NetplanFilePair,
@@ -22,7 +34,7 @@ import {
 } from '../operations/setup.js';
 import { DiskLayout, DiskReport, EncryptedVolume, ResolvedDiskLayout, wipeDisks } from '../operations/storage.js';
 
-import { protoFieldNames, repoRoot } from './proto-parse.utils.js';
+import { protoFieldNames, protoMessageFields, repoRoot } from './proto-parse.utils.js';
 
 function capitalize(s: string): string {
   return s.length === 0 ? s : s[0]!.toUpperCase() + s.slice(1).toLowerCase();
@@ -63,12 +75,18 @@ function zodFieldKeys(schema: z.ZodTypeAny): string[] {
 
 function zodObjectKeys(schema: z.ZodTypeAny): string[] {
   let s: z.ZodTypeAny = schema;
-  while (
-    !(s instanceof z.ZodObject) &&
-    'unwrap' in (s as object) &&
-    typeof (s as { unwrap?: unknown }).unwrap === 'function'
-  ) {
-    s = (s as unknown as { unwrap: () => z.ZodTypeAny }).unwrap();
+  for (;;) {
+    if (s instanceof z.ZodEffects) {
+      s = (s as z.ZodEffects<z.ZodTypeAny>).innerType();
+    } else if (
+      !(s instanceof z.ZodObject) &&
+      'unwrap' in (s as object) &&
+      typeof (s as { unwrap?: unknown }).unwrap === 'function'
+    ) {
+      s = (s as unknown as { unwrap: () => z.ZodTypeAny }).unwrap();
+    } else {
+      break;
+    }
   }
   if (!(s instanceof z.ZodObject)) throw new Error('expected a ZodObject');
   return Object.keys((s as z.ZodObject<z.ZodRawShape>).shape);
@@ -232,6 +250,7 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
     'utf-8',
   );
 
+  const factsInterface = setupOperations.collectNetworkFacts.output.shape.interfaces.element;
   const cases: Array<{ proto: string; zod: z.ZodTypeAny; label: string }> = [
     { proto: 'SetupBootstrapHostInput', zod: setupOperations.bootstrapHost.input, label: 'bootstrapHost' },
     // The reusable bootstrap sub-messages, so drift inside shared_volumes /
@@ -253,6 +272,11 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
       proto: 'SetupDeliverNomadCertsInput',
       zod: setupOperations.deliverNomadCerts.input,
       label: 'deliverNomadCerts',
+    },
+    {
+      proto: 'SetupDeliverZctrlTlsInput',
+      zod: setupOperations.deliverZctrlTls.input,
+      label: 'deliverZctrlTls',
     },
     {
       proto: 'SetupDeliverNetworkConfigInput',
@@ -297,7 +321,52 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
       zod: NetplanTrialState,
       label: 'NetplanTrialState',
     },
+    {
+      proto: 'SetupCollectNetworkFactsInput',
+      zod: setupOperations.collectNetworkFacts.input,
+      label: 'collectNetworkFacts',
+    },
+    {
+      proto: 'SetupCollectNetworkFactsOutput',
+      zod: setupOperations.collectNetworkFacts.output,
+      label: 'collectNetworkFacts.output',
+    },
+    { proto: 'SetupNetworkFactsInterface', zod: factsInterface, label: 'collectNetworkFacts.interface' },
+    {
+      proto: 'SetupNetworkFactsAddress',
+      zod: factsInterface.shape.addresses.element,
+      label: 'collectNetworkFacts.address',
+    },
+    { proto: 'SetupNetworkFactsBond', zod: factsInterface.shape.bond.unwrap(), label: 'collectNetworkFacts.bond' },
+    { proto: 'SetupNetworkFactsVlan', zod: factsInterface.shape.vlan.unwrap(), label: 'collectNetworkFacts.vlan' },
+    {
+      proto: 'SetupNetworkFactsDefaultRoute',
+      zod: setupOperations.collectNetworkFacts.output.shape.default_routes.element,
+      label: 'collectNetworkFacts.default_route',
+    },
     { proto: 'SetupRotateSecretInput', zod: setupOperations.rotateSecret.input, label: 'rotateSecret' },
+    { proto: 'SetupApplyFirewallInput', zod: setupOperations.applyFirewall.input, label: 'applyFirewall' },
+    {
+      proto: 'SetupApplyFirewallOutput',
+      zod: setupOperations.applyFirewall.output,
+      label: 'applyFirewall.output',
+    },
+    { proto: 'SetupFirewallRule', zod: FirewallRule, label: 'FirewallRule' },
+    { proto: 'SetupFirewallPortRange', zod: FirewallPortRange, label: 'FirewallPortRange' },
+    { proto: 'SetupFirewallNatMasquerade', zod: FirewallNatMasquerade, label: 'FirewallNatMasquerade' },
+    { proto: 'SetupFirewallForwarding', zod: FirewallForwarding, label: 'FirewallForwarding' },
+    {
+      proto: 'SetupFirewallRuleCounts',
+      zod: (setupOperations.applyFirewall.output as z.ZodObject<z.ZodRawShape>).shape['rule_counts'] as z.ZodTypeAny,
+      label: 'applyFirewall.rule_counts',
+    },
+    {
+      proto: 'SetupFirewallStep',
+      zod: (
+        (setupOperations.applyFirewall.output as z.ZodObject<z.ZodRawShape>).shape['steps'] as z.ZodArray<z.ZodTypeAny>
+      ).element,
+      label: 'applyFirewall.steps[]',
+    },
   ];
 
   for (const { proto, zod, label } of cases) {
@@ -318,6 +387,70 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
       ).toEqual([]);
     });
   }
+
+  // proto3 `optional` is explicit presence: an unset field decodes to undefined, so the Zod side must accept
+  // an absent key. A field the schema also lets the agent send as null is nullish, not just optional.
+  describe('proto optional fields are optional on the Zod side (setup.collectNetworkFacts)', () => {
+    const factsOutput = setupOperations.collectNetworkFacts.output;
+    const presenceCases: Array<{ proto: string; zod: z.ZodTypeAny; label: string }> = [
+      {
+        proto: 'SetupCollectNetworkFactsInput',
+        zod: setupOperations.collectNetworkFacts.input,
+        label: 'collectNetworkFacts',
+      },
+      { proto: 'SetupCollectNetworkFactsOutput', zod: factsOutput, label: 'collectNetworkFacts.output' },
+      { proto: 'SetupNetworkFactsInterface', zod: factsInterface, label: 'collectNetworkFacts.interface' },
+      {
+        proto: 'SetupNetworkFactsAddress',
+        zod: factsInterface.shape.addresses.element,
+        label: 'collectNetworkFacts.address',
+      },
+      { proto: 'SetupNetworkFactsBond', zod: factsInterface.shape.bond.unwrap(), label: 'collectNetworkFacts.bond' },
+      { proto: 'SetupNetworkFactsVlan', zod: factsInterface.shape.vlan.unwrap(), label: 'collectNetworkFacts.vlan' },
+      {
+        proto: 'SetupNetworkFactsDefaultRoute',
+        zod: factsOutput.shape.default_routes.element,
+        label: 'collectNetworkFacts.default_route',
+      },
+    ];
+
+    for (const { proto, zod, label } of presenceCases) {
+      it(`${label}: every proto optional field accepts an absent key`, () => {
+        const shape = (zod as z.ZodObject<z.ZodRawShape>).shape;
+        const protoOptional = protoMessageFields(setupProto, proto)
+          .filter((field) => field.optional)
+          .map((field) => field.name);
+        const notOptional = protoOptional.filter((name) => shape[name] === undefined || !shape[name].isOptional());
+        expect(
+          notOptional,
+          `${label}: ${proto} optional fields the Zod schema requires: ${notOptional.join(', ')}`,
+        ).toEqual([]);
+      });
+    }
+
+    it('collectNetworkFacts.interface: the scalar optionals mac and master are nullish', () => {
+      const optionalScalars = protoMessageFields(setupProto, 'SetupNetworkFactsInterface')
+        .filter((field) => field.optional && field.type === 'string')
+        .map((field) => field.name);
+      expect(optionalScalars.sort()).toEqual(['mac', 'master']);
+      for (const name of optionalScalars) {
+        const field = factsInterface.shape[name as 'mac' | 'master'];
+        expect(field.safeParse(undefined).success, `${name} must accept an absent value`).toBe(true);
+        expect(field.safeParse(null).success, `${name} must accept null`).toBe(true);
+      }
+    });
+
+    it('collectNetworkFacts.interface: an interface that omits mac and master parses', () => {
+      const bare = {
+        name: 'eno1',
+        mtu: 1500,
+        oper_state: 'up',
+        kind: 'physical',
+        addresses: [],
+      };
+      expect(factsInterface.safeParse(bare).success).toBe(true);
+    });
+  });
 
   it('SetupBootstrapStepStatusKind: proto members mirror the Zod status enum', () => {
     const steps = (setupOperations.bootstrapHost.output as z.ZodObject<z.ZodRawShape>).shape['steps'];
@@ -382,6 +515,52 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
     expect(protoMembers.sort()).toEqual([...FAILURE_DETAIL_LEVELS].sort());
   });
 
+  // Every Zod enum member needs a proto member and the reverse; UNSPECIFIED is proto-only.
+  const enumCases: Array<{ prefix: string; options: readonly string[] }> = [
+    { prefix: 'SETUP_FIREWALL_ACTION', options: FirewallAction.options },
+    { prefix: 'SETUP_FIREWALL_DEFAULT_ACTION', options: FirewallDefaultAction.options },
+    { prefix: 'SETUP_FIREWALL_PROTOCOL', options: FirewallProtocol.options },
+    { prefix: 'SETUP_FIREWALL_STEP_STATUS_KIND', options: FirewallStepStatus.options },
+  ];
+
+  for (const { prefix, options } of enumCases) {
+    it(`${prefix}_*: proto members mirror the Zod enum`, () => {
+      const protoMembers = [...setupProto.matchAll(new RegExp(`^\\s*${prefix}_([A-Z0-9_]+)\\s*=`, 'gm'))]
+        .map((m) => m[1]!)
+        .filter((name) => name !== 'UNSPECIFIED');
+      expect(protoMembers.sort()).toEqual(options.map((v) => v.toUpperCase()).sort());
+    });
+  }
+
+  it('SetupFirewallStep: every documented step name appears in the proto comment', () => {
+    for (const name of FIREWALL_STEP_NAMES) {
+      expect(setupProto, `setup.proto must document firewall step name "${name}"`).toContain(`"${name}"`);
+    }
+  });
+
+  it('SetupFirewallPortSpec: the oneof members are exactly a single port and a range, as the Zod ports union', () => {
+    const members = protoMessageFields(setupProto, 'SetupFirewallPortSpec');
+    expect(members.map((m) => [m.name, m.type]).sort()).toEqual([
+      ['port', 'uint32'],
+      ['range', 'SetupFirewallPortRange'],
+    ]);
+    expect(protoFieldNames(setupProto, 'SetupFirewallPortRange').sort()).toEqual(['from', 'to']);
+
+    const ruleObject = (
+      FirewallRule instanceof z.ZodEffects ? FirewallRule.innerType() : FirewallRule
+    ) as z.ZodObject<z.ZodRawShape>;
+    const ports = (
+      ruleObject.shape['ports'] as z.ZodOptional<z.ZodArray<z.ZodUnion<[z.ZodTypeAny, z.ZodTypeAny]>>>
+    ).unwrap().element;
+    const unwrap = (t: z.ZodTypeAny): z.ZodTypeAny => (t instanceof z.ZodEffects ? unwrap(t.innerType()) : t);
+    const kinds = ports.options.map((option) => {
+      const inner = unwrap(option);
+      if (inner instanceof z.ZodNumber) return 'number';
+      return inner instanceof z.ZodObject ? Object.keys(inner.shape).sort() : '?';
+    });
+    expect(kinds).toEqual(['number', ['from', 'to']]);
+  });
+
   it('SetupSecretKind: every Zod member has a SETUP_SECRET_KIND_* proto member', () => {
     expect(SetupSecretKind.options.length).toBeGreaterThan(0);
     for (const value of SetupSecretKind.options) {
@@ -411,6 +590,42 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
 
   it('SetupSecretKind: the rotateSecret union branches cover exactly the enum', () => {
     expect([...NON_KEYPAIR_SECRET_KINDS, 'ssh_keypair'].sort()).toEqual([...SetupSecretKind.options].sort());
+  });
+
+  // Same mirror contract as SetupSecretKind: JSON wire is the lowercase Zod option, proto adds UNSPECIFIED = 0.
+  const factsEnums: Array<{ proto: string; prefix: string; options: readonly string[] }> = [
+    { proto: 'SetupNetworkInterfaceKind', prefix: 'SETUP_NETWORK_INTERFACE_KIND_', options: NETWORK_INTERFACE_KINDS },
+    { proto: 'SetupIpFamily', prefix: 'SETUP_IP_FAMILY_', options: IP_FAMILIES },
+    { proto: 'SetupIpAddressOrigin', prefix: 'SETUP_IP_ADDRESS_ORIGIN_', options: IP_ADDRESS_ORIGINS },
+  ];
+
+  describe.each(factsEnums)('$proto enum mirror', ({ proto, prefix, options }) => {
+    const body = (): string => {
+      const match = setupProto.match(new RegExp(`enum\\s+${proto}\\s*\\{([^}]*)\\}`));
+      expect(match, `setup.proto must declare enum ${proto}`).not.toBeNull();
+      return match![1]!;
+    };
+    const protoMembers = (): string[] =>
+      [...body().matchAll(new RegExp(`^\\s*${prefix}([A-Z0-9_]+)\\s*=\\s*(\\d+)`, 'gm'))].map((m) => m[1]!);
+
+    it('every Zod member has a proto member', () => {
+      expect(options.length).toBeGreaterThan(0);
+      for (const value of options) {
+        expect(protoMembers(), `${proto} must declare ${prefix}${value.toUpperCase()}`).toContain(value.toUpperCase());
+      }
+    });
+
+    it('every proto member except UNSPECIFIED has a Zod member', () => {
+      const zodOptions = new Set(options.map((v) => v.toUpperCase()));
+      for (const member of protoMembers().filter((name) => name !== 'UNSPECIFIED')) {
+        expect(zodOptions, `${proto} declares ${prefix}${member} but the Zod enum has no member`).toContain(member);
+      }
+    });
+
+    it('UNSPECIFIED is 0 and absent from the Zod enum', () => {
+      expect(body()).toMatch(new RegExp(`${prefix}UNSPECIFIED\\s*=\\s*0\\b`));
+      expect(options.map((v) => v.toUpperCase())).not.toContain('UNSPECIFIED');
+    });
   });
 
   it('SetupSecretKind: every SETUP_SECRET_KIND_* proto member has a Zod member', () => {

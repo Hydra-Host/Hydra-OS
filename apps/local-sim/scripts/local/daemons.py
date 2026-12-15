@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from local.bmc_metrics import ipmi_sim_emu
 from local.config import get_settings
 from local.derived import node_uuid
 from local.host_os import macos_major
@@ -353,12 +354,7 @@ def start_ipmi_sim(node: Node, bmc: str, console_port: int | None = None) -> Non
         f'  user 1 true  ""               "{node.bmc.password}" user  10 none md2 md5 straight\n'
         f'  user 2 true  "{node.bmc.username}" "{node.bmc.password}" admin 10 none md2 md5 straight\n'
     )
-    (cfg / "sim.emu").write_text(
-        "mc_setbmc 0x20\n"
-        "mc_add 0x20 0 no-device-sdrs 0x23 9 8 0x9f 0x1291 0xf02\n"
-        "sel_enable 0x20 1000 0x0a\n"
-        "mc_enable 0x20\n"
-    )
+    (cfg / "sim.emu").write_text(ipmi_sim_emu())
 
     if ipmi_sim_running(node.name):
         log.info(f"ipmi_sim already running for {node.name}; restart")

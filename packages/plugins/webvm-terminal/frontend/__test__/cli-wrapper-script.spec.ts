@@ -8,6 +8,7 @@ import {
   COMMAND_END,
   COMMAND_START,
   CommandPayloadSchema,
+  type CommandPayload,
   type CommandResult,
   writeCommandResult,
 } from '../linux-api-bridge';
@@ -24,7 +25,7 @@ afterAll(() => {
 let runCount = 0;
 
 interface Run {
-  marker: { id: string; args: string[]; tty: { stdout: boolean; stderr: boolean } } | null;
+  marker: { id: string; args: string[]; tty: NonNullable<CommandPayload['tty']> } | null;
   stdout: string;
   stderr: string;
   status: number | null;
@@ -62,15 +63,18 @@ async function run(args: string[], result: CommandResult = { stdout: '', stderr:
     const start = terminal.indexOf(COMMAND_START);
     const end = start === -1 ? -1 : terminal.indexOf(COMMAND_END, start + COMMAND_START.length);
     if (end !== -1) {
-      const payload = CommandPayloadSchema.parse(JSON.parse(terminal.slice(start + COMMAND_START.length, end)));
+      const { id, args64, tty } = CommandPayloadSchema.parse(
+        JSON.parse(terminal.slice(start + COMMAND_START.length, end)),
+      );
+      if (!id || !args64 || !tty) throw new Error('expected a complete command payload');
       marker = {
-        id: payload.id,
-        args: payload.args64.map((value) => Buffer.from(value, 'base64').toString('utf8')),
-        tty: payload.tty,
+        id,
+        args: args64.map((value) => Buffer.from(value, 'base64').toString('utf8')),
+        tty,
       };
       await writeCommandResult(
         { writeFile: async (path, content) => writeFileSync(join(resultDir, path), content) },
-        payload.id,
+        id,
         result,
       );
       break;

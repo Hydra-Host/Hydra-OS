@@ -11,6 +11,7 @@ import ipaddress
 from local.config import get_settings
 from local.derived import effective_bmc_ip, effective_node_ip, node_serial, sim_device_uuid
 from local.schema import require_fleet
+from local.seed.infiniband import emit_ib_port
 from local.seed.interfaces import (
     IPMI_NIC,
     data_nic_where,
@@ -67,6 +68,7 @@ def generate() -> str:
     gateway = _gateway_ip(network.cidr)
     data_prefixlen = ipaddress.ip_network(network.cidr, strict=False).prefixlen
     cpu_count = fleet.defaults.cpus
+    ufm = s.ufm_sim.enabled
     memory_mb = fleet.defaults.memory_mb
     # Cpu.architecture is a free string; keep it aligned with Device.architecture.
     cpu_arch = "aarch64" if host_arch == "arm64" else "x86_64"
@@ -142,6 +144,11 @@ ON CONFLICT (id) DO UPDATE SET
     "supplierId" = EXCLUDED."supplierId",
     architecture = EXCLUDED.architecture,
     "deletedAt" = NULL, "updatedAt" = NOW();"""
+        )
+        out.append(
+            f"""UPDATE "Device"
+SET "internalName" = next_device_internal_name("zoneId", 'cpu'), "updatedAt" = NOW()
+WHERE id = {q(device_id)} AND "internalName" IS NULL;"""
         )
         out.append(
             f"""INSERT INTO "Server" (id, "deviceId", "powerStatus", "createdAt", "updatedAt")
@@ -271,25 +278,8 @@ ON CONFLICT ("deviceId", name) WHERE "deletedAt" IS NULL DO UPDATE SET
     "linkPhysicalUp" = EXCLUDED."linkPhysicalUp", "markConnected" = EXCLUDED."markConnected",
     "updatedAt" = NOW();"""
         )
-        # Synthetic InfiniBand port so the admin Interfaces IB table is non-empty.
-        ib_guid = f"0x{n.ipmi_mac.replace(':', '')}0000"
-        out.append(
-            f"""INSERT INTO "Interface"
-    (id, name, type, enabled, "macAddress", "mgmtOnly", "deviceId", description,
-     "linkType", guid, "maxSpeedGbps", mtu, "portState",
-     driver, operstate, "linkOperUp", "linkPhysicalUp", "markConnected", "updatedAt")
-VALUES (gen_random_uuid(), 'ib0', 'INFINIBAND_HDR'::"InterfaceType", true,
-    NULL, false, {q(device_id)}, 'Sim InfiniBand / RDMA port',
-    'INFINIBAND'::"InterfaceLinkType", {q(ib_guid)}, 200, 4092, 'ACTIVE',
-    'mlx5_ib', 'up', true, true, true, NOW())
-ON CONFLICT ("deviceId", name) WHERE "deletedAt" IS NULL DO UPDATE SET
-    type = EXCLUDED.type, "mgmtOnly" = EXCLUDED."mgmtOnly", description = EXCLUDED.description,
-    "linkType" = EXCLUDED."linkType", guid = EXCLUDED.guid, "maxSpeedGbps" = EXCLUDED."maxSpeedGbps",
-    mtu = EXCLUDED.mtu, "portState" = EXCLUDED."portState",
-    driver = EXCLUDED.driver, operstate = EXCLUDED.operstate,
-    "linkOperUp" = EXCLUDED."linkOperUp", "linkPhysicalUp" = EXCLUDED."linkPhysicalUp",
-    "markConnected" = EXCLUDED."markConnected", "updatedAt" = NOW();"""
-        )
+        # Synthetic InfiniBand port so the admin Interfaces IB table is non-empty; 54-infiniband retires the other name.
+        out.append(emit_ib_port(device_id, n.ipmi_mac, ufm=ufm))
         out.extend(emit_ip_on_interface(device_id, IPMI_NIC, ipmi, org))
         # The device's reachable IPv4 comes from the first IpAddress on a non-mgmtOnly interface
         # (DeviceSpecHelper.firstDataIp), not the decommissioned Device.primaryIp4 scalar. Attach it to the data NIC.

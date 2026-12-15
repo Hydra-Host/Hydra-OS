@@ -1,0 +1,46 @@
+// Lifecycle of a hub-held X.509 root CA: PENDING from creation until an owner confirms that the relying servers
+// trust its fingerprint, ACTIVE while it may sign, RETIRED once an operator withdraws or discards it.
+enum HubX509CaStatus {
+  PENDING
+  ACTIVE
+  RETIRED
+}
+
+// Hub-side X.509 certificate authority custody, one purpose per CA family:
+//   - "nomad-client": the dedicated Nomad client root the hub signs zone controller mTLS certificates with. A
+//     self-signed root the hub generates, complete from creation; the relying servers are configured to trust it.
+//   - "zctrl-tls": the hub intermediate that signs the zone controller nginx server certificate. The hub generates
+//     the key and a CSR; the `pki/brokkr` owner signs it once under the Brokkr Root; an owner then installs the
+//     signed certificate and chain. The row has no certificate until then (csrPem is set instead).
+//   - "agent-channel": the self-signed root that signs the TLS leaf of the zone controller agent channel. Complete
+//     from creation like the Nomad root; its critical name constraints permit only the agent-channel host.
+// The private key is stored only KEK-wrapped (AES-256-GCM); plaintext exists in
+// memory only while signing.
+// Several ACTIVE rows may coexist (rotation); issuance uses the newest.
+// Admin user ids are audit references with no FK, so history outlives user rows.
+// Prisma cannot express three database rules in the migration: a partial unique index allowing one PENDING row per
+// purpose, a CHECK that an ACTIVE row carries activatedAt (a RETIRED row with no activatedAt is a discarded pending
+// CA), and a CHECK that an ACTIVE row carries its certificate and validity.
+model HubX509Ca {
+  id                String          @id @default(uuid())
+  purpose           String // what the CA signs: "nomad-client", "zctrl-tls" or "agent-channel"; each purpose has its own pending slot, lock and HKDF wrapping label
+  name              String // operator-facing label; a root's subject is "<name> Nomad Client Root" or "<name> Agent Channel Root"
+  status            HubX509CaStatus @default(PENDING)
+  keyAlgorithm      String // e.g. "ECDSA-P256"
+  privateKeyWrapped String // base64(nonce|tag|ciphertext) of the PKCS8 DER key, AAD-bound to the row id
+  csrPem            String? // the CSR a "zctrl-tls" CA waits to have signed; null for a self-signed root
+  certificatePem    String? // the CA certificate, PEM: a nomad-client root (what the Nomad servers' ca_file must contain) or the signed zctrl-tls intermediate; null until a zctrl-tls CA is installed
+  chainPem          String? // zctrl-tls: the intermediates between the CA and the trust anchor, then the anchor, as verified at install; null otherwise
+  serialNumber      String? // colon-separated hex serial of the CA certificate; null until installed
+  notBefore         DateTime?
+  notAfter          DateTime?
+  createdById       String?
+  activatedById     String?
+  retiredById       String?
+  createdAt         DateTime        @default(now())
+  activatedAt       DateTime?
+  retiredAt         DateTime?
+  updatedAt         DateTime        @updatedAt
+
+  @@index([purpose, status, activatedAt(sort: Desc)])
+}

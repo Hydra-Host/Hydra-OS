@@ -1,6 +1,6 @@
 import { type DhcpMessage } from './protocol.js';
 
-import { toDnsLabel } from '../dns/dns-server.service.js';
+import { toDnsLabel } from '../dns/dns-label.js';
 import { OPT_FQDN, OPT_HOSTNAME } from './dhcp-options.js';
 
 const MAX_LABEL_LEN = 63;
@@ -25,19 +25,18 @@ export function parseClientHostname(request: DhcpMessage): string | null {
 
 function parseFqdnOption(opt: Buffer): string | null {
   if (opt.length < FQDN_FIXED_LEN) return null;
-  const flags = opt[0];
+  const flags = opt.readUInt8(0);
 
-  let leftmost: string | null;
+  let name: string | null;
   if ((flags & FQDN_FLAG_CANONICAL) !== 0) {
-    leftmost = readCanonicalLeftmostLabel(opt);
+    name = readCanonicalLeftmostLabel(opt);
   } else {
-    let ascii = opt.subarray(FQDN_FIXED_LEN).toString('ascii');
-    ascii = stripTrailingNul(ascii);
-    leftmost = ascii.split('.')[0];
+    const ascii = opt.subarray(FQDN_FIXED_LEN).toString('ascii');
+    name = stripTrailingNul(ascii);
   }
 
-  if (leftmost === null) return null;
-  return sanitizeLabel(leftmost);
+  if (name === null) return null;
+  return sanitizeLabel(name);
 }
 
 function readCanonicalLeftmostLabel(opt: Buffer): string | null {
@@ -46,7 +45,7 @@ function readCanonicalLeftmostLabel(opt: Buffer): string | null {
   let first: string | null = null;
 
   while (offset < opt.length) {
-    const labelLen = opt[offset];
+    const labelLen = opt.readUInt8(offset);
     if (labelLen === 0) break;
     if (offset + 1 + labelLen > opt.length) return null;
     if (labelLen > MAX_LABEL_LEN) return null;
@@ -64,8 +63,7 @@ function parseHostnameOption(opt: Buffer): string | null {
   if (opt.length === 0) return null;
   let text = opt.toString('latin1');
   text = stripTrailingNul(text);
-  const leftmost = text.split('.')[0];
-  return sanitizeLabel(leftmost);
+  return sanitizeLabel(text);
 }
 
 function stripTrailingNul(value: string): string {

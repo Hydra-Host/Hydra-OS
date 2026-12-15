@@ -1,5 +1,16 @@
+enum NotificationSeverity {
+  error
+  warning
+}
+
+enum NotificationEmailMode {
+  all
+  urgent_only
+  off
+}
+
 model Notification {
-  id             String    @id @default(uuid())
+  id             String                @id @default(uuid())
   userId         String
   organizationId String?
   type           String
@@ -7,37 +18,43 @@ model Notification {
   title          String
   body           String
   href           String?
+  severity       NotificationSeverity?
+  details        Json?
   readAt         DateTime?
-  createdAt      DateTime  @default(now())
+  createdAt      DateTime              @default(now())
   // Same value across the events of one server action. The inbox shows only the newest row.
   // classification: internal
   threadKey      String?
   // False once a newer row in the thread replaced this one. The row stays so the idempotency key still dedupes.
   // classification: internal
-  inboxHead      Boolean   @default(true)
+  inboxHead      Boolean               @default(true)
   // False for an email-only delivery. The row still dedupes on (userId, idempotencyKey) and stays out of the inbox.
   // classification: internal
-  visible        Boolean   @default(true)
+  visible        Boolean               @default(true)
   // Claimed just before the email is sent and cleared if the send fails. Null on a duplicate publish means a retry.
   // classification: internal
   emailSentAt    DateTime?
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  // Retention prune rides partial Notification_retention_readAt_idx (WHERE visible = true AND "readAt" IS NOT NULL); Prisma 7 skips partial indexes.
 
   @@unique([userId, idempotencyKey])
+  @@index([createdAt, id])
   @@index([userId, createdAt])
   @@index([userId, inboxHead, createdAt])
   @@index([userId, threadKey])
   @@index([organizationId])
 }
 
-// classification: internal; per-user delivery switches (in-app, email), the same class as Notification.
+// classification: internal; per-user delivery switches (in-app and emailMode), the same class as Notification.
 model NotificationPreference {
-  userId    String   @id
-  inApp     Boolean  @default(true)
-  email     Boolean  @default(true)
-  updatedAt DateTime @updatedAt
+  userId    String                @id
+  inApp     Boolean               @default(true)
+  // Synced with emailMode !== 'off' on write and reconciled on read so rolling deploys and code-only reverts honor opt-out.
+  email     Boolean               @default(true)
+  emailMode NotificationEmailMode @default(all)
+  updatedAt DateTime              @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

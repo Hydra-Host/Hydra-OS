@@ -2,7 +2,6 @@
 // HTTP and DNS are stubbed, so no request leaves the process.
 import { createPrismaClientOptions, DeliveryStatus, WebhookEventType } from '@repo/database';
 import { randomUUID } from 'crypto';
-import { of } from 'rxjs';
 import { AuthType, type IdentityContext } from 'src/auth/identity-context';
 import { DesignationOperatorPolicy } from 'src/common/authz/operator-policy';
 import { ContextService } from 'src/common/context/context.service';
@@ -11,6 +10,7 @@ import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebhookDeliveryRepository } from '../webhook-delivery.repository';
 import { WebhookDeliveryService } from '../webhook-delivery.service';
+import { postWebhook } from '../webhook-post';
 import { WebhookRepository } from '../webhook.repository';
 import { WebhookService } from '../webhook.service';
 import { WebhookHeaders } from '../webhook.types';
@@ -21,6 +21,8 @@ vi.mock('dns', () => ({
     resolve6: vi.fn().mockRejectedValue(Object.assign(new Error('no AAAA'), { code: 'ENODATA' })),
   },
 }));
+
+vi.mock('../webhook-post');
 
 const connectionString = process.env.DATABASE_URL;
 const ENDPOINT = 'https://hooks.example.com/hydraos';
@@ -34,7 +36,6 @@ describe.skipIf(!connectionString)('manual webhook delivery retry (integration, 
   let organizationId: string;
   let webhookId: string;
 
-  const http = { post: vi.fn() };
   const logger = { log: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), verbose: vi.fn() };
 
   const asOrgAdmin = <T>(fn: () => Promise<T>): Promise<T> =>
@@ -68,7 +69,6 @@ describe.skipIf(!connectionString)('manual webhook delivery retry (integration, 
     deliveryRepo = new WebhookDeliveryRepository(prisma);
     const webhookService = new WebhookService(webhookRepo, deliveryRepo, logger as never);
     const deliveryService = new WebhookDeliveryService(
-      http as never,
       webhookService,
       deliveryRepo,
       webhookRepo,
@@ -114,7 +114,7 @@ describe.skipIf(!connectionString)('manual webhook delivery retry (integration, 
         attempts: 5,
       },
     });
-    http.post.mockReturnValue(of({ status: 200, statusText: 'OK', data: { ok: true }, headers: {}, config: {} }));
+    vi.mocked(postWebhook).mockResolvedValue({ status: 200, statusText: 'OK', data: { ok: true } });
 
     const first = await asOrgAdmin(() => orgWebhooks.retryDelivery(original.id));
     const second = await asOrgAdmin(() => orgWebhooks.retryDelivery(original.id));
@@ -139,7 +139,9 @@ describe.skipIf(!connectionString)('manual webhook delivery retry (integration, 
         expect(row).toMatchObject({ status: DeliveryStatus.SUCCESS, httpStatus: 200, attempts: 1 });
       });
     }
-    const sentDeliveryIds = http.post.mock.calls.map(([, , config]) => config.headers[WebhookHeaders.DELIVERY]);
+    const sentDeliveryIds = vi
+      .mocked(postWebhook)
+      .mock.calls.map(([, request]) => request.headers[WebhookHeaders.DELIVERY]);
     expect(sentDeliveryIds.sort()).toEqual([first.id, second.id].sort());
 
     expect(await prisma.webhookDelivery.findUnique({ where: { id: original.id } })).toEqual(original);

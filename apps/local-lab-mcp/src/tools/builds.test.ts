@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestServer, runFixture, stubApi, type StubCall } from '../testkit.js';
+import { createTestServer, runFixture, stubApi, toolText, type StubCall } from '../testkit.js';
 
 describe('build/layer/storage tools', () => {
   it('lab_build_agent starts the build and waits', async () => {
@@ -15,7 +15,7 @@ describe('build/layer/storage tools', () => {
     );
     const result = await client.callTool({ name: 'lab_build_agent', arguments: { wait: true } });
     expect(calls[0]?.method).toBe('POST');
-    const text = result.content.map((c) => (c.type === 'text' ? c.text : '')).join('');
+    const text = toolText(result);
     expect(text).toContain('"status":"passed"');
   });
 

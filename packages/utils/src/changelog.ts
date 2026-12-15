@@ -12,6 +12,7 @@ export const IPAM_CHANGELOG_TABLES = [
   'Gateway',
   'PrefixVrrpBinding',
   'TagAssignment',
+  'Tag',
 ] as const;
 export type IpamChangelogTable = (typeof IPAM_CHANGELOG_TABLES)[number];
 

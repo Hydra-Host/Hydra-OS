@@ -1,4 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ActiveRecordRegistry } from '@repo/active-record';
+import type { Prisma } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -46,11 +48,12 @@ export class DeploymentsProjectsService {
     this.logger.log(`Creating deployment project "${name}"`);
 
     try {
-      if (isDefault) {
-        await this.demoteCurrentDefault();
-      }
-
-      const aggregate = await DeploymentProjectRecord.createForCaller({ name: name.trim(), isDefault });
+      const aggregate = await this.withDefaultProjectLock(async (tx) => {
+        if (isDefault) {
+          await this.demoteCurrentDefault(tx);
+        }
+        return DeploymentProjectRecord.createForCaller({ name: name.trim(), isDefault }, tx);
+      });
 
       this.logger.log(`Successfully created deployment project ${aggregate.id}`);
       return (await this.mapProjects([aggregate]))[0];
@@ -99,28 +102,31 @@ export class DeploymentsProjectsService {
     this.logger.log(`Updating deployment project ${projectId}`);
 
     try {
-      const record = await DeploymentProjectRecord.findActiveById(projectId);
-      if (!record) {
-        throw new NotFoundException(`Project ${projectId} not found`);
-      }
+      const aggregate = await this.withDefaultProjectLock(async (tx) => {
+        const record = await DeploymentProjectRecord.findActiveById(projectId, tx);
+        if (!record) {
+          throw new NotFoundException(`Project ${projectId} not found`);
+        }
 
-      if (data.isDefault === true && !record.data.isDefault) {
-        await this.demoteCurrentDefault({ exceptId: record.data.id });
-        record.setAsDefault();
-      } else if (data.isDefault === false && record.data.isDefault) {
-        throw new BadRequestException('Cannot unset default project. Set another project as default instead.');
-      }
+        if (data.isDefault === true && !record.data.isDefault) {
+          await this.demoteCurrentDefault(tx, { exceptId: record.data.id });
+          record.setAsDefault();
+        } else if (data.isDefault === false && record.data.isDefault) {
+          throw new BadRequestException('Cannot unset default project. Set another project as default instead.');
+        }
 
-      if (data.name !== undefined) {
-        record.rename(data.name);
-      }
+        if (data.name !== undefined) {
+          record.rename(data.name);
+        }
 
-      await record.save();
+        await record.save({ tx });
 
-      const aggregate = await DeploymentProjectRecord.findActiveAggregateById(record.data.id);
-      if (!aggregate) {
-        throw new NotFoundException(`Project ${projectId} not found`);
-      }
+        const updated = await DeploymentProjectRecord.findActiveAggregateById(record.data.id, tx);
+        if (!updated) {
+          throw new NotFoundException(`Project ${projectId} not found`);
+        }
+        return updated;
+      });
 
       this.logger.log(`Successfully updated deployment project ${projectId}`);
       return (await this.mapProjects([aggregate]))[0];
@@ -135,28 +141,31 @@ export class DeploymentsProjectsService {
     this.logger.log(`Deleting deployment project ${projectId}`);
 
     try {
-      const aggregate = await DeploymentProjectRecord.findActiveAggregateById(projectId);
-      if (!aggregate) {
-        throw new NotFoundException(`Project ${projectId} not found`);
-      }
+      const aggregate = await this.withDefaultProjectLock(async (tx) => {
+        const project = await DeploymentProjectRecord.findActiveAggregateById(projectId, tx);
+        if (!project) {
+          throw new NotFoundException(`Project ${projectId} not found`);
+        }
 
-      if (aggregate.isDefault) {
-        throw new BadRequestException('Default project cannot be deleted. Set another project as default first.');
-      }
+        if (project.isDefault) {
+          throw new BadRequestException('Default project cannot be deleted. Set another project as default first.');
+        }
 
-      if (aggregate.deployments.length > 0) {
-        throw new BadRequestException('Project has deployments and cannot be deleted');
-      }
+        if (project.deployments.length > 0) {
+          throw new BadRequestException('Project has deployments and cannot be deleted');
+        }
 
-      const allProjects = await DeploymentProjectRecord.findActiveAggregates();
+        const allProjects = await DeploymentProjectRecord.findActiveAggregates(tx);
 
-      if (allProjects.length === 1) {
-        throw new BadRequestException('Cannot delete the last project');
-      }
+        if (allProjects.length === 1) {
+          throw new BadRequestException('Cannot delete the last project');
+        }
 
-      const record = DeploymentProjectRecord.fromRow(aggregate) as DeploymentProjectRecord;
-      record.softDelete();
-      await record.save();
+        const record = DeploymentProjectRecord.fromRow(project) as DeploymentProjectRecord;
+        record.softDelete();
+        await record.save({ tx });
+        return project;
+      });
 
       this.logger.log(`Successfully deleted deployment project ${projectId}`);
       return (await this.mapProjects([{ ...aggregate, deployments: [] }]))[0];
@@ -233,13 +242,22 @@ export class DeploymentsProjectsService {
     }
   }
 
-  private async demoteCurrentDefault({ exceptId }: { exceptId?: string } = {}) {
-    const currentDefault = await DeploymentProjectRecord.findActiveDefault();
+  // The default flag moves in two writes and a delete reads it first, so an overlap could make a project the default and delete it.
+  private withDefaultProjectLock<T>(action: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    const organizationId = this.contextService.organizationId;
+    return ActiveRecordRegistry.transaction(async (tx) => {
+      await DeploymentProjectRecord.lockDefaultProject(tx, organizationId);
+      return action(tx);
+    });
+  }
+
+  private async demoteCurrentDefault(tx: Prisma.TransactionClient, { exceptId }: { exceptId?: string } = {}) {
+    const currentDefault = await DeploymentProjectRecord.findActiveDefault(tx);
     if (!currentDefault) return;
     if (exceptId && currentDefault.id === exceptId) return;
 
     const currentRecord = DeploymentProjectRecord.fromRow(currentDefault) as DeploymentProjectRecord;
     currentRecord.unsetDefault();
-    await currentRecord.save();
+    await currentRecord.save({ tx });
   }
 }

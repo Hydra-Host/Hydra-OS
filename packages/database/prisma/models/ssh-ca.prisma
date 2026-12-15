@@ -23,7 +23,7 @@ model SshCaCertificateIssuance {
   validAfter         DateTime
   validBefore        DateTime
   issuedById         String? // admin user id (audit reference, no FK)
-  requestId          String? // admin-api request correlation id
+  requestId          String? // request correlation id
   createdAt          DateTime @default(now())
 
   // Rotation accounting: certs still valid under a given CA at a point in time.

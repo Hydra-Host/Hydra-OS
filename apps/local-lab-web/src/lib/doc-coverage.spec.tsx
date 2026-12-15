@@ -69,6 +69,7 @@ export const WIKI_ENTRY_FOR_NAV_LEAF: Record<string, string> = {
   '/storage': 'storage',
   '/fleet': 'fleet',
   '/layers': 'layers',
+  '/ufm': 'ufm',
   '/testing': 'testing',
   '/results': 'results',
   '/config': 'config',
@@ -129,6 +130,7 @@ describe('nav to wiki coverage', () => {
 export const NAV_GROUP_SUMMARY_ANCHOR = '[data-tour="sidebar-rail"]';
 
 export const NAV_LEAVES_THE_ORIENTATION_TOUR_NEVER_VISITS = [
+  '/ufm',
   '/getting-started',
   '/wiki',
   '/wiki/bring-up',

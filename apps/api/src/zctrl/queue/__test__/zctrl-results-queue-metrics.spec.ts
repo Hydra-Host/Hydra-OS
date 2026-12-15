@@ -18,24 +18,29 @@ import { JobLogWriterService } from '../../job-logs/job-log-writer.service';
 import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
+import { ZctrlQueueService } from '../zctrl-queue.service';
 import { ZctrlResultsConsumer } from '../zctrl-results.consumer';
 
 type GaugeCallback = (observable: { observe: Mock }) => Promise<unknown>;
 
-const { gaugeCallbacks, getJobCounts } = vi.hoisted(() => ({
+const { gaugeCallbacks, gaugeCreations, getJobCounts } = vi.hoisted(() => ({
   gaugeCallbacks: new Set<GaugeCallback>(),
+  gaugeCreations: [] as string[],
   getJobCounts: vi.fn(),
 }));
 vi.mock('@repo/telemetry', () => ({
   getTelemetryMeter: () => ({
     createCounter: () => ({ add: vi.fn() }),
     createHistogram: () => ({ record: vi.fn() }),
-    createObservableGauge: (name: string) => ({
-      addCallback: (callback: GaugeCallback) => {
-        if (name === 'brokkr.queue.jobs') gaugeCallbacks.add(callback);
-      },
-      removeCallback: (callback: GaugeCallback) => gaugeCallbacks.delete(callback),
-    }),
+    createObservableGauge: (name: string) => (
+      gaugeCreations.push(name),
+      {
+        addCallback: (callback: GaugeCallback) => {
+          if (name === 'brokkr.queue.jobs') gaugeCallbacks.add(callback);
+        },
+        removeCallback: (callback: GaugeCallback) => gaugeCallbacks.delete(callback),
+      }
+    ),
   }),
   getBullMqTelemetry: () => undefined,
 }));
@@ -57,6 +62,7 @@ describe('ZctrlResultsConsumer — brokkr.queue.jobs gauge for results:inbox', (
 
   beforeEach(async () => {
     gaugeCallbacks.clear();
+    gaugeCreations.length = 0;
     getJobCounts.mockReset();
     loggerDebug = vi.fn();
 
@@ -66,6 +72,7 @@ describe('ZctrlResultsConsumer — brokkr.queue.jobs gauge for results:inbox', (
       providers: [
         ZctrlResultsConsumer,
         { provide: JobLogWriterService, useValue: { write: vi.fn() } },
+        ZctrlQueueService,
         { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },
         { provide: SealedEnvelopeService, useValue: {} },
         { provide: PrismaClient, useValue: {} },
@@ -83,6 +90,17 @@ describe('ZctrlResultsConsumer — brokkr.queue.jobs gauge for results:inbox', (
         { provide: LifecycleInboundService, useValue: {} },
         { provide: DeviceRecordPublisher, useValue: {} },
         { provide: DeviceSecretAuditService, useValue: {} },
+        {
+          provide: 'LoggerServiceZctrlQueueService',
+          useValue: {
+            log: vi.fn(),
+            warn: vi.fn(),
+            error: vi.fn(),
+            debug: vi.fn(),
+            verbose: vi.fn(),
+            setContext: vi.fn().mockReturnThis(),
+          },
+        },
         {
           provide: 'LoggerServiceZctrlResultsConsumer',
           useValue: {
@@ -130,12 +148,20 @@ describe('ZctrlResultsConsumer — brokkr.queue.jobs gauge for results:inbox', (
     expect(loggerDebug).toHaveBeenCalledWith(expect.stringContaining('redis down'));
   });
 
-  it('unregisters the callback on module destroy', async () => {
+  it('registers brokkr.queue.jobs once in the hub and feeds the results inbox into that instrument', async () => {
+    getJobCounts.mockResolvedValue({ waiting: 3, active: 1, failed: 7, delayed: 0 });
     consumer.onApplicationBootstrap();
-    expect(gaugeCallbacks.size).toBe(1);
+
+    expect(gaugeCreations.filter((name) => name === 'brokkr.queue.jobs')).toHaveLength(1);
+    expect((await collect()).mock.calls).toContainEqual([3, { queue: 'results:inbox', state: 'waiting' }]);
+  });
+
+  it('unregisters only its own callback on module destroy', async () => {
+    consumer.onApplicationBootstrap();
+    expect(gaugeCallbacks.size).toBe(2);
 
     await consumer.onModuleDestroy();
 
-    expect(gaugeCallbacks.size).toBe(0);
+    expect(gaugeCallbacks.size).toBe(1);
   });
 });

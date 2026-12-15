@@ -126,8 +126,8 @@ export class OrganizationMembershipsRepository {
     return requireSystemRoleId(this.prisma, role);
   }
 
-  findByIdAndOrganizationId(memberId: string, organizationId: string) {
-    return this.prisma.member.findUnique({
+  findByIdAndOrganizationId(memberId: string, organizationId: string, tx?: Prisma.TransactionClient) {
+    return (tx ?? this.prisma).member.findUnique({
       where: {
         id: memberId,
         organizationId,
@@ -208,6 +208,8 @@ export class OrganizationMembershipsRepository {
    *  owns that predicate — the only way a caller can learn what the flag held before this flip. */
   setDefaultOrganization(userId: string, organizationId: string, tx?: Prisma.TransactionClient) {
     const run = async (executor: Prisma.TransactionClient) => {
+      // Two overlapping calls for one user would each clear the old flag and then each set their own.
+      await executor.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`member_default_org:${userId}`}))`;
       const target = await executor.member.findFirst({ where: { userId, organizationId, deletedAt: null } });
       if (!target) return null;
       const previous = await executor.member.findFirst({

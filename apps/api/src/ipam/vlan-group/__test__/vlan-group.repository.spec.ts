@@ -313,7 +313,7 @@ describe('VlanGroupRepository', () => {
           { zoneId: 'zone-1' },
         ],
       },
-      orderBy: [{ name: 'asc' }],
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       skip: 0,
       take: 50,
     });
@@ -330,7 +330,7 @@ describe('VlanGroupRepository', () => {
     expect(mockPrisma.vlanGroup.findMany).toHaveBeenCalledWith({
       include: expect.any(Object),
       where: {},
-      orderBy: [{ name: 'asc' }],
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
       skip: 0,
       take: 50,
     });

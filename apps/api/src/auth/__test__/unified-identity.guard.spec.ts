@@ -599,6 +599,7 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
   const ROLE_ROWS: Record<string, string[]> = {
     'role-owner': ['device:read', 'member:read'],
     'role-reader': ['device:read'],
+    'role-scope-reader': ['device:read', 'scope-probe:read'],
   };
   const staffRule = ssoStaffRuleFor(STAFF_ORG_ID);
 
@@ -612,13 +613,18 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     };
   }
 
-  async function requireProbeAfterGuard(opts: {
+  interface GuardRun {
     member: ReturnType<typeof memberOf>;
     staffPolicy?: StaffPolicy;
     onStaffHost?: boolean;
     session?: ReturnType<typeof makeSession>;
     apiKey?: boolean;
-  }) {
+    keyPermissions?: string;
+    keyGrant?: boolean | null;
+    ownerLeft?: boolean;
+  }
+
+  async function afterGuard<T>(opts: GuardRun, read: (contextService: ContextService) => T) {
     const staffPolicy = opts.staffPolicy ?? new NoStaffPolicy();
     const contextService = new ContextService(new DesignationOperatorPolicy(), staffPolicy);
     const rolePrisma = {
@@ -638,10 +644,17 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
           verifyApiKey: vi.fn().mockResolvedValue(makeVerifyApiKeyResult(makeApiKey())),
         },
       } as any,
-      { findOrganizationMember: vi.fn().mockResolvedValue(opts.member), findStrictSsoGate: vi.fn().mockResolvedValue(null) } as any,
+      {
+        findOrganizationMember: vi.fn().mockResolvedValue(opts.ownerLeft ? null : opts.member),
+        findStrictSsoGate: vi.fn().mockResolvedValue(null),
+      } as any,
       {
         apiKey: {
-          findUnique: vi.fn().mockResolvedValue({ organizationId: opts.member.organizationId, permissions: null }),
+          findUnique: vi.fn().mockResolvedValue({
+            organizationId: opts.member.organizationId,
+            permissions: opts.keyPermissions ?? null,
+            operatorScopeGranted: opts.keyGrant === undefined ? true : opts.keyGrant,
+          }),
         },
       } as any,
       { getAllAndOverride: vi.fn().mockReturnValue(false) } as unknown as Reflector,
@@ -653,27 +666,31 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     );
     const headers = opts.apiKey ? { 'x-api-key': 'test_key_value' } : SESSION_HEADERS;
 
-    const attempt = (resource: string, action: string): 'passed' | 'refused' => {
-      try {
-        contextService.requirePermission(resource, action);
-        return 'passed';
-      } catch (error) {
-        if (error instanceof ForbiddenException) return 'refused';
-        throw error;
-      }
-    };
-
-    return new Promise<{ probe: 'passed' | 'refused'; tenantKey: 'passed' | 'refused' }>((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
       contextService.run({ requestId: 'req-1', onStaffHost: opts.onStaffHost ?? false }, () => {
-        guard
-          .canActivate(makeExecutionContext(headers))
-          .then(() => resolve({ probe: attempt('scope-probe', 'read'), tenantKey: attempt('device', 'read') }), reject);
+        guard.canActivate(makeExecutionContext(headers)).then(() => resolve(read(contextService)), reject);
       });
+    });
+  }
+
+  function requireProbeAfterGuard(opts: GuardRun) {
+    return afterGuard(opts, (contextService) => {
+      const attempt = (resource: string, action: string): 'passed' | 'refused' => {
+        try {
+          contextService.requirePermission(resource, action);
+          return 'passed';
+        } catch (error) {
+          if (error instanceof ForbiddenException) return 'refused';
+          throw error;
+        }
+      };
+      return { probe: attempt('scope-probe', 'read'), tenantKey: attempt('device', 'read') };
     });
   }
 
   const PASSED = { probe: 'passed', tenantKey: 'passed' };
   const TENANT_KEY_ONLY = { probe: 'refused', tenantKey: 'passed' };
+  const REFUSED = { probe: 'refused', tenantKey: 'refused' };
 
   it('passes requirePermission for an owner-capable session of the instance operator organization', async () => {
     const outcome = await requireProbeAfterGuard({
@@ -738,9 +755,49 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     expect(outcome).toEqual(TENANT_KEY_ONLY);
   });
 
-  it('refuses an API key of an owner-capable member of the staff organization, also on the staff hostname', async () => {
+  it.each([
+    ['an owner-capable role', 'role-owner'],
+    ['a role that holds the key as a row', 'role-scope-reader'],
+  ])('passes for an API key with an inherited scope of the staff organization with %s, on each hostname', async (_, role) => {
+    const key = { member: memberOf(STAFF_ORG_ID, role), staffPolicy: staffRule, apiKey: true };
+
+    expect(await requireProbeAfterGuard({ ...key, onStaffHost: true })).toEqual(PASSED);
+    expect(await requireProbeAfterGuard(key)).toEqual(PASSED);
+  });
+
+  it('refuses an API key of the staff organization with no grant, on each hostname', async () => {
+    const key = { member: memberOf(STAFF_ORG_ID, 'role-owner'), staffPolicy: staffRule, apiKey: true, keyGrant: false };
+
+    expect(await requireProbeAfterGuard({ ...key, onStaffHost: true })).toEqual(TENANT_KEY_ONLY);
+    expect(await requireProbeAfterGuard(key)).toEqual(TENANT_KEY_ONLY);
+  });
+
+  it('gives no operator-scope key to an explicit scope that names one when the key has no grant', async () => {
     const outcome = await requireProbeAfterGuard({
       member: memberOf(STAFF_ORG_ID, 'role-owner'),
+      staffPolicy: staffRule,
+      apiKey: true,
+      keyGrant: false,
+      keyPermissions: '{"scope-probe":["read"]}',
+    });
+
+    expect(outcome).toEqual(REFUSED);
+  });
+
+  it('passes for an API key of the staff organization from before the marker', async () => {
+    const outcome = await requireProbeAfterGuard({
+      member: memberOf(STAFF_ORG_ID, 'role-owner'),
+      staffPolicy: staffRule,
+      apiKey: true,
+      keyGrant: null,
+    });
+
+    expect(outcome).toEqual(PASSED);
+  });
+
+  it('refuses an API key of the staff organization whose owner does not hold the operator-scope key', async () => {
+    const outcome = await requireProbeAfterGuard({
+      member: memberOf(STAFF_ORG_ID, 'role-reader'),
       staffPolicy: staffRule,
       onStaffHost: true,
       apiKey: true,
@@ -749,14 +806,83 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     expect(outcome).toEqual(TENANT_KEY_ONLY);
   });
 
-  it('passes for an API key with an inherited scope of an owner-capable member of the instance operator organization', async () => {
+  it('keeps an API key of the staff organization outside the operator audience', async () => {
+    const inAudience = await afterGuard(
+      { member: memberOf(STAFF_ORG_ID, 'role-owner'), staffPolicy: staffRule, onStaffHost: true, apiKey: true },
+      (contextService) => contextService.isOperatorAudience,
+    );
+
+    expect(inAudience).toBe(false);
+  });
+
+  it('caps an API key of the staff organization at its explicit scope', async () => {
+    const key = { member: memberOf(STAFF_ORG_ID, 'role-owner'), staffPolicy: staffRule, apiKey: true };
+
+    expect(await requireProbeAfterGuard({ ...key, keyPermissions: '{"device":["read"]}' })).toEqual(TENANT_KEY_ONLY);
+    expect(await requireProbeAfterGuard({ ...key, keyPermissions: '{"scope-probe":["read"]}' })).toEqual({
+      probe: 'passed',
+      tenantKey: 'refused',
+    });
+  });
+
+  it('gives no operator-scope key to an explicit scope that names one the owner does not hold', async () => {
     const outcome = await requireProbeAfterGuard({
-      member: memberOf(ORG_ID, 'role-owner', true),
+      member: memberOf(STAFF_ORG_ID, 'role-reader'),
+      staffPolicy: staffRule,
       apiKey: true,
+      keyPermissions: '{"scope-probe":["read"]}',
     });
 
-    expect(outcome).toEqual(PASSED);
+    expect(outcome).toEqual(REFUSED);
   });
+
+  it.each([
+    ['the staff organization is another organization', staffRule, ORG_ID],
+    ['no staff policy is bound', new NoStaffPolicy(), STAFF_ORG_ID],
+  ])('refuses a granted API key of an owner-capable member when %s', async (_, staffPolicy, organizationId) => {
+    const outcome = await requireProbeAfterGuard({
+      member: memberOf(organizationId, 'role-owner'),
+      staffPolicy,
+      onStaffHost: true,
+      apiKey: true,
+      keyGrant: true,
+    });
+
+    expect(outcome).toEqual(TENANT_KEY_ONLY);
+  });
+
+  it('rejects an API key of the staff organization whose owner is banned', async () => {
+    const member = memberOf(STAFF_ORG_ID, 'role-owner');
+    const banned = { ...member, user: { ...member.user, banned: true } };
+
+    await expect(requireProbeAfterGuard({ member: banned, staffPolicy: staffRule, apiKey: true })).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    });
+  });
+
+  it('rejects an API key of the staff organization whose owner left the organization', async () => {
+    const run = requireProbeAfterGuard({
+      member: memberOf(STAFF_ORG_ID, 'role-owner'),
+      staffPolicy: staffRule,
+      apiKey: true,
+      ownerLeft: true,
+    });
+
+    await expect(run).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it.each([true, false, null])(
+    'passes for an API key with an inherited scope of an owner-capable member of the instance operator organization, with the grant %s',
+    async (keyGrant) => {
+      const outcome = await requireProbeAfterGuard({
+        member: memberOf(ORG_ID, 'role-owner', true),
+        apiKey: true,
+        keyGrant,
+      });
+
+      expect(outcome).toEqual(PASSED);
+    },
+  );
 });
 
 describe('UnifiedIdentityGuard — staff organization on the staff hostname', () => {

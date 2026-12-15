@@ -1,6 +1,5 @@
 import { parsePluginSagaName } from '@hydrahost/plugin-sdk';
 import { Injectable, Optional } from '@nestjs/common';
-import { z } from 'zod';
 
 import { getErrorMessage } from '../common/error-utils';
 
@@ -8,11 +7,7 @@ import { isRecord } from '@repo/utils';
 
 import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-server';
 import { ContextLogger } from '../logger/logger.service';
-import {
-  AGENT_WAIT_STEP_NAME,
-  LOCK_WAIT_STEP_NAME,
-  type StepTransitionEvent,
-} from '../saga-framework/notifications.service';
+import type { StepTransitionEvent } from '../saga-framework/notifications.service';
 import { LockLost } from '../saga-framework/saga-runner.service';
 import { JobStatus } from '../saga-framework/state.types';
 import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service';
@@ -22,12 +17,35 @@ import {
   AgentWaitExceeded,
   DeviceLockWaitExceeded,
   EnvelopeDeferralBudgetExceeded,
-  HANDOFF_DEFER_REDIS_KEY_PREFIX,
   HANDOFF_REDELAY_ESCALATION,
   JOB_NAME,
-  LOCK_LOST_REDELAY_SECONDS,
   UnknownSagaWorkflow,
 } from './bullmq.types';
+import {
+  DEFAULT_LOCK_WAIT_CACHE,
+  DEFAULT_NOTIFICATIONS,
+  DEFAULT_PLAN_FAILURE,
+  DEFAULT_PROCESSOR_CONFIG,
+} from './handlers.defaults';
+import { CrossZctrlHandoff, DeviceLockUnavailable } from './handlers.errors';
+import { agentWaitEvent, deviceIdFromJob, lockWaitEvent, planEvent } from './handlers.events';
+import {
+  handoffDeferJobKey,
+  handoffDeferRedisKey,
+  parseHandoffDeferState,
+  resealZctrlLocalJob,
+  type HandoffDeferState,
+} from './handlers.redelay';
+import type {
+  BullmqProcessorConfig,
+  BullmqProcessorLogger,
+  InboundEnvelopeOpener,
+  JobHandler,
+  LifecycleNotifications,
+  LifecyclePlanFailure,
+  LockWaitCache,
+  ProcessableJob,
+} from './handlers.types';
 import {
   calculateLockWaitTtlSeconds,
   isLockWaitHardCapExceeded,
@@ -41,127 +59,10 @@ import {
   type LockWaitState,
 } from './lock-wait';
 import { FRESHNESS_WINDOW_MS } from './sealed-envelope';
-import { sealZctrlLocalJob } from './zctrl-local-sig';
-
-export interface ProcessableJob<T = unknown> {
-  id: string | null;
-  name: string;
-  data: T;
-  // bullmq stamps the producer's clock at add time
-  timestamp?: number;
-  // Stamped by BullmqProcessorService.process from the opened envelope; absent before processing.
-  isZctrlLocal?: boolean;
-  createdAtMs?: number;
-  queue: { name: string; opts?: unknown };
-  scripts: {
-    moveToDelayed(
-      jobId: string | null,
-      timestamp: number,
-      delayMs: number,
-      token: string,
-      opts: {
-        fieldsToUpdate?: Record<string, unknown>;
-        fetchNext: boolean;
-        workerOpts: unknown;
-        skipAttempt?: boolean;
-      },
-    ): Promise<void>;
-  };
-}
-
-export type JobHandler = (job: ProcessableJob<Record<string, unknown>>, jobToken?: string) => Promise<unknown>;
-
-// Raised after a successful move-to-delayed; the wiring layer MUST catch this and re-throw BullMQ's WaitingChildrenError — BullMQ checks by instanceof, and that's the only exception the worker silently swallows.
-export class CrossZctrlHandoff extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'CrossZctrlHandoff';
-  }
-}
-
-export class DeviceLockUnavailable extends Error {
-  constructor(
-    readonly lockKey: string,
-    readonly holderInfo: Record<string, string> | null = null,
-  ) {
-    super(`${lockKey} is locked by another job`);
-    this.name = 'DeviceLockUnavailable';
-  }
-}
 
 function isCrossZctrlError(error: unknown): boolean {
   return error instanceof AgentNotConnected || error instanceof AgentNotResponsive;
 }
-
-const handoffDeferStateSchema = z.object({
-  first_deferred_at: z.number().finite().nonnegative(),
-  attempts: z.number().int().nonnegative(),
-});
-
-type HandoffDeferState = z.infer<typeof handoffDeferStateSchema>;
-
-function handoffDeferRedisKey(jobKey: string): string {
-  return `${HANDOFF_DEFER_REDIS_KEY_PREFIX}:${jobKey}`;
-}
-
-function parseHandoffDeferState(raw: string | null): HandoffDeferState | null {
-  if (raw === null) return null;
-  try {
-    const result = handoffDeferStateSchema.safeParse(JSON.parse(raw));
-    return result.success ? result.data : null;
-  } catch {
-    return null;
-  }
-}
-
-export interface InboundEnvelopeOpener {
-  open(job: ProcessableJob<unknown>): Promise<{ payload: unknown; createdAtMs: number; isZctrlLocal: boolean }>;
-}
-
-export interface LockWaitCache {
-  get(key: string, jobId?: string): Promise<string | null>;
-  set(key: string, value: string, ttl?: number, jobId?: string): Promise<unknown>;
-  delete(key: string, jobId?: string): Promise<number>;
-}
-
-export interface LifecyclePlanFailure {
-  failPlan(planId: string, error: string): Promise<unknown>;
-}
-
-export interface LifecycleNotifications {
-  notifyStepTransition(event: StepTransitionEvent): Promise<void>;
-}
-
-export interface BullmqProcessorConfig {
-  lockWaitWarningSeconds: number;
-  lockWaitHardCapSeconds: number;
-  lockLostRedelaySeconds: number;
-  agentWaitHardCapSeconds: number;
-}
-
-export interface BullmqProcessorLogger {
-  info(message: string, context?: { jobId?: string }): Promise<void>;
-  warning(message: string, context?: { jobId?: string }): Promise<void>;
-  error(message: string, context?: { jobId?: string }): Promise<void>;
-}
-
-const DEFAULT_LOCK_WAIT_CACHE: LockWaitCache = {
-  get: async () => null,
-  set: async () => undefined,
-  delete: async () => 0,
-};
-const DEFAULT_PLAN_FAILURE: LifecyclePlanFailure = {
-  failPlan: async () => undefined,
-};
-const DEFAULT_NOTIFICATIONS: LifecycleNotifications = {
-  notifyStepTransition: async () => undefined,
-};
-const DEFAULT_PROCESSOR_CONFIG: BullmqProcessorConfig = {
-  lockWaitWarningSeconds: 60,
-  lockWaitHardCapSeconds: 0,
-  lockLostRedelaySeconds: LOCK_LOST_REDELAY_SECONDS,
-  agentWaitHardCapSeconds: 0,
-};
 
 const JOB_SAGA_NAMES: Readonly<Record<string, string>> = {
   [JOB_NAME.COLLECTION_RUN]: 'inventory_collection',
@@ -286,7 +187,7 @@ export class BullmqProcessorService {
           `saga '${error.sagaName}' is not registered on this zone controller; ` +
           'enable its plugin on every zone controller of the zone (BRIDGE_PLUGIN_<ID>_ENABLED)';
         await this.notifySafely(
-          this.planEvent(dispatchJob, reason, {
+          planEvent(dispatchJob, reason, {
             error_code: 'saga_not_registered',
             retryable: false,
             saga: error.sagaName,
@@ -332,7 +233,7 @@ export class BullmqProcessorService {
         job,
         planId,
         hardCapError,
-        this.lockWaitEvent(job, JobStatus.FAILED, lockWait, hardCapError),
+        lockWaitEvent(job, JobStatus.FAILED, lockWait, hardCapError),
       );
       throw new DeviceLockWaitExceeded(error.lockKey, elapsed, lockWait.attempts);
     }
@@ -344,7 +245,7 @@ export class BullmqProcessorService {
         { jobId: planId },
       );
       if (shouldNotifyLockWait(lockWait, now, this.config.lockWaitWarningSeconds)) {
-        await this.notifySafely(this.lockWaitEvent(job, JobStatus.BLOCKED, lockWait), planId);
+        await this.notifySafely(lockWaitEvent(job, JobStatus.BLOCKED, lockWait), planId);
         lockWait = markLockWaitNotified(lockWait, now);
       }
     }
@@ -372,43 +273,6 @@ export class BullmqProcessorService {
     }
   }
 
-  private lockWaitEvent(
-    job: ProcessableJob<Record<string, unknown>>,
-    status: JobStatus,
-    lockWait: LockWaitState,
-    error: string | null = null,
-  ): StepTransitionEvent {
-    return {
-      planId: String(job.data.plan_id ?? ''),
-      stepName: LOCK_WAIT_STEP_NAME,
-      status,
-      deviceId: this.deviceIdFromJob(job),
-      error,
-      result: { lock_wait: lockWait },
-      metadata: this.metadataFromJob(job),
-    };
-  }
-
-  private planEvent(
-    job: ProcessableJob<Record<string, unknown>>,
-    error: string,
-    result?: Record<string, unknown>,
-  ): StepTransitionEvent {
-    return {
-      planId: String(job.data.plan_id ?? ''),
-      stepName: '__plan__',
-      status: JobStatus.FAILED,
-      deviceId: this.deviceIdFromJob(job),
-      error,
-      ...(result === undefined ? {} : { result }),
-      metadata: this.metadataFromJob(job),
-    };
-  }
-
-  private deviceIdFromJob(job: ProcessableJob<Record<string, unknown>>): unknown {
-    return isRecord(job.data.payload) ? (job.data.payload.device_id ?? '') : (job.data.device_id ?? '');
-  }
-
   private async failPlanTerminally(
     job: ProcessableJob<Record<string, unknown>>,
     planId: string,
@@ -417,31 +281,7 @@ export class BullmqProcessorService {
   ): Promise<void> {
     await this.planManager.failPlan(planId, error);
     await this.notifySafely(stepEvent, planId);
-    await this.notifySafely(this.planEvent(job, error), planId);
-  }
-
-  private agentWaitEvent(
-    job: ProcessableJob<Record<string, unknown>>,
-    state: HandoffDeferState,
-    error: string,
-  ): StepTransitionEvent {
-    return {
-      planId: String(job.data.plan_id ?? ''),
-      stepName: AGENT_WAIT_STEP_NAME,
-      status: JobStatus.FAILED,
-      deviceId: this.deviceIdFromJob(job),
-      error,
-      result: { agent_wait: state },
-      metadata: this.metadataFromJob(job),
-    };
-  }
-
-  private metadataFromJob(job: ProcessableJob<Record<string, unknown>>): Record<string, unknown> {
-    const metadata = isRecord(job.data.metadata) ? { ...job.data.metadata } : {};
-    if (!('saga_name' in metadata) && job.data.saga_name !== undefined) {
-      metadata.saga_name = job.data.saga_name;
-    }
-    return metadata;
+    await this.notifySafely(planEvent(job, error), planId);
   }
 
   private async notifySafely(event: StepTransitionEvent, planId: string): Promise<void> {
@@ -455,16 +295,12 @@ export class BullmqProcessorService {
     }
   }
 
-  private handoffDeferJobKey(job: ProcessableJob<Record<string, unknown>>, planId: string): string {
-    return job.id ?? planId;
-  }
-
   private async enforceHandoffDeadline(
     job: ProcessableJob<Record<string, unknown>>,
     planId: string,
     reason: string,
   ): Promise<number> {
-    const key = handoffDeferRedisKey(this.handoffDeferJobKey(job, planId));
+    const key = handoffDeferRedisKey(handoffDeferJobKey(job, planId));
     const now = Date.now() / 1_000;
     const raw = await this.lockWaitCache.get(key, planId);
     const existing = parseHandoffDeferState(raw);
@@ -488,8 +324,8 @@ export class BullmqProcessorService {
           `${state.attempts} handoff attempts`,
         { jobId: planId },
       );
-      await this.failPlanTerminally(job, planId, hardCapError, this.agentWaitEvent(job, state, hardCapError));
-      throw new AgentWaitExceeded(String(this.deviceIdFromJob(job)), elapsed, state.attempts);
+      await this.failPlanTerminally(job, planId, hardCapError, agentWaitEvent(job, state, hardCapError));
+      throw new AgentWaitExceeded(String(deviceIdFromJob(job)), elapsed, state.attempts);
     }
 
     const tier = HANDOFF_REDELAY_ESCALATION.find((entry) => elapsed < entry.maxElapsedSeconds);
@@ -497,7 +333,7 @@ export class BullmqProcessorService {
   }
 
   private async clearHandoffDefer(job: ProcessableJob<Record<string, unknown>>, planId: string): Promise<void> {
-    const key = handoffDeferRedisKey(this.handoffDeferJobKey(job, planId));
+    const key = handoffDeferRedisKey(handoffDeferJobKey(job, planId));
     await this.lockWaitCache.delete(key, planId);
   }
 
@@ -520,13 +356,13 @@ export class BullmqProcessorService {
       await this.logger.error(terminalError, { jobId: planId });
       await this.planManager.failPlan(planId, terminalError);
       if (lockWait !== undefined) {
-        await this.notifySafely(this.lockWaitEvent(job, JobStatus.FAILED, lockWait, terminalError), planId);
+        await this.notifySafely(lockWaitEvent(job, JobStatus.FAILED, lockWait, terminalError), planId);
       }
-      await this.notifySafely(this.planEvent(job, terminalError), planId);
+      await this.notifySafely(planEvent(job, terminalError), planId);
       throw new EnvelopeDeferralBudgetExceeded(terminalError);
     }
 
-    const fieldsToUpdate = zone ? this.resealZctrlLocalJob(job, zone.zctrlLocalRoot) : isZctrlLocal ? {} : undefined;
+    const fieldsToUpdate = zone ? resealZctrlLocalJob(job, zone.zctrlLocalRoot) : isZctrlLocal ? {} : undefined;
 
     await job.scripts.moveToDelayed(job.id, timestamp, delayMs, jobToken, {
       fieldsToUpdate,
@@ -539,18 +375,19 @@ export class BullmqProcessorService {
     );
   }
 
-  private resealZctrlLocalJob(job: ProcessableJob<Record<string, unknown>>, root: Buffer): Record<string, unknown> {
-    const envelope = sealZctrlLocalJob(root, job.data, {
-      job_id: job.id ?? '',
-      job_name: job.name,
-      queue_name: job.queue.name,
-    });
-    return { data: JSON.stringify(envelope) };
-  }
-
   protected async logProcessingJob(name: string, id: string | null, planId: string): Promise<void> {
     await this.logger.info(`Processing job: name=${name} id=${id ?? ''}`, { jobId: planId });
   }
 }
 
-export { JOB_NAME };
+export { CrossZctrlHandoff, DeviceLockUnavailable, JOB_NAME };
+export type {
+  BullmqProcessorConfig,
+  BullmqProcessorLogger,
+  InboundEnvelopeOpener,
+  JobHandler,
+  LifecycleNotifications,
+  LifecyclePlanFailure,
+  LockWaitCache,
+  ProcessableJob,
+};

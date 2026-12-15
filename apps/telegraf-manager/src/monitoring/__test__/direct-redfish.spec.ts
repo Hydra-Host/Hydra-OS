@@ -8,6 +8,8 @@ import { MockAgent } from 'undici';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
 import type { BmcCredentials, ZctrlProxyClient } from '../../zctrl/zctrl-proxy.client';
+import { defaultVendorHints } from '../common/device-vendor-hints';
+import { buildScrapePlan, extractPoints } from '../common/scrape-plan.service';
 import { BmcCredentialCache, DirectRedfishProbeClient, buildBmcDispatcher } from '../direct-redfish';
 
 const ORIGINAL: BmcCredentials = { bmcIp: '10.0.0.5', username: 'admin', password: 'old' };
@@ -48,6 +50,79 @@ describe('DirectRedfishProbeClient', () => {
     expect(await probe.get('', '/redfish/v1/Chassis/1', opts())).toEqual({ Id: '1' });
     expect(zctrl.bmcCredentials).toHaveBeenCalledWith('dev-1', false);
     expect(probe.authRejected).toBe(false);
+  });
+
+  it('uses the simulator port only for BMCs inside the configured network', async () => {
+    const hardware = { ...ORIGINAL, bmcIp: '10.0.1.5' };
+    zctrl.bmcCredentials.mockImplementation(async (id) => (id === 'dev-1' ? ORIGINAL : hardware));
+    probe = new DirectRedfishProbeClient(new BmcCredentialCache(zctrl, ALL_TARGETS), tiers, agent, {
+      enabled: true,
+      cidr: '10.0.0.0/24',
+      port: 18443,
+    });
+    const path = '/redfish/v1/';
+    agent
+      .get('http://10.0.0.5:18443')
+      .intercept({ path, headers: { authorization: basic(ORIGINAL) } })
+      .reply(200, {
+        Id: 'sim',
+      });
+    agent
+      .get('https://10.0.1.5')
+      .intercept({ path, headers: { authorization: basic(hardware) } })
+      .reply(200, {
+        Id: 'hardware',
+      });
+
+    expect(await probe.get('', path, opts())).toEqual({ Id: 'sim' });
+    expect(await probe.get('', path, { ...opts(), jobId: 'dev-2' })).toEqual({ Id: 'hardware' });
+    agent.assertNoPendingInterceptors();
+  });
+
+  it('converts the simulator thermal response into separate socket readings and a chassis inlet reading', async () => {
+    probe = new DirectRedfishProbeClient(new BmcCredentialCache(zctrl, ALL_TARGETS), tiers, agent, {
+      enabled: true,
+      cidr: '10.0.0.0/24',
+      port: 8443,
+    });
+    const path = '/redfish/v1/Chassis/1/Thermal';
+    agent
+      .get('http://10.0.0.5:8443')
+      .intercept({ path })
+      .reply(200, {
+        Temperatures: [
+          { Name: 'CPU Temp', MemberId: '0', PhysicalContext: 'CPU', ReadingCelsius: 41 },
+          { Name: 'CPU Temp', MemberId: '1', PhysicalContext: 'CPU', ReadingCelsius: 42 },
+          { Name: 'Chassis Intake Temp', MemberId: '2', PhysicalContext: 'Intake', ReadingCelsius: 25 },
+        ],
+      });
+
+    const thermal = buildScrapePlan(defaultVendorHints()).find((p) => p.url === path);
+    if (!thermal) throw new Error('Missing simulator thermal probe');
+    expect(thermal.simThermal).toBe(true);
+    const body = await probe.get('', path, { ...opts(), simThermal: thermal.simThermal === true });
+    if (!body) throw new Error('Missing simulator thermal response');
+
+    expect(extractPoints(body, thermal)).toMatchObject({
+      cpu_temperature_celsius: [
+        { cpu: '0', value: 41 },
+        { cpu: '1', value: 42 },
+      ],
+      bmc_inlet_temperature_celsius: [{ sensor: 'Chassis Inlet Temp', value: 25 }],
+    });
+  });
+
+  it('leaves a response alone unless its probe is tagged for the simulator thermal rewrite', async () => {
+    probe = new DirectRedfishProbeClient(new BmcCredentialCache(zctrl, ALL_TARGETS), tiers, agent, {
+      enabled: true,
+      cidr: '10.0.0.0/24',
+      port: 8443,
+    });
+    const path = '/redfish/v1/Chassis/1/Thermal';
+    const raw = { Temperatures: [{ Name: 'CPU Temp', MemberId: '0', PhysicalContext: 'CPU', ReadingCelsius: 41 }] };
+    agent.get('http://10.0.0.5:8443').intercept({ path }).reply(200, raw);
+
+    expect(await probe.get('', path, opts())).toEqual(raw);
   });
 
   it('refreshes the creds and retries once when the BMC rejects them', async () => {

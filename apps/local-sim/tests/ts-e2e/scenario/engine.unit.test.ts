@@ -402,7 +402,7 @@ describe('resolveStepsOnly', () => {
     writeFileSync(
       join(dir, 'scenario.yaml'),
       [
-        'apiVersion: brokkr.scenario/v1',
+        'apiVersion: hydraos.scenario/v1',
         'kind: Scenario',
         'id: needs-lab',
         'version: 1.0.0',
@@ -418,7 +418,7 @@ describe('resolveStepsOnly', () => {
     );
     writeFileSync(
       join(dir, 'steps.yaml'),
-      ['apiVersion: brokkr.scenario/v1', 'kind: Steps', 'steps:', '  - step: assert', "    that: 'true'"].join('\n'),
+      ['apiVersion: hydraos.scenario/v1', 'kind: Steps', 'steps:', '  - step: assert', "    that: 'true'"].join('\n'),
     );
     return dir;
   };
@@ -451,7 +451,7 @@ describe('readBundleDocs', () => {
       writeFileSync(
         join(dir, 'scenario.yaml'),
         [
-          'apiVersion: brokkr.scenario/v1',
+          'apiVersion: hydraos.scenario/v1',
           'kind: Scenario',
           'id: unit',
           'version: 1.0.0',
@@ -468,7 +468,7 @@ describe('readBundleDocs', () => {
       );
       writeFileSync(
         join(dir, 'steps.yaml'),
-        ['apiVersion: brokkr.scenario/v1', 'kind: Steps', 'steps:', '  - step: assert', "    that: 'true'"].join('\n'),
+        ['apiVersion: hydraos.scenario/v1', 'kind: Steps', 'steps:', '  - step: assert', "    that: 'true'"].join('\n'),
       );
       expect(readBundleDocs(dir).manifest.authoredOn.date).toBe('2026-10-17');
     } finally {

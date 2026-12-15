@@ -5,9 +5,14 @@ import { getErrorMessage } from '../common/error-utils';
 import { SealKeyUnknownError, SealOpenError } from '../zone-crypto/auth-dh.types';
 import { SealedEnvelopeService } from '../zone-crypto/sealed-envelope.service';
 import { REASON_KEY_UNKNOWN, REASON_TAMPER, type ExpectedRouting } from '../zone-crypto/sealed-envelope.types';
-import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service';
+import { ZoneCryptoService, isZoneCryptoBlocked } from '../zone-crypto/zone-crypto.service';
 
-import { JOB_NAME, JobNotAllowedOnQueueError, PlaintextAfterActivationError } from './bullmq.types';
+import {
+  JOB_NAME,
+  JobNotAllowedOnQueueError,
+  PlaintextAfterActivationError,
+  ZoneCryptoNotLoadedError,
+} from './bullmq.types';
 import type { InboundEnvelopeOpener, ProcessableJob } from './handlers.service';
 import { openZctrlLocalJob } from './zctrl-local-sig';
 
@@ -81,6 +86,14 @@ export class InboundEnvelopeOpenerService implements InboundEnvelopeOpener {
     }
 
     const zone = this.zoneCrypto.get();
+    // The worker gate normally keeps jobs out until zone crypto loads; this keeps the opener fail-closed without it.
+    if (isZoneCryptoBlocked(zone) && (isZctrlLocal || job.queue.name !== this.intraZctrlQueueName)) {
+      await this.logger.error(
+        'zone_crypto plaintext rejected (reason=zone_crypto_not_loaded): ' +
+          `zone crypto is required but not loaded, so the payload on queue '${job.queue.name}' cannot be verified`,
+      );
+      throw new ZoneCryptoNotLoadedError(`zone_crypto_not_loaded: queue=${job.queue.name}, name=${job.name}`);
+    }
     // the queue job carries the hub's add time; a local clock would make every redelivery look newer than the plan it settled
     let createdAtMs = typeof job.timestamp === 'number' ? job.timestamp : Date.now();
     if (isZctrlLocal && zone !== null && isRecord(job.data)) {

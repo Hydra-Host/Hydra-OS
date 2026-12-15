@@ -11,7 +11,6 @@ import {
 import { filterLinkUpEthernetInterfaces } from '../base/boot-helpers.js';
 import type { RedfishBootHandler } from '../base/boot.js';
 import type { RedfishDiscoveryHandler } from '../base/discovery.js';
-import { registerVendorProfile } from '../base/registry.js';
 import { BaseVendorProfile } from '../base/vendor-profile.js';
 
 const APP_CLASS = 'adapters-redfish';
@@ -81,5 +80,3 @@ export class CiscoVendorProfile extends BaseVendorProfile {
     return filterLinkUpEthernetInterfaces(handler, handler.device.managerEndpoint);
   }
 }
-
-registerVendorProfile(new CiscoVendorProfile());

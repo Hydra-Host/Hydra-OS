@@ -29,7 +29,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
 
   const logger = { log: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), verbose: vi.fn() };
   const eventBus = { emit: vi.fn() };
-  const emailService = { send: { organizationInvite: vi.fn().mockResolvedValue(undefined) } };
+  const emailQueue = { enqueueBestEffort: vi.fn().mockResolvedValue(undefined) };
 
   const realEventLog = () => new EventLogService(new EventLogRepository(prisma), logger as never, contextService);
 
@@ -43,7 +43,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
     return new OrganizationInvitationsService(
       contextService,
       rbacService,
-      emailService as never,
+      emailQueue as never,
       eventBus as never,
       new OrganizationInvitationsRepository(prisma),
       new OrganizationMembershipsRepository(prisma),

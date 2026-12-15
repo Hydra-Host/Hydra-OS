@@ -6,6 +6,7 @@ import { JobType, LifecycleJobPhase, ServerLifecycleStatus } from '@repo/databas
 import { DeviceTelemetrySync, LIFECYCLE_WATCHDOG_QUEUE, LifecycleJobRecord } from '@repo/lifecycle';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
@@ -67,6 +68,7 @@ describe('LifecycleInboundService — brokkr.device_lifecycle.transitions (engin
         { provide: getQueueToken(LIFECYCLE_WATCHDOG_QUEUE), useValue: watchdogQueue },
         { provide: LifecycleService, useValue: lifecycleService },
         { provide: DeviceTokensService, useValue: { runWithDeploymentTokenRevocation: vi.fn() } },
+        { provide: NotificationPublisherService, useValue: { clearHref: vi.fn() } },
         { provide: RedisPubSubService, useValue: { publish: vi.fn() } },
         {
           provide: DeviceRecordPublisher,

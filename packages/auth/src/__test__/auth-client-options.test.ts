@@ -75,15 +75,18 @@ describe('OAuth token encryption', () => {
     const tokens = { accessToken: 'enc-access', refreshToken: 'enc-refresh', idToken: 'id.jwt.value' };
     const kept = { data: { accessToken: 'enc-access', refreshToken: 'enc-refresh', idToken: null } };
 
-    const created = await hooks?.create?.before?.({
-      id: 'acc-1',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      userId: 'user-1',
-      accountId: 'idp-1',
-      providerId: 'customer-sso',
-      ...tokens,
-    });
+    const created = await hooks?.create?.before?.(
+      {
+        id: 'acc-1',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        userId: 'user-1',
+        accountId: 'idp-1',
+        providerId: 'customer-sso',
+        ...tokens,
+      },
+      null,
+    );
     expect(created).toMatchObject(kept);
     expect(await hooks?.update?.before?.(tokens)).toMatchObject(kept);
   });

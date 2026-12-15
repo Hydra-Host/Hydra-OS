@@ -73,6 +73,10 @@ describe('isIpamChangelogTable', () => {
     expect(isIpamChangelogTable('PrefixVrrpBinding')).toBe(true);
     expect(isIpamChangelogTable('TagAssignment')).toBe(true);
   });
+
+  it('covers the rows written when a tag itself is created, updated or deleted', () => {
+    expect(isIpamChangelogTable('Tag')).toBe(true);
+  });
 });
 
 describe('presentChangelogRows', () => {

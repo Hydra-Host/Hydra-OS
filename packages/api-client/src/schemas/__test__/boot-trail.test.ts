@@ -260,7 +260,7 @@ describe('job events and token summaries', () => {
       meta: { truncated: true, cap: 500 },
     });
     expect(parsed.meta.truncated).toBe(true);
-    expect(parsed.data[0].operation).toBe('Power cycle the server');
+    expect(parsed.data[0]?.operation).toBe('Power cycle the server');
   });
 
   it('strips revokedNote and issuedBy from a token summary', () => {

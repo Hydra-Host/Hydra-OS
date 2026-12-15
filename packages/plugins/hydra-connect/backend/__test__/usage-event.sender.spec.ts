@@ -140,6 +140,30 @@ describe('UsageEventSender', () => {
     expect(sentEvents(fetchMock)[0]?.data).toMatchObject({ deviceId: 'device-1', device: null });
   });
 
+  it('sends only the device fields Hydra Connect lists, whatever else core reads', async () => {
+    const fetchMock = stubHydraConnect({ [EVENTS]: [ingestOk] });
+    const { sender, fire, deviceFacts } = build();
+    const withHostname = { ...DEVICE, hostname: 'gpu-node-01' };
+    deviceFacts.read.mockResolvedValue(withHostname);
+    sender.onApplicationBootstrap();
+
+    await fire('provision.failed', provisionFailed);
+
+    expect(sentEvents(fetchMock)[0]?.data).toMatchObject({ device: DEVICE });
+    expect(String(requestsTo(fetchMock, EVENTS)[0]?.[1]?.body)).not.toContain('gpu-node-01');
+  });
+
+  it('sends the event with a null device when the read does not fit the Hydra Connect device schema', async () => {
+    const fetchMock = stubHydraConnect({ [EVENTS]: [ingestOk] });
+    const { sender, fire, deviceFacts } = build();
+    deviceFacts.read.mockResolvedValue({ ...DEVICE, createdAt: 'not-a-timestamp' });
+    sender.onApplicationBootstrap();
+
+    await fire('provision.failed', provisionFailed);
+
+    expect(sentEvents(fetchMock)[0]?.data).toMatchObject({ deviceId: 'device-1', device: null });
+  });
+
   it('reads no device for an event that names none, and sends a null device', async () => {
     const fetchMock = stubHydraConnect({ [EVENTS]: [ingestOk] });
     const { sender, fire, deviceFacts } = build();

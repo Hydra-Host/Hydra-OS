@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { LayerRecord } from '@repo/layers';
-import { isLiveOsSlug, LIFECYCLE_LIVE_BOOT_SLUG, LIVE_OS_SLUGS } from '@repo/utils';
+import { isLifecycleLiveBoot, isLiveOsSlug, LIVE_OS_SLUGS } from '@repo/utils';
 import { randomUUID } from 'crypto';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -90,7 +90,7 @@ export class RescueModeService {
   }): Promise<string> {
     const { deviceId, aggregate, record, opLabel } = opts;
 
-    if (!aggregate.rescueLayer || aggregate.rescueLayer.slug === LIFECYCLE_LIVE_BOOT_SLUG) {
+    if (!aggregate.rescueLayer || isLifecycleLiveBoot(aggregate.rescueLayer.slug)) {
       throw new BadRequestException('Deployment is not in rescue mode');
     }
     if (aggregate.isLocked) {

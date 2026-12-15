@@ -22,22 +22,30 @@ Implements an authenticated Diffie-Hellman seal/open envelope and a standalone A
 at-rest column-encryption envelope, with **zero third-party crypto dependency** (the package
 has only dev dependencies; see `packages/crypto/package.json`).
 
-| Primitive      | Algorithm                                             | `node:crypto` API                                         | Location                                  |
-| -------------- | ----------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------- |
-| Key agreement  | x25519 ECDH                                           | `generateKeyPairSync('x25519')`, `diffieHellman()`        | `src/auth-dh.ts:77`, `:57-58`, `:112-113` |
-| KDF            | HKDF-SHA256                                           | `hkdfSync('sha256', ...)`                                 | `src/auth-dh.ts:35`                       |
-| AEAD           | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/auth-dh.ts:64`, `:119`               |
-| AEAD (at rest) | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/at-rest.ts:59`, `:74`                |
-| RNG            | Nonce generation                                      | `randomBytes(12)`                                         | `src/at-rest.ts:54`                       |
-| AAD            | Canonical additional-authenticated-data struct        | (plain serialization, not crypto)                         | `src/aad.ts`                              |
+| Primitive       | Algorithm                                             | `node:crypto` API                                         | Location                                  |
+| --------------- | ----------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------- |
+| Key agreement   | x25519 ECDH                                           | `generateKeyPairSync('x25519')`, `diffieHellman()`        | `src/auth-dh.ts:74`, `:54-55`, `:104-105` |
+| KDF             | HKDF-SHA256                                           | `hkdfSync('sha256', ...)`                                 | `src/auth-dh.ts:34`                       |
+| AEAD            | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/auth-dh.ts:61`, `:111`               |
+| AEAD (at rest)  | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/at-rest.ts:61`, `:77`                |
+| KDF (KEK wrap)  | HKDF-SHA256                                           | `hkdfSync('sha256', ...)`                                 | `src/kek-wrap.ts:14`                      |
+| AEAD (KEK wrap) | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/kek-wrap.ts:19`, `:30`               |
+| RNG             | Nonce generation                                      | `randomBytes(12)`                                         | `src/at-rest.ts:54`, `src/kek-wrap.ts:18` |
+| AAD             | Canonical additional-authenticated-data struct        | (plain serialization, not crypto)                         | `src/aad.ts`                              |
 
 The at-rest envelope (`AtRestEncryptor`) frames as `base64(nonce(12) ‖ ciphertext ‖ tag(16))`
 and was extracted from the zone controller's former Redis encryptor into the shared package. It is
-consumed by the hub admin API for DB column encryption (keyed via `ZONE_SECRETS_AT_REST_KEY`)
+consumed by the hub admin API for DB column encryption (keyed via `ZONE_SECRETS_AT_REST_KEY`, and via `ZONE_REDIS_CREDENTIAL_KEY` for the Redis credential columns, which the hub app also reads)
 and by the zone controller for Redis value encryption (keyed via `BRIDGE_AT_REST_KEY`, §1b).
 
+The KEK wrap (`wrapWithKek` / `unwrapWithKek`) frames as `base64(nonce(12) ‖ tag(16) ‖ ciphertext)`
+under an HKDF-derived key (`deriveKekWrappingKey`), AAD-bound. It is consumed by the hub for the
+device-secret reveal stash and by the admin API for SSH CA key storage.
+
 Public API surface (shipped in the OSS tree): `seal`, `open`, `derivePublicKey`,
-`AtRestEncryptor`, plus the AAD canonicalizer and error types — re-exported from `src/index.ts`.
+`AtRestEncryptor`, the KEK-wrap functions, plus the AAD canonicalizer and error types — re-exported from
+`src/index.ts`. `src/envelope.ts` adds the sealed-envelope constants and reason codes and the
+`isSealedEnvelope` shape check: plain values and a property test, no cryptography.
 
 ### 1b. Zone controller Redis at-rest encryption (`apps/zctrl/src/common/redis/redis-client/redis.client.ts`)
 
@@ -56,9 +64,23 @@ is a **consumer** of `@repo/crypto` (calls `seal`/`open`), not an independent im
 
 | Primitive        | Algorithm   | `node:crypto` API               | Location                       |
 | ---------------- | ----------- | ------------------------------- | ------------------------------ |
-| MAC              | HMAC-SHA256 | `createHmac('sha256', ...)`     | `zone-crypto-bootstrap.ts:105` |
-| Constant-time eq | —           | `timingSafeEqual()`             | `zone-crypto-bootstrap.ts:433` |
-| Key generation   | x25519      | `generateKeyPairSync('x25519')` | `zone-crypto-bootstrap.ts:113` |
+| MAC              | HMAC-SHA256 | `createHmac('sha256', ...)`     | `zone-crypto-bootstrap.ts:104` |
+| Constant-time eq | —           | `timingSafeEqual()`             | `zone-crypto-bootstrap.ts:478` |
+| Key generation   | x25519      | `generateKeyPairSync('x25519')` | `zone-crypto-bootstrap.ts:112` |
+
+### 1d. Zone controller local job sealing (`apps/zctrl/src/bullmq/zctrl-local-sig.ts`)
+
+Uses `node:crypto` **directly** (not via `@repo/crypto`) to seal and open the jobs the zone
+controller queues for itself (`sealZctrlLocalJob` / `openZctrlLocalJob`), under a key derived
+from the zone's local root.
+
+| Primitive | Algorithm                                             | `node:crypto` API                                         | Location                        |
+| --------- | ----------------------------------------------------- | --------------------------------------------------------- | ------------------------------- |
+| KDF       | HKDF-SHA256                                           | `hkdfSync('sha256', ...)`                                 | `zctrl-local-sig.ts:28`         |
+| AEAD      | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `zctrl-local-sig.ts:74`, `:110` |
+| RNG       | Nonce generation                                      | `randomBytes(12)`                                         | `zctrl-local-sig.ts:73`         |
+
+Sections 2 and 4 name §1a and §1c as the implementing entries; this entry is not yet reflected there.
 
 ### How `@repo/crypto` is used
 

@@ -23,6 +23,23 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
     audit: 'mutating',
   },
 
+  // the admin catalog holds this key too, so staff hold one key for the organization list of both apps
+  {
+    resource: 'admin.organizations',
+    action: 'read',
+    description: 'View organizations across the instance, with their members and invitations',
+    audit: 'read-only',
+    scope: 'operator',
+  },
+  // staff hold one key for the server list of both apps; the other admin.servers actions stay in the admin catalog
+  {
+    resource: 'admin.servers',
+    action: 'read',
+    description: 'View servers across all tenants',
+    audit: 'read-only',
+    scope: 'operator',
+  },
+
   { resource: 'member', action: 'read', description: 'View organization members', audit: 'read-only' },
   { resource: 'member', action: 'delete', description: 'Remove members from the organization', audit: 'mutating' },
   { resource: 'member', action: 'change-role', description: 'Change a member role', audit: 'mutating' },
@@ -177,5 +194,13 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
     action: 'access',
     description: 'View device token status and recency',
     audit: 'read-only',
+  },
+
+  {
+    resource: 'zctrl-egress',
+    action: 'read',
+    description: 'View the public egress networks of the zone controllers of every organization',
+    audit: 'read-only',
+    scope: 'operator',
   },
 ];

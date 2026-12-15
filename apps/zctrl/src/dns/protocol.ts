@@ -1,4 +1,4 @@
-import { expandIpv6 } from '../common/ipv6-utils.js';
+import { parseIpv6 } from '@repo/utils';
 
 export const FLAG_QR_RESPONSE = 0x8000;
 const FLAG_AA = 0x0400;
@@ -64,7 +64,7 @@ export function parseQuery(packet: Buffer): ParsedQuery {
     if (offset >= packet.length) {
       throw new DnsParseError('truncated qname');
     }
-    const length = packet[offset];
+    const length = packet.readUInt8(offset);
     if (length === 0) {
       nameLen += 1;
       if (nameLen > MAX_NAME_OCTETS) {
@@ -218,13 +218,14 @@ function buildHeader(
 export function sliceQuestion(packet: Buffer): Buffer {
   let offset = HEADER_LEN;
   while (offset < packet.length && packet[offset] !== 0) {
-    if ((packet[offset] & COMPRESSION_POINTER_MASK) !== 0) {
+    const length = packet.readUInt8(offset);
+    if ((length & COMPRESSION_POINTER_MASK) !== 0) {
       throw new DnsParseError('compression pointer or reserved label type in question');
     }
-    if (offset - HEADER_LEN + 1 + packet[offset] >= MAX_NAME_OCTETS) {
+    if (offset - HEADER_LEN + 1 + length >= MAX_NAME_OCTETS) {
       throw new DnsParseError('qname exceeds 255 octets');
     }
-    offset += 1 + packet[offset];
+    offset += 1 + length;
   }
   if (offset >= packet.length) {
     throw new DnsParseError('qname runs past packet end');
@@ -239,7 +240,7 @@ export function skipName(packet: Buffer, offset: number): number | null {
   let cursor = offset;
   for (;;) {
     if (cursor >= packet.length) return null;
-    const length = packet[cursor];
+    const length = packet.readUInt8(cursor);
     if ((length & COMPRESSION_POINTER_MASK) === COMPRESSION_POINTER_MASK) {
       if (cursor + 2 > packet.length) return null;
       return cursor + 2;
@@ -358,8 +359,8 @@ function packIpv4(ip: string): Buffer {
     throw new DnsParseError(`invalid IPv4 address: ${ip}`);
   }
   const buf = Buffer.alloc(4);
-  for (let i = 0; i < 4; i++) {
-    const value = Number.parseInt(octets[i], 10);
+  for (const [i, octet] of octets.entries()) {
+    const value = Number.parseInt(octet, 10);
     if (!Number.isInteger(value) || value < 0 || value > 255) {
       throw new DnsParseError(`invalid IPv4 address: ${ip}`);
     }
@@ -369,22 +370,13 @@ function packIpv4(ip: string): Buffer {
 }
 
 export function packIpv6(ip: string): Buffer {
-  const normalized = expandIpv6(ip);
-  if (normalized === null) {
-    throw new DnsParseError(`invalid IPv6 address: ${ip}`);
-  }
-  const groups = normalized.split(':');
-  if (groups.length !== 8) {
+  const parsed = parseIpv6(ip);
+  // An AAAA record carries no scope, so a zone id is rejected rather than dropped.
+  if (parsed === null || parsed.zoneId !== null) {
     throw new DnsParseError(`invalid IPv6 address: ${ip}`);
   }
   const buf = Buffer.alloc(16);
-  for (let i = 0; i < 8; i++) {
-    if (!/^[0-9a-fA-F]{1,4}$/.test(groups[i])) {
-      throw new DnsParseError(`invalid IPv6 address: ${ip}`);
-    }
-    const value = Number.parseInt(groups[i], 16);
-    buf.writeUInt16BE(value, i * 2);
-  }
+  parsed.groups.forEach((group, i) => buf.writeUInt16BE(group, i * 2));
   return buf;
 }
 

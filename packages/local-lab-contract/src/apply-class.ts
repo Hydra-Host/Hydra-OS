@@ -25,6 +25,7 @@ const RULES: { prefix: string; applyClass: ApplyClass }[] = [
   { prefix: 'stack.docs.', applyClass: 'rebind-recreate' },
   { prefix: 'redisAcl.', applyClass: 'redeploy' },
   { prefix: 'vrrpSim.', applyClass: 'redeploy' },
+  { prefix: 'ufmSim.', applyClass: 'rebind-recreate' },
 ];
 
 /** States what applying a change costs, never whether the path is editable — `writableFor` alone

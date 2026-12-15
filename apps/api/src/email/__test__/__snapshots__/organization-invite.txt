@@ -1,0 +1,1143 @@
+# What EmailService.send.organizationInvite hands to the transport, one section per input case.
+# View: a line break follows every ">" in html and every \n; \\ \n \r \t \u{hex} are escapes;
+# \{filler*N} is N repeats of the preview filler; \{end} closes a value. The sha256 is over UTF-16LE.
+
+=== 1. ordinary values
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4038 units, sha256 02ca402e6e6b13fc0ce29edab361c6d138691bcb75e129b6a6fb08d9674b6a1d
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Ada Lovelace has invited you to join Acme Corp on Hydra OS.<div>
+\{filler*91}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Ada Lovelace<!-- -->
+ has invited you to join <!-- -->
+Acme Corp<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/inv_01HZX4?email=ada%2Bteam%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Ada Lovelace or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 2. html metacharacters in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "<a&b>"c'@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4185 units, sha256 c449ee2df51f518b43c919bb8c2298935aa9e4da20600f510ce49a547f74a8bd
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt; has invited you to join &lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · &lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;<!-- -->
+ has invited you to join <!-- -->
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/%3Cid%3E%26%22x&#x27;?email=%3Ca%26b%3E%22c&#x27;%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+&lt;a&amp;b&gt;&quot;c&#x27;@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact &lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt; or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 3. unicode and emoji in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "zoë@exämple.com"
+from: (none)
+subject: "Join your team!"
+html: 3742 units, sha256 37f2ce6859aa03bf8fc9b9f3a1a15250ac5f25b80b5d8d1be1e734abe05d505f
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵 has invited you to join Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … \u{fffd}</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵<!-- -->
+ has invited you to join <!-- -->
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/inv_%E6%9D%B1%E4%BA%AC_%F0%9F%8E%89?email=zo%C3%AB%40ex%C3%A4mple.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+zoë@exämple.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵 or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 4. long strings without spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com"
+from: (none)
+subject: "Join your team!"
+html: 12143 units, sha256 0305f60da21c8c18326cd491d81670133b68f4b0dd14b3b26f8a72ae0c6fb9f1
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀<!-- -->
+ has invited you to join <!-- -->
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/w0%C3%A9%F0%9F%9A%80w1%C3%A9%F0%9F%9A%80w2%C3%A9%F0%9F%9A%80w3%C3%A9%F0%9F%9A%80w4%C3%A9%F0%9F%9A%80w5%C3%A9%F0%9F%9A%80w6%C3%A9%F0%9F%9A%80w7%C3%A9%F0%9F%9A%80w8%C3%A9%F0%9F%9A%80w9%C3%A9%F0%9F%9A%80w10%C3%A9%F0%9F%9A%80w11%C3%A9%F0%9F%9A%80w12%C3%A9%F0%9F%9A%80w13%C3%A9%F0%9F%9A%80w14%C3%A9%F0%9F%9A%80w15%C3%A9%F0%9F%9A%80w16%C3%A9%F0%9F%9A%80w17%C3%A9%F0%9F%9A%80w18%C3%A9%F0%9F%9A%80w19%C3%A9%F0%9F%9A%80w20%C3%A9%F0%9F%9A%80w21%C3%A9%F0%9F%9A%80w22%C3%A9%F0%9F%9A%80w23%C3%A9%F0%9F%9A%80w24%C3%A9%F0%9F%9A%80w25%C3%A9%F0%9F%9A%80w26%C3%A9%F0%9F%9A%80w27%C3%A9%F0%9F%9A%80w28%C3%A9%F0%9F%9A%80w29%C3%A9%F0%9F%9A%80w30%C3%A9%F0%9F%9A%80w31%C3%A9%F0%9F%9A%80w32%C3%A9%F0%9F%9A%80w33%C3%A9%F0%9F%9A%80w34%C3%A9%F0%9F%9A%80w35%C3%A9%F0%9F%9A%80w36%C3%A9%F0%9F%9A%80w37%C3%A9%F0%9F%9A%80w38%C3%A9%F0%9F%9A%80w39%C3%A9%F0%9F%9A%80w40%C3%A9%F0%9F%9A%80w41%C3%A9%F0%9F%9A%80w42%C3%A9%F0%9F%9A%80w43%C3%A9%F0%9F%9A%80w44%C3%A9%F0%9F%9A%80w45%C3%A9%F0%9F%9A%80w46%C3%A9%F0%9F%9A%80w47%C3%A9%F0%9F%9A%80w48%C3%A9%F0%9F%9A%80w49%C3%A9%F0%9F%9A%80w50%C3%A9%F0%9F%9A%80w51%C3%A9%F0%9F%9A%80w52%C3%A9%F0%9F%9A%80w53%C3%A9%F0%9F%9A%80w54%C3%A9%F0%9F%9A%80w55%C3%A9%F0%9F%9A%80w56%C3%A9%F0%9F%9A%80w57%C3%A9%F0%9F%9A%80w58%C3%A9%F0%9F%9A%80w59%C3%A9%F0%9F%9A%80w60%C3%A9%F0%9F%9A%80w61%C3%A9%F0%9F%9A%80w62%C3%A9%F0%9F%9A%80w63%C3%A9%F0%9F%9A%80w64%C3%A9%F0%9F%9A%80w65%C3%A9%F0%9F%9A%80w66%C3%A9%F0%9F%9A%80w67%C3%A9%F0%9F%9A%80w68%C3%A9%F0%9F%9A%80w69%C3%A9%F0%9F%9A%80w70%C3%A9%F0%9F%9A%80w71%C3%A9%F0%9F%9A%80w72%C3%A9%F0%9F%9A%80w73%C3%A9%F0%9F%9A%80w74%C3%A9%F0%9F%9A%80w75%C3%A9%F0%9F%9A%80w76%C3%A9%F0%9F%9A%80w77%C3%A9%F0%9F%9A%80w78%C3%A9%F0%9F%9A%80w79%C3%A9%F0%9F%9A%80w80%C3%A9%F0%9F%9A%80w81%C3%A9%F0%9F%9A%80w82%C3%A9%F0%9F%9A%80w83%C3%A9%F0%9F%9A%80w84%C3%A9%F0%9F%9A%80w85%C3%A9%F0%9F%9A%80w86%C3%A9%F0%9F%9A%80w87%C3%A9%F0%9F%9A%80w88%C3%A9%F0%9F%9A%80w89%C3%A9%F0%9F%9A%80w90%C3%A9%F0%9F%9A%80w91%C3%A9%F0%9F%9A%80w92%C3%A9%F0%9F%9A%80w93%C3%A9%F0%9F%9A%80w94%C3%A9%F0%9F%9A%80w95%C3%A9%F0%9F%9A%80w96%C3%A9%F0%9F%9A%80w97%C3%A9%F0%9F%9A%80w98%C3%A9%F0%9F%9A%80w99%C3%A9%F0%9F%9A%80w100%C3%A9%F0%9F%9A%80w101%C3%A9%F0%9F%9A%80w102%C3%A9%F0%9F%9A%80w103%C3%A9%F0%9F%9A%80w104%C3%A9%F0%9F%9A%80w105%C3%A9%F0%9F%9A%80w106%C3%A9%F0%9F%9A%80w107%C3%A9%F0%9F%9A%80w108%C3%A9%F0%9F%9A%80w109%C3%A9%F0%9F%9A%80w110%C3%A9%F0%9F%9A%80w111%C3%A9%F0%9F%9A%80w112%C3%A9%F0%9F%9A%80w113%C3%A9%F0%9F%9A%80w114%C3%A9%F0%9F%9A%80w115%C3%A9%F0%9F%9A%80w116%C3%A9%F0%9F%9A%80w117%C3%A9%F0%9F%9A%80w118%C3%A9%F0%9F%9A%80w119%C3%A9%F0%9F%9A%80w120%C3%A9%F0%9F%9A%80w121%C3%A9%F0%9F%9A%80w122%C3%A9%F0%9F%9A%80w123%C3%A9%F0%9F%9A%80w124%C3%A9%F0%9F%9A%80w125%C3%A9%F0%9F%9A%80w126%C3%A9%F0%9F%9A%80w127%C3%A9%F0%9F%9A%80w128%C3%A9%F0%9F%9A%80w129%C3%A9%F0%9F%9A%80w130%C3%A9%F0%9F%9A%80w131%C3%A9%F0%9F%9A%80w132%C3%A9%F0%9F%9A%80w133%C3%A9%F0%9F%9A%80w134%C3%A9%F0%9F%9A%80w135%C3%A9%F0%9F%9A%80w136%C3%A9%F0%9F%9A%80w137%C3%A9%F0%9F%9A%80w138%C3%A9%F0%9F%9A%80w139%C3%A9%F0%9F%9A%80w140%C3%A9%F0%9F%9A%80w141%C3%A9%F0%9F%9A%80w142%C3%A9%F0%9F%9A%80w143%C3%A9%F0%9F%9A%80w144%C3%A9%F0%9F%9A%80w145%C3%A9%F0%9F%9A%80w146%C3%A9%F0%9F%9A%80w147%C3%A9%F0%9F%9A%80w148%C3%A9%F0%9F%9A%80w149%C3%A9%F0%9F%9A%80w150%C3%A9%F0%9F%9A%80w151%C3%A9%F0%9F%9A%80w152%C3%A9%F0%9F%9A%80w153%C3%A9%F0%9F%9A%80w154%C3%A9%F0%9F%9A%80w155%C3%A9%F0%9F%9A%80w156%C3%A9%F0%9F%9A%80w157%C3%A9%F0%9F%9A%80w158%C3%A9%F0%9F%9A%80w159%C3%A9%F0%9F%9A%80?email=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa%40bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀 or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 5. long strings with spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 9592 units, sha256 2fd0c84a23260320b5f26e4a1a3fd7b4f4f4e85b89c97ba99863f2d7fafe512b
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159<!-- -->
+ has invited you to join <!-- -->
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/word0%20word1%20word2%20word3%20word4%20word5%20word6%20word7%20word8%20word9%20word10%20word11%20word12%20word13%20word14%20word15%20word16%20word17%20word18%20word19%20word20%20word21%20word22%20word23%20word24%20word25%20word26%20word27%20word28%20word29%20word30%20word31%20word32%20word33%20word34%20word35%20word36%20word37%20word38%20word39%20word40%20word41%20word42%20word43%20word44%20word45%20word46%20word47%20word48%20word49%20word50%20word51%20word52%20word53%20word54%20word55%20word56%20word57%20word58%20word59%20word60%20word61%20word62%20word63%20word64%20word65%20word66%20word67%20word68%20word69%20word70%20word71%20word72%20word73%20word74%20word75%20word76%20word77%20word78%20word79%20word80%20word81%20word82%20word83%20word84%20word85%20word86%20word87%20word88%20word89%20word90%20word91%20word92%20word93%20word94%20word95%20word96%20word97%20word98%20word99%20word100%20word101%20word102%20word103%20word104%20word105%20word106%20word107%20word108%20word109%20word110%20word111%20word112%20word113%20word114%20word115%20word116%20word117%20word118%20word119%20word120%20word121%20word122%20word123%20word124%20word125%20word126%20word127%20word128%20word129%20word130%20word131%20word132%20word133%20word134%20word135%20word136%20word137%20word138%20word139%20word140%20word141%20word142%20word143%20word144%20word145%20word146%20word147%20word148%20word149%20word150%20word151%20word152%20word153%20word154%20word155%20word156%20word157%20word158%20word159?email=ada%2Bteam%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159 or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 6. newlines, tabs and runs of spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: " ada @example.com\n"
+from: (none)
+subject: "Join your team!"
+html: 3994 units, sha256 5afe2165f9cc2e95ca41a46d0bd52c649ff864cf96ba428f47996138e5cd7972
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator   has invited you to join   two  spaces\tand a tab\n
+s</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS ·   two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  </p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  <!-- -->
+ has invited you to join <!-- -->
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  <!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/%20%20two%20%20spaces%09and%20a%20tab%0Asecond%20line%0D%0Athird%20line%0A%0A%0Aafter%20blank%20lines%20%C2%A0nbsp%E2%80%8Bzwsp%0Cform%20feed%E2%80%A8separator%20%20?email=%20ada%20%40example.com%0A" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ ada @example.com\n
+<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact   two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator   or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 7. empty strings
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: ""
+from: (none)
+subject: "Join your team!"
+html: 4044 units, sha256 f7f3a11d043f6cab4d51ccbe6313b26517841fc7a35af97dcb2900896f475dab
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+ has invited you to join  on Hydra OS.<div>
+\{filler*112}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · </p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+ has invited you to join <!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/?email=" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact  or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 8. url-significant characters in the id and the address
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "a&b=c#d%20e"f'g?h/i@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4125 units, sha256 63bd738b756551e135132ab49dc1871bd23ddb3a84ee8623a263f823f0d58d5e
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Ada Lovelace has invited you to join Acme Corp on Hydra OS.<div>
+\{filler*91}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Ada Lovelace<!-- -->
+ has invited you to join <!-- -->
+Acme Corp<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/..%2Fx%3Fa%3D1%26b%3D2%23frag%2520%22q&#x27;?email=a%26b%3Dc%23d%2520e%22f&#x27;g%3Fh%2Fi%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+a&amp;b=c#d%20e&quot;f&#x27;g?h/i@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Ada Lovelace or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 9. control characters and lone surrogates in the names
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 3675 units, sha256 12e7c150421fc8ec6cb485d4bf796382b17715a0c6bb4bd96af6996d800e0aa8
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end has invited you to join nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end on Hyd</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end<!-- -->
+ has invited you to join <!-- -->
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/inv_01HZX4?email=ada%2Bteam%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 10. lone surrogate in the invitation id
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: rejected with URIError: URI malformed, 0 message(s)
+
+=== 11. lone surrogate in the address
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: rejected with URIError: URI malformed, 0 message(s)
+
+=== 12. web base url with padding and a trailing slash
+brand: (default)
+config: BASE_URL="https://api.example.com/" WEB_BASE_URL="  https://web.example.com/hub/  "
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4042 units, sha256 01ccfcf15fcd8274f6043d4602c0300d71db176bb4884c6911c06000966ba9e1
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Ada Lovelace has invited you to join Acme Corp on Hydra OS.<div>
+\{filler*91}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Ada Lovelace<!-- -->
+ has invited you to join <!-- -->
+Acme Corp<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://web.example.com/hub/accept-invitation/inv_01HZX4?email=ada%2Bteam%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Ada Lovelace or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 13. base url with a query string, quotes and a fragment
+brand: (default)
+config: BASE_URL="https://app.example.com/hub?tenant=a&next="b"#frag%20'c'"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4095 units, sha256 dea0f85ebbe1e4a55abd3423382128dc993c8790c79c8bc5956ab30938dae81c
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Ada Lovelace has invited you to join Acme Corp on Hydra OS.<div>
+\{filler*91}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Ada Lovelace<!-- -->
+ has invited you to join <!-- -->
+Acme Corp<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/hub?tenant=a&amp;next=&quot;b&quot;#frag%20&#x27;c&#x27;/accept-invitation/inv_01HZX4?email=ada%2Bteam%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Ada Lovelace or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 14. javascript base url
+brand: (default)
+config: BASE_URL="javascript:alert(1)//"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4056 units, sha256 f3f83d0262e35e7cd2ff8d4542486ccba1626b5210903bc21ea71be6614a67a9
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Ada Lovelace has invited you to join Acme Corp on Hydra OS.<div>
+\{filler*91}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Ada Lovelace<!-- -->
+ has invited you to join <!-- -->
+Acme Corp<!-- -->
+ on <!-- -->
+Hydra OS<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+Hydra OS<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="javascript:throw new Error(&#x27;React has blocked a javascript: URL as a security precaution.&#x27;)" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+Hydra OS<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Ada Lovelace or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 15. hostile brand
+brand: "R&D <Labs>  "Q"\tO'Neil 🚀"
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "ada+team@example.com"
+from: (none)
+subject: "Join your team!"
+html: 4213 units, sha256 9744a4ff581f2fd10013689ec156fd8072d76e87b915fd3fd190b08dff02b654
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Join your team — R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Ada Lovelace has invited you to join Acme Corp on R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀.<div>
+\{filler*74}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀 · Acme Corp</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Join your team</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Ada Lovelace<!-- -->
+ has invited you to join <!-- -->
+Acme Corp<!-- -->
+ on <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+With <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+, you can collaborate with your team to manage deployments, explore our inventory, and oversee your infrastructure efficiently.</p>
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="margin-top:20px">
+<tbody>
+<tr>
+<td>
+<div>
+<a href="https://app.example.com/accept-invitation/inv_01HZX4?email=ada%2Bteam%40example.com" style="color:#ffffff;text-decoration-line:none;background-color:#5A4CFF;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px;line-height:20px;display:inline-block;text-decoration:none" target="_blank">
+Accept Invitation</a>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:16px 0 0;margin-top:16px;margin-right:0;margin-bottom:0;margin-left:0">
+New to <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+? The link above lets you create your account with <!-- -->
+ada+team@example.com<!-- -->
+ first. This invitation expires in 48 hours.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you have any questions about this invitation, please contact Ada Lovelace or reach out to our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀 Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)

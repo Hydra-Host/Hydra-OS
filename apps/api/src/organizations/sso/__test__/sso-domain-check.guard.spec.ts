@@ -1,28 +1,44 @@
-import { ThrottlerException } from '@nestjs/throttler';
+import { ThrottlerException } from 'src/common/errors/throttler.exception';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SsoDomainCheckThrottleGuard } from '../sso-domain-check.guard';
 
-const KEYS = ['AUTH_BYPASS_ENABLED', 'LOCAL_SIMULATION_ENABLED', 'HH_ENV', 'NODE_ENV', 'AUTH_BYPASS_ALLOWED_ENVS'] as const;
+const KEYS = [
+  'AUTH_BYPASS_ENABLED',
+  'LOCAL_SIMULATION_ENABLED',
+  'HH_ENV',
+  'NODE_ENV',
+  'AUTH_BYPASS_ALLOWED_ENVS',
+] as const;
 
 const contextFor = (ip: string) => ({
   switchToHttp: () => ({ getRequest: () => ({ ip }) }),
 });
 
+function redisWith(exec: ReturnType<typeof vi.fn>) {
+  const chain = { set: vi.fn(), incr: vi.fn(), exec };
+  chain.set.mockReturnValue(chain);
+  chain.incr.mockReturnValue(chain);
+  return { multi: vi.fn().mockReturnValue(chain), chain };
+}
+
 function build(count: number) {
-  const incr = vi.fn().mockResolvedValue(count);
-  const expire = vi.fn().mockResolvedValue(1);
+  const { multi, chain } = redisWith(
+    vi.fn().mockResolvedValue([
+      [null, count === 1 ? 'OK' : null],
+      [null, count],
+    ]),
+  );
   const logger = { warn: vi.fn(), log: vi.fn(), error: vi.fn(), debug: vi.fn() };
-  const guard = new SsoDomainCheckThrottleGuard({ incr, expire } as never, logger as never);
-  return { guard, incr, expire, logger };
+  const guard = new SsoDomainCheckThrottleGuard({ multi } as never, logger as never);
+  return { guard, multi, chain, logger };
 }
 
 function buildFailing(error: Error) {
-  const incr = vi.fn().mockRejectedValue(error);
-  const expire = vi.fn();
+  const { multi } = redisWith(vi.fn().mockRejectedValue(error));
   const logger = { warn: vi.fn(), log: vi.fn(), error: vi.fn(), debug: vi.fn() };
-  const guard = new SsoDomainCheckThrottleGuard({ incr, expire } as never, logger as never);
-  return { guard, incr, expire, logger };
+  const guard = new SsoDomainCheckThrottleGuard({ multi } as never, logger as never);
+  return { guard, logger };
 }
 
 describe('SsoDomainCheckThrottleGuard', () => {
@@ -33,17 +49,17 @@ describe('SsoDomainCheckThrottleGuard', () => {
     vi.unstubAllEnvs();
   });
 
-  it('increments a per-ip redis counter and sets the window on the first request', async () => {
-    const { guard, incr, expire } = build(1);
+  it('counts per ip and sets the window atomically with the counter', async () => {
+    const { guard, chain } = build(1);
     await expect(guard.canActivate(contextFor('1.2.3.4') as never)).resolves.toBe(true);
-    expect(incr).toHaveBeenCalledWith('sso-domain-check:1.2.3.4');
-    expect(expire).toHaveBeenCalledWith('sso-domain-check:1.2.3.4', 60);
+    expect(chain.set).toHaveBeenCalledWith('sso-domain-check:1.2.3.4', 0, 'EX', 60, 'NX');
+    expect(chain.incr).toHaveBeenCalledWith('sso-domain-check:1.2.3.4');
+    expect(chain.exec).toHaveBeenCalledTimes(1);
   });
 
-  it('does not reset the window on subsequent requests under the limit', async () => {
-    const { guard, expire } = build(20);
+  it('allows the request at the limit', async () => {
+    const { guard } = build(20);
     await expect(guard.canActivate(contextFor('1.2.3.4') as never)).resolves.toBe(true);
-    expect(expire).not.toHaveBeenCalled();
   });
 
   it('throws once the per-ip counter exceeds the limit', async () => {
@@ -61,8 +77,8 @@ describe('SsoDomainCheckThrottleGuard', () => {
     vi.stubEnv('LOCAL_SIMULATION_ENABLED', 'true');
     vi.stubEnv('HH_ENV', 'dev');
     vi.stubEnv('NODE_ENV', 'development');
-    const { guard, incr } = build(999);
+    const { guard, multi } = build(999);
     await expect(guard.canActivate(contextFor('1.2.3.4') as never)).resolves.toBe(true);
-    expect(incr).not.toHaveBeenCalled();
+    expect(multi).not.toHaveBeenCalled();
   });
 });

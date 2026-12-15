@@ -9,6 +9,7 @@ import type { LogFn, StartupLogger } from '../startup-deps.types.js';
 import {
   BOOTSTRAP_LOCK_KEY,
   BOOTSTRAP_LOCK_TTL_SECONDS,
+  MINT_TOKEN_HINT,
   ZoneCryptoBootstrapService,
   type FetchLike,
   type ZoneCryptoBootstrapOptions,
@@ -308,6 +309,16 @@ describe('ZoneCryptoBootstrapService — enrollment as leader', () => {
       expect.anything(),
     );
     expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining(`If the hub has no backup, ${MINT_TOKEN_HINT}`),
+      expect.anything(),
+    );
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`hub restore did not arrive`), expect.anything());
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringMatching(/hub restore did not arrive.*\(zone_crypto_missing\); mint a registration token/),
+      expect.anything(),
+    );
+    expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('and redeploy'), expect.anything());
+    expect(logger.error).toHaveBeenCalledWith(
       expect.stringContaining('zone_crypto hub restore did not arrive within 0.1s'),
       expect.anything(),
     );
@@ -421,7 +432,48 @@ describe('ZoneCryptoBootstrapService — enrollment as leader', () => {
     expect(cache.secretSet).not.toHaveBeenCalled();
   });
 
-  it('treats non-409 4xx as hub_rejected_token without waiting', async () => {
+  it.each([401, 410])(
+    'treats a stale-token %i like a 409: releases the lock and waits for a hub restore',
+    async (status) => {
+      const cache = makeCacheMock({ initialGet: null });
+      const marker = makeMarkerStore();
+      const fetchImpl = vi.fn(makeFetch({ status, body: 'token expired' }));
+      const logger = makeLogger();
+      const { service, codec } = buildService(cache, fetchImpl, marker, {}, undefined, undefined, logger);
+      expect(await service.run()).toBe(false);
+      expect(codec.active).toBeNull();
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(cache.secretSet).not.toHaveBeenCalled();
+      expect(cache.releaseLock).toHaveBeenCalledOnce();
+      expect(cache.secretGet.mock.calls.length).toBeGreaterThan(2);
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('zone_crypto hub restore did not arrive within 0.1s'),
+        expect.anything(),
+      );
+    },
+  );
+
+  it.each([401, 410])(
+    'loads the cache the hub restores after a token set, cache missing and enroll %i',
+    async (status) => {
+      const restoredBlob = zoneCryptoToCacheBlob(sampleSnapshot()).toString('utf8');
+      const cache = makeCacheMock({ initialGet: null });
+      cache.secretGet = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(restoredBlob);
+      const marker = makeMarkerStore();
+      const fetchImpl = makeFetch({ status, body: 'token expired' });
+      const { service, codec } = buildService(cache, fetchImpl, marker);
+      expect(await service.run()).toBe(true);
+      expect(codec.active).toEqual(sampleSnapshot());
+      expect(cache.secretSet).not.toHaveBeenCalled();
+      expect(cache.releaseLock).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('treats another 4xx as hub_rejected_token without waiting', async () => {
     const cache = makeCacheMock({ initialGet: null });
     const marker = makeMarkerStore();
     const fetchImpl = makeFetch({ status: 400, body: 'bad request' });
@@ -532,6 +584,10 @@ describe('ZoneCryptoBootstrapService — enrollment as leader', () => {
       ),
       expect.anything(),
     );
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining(`(zone_crypto_missing); ${MINT_TOKEN_HINT}`),
+      expect.anything(),
+    );
   });
 
   it('keeps the bootstrap lock when the cache write throws after the hub enrolled', async () => {
@@ -613,6 +669,7 @@ describe('ZoneCryptoBootstrapService — follower path', () => {
       expect.stringContaining('zone_crypto follower poll timed out after 0.1s'),
       expect.anything(),
     );
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(MINT_TOKEN_HINT), expect.anything());
     expect(logger.error).not.toHaveBeenCalled();
   });
 

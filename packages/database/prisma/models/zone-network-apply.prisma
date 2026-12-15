@@ -1,0 +1,76 @@
+// One operator-triggered netplan fan-out across a zone's zone controllers, walked one zone controller at a time.
+// classification: internal — zone/zone controller identifiers and per-zone-controller run verdicts only; no payload,
+// config bytes, or secrets. Statuses and reasons are the whole surface of these rows.
+
+enum ZoneNetworkApplyTrigger {
+  MANUAL
+}
+
+enum ZoneNetworkApplyRunStatus {
+  RUNNING
+  COMPLETED // walked every zone controller to a terminal verdict (skips and failures included)
+  HALTED // stopped early: a zone controller did not confirm the change (reverted, non-delivered, timed out, or unknown outcome), or the zone lease lapsed
+  FAILED // the run itself broke, as opposed to any zone controller's verdict
+  INTERRUPTED // the writer stopped while the run was still open
+}
+
+// The database keeps the original ZoneNetworkApplyBridge* names through @map/@@map, so the migration is unchanged.
+enum ZoneNetworkApplyZctrlStatus {
+  PENDING
+  RUNNING
+  STAGED // dry run: the render was delivered with apply=false, nothing changed on the host
+  CONFIRMED
+  REVERTED
+  UNKNOWN // no terminal receipt inside the trial window
+  SKIPPED // no live session, now or at dispatch
+  FAILED // the dispatch refused or failed (a zone controller with no render lands here)
+
+  @@map("ZoneNetworkApplyBridgeStatus")
+}
+
+/// No FK on zoneId: run history must survive zone deletion, like the cert-issuance audit.
+model ZoneNetworkApplyRun {
+  id String @id @default(uuid())
+
+  zoneId  String
+  trigger ZoneNetworkApplyTrigger   @default(MANUAL)
+  dryRun  Boolean                   @default(false)
+  status  ZoneNetworkApplyRunStatus @default(RUNNING)
+
+  startedAt  DateTime  @default(now())
+  endedAt    DateTime?
+  stopReason String?
+
+  // The zone controller that stopped a HALTED run; null otherwise and on rows written before this column.
+  haltedZctrlId String? @map("haltedBridgeId")
+
+  // Bumped on every zone controller transition; a RUNNING row silent past the stale window was interrupted.
+  lastProgressAt DateTime @default(now())
+
+  zctrls ZoneNetworkApplyZctrl[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([zoneId, startedAt(sort: Desc)])
+  @@index([status, lastProgressAt])
+}
+
+model ZoneNetworkApplyZctrl {
+  id    String              @id @default(uuid())
+  runId String
+  run   ZoneNetworkApplyRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  // Denormalized name: the record must stay readable after the zone controller is renamed or deleted.
+  zctrlId   String @map("bridgeId")
+  zctrlName String @map("bridgeName")
+  position  Int
+
+  status    ZoneNetworkApplyZctrlStatus @default(PENDING)
+  reason    String?
+  startedAt DateTime?
+  endedAt   DateTime?
+
+  @@unique([runId, position])
+  @@map("ZoneNetworkApplyBridge")
+}

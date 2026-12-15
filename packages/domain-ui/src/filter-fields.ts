@@ -26,7 +26,11 @@ export function enumFilter(field: string, label: string, options: readonly strin
 }
 
 /** A small catalog matched by name, the way the devices page filters by zone and rack. */
-export function nameFilter(field: string, label: string, rows: Array<{ name: string }> | undefined): FilterFieldConfig {
+export function nameFilter(
+  field: string,
+  label: string,
+  rows: Array<{ name?: string }> | undefined,
+): FilterFieldConfig {
   return enumFilter(field, label, uniqueNames(rows));
 }
 

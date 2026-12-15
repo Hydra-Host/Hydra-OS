@@ -255,7 +255,9 @@ export const CONCEPT_ENTRIES: WikiEntry[] = [
         <H>Cleanup steps</H>
         <P>
           A step marked <Term>always</Term> runs as cleanup even if an earlier step failed — typically a final{' '}
-          <Code>end-rental</Code> so the node is returned to inventory whatever the outcome.
+          <Code>end-rental</Code> so the node is returned to inventory whatever the outcome. The failure of a cleanup
+          step is only logged, unless the step is also marked <Term>assert</Term>: then it fails the run, as the release
+          check of the UFM partition scenario does. A failure from an earlier step still comes first.
         </P>
       </>
     ),

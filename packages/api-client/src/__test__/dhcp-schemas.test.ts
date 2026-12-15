@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  dhcpOptionRefusal,
   DhcpLeaseSchema,
   DhcpModeSchema,
   DhcpOptionSchema,
   IpxeBuildTargetSchema,
+  firstDhcpOptionRefusal,
   PrefixDhcpConfigSchema,
+  PROXY_REFUSED_DHCP_OPTIONS,
   RESERVED_DHCP_OPTION_CODES,
 } from '../index';
 
@@ -34,6 +37,29 @@ describe('IpxeBuildTargetSchema', () => {
 });
 
 describe('DhcpOptionSchema', () => {
+  it('keeps force when set and leaves it undefined when absent', () => {
+    expect(DhcpOptionSchema.parse({ code: 43, value: 'aa:bb', force: true }).force).toBe(true);
+    expect(DhcpOptionSchema.parse({ code: 43, value: 'aa:bb' }).force).toBeUndefined();
+  });
+
+  it('rejects a non-boolean force', () => {
+    expect(() => DhcpOptionSchema.parse({ code: 43, value: 'aa:bb', force: 'yes' })).toThrow();
+  });
+
+  it('carries force through the full prefix DHCP config body', () => {
+    const parsed = PrefixDhcpConfigSchema.parse({
+      dhcpMode: 'AUTHORITATIVE',
+      dhcpLeaseTtlSeconds: null,
+      ipxeBuildTarget: 'IPXE',
+      dhcpOptions: [{ code: 150, value: '10.0.0.1', force: true }],
+      dhcpProxyAllowedMacs: [],
+      dhcpProxyPeerAuthoritative: false,
+      dhcpRelayAgentIp: null,
+      gatewayIp: null,
+    });
+    expect(parsed.dhcpOptions[0]?.force).toBe(true);
+  });
+
   it('accepts valid option', () => {
     const result = DhcpOptionSchema.parse({ code: 12, value: 'myhost' });
     expect(result.code).toBe(12);
@@ -206,9 +232,40 @@ describe('RESERVED_DHCP_OPTION_CODES', () => {
   });
 
   it('reserves every code the hub/zctrl auto-manages, so an operator override cannot fight them', () => {
-    for (const code of [1, 3, 6, 28, 43, 50, 51, 52, 53, 54, 55, 57, 58, 59, 60, 66, 67]) {
+    for (const code of [1, 3, 6, 28, 50, 51, 52, 53, 54, 55, 57, 58, 59, 60, 66, 67]) {
       expect(RESERVED_DHCP_OPTION_CODES.has(code), `code ${code} must be reserved`).toBe(true);
     }
+  });
+});
+
+describe('dhcpOptionRefusal', () => {
+  it('refuses a reserved code in every mode', () => {
+    for (const mode of ['AUTHORITATIVE', 'PROXY', 'OFF', null] as const) {
+      expect(dhcpOptionRefusal(66, mode)).toMatch(/option 66/);
+    }
+  });
+
+  it('refuses 43 only in PROXY mode', () => {
+    expect(dhcpOptionRefusal(43, 'PROXY')).toMatch(/option 43 .*PROXY/);
+    for (const mode of ['AUTHORITATIVE', 'OFF', null] as const) {
+      expect(dhcpOptionRefusal(43, mode)).toBeNull();
+    }
+  });
+
+  it('keeps the mode-scoped codes out of the reserved set', () => {
+    const scoped = Object.keys(PROXY_REFUSED_DHCP_OPTIONS).map(Number);
+    expect(scoped.length).toBeGreaterThan(0);
+    expect(scoped.every((code) => !RESERVED_DHCP_OPTION_CODES.has(code))).toBe(true);
+  });
+
+  it('firstDhcpOptionRefusal returns the first refusal, or null', () => {
+    expect(firstDhcpOptionRefusal([{ code: 150 }, { code: 43 }, { code: 66 }], 'PROXY')).toMatch(/option 43/);
+    expect(firstDhcpOptionRefusal([{ code: 150 }, { code: 43 }], 'AUTHORITATIVE')).toBeNull();
+  });
+
+  it('accepts an unreserved code in every mode', () => {
+    expect(dhcpOptionRefusal(150, 'PROXY')).toBeNull();
+    expect(dhcpOptionRefusal(150, null)).toBeNull();
   });
 });
 

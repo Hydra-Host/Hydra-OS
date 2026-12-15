@@ -11,7 +11,7 @@ import { RedisService } from '../common/redis/redis.service';
 import { BULLMQ_RESULTS_SERVICE } from '../composition/composition-tokens';
 import { DeprovisionModule } from '../deprovision/deprovision.module';
 import { DeviceHealthCheckModule } from '../device-health-check/device-health-check.module';
-import { NetplanAtomService } from '../device-record/netplan/netplan-atom.service';
+import { NetplanAtomService } from '../zctrl-network/netplan-atom.service';
 import { EnrichViaPxeModule } from '../enrich-via-pxe/enrich-via-pxe.module';
 import { GpuValidationModule } from '../gpu-validation/gpu-validation.module';
 import { EFI_BOOT_DISPATCH } from '../lifecycle-deploy/efi-boot.service';

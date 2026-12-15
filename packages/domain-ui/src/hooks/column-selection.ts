@@ -14,7 +14,8 @@ export function pickableColumns<T>(columns: ServerColumnDef<T>[]): ColumnPickerO
   for (const col of columns) {
     const id = getColumnId(col);
     if (!id || col.enableHiding === false) continue;
-    options.push({ id, label: typeof col.header === 'string' ? col.header : id });
+    const label = typeof col.header === 'string' && col.header.trim().length > 0 ? col.header : id;
+    options.push({ id, label });
   }
   return options;
 }
@@ -47,4 +48,16 @@ export function buildColumnVisibility(
     visibility[id] = visibleIds.includes(id) && (responsive[id] ?? true);
   }
   return visibility;
+}
+
+// Responsive keys hide non-pickable breakpoint columns; the pickable map wins so a URL selection cannot reveal a responsive-hidden column.
+export function buildTableVisibility(
+  pickableIds: string[],
+  visibleIds: string[],
+  responsive: VisibilityState,
+): VisibilityState {
+  return {
+    ...responsive,
+    ...buildColumnVisibility(pickableIds, visibleIds, responsive),
+  };
 }

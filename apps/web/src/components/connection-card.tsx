@@ -1,4 +1,10 @@
-import type { Connection, DcimCableTerminationType } from '@repo/api-client';
+import type { ConnectedEndpoint, Connection, DcimCableTerminationType } from '@repo/api-client';
+import {
+  PortCableCell,
+  portConnectionChips,
+  PortFarEndCell,
+  type PortConnectionLinks,
+} from '@repo/domain-ui/components/port-connection';
 import { TERMINATION_KINDS } from '@repo/domain-ui/components/tag-counts';
 import {
   AlertDialog,
@@ -14,7 +20,6 @@ import { ButtonLink } from '@repo/ui/components/button-link';
 import {
   ConnectionCard as ConnectionCardView,
   ConnectionCell as ConnectionCellView,
-  farEnd,
 } from '@repo/ui/components/connection-card';
 import {
   DropdownMenu,
@@ -23,13 +28,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@repo/ui/components/dropdown-menu';
-import { CABLE_PORT_SLUGS, cableLabel } from '@repo/utils';
+import { CABLE_PORT_SLUGS } from '@repo/utils';
 import { Link, linkOptions } from '@tanstack/react-router';
 import { MoreHorizontal, Route } from 'lucide-react';
 import { useState } from 'react';
 import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
-import { EmptyCell } from './empty-cell';
 import { EntityChip, type EntityKind } from './entity-chip';
 import { EndOwnerChip } from './summary-chips';
 
@@ -53,12 +57,10 @@ export function TraceButton({ port }: { port: TraceStart }) {
   );
 }
 
-function chips({ cable, connectedEndpoint: far }: Connection) {
-  return {
-    cable: cable ? <EntityChip kind="cable" id={cable.id} label={cableLabel(cable)} /> : undefined,
-    device: far ? <EndOwnerChip end={far} /> : undefined,
-    port: far ? <EntityChip kind={portEntityKind[far.port.type]} id={far.port.id} label={far.port.name} /> : undefined,
-  };
+const links: PortConnectionLinks<ConnectedEndpoint> = { EntityChip, EndOwnerChip };
+
+function chips(connection: Connection) {
+  return portConnectionChips(connection, links);
 }
 
 /** A device port, or a circuit side (no device) that Connect prefills by its circuit. */
@@ -236,10 +238,10 @@ export function ConnectionCell({ connection }: { connection: Connection }) {
 
 /** The cable chip alone, for a table's Cable column. */
 export function CableCell({ connection }: { connection: Connection }) {
-  return chips(connection).cable ?? <EmptyCell />;
+  return <PortCableCell connection={connection} links={links} />;
 }
 
-/** Far device › far port, for a table's Far end column. */
+/** Far device › far port, for a table's Far end column; a far PDU adds whether it is switchable. */
 export function FarEndCell({ connection }: { connection: Connection }) {
-  return farEnd(chips(connection)) ?? <EmptyCell />;
+  return <PortFarEndCell connection={connection} links={links} />;
 }

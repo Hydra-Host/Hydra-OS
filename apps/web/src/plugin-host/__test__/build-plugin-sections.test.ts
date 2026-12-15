@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { NavIcon } from '@repo/ui/lib/nav';
 
+import { viewerAudienceFacts } from '~/hooks/plugin-host-context-query';
+
 import { buildPluginSections, resolvePluginNav } from '../build-plugin-sections';
 
 const WalletIcon: NavIcon = () => null;
@@ -159,9 +161,19 @@ describe('resolvePluginNav', () => {
     ]);
   });
 
-  it('offers no operator view to a member who is not an instance operator', () => {
+  it('offers no operator view to a member who is outside the operator audience', () => {
     const nav = resolvePluginNav([openFleet], denyAll, false, false);
     expect(nav.available).toBe(false);
+  });
+
+  it('offers the operator view to a staff viewer who is not an instance operator', () => {
+    const { isOperatorAudience } = viewerAudienceFacts({
+      isInstanceOperator: false,
+      isOperatorAudience: true,
+      isStaff: true,
+    });
+    const nav = resolvePluginNav([openFleet], denyAll, false, isOperatorAudience);
+    expect(nav.available).toBe(true);
   });
 
   it('reports the operator view unavailable while permissions are loading', () => {

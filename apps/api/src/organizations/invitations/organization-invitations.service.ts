@@ -9,7 +9,7 @@ import { AuthType } from 'src/auth/identity-context';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
-import { EmailService } from 'src/email/email.service';
+import { EmailQueueService } from 'src/email/email-queue.service';
 import { resolveErrorCode } from 'src/event-log/event-log-status-mapper';
 import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogWrite } from 'src/event-log/event-log.types';
@@ -51,7 +51,7 @@ export class OrganizationInvitationsService {
   constructor(
     private readonly contextService: ContextService,
     private readonly rbacService: RbacService,
-    private readonly emailService: EmailService,
+    private readonly emailQueue: EmailQueueService,
     @Inject(PLUGIN_EVENT_BUS)
     private readonly eventBus: PluginEventBus,
     private readonly repository: OrganizationInvitationsRepository,
@@ -181,27 +181,25 @@ export class OrganizationInvitationsService {
         },
         tx,
       );
-      // Inside the transaction, so it precedes the email send below: a row without an email is
-      // recoverable, an email without a row is not.
+      // Inside the transaction, so it precedes the enqueue below: a row without a job is
+      // recoverable, a job without a row is not.
       await this.recordEvent(tx, { ...MEMBER_INVITED, organizationId, invitationId: created.id, email });
       return created;
     });
     this.supersede(handle);
 
-    try {
-      const inviterName = `${this.contextService.user.firstName} ${this.contextService.user.lastName}`.trim();
-
-      await this.emailService.send.organizationInvite({
+    const inviterName = `${this.contextService.user.firstName} ${this.contextService.user.lastName}`.trim();
+    await this.emailQueue.enqueueBestEffort(
+      {
+        kind: 'organizationInvite',
         email,
         invitationId: invitation.id,
         inviterName: inviterName || 'A team member',
         organizationName: organization.name,
-      });
-    } catch (error) {
-      this.logger.error(
-        `Failed to send organization invitation email for invitation ${invitation.id} (organization ${organizationId}): ${getErrorMessage(error)}`,
-      );
-    }
+      },
+      { jobId: `org-invite-${invitation.id}` },
+      `invitationId=${invitation.id} organizationId=${organizationId}`,
+    );
 
     return this.mapInvitation(invitation);
   }

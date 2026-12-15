@@ -50,6 +50,35 @@ export type ZoneControllersQuery = z.infer<typeof ZoneControllersQuerySchema>;
 export const UpdateZoneControllerRequestSchema = DeviceCoreUpdateSchema.omit({ name: true, zoneId: true });
 export type UpdateZoneControllerRequest = z.infer<typeof UpdateZoneControllerRequestSchema>;
 
+export const ZoneControllerEgressKindEnum = z
+  .enum(['nat-prefix', 'wan', 'public-interface'])
+  .describe(
+    'Source of the network: a NAT prefix of a zone with a zone controller, the WAN address that a zone controller reports, or a public address on a zone controller interface',
+  );
+export type ZoneControllerEgressKind = z.infer<typeof ZoneControllerEgressKindEnum>;
+
+export const ZoneControllerEgressNetworkSchema = z.object({
+  cidr: z.string().describe('Public IPv4 network in CIDR form, unique in the list; a single address is a /32'),
+  kind: ZoneControllerEgressKindEnum,
+  zone: z
+    .object({
+      uuidSuffix: z.string().describe('5-character suffix of the zone UUID'),
+      name: z.string().describe('Zone display name'),
+    })
+    .describe('Zone that the network belongs to'),
+  devices: z
+    .array(z.string())
+    .describe('Names of the zone controllers that egress from this network, sorted; empty for a NAT prefix'),
+});
+export type ZoneControllerEgressNetwork = z.infer<typeof ZoneControllerEgressNetworkSchema>;
+
+export const ZoneControllerEgressResponseSchema = z.object({
+  networks: z
+    .array(ZoneControllerEgressNetworkSchema)
+    .describe('Public egress networks of the zone controllers of every organization, sorted by CIDR'),
+});
+export type ZoneControllerEgressResponse = z.infer<typeof ZoneControllerEgressResponseSchema>;
+
 /** @deprecated Use `ZoneControllerTypeEnum`. */
 export const BridgeTypeEnum = ZoneControllerTypeEnum;
 /** @deprecated Use `ZoneControllerType`. */

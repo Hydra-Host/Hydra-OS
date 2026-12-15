@@ -44,6 +44,7 @@ import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
 import { withPowerChangeSource } from 'src/devices/device-status-effects/power-change-source';
 import { emitLifecycleOutcome, failureReason } from 'src/lifecycle/lifecycle-outcome-events';
 import { LoggerService } from 'src/logger/logger.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { deferringPlugin, GateUnavailableError, HostPluginGateBus } from 'src/plugin-host/host-plugin-gate-bus';
 import { type BilledProvisionLine } from 'src/reservations/reservation-provisioning.service';
 import { ReservationsService } from 'src/reservations/reservations.service';
@@ -109,6 +110,11 @@ export interface LifecycleJobAudit {
   retryReason?: string;
 }
 
+/** Set only by the operator adapter; skips the maintenance-window refusal and nothing else. */
+export interface LifecycleRequestOptions {
+  bypassMaintenanceGate?: boolean;
+}
+
 export interface InterruptibleProvisionInput {
   request: ProvisionRequest;
   deviceId: string;
@@ -159,6 +165,7 @@ interface RunParams {
   /** Runs after prepare; a reason parks the job in DEFERRED until whoever is waited on resumes it. */
   hold?: (jobId: string, prep: PrepareResult) => Promise<string | null>;
   dispatch: (jobId: string, prep: PrepareResult) => Promise<void>;
+  bypassMaintenanceGate?: boolean;
 }
 
 type DeferralCause = HydraOsEventMap['lifecycle.deferred']['cause'];
@@ -197,12 +204,13 @@ export class LifecycleService {
     private readonly deviceClaim: DeviceLifecycleClaim,
     private readonly deviceTokensService: DeviceTokensService,
     private readonly deviceRecordPublisher: DeviceRecordPublisher,
+    private readonly notifications: NotificationPublisherService,
     @Logger(LifecycleService.name) private readonly logger: LoggerService,
   ) {
     for (const gate of FAIL_CLOSED_GATES) this.gateBus.markFailClosed(gate);
   }
 
-  async requestReboot(input: RebootRequest): Promise<LifecycleJobRecord> {
+  async requestReboot(input: RebootRequest, options?: LifecycleRequestOptions): Promise<LifecycleJobRecord> {
     return this.run({
       jobType: JobType.Reboot,
       deviceId: input.deviceId,
@@ -213,10 +221,14 @@ export class LifecycleService {
       triggeredByEmail: input.triggeredByEmail,
       payload: {},
       dispatch: (jobId) => this.rebootOperation.dispatch(input.deviceId, jobId),
+      bypassMaintenanceGate: options?.bypassMaintenanceGate,
     });
   }
 
-  async requestPowerControl(input: PowerControlRequest): Promise<LifecycleJobRecord> {
+  async requestPowerControl(
+    input: PowerControlRequest,
+    options?: LifecycleRequestOptions,
+  ): Promise<LifecycleJobRecord> {
     return this.run({
       jobType: input.operation === 'on' ? JobType.PowerOn : JobType.PowerOff,
       deviceId: input.deviceId,
@@ -227,21 +239,28 @@ export class LifecycleService {
       triggeredByEmail: input.triggeredByEmail,
       payload: { operation: input.operation },
       dispatch: (jobId) => this.powerControlOperation.dispatch(input.deviceId, jobId, input.operation),
+      bypassMaintenanceGate: options?.bypassMaintenanceGate,
     });
   }
 
   async requestProvision(input: ProvisionRequest): Promise<LifecycleJobRecord> {
     this.rejectNonReservedRollingProvision(input);
+    await this.assertProvisionDeploymentNameAvailable(input.organizationId, input.deploymentName);
     const ctx = await this.provisionOperation.assembleContext(input);
     return this.runProvision(input, ctx);
   }
 
   // Operator entry (backs PLUGIN_LIFECYCLE_REQUESTS): skips the request-context identity check — the caller is an
   // operator-gated plugin acting for a validated identity. Device/OS/SSH-key validation still runs in full.
-  async requestProvisionAsOperator(input: ProvisionRequest, audit?: LifecycleJobAudit): Promise<LifecycleJobRecord> {
+  async requestProvisionAsOperator(
+    input: ProvisionRequest,
+    audit?: LifecycleJobAudit,
+    options?: LifecycleRequestOptions,
+  ): Promise<LifecycleJobRecord> {
     this.rejectNonReservedRollingProvision(input);
+    await this.assertProvisionDeploymentNameAvailable(input.organizationId, input.deploymentName);
     const ctx = await this.provisionOperation.assembleContextForReplay(input);
-    return this.runProvision(input, ctx, audit);
+    return this.runProvision(input, ctx, audit, options);
   }
 
   private rejectNonReservedRollingProvision(input: {
@@ -257,10 +276,15 @@ export class LifecycleService {
     }
   }
 
+  private async assertProvisionDeploymentNameAvailable(organizationId: string, deploymentName: string): Promise<void> {
+    await DeploymentRecord.assertNicknameAvailable(organizationId, deploymentName);
+  }
+
   private async runProvision(
     input: ProvisionRequest,
     ctx: ProvisionContext,
     audit?: LifecycleJobAudit,
+    options?: LifecycleRequestOptions,
   ): Promise<LifecycleJobRecord> {
     const internalProvision = input.internalProvision ?? false;
     const { fromInvite, manualBilling } = await this.resolveProvisionInviteFlags({
@@ -327,6 +351,7 @@ export class LifecycleService {
           throw error;
         }
       },
+      bypassMaintenanceGate: options?.bypassMaintenanceGate,
     });
     if (job.data.phase === LifecycleJobPhase.DISPATCHED && job.data.deploymentId) {
       await this.emitProvisionStarted({
@@ -341,7 +366,11 @@ export class LifecycleService {
     return job;
   }
 
-  async requestReprovision(input: ReprovisionRequest, audit?: LifecycleJobAudit): Promise<LifecycleJobRecord> {
+  async requestReprovision(
+    input: ReprovisionRequest,
+    audit?: LifecycleJobAudit,
+    options?: LifecycleRequestOptions,
+  ): Promise<LifecycleJobRecord> {
     const ctx = await this.reprovisionOperation.assembleContext(input);
     return this.run({
       jobType: JobType.Reprovision,
@@ -366,6 +395,7 @@ export class LifecycleService {
           pubkeys: ctx.pubkeys,
           jobId,
         }),
+      bypassMaintenanceGate: options?.bypassMaintenanceGate,
     });
   }
 
@@ -560,6 +590,7 @@ export class LifecycleService {
   ): Promise<InterruptibleProvisionRequestResult> {
     this.rejectNonReservedRollingProvision({ isInterruptible: true });
     const request = ProvisionRequestSchema.parse(input.request);
+    await this.assertProvisionDeploymentNameAvailable(request.organizationId, request.deploymentName);
 
     const outgoing = await DeploymentRecord.findAggregateUnscoped({
       where: { endDate: null, server: { deviceId: input.deviceId } },
@@ -593,6 +624,7 @@ export class LifecycleService {
 
   async executeInterruptibleProvision(input: InterruptibleProvisionInput): Promise<InterruptibleProvisionResult> {
     this.rejectNonReservedRollingProvision({ isInterruptible: true });
+    await this.assertProvisionDeploymentNameAvailable(input.request.organizationId, input.request.deploymentName);
     const outgoing = await DeploymentRecord.findAggregateUnscoped({
       where: { endDate: null, server: { deviceId: input.deviceId } },
     });
@@ -655,6 +687,7 @@ export class LifecycleService {
       deviceId: input.deviceId,
       deploymentName: input.request.deploymentName,
       delayMs: noticeMs,
+      incomingJobId,
     });
 
     return { deprovisionJobId: deprovisionJob.data.id, incomingJobId, claimId };
@@ -998,7 +1031,7 @@ export class LifecycleService {
     }
 
     // End the parked deployment before claiming ABORTED so a failed save stays retryable.
-    if (job.data.deploymentId) await this.endActiveDeploymentForAbort(job.data.deploymentId);
+    if (job.data.deploymentId) await this.endActiveDeploymentForAbort(job);
 
     if (
       !(await LifecycleJobRecord.claimTransition(jobId, LifecycleJobPhase.DEFERRED, LifecycleJobPhase.ABORTED, reason))
@@ -1032,6 +1065,8 @@ export class LifecycleService {
       await endOpenRentalWithRevocation(this.deviceTokensService, deployment, {
         deviceId,
         note: `Deployment ended by failed provision job ${jobId}`,
+        notifications: this.notifications,
+        warn: (message) => this.logger.warn(message),
       });
     } catch (error) {
       this.logger.error(
@@ -1051,12 +1086,19 @@ export class LifecycleService {
     return true;
   }
 
-  private async endActiveDeploymentForAbort(deploymentId: string): Promise<void> {
+  private async endActiveDeploymentForAbort(job: LifecycleJobRecord): Promise<void> {
+    const deploymentId = job.data.deploymentId;
+    if (!deploymentId) return;
     const deployment: DeploymentRecord | null = await DeploymentRecord.findOneUnscoped({ where: { id: deploymentId } });
     if (!deployment || deployment.data.endDate) return;
-    // Operator rejection returns the device even when the customer locked the deployment.
-    deployment.endDeployment();
-    await deployment.save();
+    // Locked rows still end. The reservation stays until the abort claim sticks, so a lost race does not close it.
+    await endOpenRentalWithRevocation(this.deviceTokensService, deployment, {
+      deviceId: job.data.deviceId,
+      note: `Deployment ended by aborted job ${job.data.id}`,
+      notifications: this.notifications,
+      warn: (message) => this.logger.warn(message),
+      endReservation: false,
+    });
   }
 
   private async endReservationForDeployment(deploymentId: string): Promise<void> {
@@ -1361,7 +1403,7 @@ export class LifecycleService {
   private async run(params: RunParams): Promise<LifecycleJobRecord> {
     // Read-only refusal, so it stays ahead of the claim: a device under maintenance answers the specific
     // maintenance message even when two requests arrive together.
-    if (MAINTENANCE_GATED_JOB_TYPES.has(params.jobType)) {
+    if (MAINTENANCE_GATED_JOB_TYPES.has(params.jobType) && !params.bypassMaintenanceGate) {
       await this.maintenanceGate.assertDeviceNotUnderMaintenance(params.deviceId);
     }
 

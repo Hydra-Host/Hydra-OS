@@ -1,6 +1,11 @@
 import { assertSandboxEnvSafe, envTemplateKeys, envTemplateStaticKeys, SANDBOX_REFUSED_KEYS } from '@repo/utils';
 import { describe, expect, it } from 'vitest';
-import { expectCarriesAllReleaseKeys, hasTemplate, readTemplate, readTemplateIfPresent } from './env-template-test-helpers';
+import {
+  expectCarriesAllReleaseKeys,
+  hasTemplate,
+  readTemplate,
+  readTemplateIfPresent,
+} from './env-template-test-helpers';
 
 describe.skipIf(!hasTemplate('sandbox.env.tpl'))('nomad/sandbox.env.tpl', () => {
   const template = readTemplateIfPresent('sandbox.env.tpl');
@@ -88,9 +93,12 @@ describe.skipIf(!hasTemplate('sandbox.env.tpl'))('nomad/sandbox.env.tpl', () => 
     expect(guarded).toMatch(
       /^HYDRAOS_BOOTSTRAP_SSO_CLIENT_SECRET=\{\{ \(index \. "oidc_client_secret"\)\.Value \}\}$/m,
     );
-    expect(guarded).toMatch(
-      /^HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS='\{"hydraos\.admin":"admin","hydraos\.operator":"operator","hydraos\.reader":"reader"\}'$/m,
-    );
+    const sandboxMappings = /^HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS='(.+)'$/m.exec(guarded)?.[1];
+    const releaseMappings = /^HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS='(.+)'$/m.exec(readTemplate('brokkr.env.tpl'))?.[1];
+    expect(sandboxMappings).toBeDefined();
+    expect(sandboxMappings).toBe(releaseMappings);
+    expect(sandboxMappings).toContain('"hydraos.admin":"admin","hydraos.operator":"operator"');
+    expect(sandboxMappings).toContain('"hydraos.reader":"reader"');
     expect(guarded).toMatch(/^HYDRAOS_BOOTSTRAP_API_KEY=brk_\{\{ .*NOMAD_ALLOC_ID.*\}\}$/m);
     expect(envTemplateKeys(readTemplate('brokkr.env.tpl')).has('HYDRAOS_BOOTSTRAP_SSO_ISSUER')).toBe(false);
   });

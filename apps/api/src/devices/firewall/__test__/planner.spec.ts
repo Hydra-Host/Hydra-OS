@@ -1,139 +1,33 @@
 /** Golden tests for the firewall renderer: synthetic `DeviceContext` in, serialized commands out.
  * Covers non-VPC, VPC, VPC missing OOB tags, routed L3, and both dialects. */
-import { DeviceRole, InterfaceType, PrefixStatus, TagObjectType, ZoneNetworkType } from '@repo/database';
-import { describe, expect, it, vi } from 'vitest';
+import { DeviceRole, InterfaceType, ZoneNetworkType } from '@repo/database';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceContext } from '../../device-context/device-context.types';
 import { serializeRule } from '../builders';
-import { planFirewallRuleset } from '../planner';
+import { NON_VPC_BLOCKED_PORTS } from '../constants';
+import { ZONE_CONTROLLER_PLAN, planFirewallRuleset, planOptionsFor, type FirewallPlanOptions } from '../planner';
 import type { FirewallFormat } from '../types';
+import { buildContext, type CtxFix, type IfaceFix } from './context-fixture';
 
 // HYDRA_DATACENTER_SUBNETS is env-sourced and empty by default (see constants.ts); fix a fixture CIDR here.
+const { dcSubnets, DC_SUBNETS } = vi.hoisted(() => {
+  const fixture = ['203.0.113.0/24'];
+  return { dcSubnets: [...fixture], DC_SUBNETS: fixture };
+});
 vi.mock('../constants', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../constants')>()),
-  HYDRA_DATACENTER_SUBNETS: ['203.0.113.0/24'],
+  HYDRA_DATACENTER_SUBNETS: dcSubnets,
 }));
 
-// Fixture helpers
+// Tests edit the mocked array in place, so every test starts from the fixture whatever ran before it.
+beforeEach(() => {
+  dcSubnets.splice(0, dcSubnets.length, ...DC_SUBNETS);
+});
 
-interface IpFix {
-  id: string;
-  address: string;
-  /** Prefix id this IP resolves to (registered in prefixByIpId). */
-  prefixId?: string;
-}
-interface IfaceFix {
-  name: string;
-  type?: InterfaceType;
-  /** MAC address; omit for MAC-less interfaces (e.g. a WireGuard overlay). */
-  mac?: string | null;
-  /** The management-only flag; VPC zone controllers set it on their real NIC ports too. */
-  mgmtOnly?: boolean;
-  ips?: IpFix[];
-  /** Tag slugs assigned to this interface (e.g. 'oob-upstream'). */
-  tags?: string[];
-}
-interface PrefixFix {
-  id: string;
-  cidr: string;
-  /** prefixRole (IpamPrefixVlanRole) slug — drives all zone controller and VPC classification. */
-  roleSlug?: string;
-  vlanVid?: number;
-  bonded?: boolean;
-}
-interface L3Fix {
-  id: string;
-  address: string;
-  routingPrefix: string;
-  containingPrefixId: string;
-}
-interface CtxFix {
-  networkType?: ZoneNetworkType;
-  interfaces: IfaceFix[];
-  prefixes?: PrefixFix[];
-  l3RouteIps?: L3Fix[];
-}
+// Fixture helpers live in context-fixture.ts
 
-function buildContext(fix: CtxFix): DeviceContext {
-  const prefixObjs = (fix.prefixes ?? []).map(
-    (p) =>
-      ({
-        id: p.id,
-        prefix: p.cidr,
-        organizationId: 'org-1',
-        status: PrefixStatus.ACTIVE,
-        role: null,
-        zoneId: null,
-        vlan: p.vlanVid
-          ? { id: `vlan-${p.vlanVid}`, vid: p.vlanVid, name: `vlan${p.vlanVid}`, tagBridges: true, tagServers: false }
-          : null,
-        prefixRole: p.roleSlug ? { id: `role-${p.roleSlug}`, slug: p.roleSlug, name: p.roleSlug } : null,
-        gateways: [],
-        bondParameters: p.bonded ? { mode: '802.3ad' } : null,
-        vlanId: null,
-        vrf: null,
-      }) as unknown as DeviceContext['ipam']['prefixes'][number],
-  );
-  const prefixById = new Map(prefixObjs.map((p) => [p.id, p]));
-
-  const prefixByIpId: DeviceContext['prefixByIpId'] = {};
-  const tagAssignments: DeviceContext['tagAssignments'] = [];
-
-  const interfaces = fix.interfaces.map((iface, idx) => {
-    const id = `iface-${idx}`;
-    const ips = (iface.ips ?? []).map((ip) => {
-      if (ip.prefixId) prefixByIpId[ip.id] = prefixById.get(ip.prefixId) ?? null;
-      return { id: ip.id, address: ip.address, routingPrefix: null };
-    });
-    for (const slug of iface.tags ?? []) {
-      tagAssignments.push({
-        tagId: `tag-${slug}`,
-        objectType: TagObjectType.INTERFACE,
-        objectId: id,
-        tag: { id: `tag-${slug}`, slug, name: slug },
-      } as unknown as DeviceContext['tagAssignments'][number]);
-    }
-    return {
-      id,
-      name: iface.name,
-      type: iface.type ?? InterfaceType.ETHERNET_1G,
-      macAddress:
-        iface.mac !== undefined
-          ? iface.mac
-          : iface.type === InterfaceType.VIRTUAL
-            ? null
-            : `aa:00:00:00:00:${idx.toString(16).padStart(2, '0')}`,
-      mgmtOnly: iface.mgmtOnly ?? false,
-      enabled: true,
-      ipAddresses: ips,
-    } as unknown as DeviceContext['device']['interfaces'][number];
-  });
-
-  const device = {
-    id: 'device-1',
-    name: 'zctrl-1',
-    role: DeviceRole.Bridge,
-    zone: { id: 'zone-1', networkType: fix.networkType ?? ZoneNetworkType.FLAT },
-    interfaces,
-  } as unknown as DeviceContext['device'];
-
-  return {
-    device,
-    ipam: {
-      prefixes: prefixObjs,
-      gateways: [],
-      vlans: [],
-      vrfs: [],
-      l3RouteIps: (fix.l3RouteIps ?? []) as unknown as DeviceContext['ipam']['l3RouteIps'],
-      vrfPrefixes: [],
-    },
-    cabledInterfaceIds: interfaces.map((iface) => iface.id),
-    tagAssignments,
-    prefixByIpId,
-  };
-}
-
-function block(ctx: DeviceContext, id: string, format: FirewallFormat = 'ufw') {
-  const ruleset = planFirewallRuleset(ctx);
+function block(ctx: DeviceContext, id: string, format: FirewallFormat = 'ufw', opts: FirewallPlanOptions = {}) {
+  const ruleset = planFirewallRuleset(ctx, opts);
   const found = ruleset.blocks.find((b) => b.id === id);
   if (!found) throw new Error(`block ${id} not found`);
   return { ruleset, block: found, text: found.rules.map((rule) => serializeRule(rule, format)).join('\n') };
@@ -176,7 +70,7 @@ const VPC: CtxFix = {
 // ---------------------------------------------------------------------------
 
 describe('planFirewallRuleset — non-VPC', () => {
-  it('emits SSH, zone-controller-network deny+allow, hydra DC, netbird, and public ports', () => {
+  it('emits SSH, zone-controller-network deny+allow, hydra DC, and netbird', () => {
     const { ruleset, text } = block(buildContext(NON_VPC), 'firewall-rules');
 
     expect(ruleset.isVpc).toBe(false);
@@ -187,7 +81,7 @@ describe('planFirewallRuleset — non-VPC', () => {
     expect(text).toContain("ufw allow from 203.0.113.0/24 comment 'Hydra DC'");
     expect(text).toContain("ufw allow in on wt0 comment 'Netbird'");
     expect(text).toContain("ufw route allow in on wt0 out on enp1s0 comment 'Netbird'");
-    expect(text).toContain("ufw allow 22/tcp comment 'SSH access'");
+    expect(text).not.toContain('ufw allow 22/tcp');
   });
 
   it('admits NetBird-tunneled traffic only via the overlay interface rule, with no CIDR-based allow', () => {
@@ -232,19 +126,19 @@ describe('planFirewallRuleset — non-VPC', () => {
     expect(text).toContain('ufw --force enable');
   });
 
-  it('derives the overlay VPN interface by shape (VIRTUAL + no MAC), not by name', () => {
+  it('derives the overlay VPN interface by shape (top-level VIRTUAL, no MAC) and a tunnel-like name', () => {
     const ctx = buildContext({
       interfaces: [
         { name: 'enp1s0', ips: [{ id: 'ip-1', address: '10.0.0.5/24', prefixId: 'p-primary' }] },
         // VLAN subinterface: VIRTUAL but has a MAC -> not the overlay.
         { name: 'bond0.100', type: InterfaceType.VIRTUAL, mac: 'aa:bb:cc:dd:ee:ff' },
-        // Overlay: VIRTUAL, no MAC, arbitrarily named (not "wt0").
-        { name: 'ng-tunnel', type: InterfaceType.VIRTUAL },
+        // Overlay: VIRTUAL, no MAC, a tunnel name that is not "wt0".
+        { name: 'wg0', type: InterfaceType.VIRTUAL },
       ],
       prefixes: [{ id: 'p-primary', cidr: '10.0.0.0/24', roleSlug: 'primary' }],
     });
     const { text } = block(ctx, 'firewall-rules');
-    expect(text).toContain('ufw allow in on ng-tunnel');
+    expect(text).toContain('ufw allow in on wg0');
     expect(text).not.toContain('in on bond0.100');
   });
 
@@ -358,14 +252,73 @@ describe('planFirewallRuleset — non-VPC', () => {
       interfaces: [
         { name: 'enp1s0', ips: [{ id: 'ip-1', address: '10.0.0.5/24', prefixId: 'p-primary' }] },
         // Both qualify by shape; wt0 must win regardless of ordering (it sorts last).
-        { name: 'ng-tunnel', type: InterfaceType.VIRTUAL },
+        { name: 'wg0', type: InterfaceType.VIRTUAL },
         { name: 'wt0', type: InterfaceType.VIRTUAL },
       ],
       prefixes: [{ id: 'p-primary', cidr: '10.0.0.0/24', roleSlug: 'primary' }],
     });
     const { text } = block(ctx, 'firewall-rules');
     expect(text).toContain('ufw allow in on wt0');
-    expect(text).not.toContain('in on ng-tunnel');
+    expect(text).not.toContain('in on wg0');
+  });
+
+  // The rows a network-facts report leaves: VLANs, bridges and other links are VIRTUAL with no MAC.
+  describe('with an inventory recorded from a network report', () => {
+    const factsHost = (extra: IfaceFix[]): DeviceContext =>
+      buildContext({
+        interfaces: [
+          { name: 'enp1s0', ips: [{ id: 'ip-1', address: '10.0.0.5/24', prefixId: 'p-primary' }] },
+          ...extra,
+        ],
+        prefixes: [{ id: 'p-primary', cidr: '10.0.0.0/24', roleSlug: 'primary' }],
+      });
+    const facts: Array<[string, IfaceFix]> = [
+      ['a VLAN', { name: 'bond0.121', type: InterfaceType.VIRTUAL, parentId: 'iface-bond' }],
+      ['a bridge', { name: 'br0', type: InterfaceType.VIRTUAL }],
+      ['a dummy link', { name: 'dummy0', type: InterfaceType.VIRTUAL }],
+    ];
+
+    it.each(facts)('never takes %s for the overlay, so no allow-all rule is written', (_label, row) => {
+      const { text } = block(factsHost([row]), 'firewall-rules');
+      expect(text).not.toContain(`in on ${row.name}`);
+      expect(text).not.toContain("comment 'Netbird'");
+    });
+
+    it('writes no allow-all rule for a VLAN, a bridge and a dummy link together', () => {
+      const ctx = factsHost(facts.map(([, row]) => row));
+      expect(block(ctx, 'firewall-rules').text).not.toContain("comment 'Netbird'");
+    });
+
+    it('rejects a parented row even when its name looks like a tunnel', () => {
+      const ctx = factsHost([{ name: 'wg0', type: InterfaceType.VIRTUAL, parentId: 'iface-0' }]);
+      expect(block(ctx, 'firewall-rules').text).not.toContain('in on wg0');
+    });
+
+    it.each([
+      ['a bridge', 'wg0'],
+      ['a dummy link', 'nb1'],
+    ])('never takes a recorded %s named like a tunnel (%s) for the overlay', (_label, name) => {
+      const { text } = block(factsHost([{ name, type: InterfaceType.VIRTUAL, recorded: true }]), 'firewall-rules');
+      expect(text).not.toContain(`in on ${name}`);
+      expect(text).not.toContain("comment 'Netbird'");
+    });
+
+    it('still takes an operator row with a tunnel name for the overlay beside a recorded one', () => {
+      const ctx = factsHost([
+        { name: 'wg0', type: InterfaceType.VIRTUAL, recorded: true },
+        { name: 'wg1', type: InterfaceType.VIRTUAL },
+      ]);
+      const { text } = block(ctx, 'firewall-rules');
+      expect(text).toContain("ufw allow in on wg1 comment 'Netbird'");
+      expect(text).not.toContain('in on wg0');
+    });
+
+    it('still finds wt0 beside those rows', () => {
+      const ctx = factsHost([...facts.map(([, row]) => row), { name: 'wt0', type: InterfaceType.VIRTUAL }]);
+      const { text } = block(ctx, 'firewall-rules');
+      expect(text).toContain("ufw allow in on wt0 comment 'Netbird'");
+      expect(text).not.toContain('in on bond0.121');
+    });
   });
 
   it('ignores an attached prefix whose role is neither primary nor management', () => {
@@ -376,6 +329,104 @@ describe('planFirewallRuleset — non-VPC', () => {
     const { text } = block(ctx, 'firewall-rules');
     expect(text).not.toContain('10.7.0.0/24');
   });
+});
+
+describe('planFirewallRuleset — wt0 lead', () => {
+  const rulesOf = (fix: CtxFix, opts = ZONE_CONTROLLER_PLAN) =>
+    planFirewallRuleset(buildContext(fix), opts).blocks.flatMap((b) => b.rules);
+  const wt0Rules = (fix: CtxFix, opts = ZONE_CONTROLLER_PLAN) =>
+    rulesOf(fix, opts).filter(
+      (r) =>
+        (r.kind === 'interface' && r.iface === 'wt0' && r.comment !== 'SSH over overlay') ||
+        (r.kind === 'route' && r.inIface === 'wt0'),
+    );
+  const withoutWt0: CtxFix = { ...NON_VPC, interfaces: NON_VPC.interfaces.filter((i) => i.name !== 'wt0') };
+
+  it('leads with an allow in and a route allow on wt0, right after the reset, with no wt0 row', () => {
+    const rules = rulesOf(withoutWt0);
+    expect(rules[0]?.kind).toBe('reset');
+    expect(rules.slice(1, 3)).toEqual([
+      { kind: 'interface', action: 'allow', direction: 'in', iface: 'wt0', comment: 'Netbird' },
+      { kind: 'route', action: 'allow', inIface: 'wt0', comment: 'Netbird' },
+    ]);
+  });
+
+  it('holds exactly one wt0 allow in and one wt0 route with a wt0 row, replacing the per-interface routes', () => {
+    expect(wt0Rules(NON_VPC)).toHaveLength(2);
+    expect(wt0Rules(NON_VPC).filter((r) => r.kind === 'route')).toEqual([
+      { kind: 'route', action: 'allow', inIface: 'wt0', comment: 'Netbird' },
+    ]);
+  });
+
+  it('keeps the overlay rules of a differently named overlay, behind the wt0 lead', () => {
+    const nb0: CtxFix = {
+      ...NON_VPC,
+      interfaces: NON_VPC.interfaces.map((i) => (i.name === 'wt0' ? { ...i, name: 'nb0' } : i)),
+    };
+    const rules = rulesOf(nb0);
+    expect(rules[1]).toMatchObject({ kind: 'interface', iface: 'wt0' });
+    expect(rules).toContainEqual({
+      kind: 'interface',
+      action: 'allow',
+      direction: 'in',
+      iface: 'nb0',
+      comment: 'Netbird',
+    });
+    expect(rules).toContainEqual({
+      kind: 'route',
+      action: 'allow',
+      inIface: 'nb0',
+      outIface: 'enp1s0',
+      comment: 'Netbird',
+    });
+  });
+
+  it('adds nothing without the option, so a plain plan is the one it was', () => {
+    expect(wt0Rules(withoutWt0, {})).toEqual([]);
+    expect(wt0Rules(NON_VPC, {})).toHaveLength(2);
+    expect(rulesOf(NON_VPC, {})).toContainEqual(expect.objectContaining({ kind: 'route', outIface: 'enp1s0' }));
+  });
+
+  it('renders the lead to ufw and iptables text that names no out interface', () => {
+    const [allowIn, route] = rulesOf(withoutWt0).slice(1, 3);
+    if (!allowIn || !route) throw new Error('lead missing');
+    expect(serializeRule(allowIn, 'ufw')).toBe("ufw allow in on wt0 comment 'Netbird'");
+    expect(serializeRule(route, 'ufw')).toBe("ufw route allow in on wt0 comment 'Netbird'");
+    expect(serializeRule(allowIn, 'iptables')).toBe(
+      [
+        'iptables -A INPUT -i wt0 -m comment --comment "Netbird" -j ACCEPT',
+        'ip6tables -A INPUT -i wt0 -m comment --comment "Netbird" -j ACCEPT',
+      ].join('\n'),
+    );
+    expect(serializeRule(route, 'iptables')).toBe(
+      [
+        'iptables -A FORWARD -i wt0 -m comment --comment "Netbird" -j ACCEPT',
+        'ip6tables -A FORWARD -i wt0 -m comment --comment "Netbird" -j ACCEPT',
+      ].join('\n'),
+    );
+  });
+
+  it('gives a zone controller the zone controller plan and any other device the plain one', () => {
+    const zctrl = buildContext(NON_VPC);
+    expect(planOptionsFor(zctrl)).toBe(ZONE_CONTROLLER_PLAN);
+    expect(planOptionsFor({ ...zctrl, device: { ...zctrl.device, role: DeviceRole.Server } })).toEqual({});
+  });
+
+  it.each<FirewallFormat>(['ufw', 'iptables'])(
+    'renders the IPv4 forwarding line and no IPv6 one for a zone controller (%s)',
+    (format) => {
+      const zctrl = buildContext(NON_VPC);
+      const server = { ...zctrl, device: { ...zctrl.device, role: DeviceRole.Server } };
+      const text = (ctx: DeviceContext) =>
+        planFirewallRuleset(ctx, planOptionsFor(ctx))
+          .blocks.flatMap((b) => b.rules.map((r) => serializeRule(r, format)))
+          .join('\n');
+
+      expect(text(zctrl)).toContain('sysctl -w net.ipv4.ip_forward=1');
+      expect(text(zctrl)).not.toContain('net.ipv6.conf.all.forwarding');
+      expect(text(server)).toContain('sysctl -w net.ipv6.conf.all.forwarding=1');
+    },
+  );
 });
 
 describe('planFirewallRuleset — routed L3 subnets', () => {
@@ -434,14 +485,9 @@ describe('planFirewallRuleset — VPC', () => {
     expect(text).not.toContain('ufw allow from 10.3.0.0/16 to any port 445');
   });
 
-  it('opens only SSH to the public on both VPC and non-VPC zone controllers', () => {
-    const expectedPortRules = [{ kind: 'port', action: 'allow', port: '22', proto: 'tcp', comment: 'SSH access' }];
-    expect(block(buildContext(VPC), 'firewall-rules').block.rules.filter((r) => r.kind === 'port')).toEqual(
-      expectedPortRules,
-    );
-    expect(block(buildContext(NON_VPC), 'firewall-rules').block.rules.filter((r) => r.kind === 'port')).toEqual(
-      expectedPortRules,
-    );
+  it('opens no port to any source on a zone controller, VPC or not', () => {
+    expect(block(buildContext(VPC), 'firewall-rules').block.rules.filter((r) => r.kind === 'port')).toEqual([]);
+    expect(block(buildContext(NON_VPC), 'firewall-rules').block.rules.filter((r) => r.kind === 'port')).toEqual([]);
   });
 
   it('opens the netbird wireguard port on the upstream, so peers need no relay', () => {
@@ -613,6 +659,241 @@ describe('planFirewallRuleset — VPC', () => {
   });
 });
 
+// A zone controller as deployed: the primary prefix is the customer's public block (TEST-NET-2 here),
+// management is private, and the datacenter range comes from the mocked env value.
+const PUBLIC_PRIMARY = '198.51.100.0/24';
+const ZONE_CONTROLLER: CtxFix = {
+  interfaces: [
+    { name: 'enp1s0', ips: [{ id: 'ip-p', address: '198.51.100.5/24', prefixId: 'p-public' }] },
+    { name: 'enp2s0', ips: [{ id: 'ip-m', address: '10.3.0.5/16', prefixId: 'p-mgmt' }] },
+    { name: 'wt0', type: InterfaceType.VIRTUAL },
+  ],
+  prefixes: [
+    { id: 'p-public', cidr: PUBLIC_PRIMARY, roleSlug: 'primary' },
+    { id: 'p-mgmt', cidr: '10.3.0.0/16', roleSlug: 'management' },
+  ],
+};
+
+describe('planFirewallRuleset — SSH sources', () => {
+  type Rules = ReturnType<typeof block>['block']['rules'];
+  const anySourceAllows = (rules: Rules) => rules.filter((r) => r.kind === 'port' && r.action === 'allow');
+  /** First-match verdict for TCP 22 arriving from `src` on a non-overlay interface, as ufw and the iptables dialect evaluate. */
+  const sshVerdict = (rules: Rules, src: string) =>
+    rules.find(
+      (r) =>
+        r.kind === 'from' &&
+        r.src === src &&
+        !r.iface &&
+        (r.port === undefined || r.port === '22') &&
+        (r.proto === undefined || r.proto === 'tcp'),
+    );
+  const sshAction = (rules: Rules, src: string) => {
+    const hit = sshVerdict(rules, src);
+    return hit && hit.kind === 'from' ? hit.action : undefined;
+  };
+  const wt0Ssh = (rules: Rules) => rules.filter((r) => r.kind === 'interface' && r.iface === 'wt0' && r.port === '22');
+  const noWarning = (b: { description?: string }) => expect(b.description).not.toContain('Warning');
+
+  it.each([
+    ['non-VPC', NON_VPC],
+    ['VPC', VPC],
+    ['public-primary', ZONE_CONTROLLER],
+  ])('has no SSH allow from any source on a %s zone controller', (_name, fix) => {
+    const { block: b, text } = block(buildContext(fix), 'firewall-rules');
+    expect(anySourceAllows(b.rules)).toEqual([]);
+    expect(text).not.toContain('0.0.0.0/0');
+    expect(b.rules.filter((r) => r.kind === 'from' && r.action === 'allow' && !r.src)).toEqual([]);
+  });
+
+  it('admits SSH on the overlay through the one interface allow, without a duplicate', () => {
+    const { block: b } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules');
+    const overlay = b.rules.filter((r) => r.kind === 'interface' && r.iface === 'wt0' && r.action === 'allow');
+    expect(overlay).toEqual([
+      { kind: 'interface', action: 'allow', direction: 'in', iface: 'wt0', comment: 'Netbird' },
+    ]);
+    expect(wt0Ssh(b.rules)).toEqual([]);
+  });
+
+  it('denies SSH from the public primary block ahead of its blanket allow, and keeps the allow for other ports', () => {
+    const { block: b, text } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules');
+    expect(sshAction(b.rules, PUBLIC_PRIMARY)).toBe('deny');
+    expect(text).toContain(
+      `ufw deny from ${PUBLIC_PRIMARY} to any port 22 proto tcp comment 'Block SSH from ${PUBLIC_PRIMARY}'`,
+    );
+    expect(text.indexOf(`ufw deny from ${PUBLIC_PRIMARY} to any port 22`)).toBeLessThan(
+      text.indexOf(`ufw allow from ${PUBLIC_PRIMARY} comment 'primary network'`),
+    );
+    expect(text).toContain(`ufw allow from ${PUBLIC_PRIMARY} comment 'primary network'`);
+  });
+
+  it('keeps the deny ahead of the allow in the iptables dialect too', () => {
+    const { text } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules', 'iptables');
+    const deny = text.indexOf(`-s ${PUBLIC_PRIMARY} --dport 22`);
+    expect(deny).toBeGreaterThanOrEqual(0);
+    expect(deny).toBeLessThan(text.indexOf(`-A INPUT -s ${PUBLIC_PRIMARY} -m comment --comment "primary network"`));
+  });
+
+  it('denies SSH from primary, management and datacenter sources, and from none of them allows it', () => {
+    const { block: b, text } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules');
+    for (const src of [PUBLIC_PRIMARY, '10.3.0.0/16', '203.0.113.0/24']) {
+      expect(sshAction(b.rules, src)).toBe('deny');
+      expect(text).toContain(`ufw deny from ${src} to any port 22 proto tcp comment 'Block SSH from ${src}'`);
+    }
+
+    const vpc = block(buildContext(VPC), 'firewall-rules').block;
+    expect(sshAction(vpc.rules, '10.2.0.0/16')).toBe('deny');
+    expect(sshAction(vpc.rules, '10.3.0.0/16')).toBe('deny');
+    expect(sshAction(vpc.rules, '10.100.0.0/16')).toBeUndefined();
+    expect(sshAction(vpc.rules, '172.16.0.0/24')).toBeUndefined();
+  });
+
+  it('denies SSH from every datacenter subnet, each ahead of its blanket allow', () => {
+    dcSubnets.push('198.18.0.0/15', '2001:db8::/48');
+    const { text } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules');
+    for (const src of dcSubnets) {
+      const deny = text.indexOf(`ufw deny from ${src} to any port 22`);
+      expect(deny).toBeGreaterThanOrEqual(0);
+      expect(deny).toBeLessThan(text.indexOf(`ufw allow from ${src} comment 'Hydra DC'`));
+    }
+  });
+
+  it('denies SSH from a management prefix ahead of its blanket allow', () => {
+    const { text } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules');
+    expect(text.indexOf('ufw deny from 10.3.0.0/16 to any port 22')).toBeLessThan(
+      text.indexOf("ufw allow from 10.3.0.0/16 comment 'management network'"),
+    );
+  });
+
+  it.each([
+    ['with a wt0 row', ZONE_CONTROLLER],
+    ['without a wt0 row', { ...ZONE_CONTROLLER, interfaces: ZONE_CONTROLLER.interfaces.slice(0, 2) }],
+  ])('leads with the wt0 allow ahead of every SSH deny under overlayLead, %s', (_name, fix) => {
+    const { block: b, text } = block(buildContext(fix), 'firewall-rules', 'ufw', ZONE_CONTROLLER_PLAN);
+    expect(b.rules[1]).toEqual({
+      kind: 'interface',
+      action: 'allow',
+      direction: 'in',
+      iface: 'wt0',
+      comment: 'Netbird',
+    });
+    expect(text.indexOf('ufw allow in on wt0')).toBeLessThan(text.indexOf('to any port 22 proto tcp'));
+    expect(wt0Ssh(b.rules)).toEqual([]);
+    expect(anySourceAllows(b.rules)).toEqual([]);
+    noWarning(b);
+    for (const src of [PUBLIC_PRIMARY, '10.3.0.0/16', '203.0.113.0/24']) expect(sshAction(b.rules, src)).toBe('deny');
+  });
+
+  it('orders the by-name wt0 SSH allow ahead of every SSH deny without a lead, since source-only denies match every interface', () => {
+    const noOverlay: CtxFix = { ...ZONE_CONTROLLER, interfaces: ZONE_CONTROLLER.interfaces.slice(0, 2) };
+    const { block: b } = block(buildContext(noOverlay), 'firewall-rules');
+    const allow = b.rules.findIndex((r) => r.kind === 'interface' && r.iface === 'wt0' && r.port === '22');
+    const firstDeny = b.rules.findIndex((r) => r.kind === 'from' && r.action === 'deny' && r.port === '22');
+    expect(wt0Ssh(b.rules)).toHaveLength(1);
+    expect(allow).toBeGreaterThanOrEqual(0);
+    expect(allow).toBeLessThan(firstDeny);
+  });
+
+  it('denies SSH from a routed primary prefix as well', () => {
+    const routed: CtxFix = {
+      interfaces: [
+        { name: 'enp1s0', ips: [{ id: 'ip-1', address: '10.0.0.5/24', prefixId: 'p-primary' }] },
+        { name: 'wt0', type: InterfaceType.VIRTUAL },
+      ],
+      prefixes: [
+        { id: 'p-primary', cidr: '10.0.0.0/24', roleSlug: 'primary' },
+        { id: 'p-routed', cidr: '192.0.2.0/24', roleSlug: 'primary' },
+      ],
+      l3RouteIps: [
+        { id: 'l3', address: '10.0.0.9/24', routingPrefix: '192.0.2.0/24', containingPrefixId: 'p-primary' },
+      ],
+    };
+    const { block: b } = block(buildContext(routed), 'firewall-rules');
+    expect(sshAction(b.rules, '192.0.2.0/24')).toBe('deny');
+  });
+
+  it('leaves every other port from zone controller and datacenter sources as before', () => {
+    const { text } = block(buildContext(ZONE_CONTROLLER), 'firewall-rules');
+    const lines = text.split('\n');
+    for (const src of [PUBLIC_PRIMARY, '10.3.0.0/16']) {
+      expect(lines.filter((l) => l.startsWith(`ufw deny from ${src}`))).toHaveLength(NON_VPC_BLOCKED_PORTS.length + 1);
+    }
+    expect(lines.filter((l) => l.startsWith('ufw allow from 203.0.113.0/24'))).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith('ufw deny from 203.0.113.0/24'))).toHaveLength(1);
+  });
+
+  it('is overlay-only without a warning, with or without datacenter subnets or management prefixes', () => {
+    noWarning(block(buildContext(ZONE_CONTROLLER), 'firewall-rules').block);
+    dcSubnets.splice(0);
+    const { block: b } = block(buildContext(NON_VPC), 'firewall-rules');
+    noWarning(b);
+    expect(b.rules).toContainEqual({
+      kind: 'interface',
+      action: 'allow',
+      direction: 'in',
+      iface: 'wt0',
+      comment: 'Netbird',
+    });
+    expect(anySourceAllows(b.rules)).toEqual([]);
+    expect(sshAction(b.rules, '10.0.0.0/24')).toBe('deny');
+  });
+
+  it('allows SSH on wt0 by name and warns when inventory lists no overlay interface', () => {
+    const noOverlay: CtxFix = { ...ZONE_CONTROLLER, interfaces: ZONE_CONTROLLER.interfaces.slice(0, 2) };
+    const { block: b, text } = block(buildContext(noOverlay), 'firewall-rules');
+    expect(text).toContain("ufw allow in on wt0 to any port 22 proto tcp comment 'SSH over overlay'");
+    expect(b.description).toContain('Warning: no overlay interface in inventory');
+  });
+
+  it('allows SSH on wt0 by name when the detected overlay interface has another name', () => {
+    const renamed: CtxFix = {
+      ...ZONE_CONTROLLER,
+      interfaces: [...ZONE_CONTROLLER.interfaces.slice(0, 2), { name: 'nb0', type: InterfaceType.VIRTUAL }],
+    };
+    const { block: b, text } = block(buildContext(renamed), 'firewall-rules');
+    expect(text).toContain("ufw allow in on nb0 comment 'Netbird'");
+    expect(wt0Ssh(b.rules)).toHaveLength(1);
+    noWarning(b);
+  });
+
+  it('places the SSH allow for a renamed overlay ahead of every SSH deny', () => {
+    const renamed: CtxFix = {
+      ...ZONE_CONTROLLER,
+      interfaces: [...ZONE_CONTROLLER.interfaces.slice(0, 2), { name: 'nb0', type: InterfaceType.VIRTUAL }],
+    };
+    const { block: b } = block(buildContext(renamed), 'firewall-rules');
+    const allow = b.rules.findIndex((r) => r.kind === 'interface' && r.iface === 'nb0' && r.port === '22');
+    const firstDeny = b.rules.findIndex((r) => r.kind === 'from' && r.action === 'deny' && r.port === '22');
+    expect(allow).toBeGreaterThan(-1);
+    expect(allow).toBeLessThan(firstDeny);
+  });
+
+  it('detects a case-variant overlay (WT0) as the wt0 overlay and emits no duplicate by-name SSH rule', () => {
+    // 'WT0' is still the NetBird overlay, so the by-name `allow in on wt0 ... 22` fallback must not fire:
+    // exactly one SSH allow, via WT0.
+    const upperOverlay: CtxFix = {
+      ...ZONE_CONTROLLER,
+      interfaces: [...ZONE_CONTROLLER.interfaces.slice(0, 2), { name: 'WT0', type: InterfaceType.VIRTUAL }],
+    };
+    const { block: b, text } = block(buildContext(upperOverlay), 'firewall-rules');
+    expect(text).toContain("ufw allow in on WT0 comment 'Netbird'");
+    // No redundant by-name fallback for the lowercase alias
+    expect(wt0Ssh(b.rules)).toHaveLength(0);
+    noWarning(b);
+  });
+
+  it('keeps SSH open to any source on devices that are not zone controllers', () => {
+    for (const fix of [NON_VPC, VPC, ZONE_CONTROLLER]) {
+      const { block: b } = block(buildContext({ ...fix, role: DeviceRole.Server }), 'firewall-rules');
+      expect(b.rules.filter((r) => r.kind === 'port')).toEqual([
+        { kind: 'port', action: 'allow', port: '22', proto: 'tcp', comment: 'SSH access' },
+      ]);
+      noWarning(b);
+      expect(b.rules.some((r) => r.kind === 'interface' && r.port === '22')).toBe(false);
+      expect(b.rules.some((r) => r.kind === 'from' && r.port === '22')).toBe(false);
+    }
+  });
+});
+
 describe('serializeRule', () => {
   it('renders each rule kind to its CLI form', () => {
     expect(serializeRule({ kind: 'named', action: 'allow', name: 'OpenSSH' })).toBe('ufw allow OpenSSH');
@@ -626,6 +907,7 @@ describe('serializeRule', () => {
     expect(serializeRule({ kind: 'route', action: 'allow', inIface: 'wt0', outIface: 'eth0' })).toBe(
       'ufw route allow in on wt0 out on eth0',
     );
+    expect(serializeRule({ kind: 'route', action: 'allow', inIface: 'wt0' })).toBe('ufw route allow in on wt0');
     expect(serializeRule({ kind: 'default', direction: 'incoming', policy: 'deny' })).toBe('ufw default deny incoming');
     expect(serializeRule({ kind: 'enable' })).toBe('ufw --force enable');
     expect(
@@ -682,6 +964,9 @@ describe('serializeRule — iptables dialect', () => {
     );
     expect(ipt({ kind: 'route', action: 'allow', inIface: 'wt0', outIface: 'eth0' })).toBe(
       ['iptables -A FORWARD -i wt0 -o eth0 -j ACCEPT', 'ip6tables -A FORWARD -i wt0 -o eth0 -j ACCEPT'].join('\n'),
+    );
+    expect(ipt({ kind: 'route', action: 'allow', inIface: 'wt0' })).toBe(
+      ['iptables -A FORWARD -i wt0 -j ACCEPT', 'ip6tables -A FORWARD -i wt0 -j ACCEPT'].join('\n'),
     );
     expect(ipt({ kind: 'default', direction: 'incoming', policy: 'deny' })).toBe(
       ['iptables -P INPUT DROP', 'ip6tables -P INPUT DROP'].join('\n'),

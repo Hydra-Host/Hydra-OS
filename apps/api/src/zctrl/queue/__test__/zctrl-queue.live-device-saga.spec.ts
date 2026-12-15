@@ -48,6 +48,10 @@ describe('liveDeviceLockSaga', () => {
     ).toBeNull();
   });
 
+  it('keeps power_status lockless: the commission credential check has no device, so its device slot is its plan id', () => {
+    expect(LOCKLESS_SAGAS.has('power_status')).toBe(true);
+  });
+
   it('matches the zone controller LOCKLESS_SAGAS exactly', () => {
     expect([...LOCKLESS_SAGAS].sort()).toEqual([...ZCTRL_LOCKLESS_SAGAS].sort());
   });

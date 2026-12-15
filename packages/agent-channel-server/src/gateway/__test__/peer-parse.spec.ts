@@ -92,8 +92,7 @@ describe('parsePeerIp — forwarded metadata', () => {
   });
 
   it('ignores a client-supplied leftmost x-forwarded-for entry in favor of the proxy-appended one', () => {
-    const metadata = (key: string): readonly unknown[] =>
-      key === 'x-forwarded-for' ? ['6.6.6.6, 10.0.0.8'] : [];
+    const metadata = (key: string): readonly unknown[] => (key === 'x-forwarded-for' ? ['6.6.6.6, 10.0.0.8'] : []);
 
     expect(parsePeerIp('ipv4:127.0.0.1:5678', metadata)).toBe('10.0.0.8');
   });

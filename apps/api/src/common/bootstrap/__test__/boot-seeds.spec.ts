@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => {
     seedSandbox: seed('sandbox'),
     seedBypassUser: seed('bypass-user'),
     seedOperatorAutomationKey: seed('operator-automation-key'),
+    seedEgressReaderKey: seed('egress-reader-key'),
     seedOperatorSsoProvider: seed('operator-sso'),
     seedSsoProviders: seed('local-sso'),
   };
@@ -29,7 +30,10 @@ vi.mock('../seed-rbac', () => ({ seedRbac: mocks.seedRbac }));
 vi.mock('../operator-bootstrap', () => ({ bootstrapInstanceOperator: mocks.bootstrapInstanceOperator }));
 vi.mock('../seed-sandbox', () => ({ seedSandbox: mocks.seedSandbox }));
 vi.mock('../seed-bypass-user', () => ({ seedBypassUser: mocks.seedBypassUser }));
-vi.mock('../seed-operator-automation-key', () => ({ seedOperatorAutomationKey: mocks.seedOperatorAutomationKey }));
+vi.mock('../seed-operator-automation-key', () => ({
+  seedOperatorAutomationKey: mocks.seedOperatorAutomationKey,
+  seedEgressReaderKey: mocks.seedEgressReaderKey,
+}));
 vi.mock('../seed-operator-sso', () => ({ seedOperatorSsoProvider: mocks.seedOperatorSsoProvider }));
 vi.mock('../seed-sso-provider', () => ({ seedSsoProviders: mocks.seedSsoProviders }));
 
@@ -39,6 +43,7 @@ const ORDER = [
   'sandbox',
   'bypass-user',
   'operator-automation-key',
+  'egress-reader-key',
   'operator-sso',
   'local-sso',
 ];
@@ -55,7 +60,7 @@ describe('boot seeds', () => {
     mocks.calls.length = 0;
   });
 
-  it('holds the seven seeds in the boot order', () => {
+  it('holds the eight seeds in the boot order', () => {
     expect(BOOT_SEEDS.map((seed) => seed.name)).toEqual(ORDER);
   });
 
@@ -73,6 +78,7 @@ describe('boot seeds', () => {
       mocks.bootstrapInstanceOperator,
       mocks.seedSandbox,
       mocks.seedOperatorAutomationKey,
+      mocks.seedEgressReaderKey,
       mocks.seedOperatorSsoProvider,
       mocks.seedSsoProviders,
     ]) {

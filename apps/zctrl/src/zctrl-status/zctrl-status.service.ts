@@ -4,11 +4,11 @@ import { getBootReadinessFindings } from '../composition/boot-readiness-holder.j
 import { getDhcpStandbyHealth } from '../composition/dhcp-standby-health-holder.js';
 import { getDiscoverySyncRecord } from '../composition/discovery-sync-holder.js';
 import { countBootFindings } from '../diagnostics/boot-readiness.js';
+import { projectDhcpStandbyHealth, sanitizeStatusError } from '../leader-election/dhcp-standby-health.projection.js';
 import { getLeaderService } from '../leader-election/leader-election.service.js';
 import { logDebug, logError, logInfo } from '../logger/logger.service.js';
 import { getActiveZoneCryptoSnapshot } from '../zone-crypto/zone-crypto.service.js';
 
-import { projectDhcpStandbyHealth, sanitizeStatusError } from './dhcp-standby-health.projection.js';
 import { getZctrlSshConfig } from './zctrl-ssh.config.js';
 import type {
   dhcpPrimaryInterfaceSchema,

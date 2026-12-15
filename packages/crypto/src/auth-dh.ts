@@ -20,12 +20,12 @@ export const NONCE_SIZE = 12;
 export const TAG_SIZE = 16;
 
 export interface SealedEnvelope {
-  ephPub: Buffer;
-  ciphertext: Buffer;
-  tag: Buffer;
+  ephPub: Buffer<ArrayBuffer>;
+  ciphertext: Buffer<ArrayBuffer>;
+  tag: Buffer<ArrayBuffer>;
 }
 
-export function derivePublicKey(privateKey: Buffer): Buffer {
+export function derivePublicKey(privateKey: Buffer): Buffer<ArrayBuffer> {
   return rawPub(createPublicKey(privKeyFromRaw(privateKey)));
 }
 
@@ -40,7 +40,7 @@ function deriveNonce(ephPub: Buffer): Buffer {
 
 function sealCore(
   ephPrivKey: KeyObject,
-  ephPub: Buffer,
+  ephPub: Buffer<ArrayBuffer>,
   senderPriv: Buffer,
   recipientPub: Buffer,
   plaintext: Buffer,

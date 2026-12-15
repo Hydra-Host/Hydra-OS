@@ -11,7 +11,9 @@ import {
   type RenderConfig,
   renderOwnedDevicesConf,
   resetTelegrafRendererForTests,
+  rowLabelProcessors,
   staticLabelMap,
+  unitRowProcessors,
 } from '../telegraf-config-renderer.service';
 
 vi.mock('../../../logger', () => ({ logWarning: vi.fn() }));
@@ -144,10 +146,12 @@ describe('renderOwnedDevicesConf switches', () => {
     expect(inputFor(conf, 'switch_if')).toContain('interval = "300s"');
     expect(inputFor(conf, 'switch_sensor')).toContain('interval = "300s"');
     expect(inputFor(conf, 'switch_storage')).toContain('interval = "600s"');
-    expect(inputFor(conf, 'switch_entity')).toContain('interval = "3600s"');
+    expect(inputFor(conf, 'switch_entity')).toBe('');
     expect(inputFor(conf, 'switch_if')).toContain('community = "loc\\"comm"');
     expect(inputFor(conf, 'switch_if')).toContain('vendor = "Cumulus"');
-    expect(conf).toContain('namepass = ["switch_system", "switch_cpu", "switch_if"');
+    expect(conf).toContain(
+      'namepass = ["switch_system", "switch_cpu", "switch_if", "switch_sensor", "switch_storage"]',
+    );
     expect(conf).toContain('"switch_interface_bits_in": {');
     expect(conf).not.toContain('/api/monitoring/device/sensors');
   });
@@ -217,9 +221,74 @@ describe('renderOwnedDevicesConf switches', () => {
       'pdu_thd_temperature_celsius',
       'pdu_thd_humidity_percent',
       'pdu_thd_dew_point_celsius',
-      'pdu_outlet_count',
-      'pdu_phase_count',
     ]);
+  });
+
+  it('labels APC phase and bank rows with their dimension and noun, scoped to the apc vendor', () => {
+    const apc: OwnedDevice = { ...V2_PDU, pdu_profile: 'apc', snmp_community: 'pdu-comm' };
+    const conf = renderOwnedDevicesConf([apc], CONFIG);
+    const block = (measurement: string): string => {
+      const start = conf.indexOf(`[[processors.starlark]]\n  namepass = ["${measurement}"]`);
+      return start === -1 ? '' : conf.slice(start, conf.indexOf('vendor = ["apc"]', start));
+    };
+
+    expect(block('pdu_phase')).toContain('DIMENSION = "phase"');
+    expect(block('pdu_phase')).toContain('NOUN = "Phase"');
+    expect(block('pdu_branch')).toContain('DIMENSION = "branch"');
+    expect(block('pdu_branch')).toContain('NOUN = "Bank"');
+    expect(conf).not.toContain('name = "pdu_outlet"');
+    expect(conf).not.toContain('outlet_count');
+  });
+
+  it('gives every labelled table in the PDU catalog its dimension', () => {
+    const devices = Object.keys(PDU_PROFILES).map((profile) => ({
+      ...V2_PDU,
+      device_id: profile,
+      pdu_profile: profile,
+    }));
+    const labelled = (key: 'row_label' | 'unit_row'): string[] =>
+      Object.values(PDU_PROFILES)
+        .flatMap((profile) =>
+          profile.tables.filter((table) => table[key] !== undefined).map((t) => `${profile.vendor} ${t.name}`),
+        )
+        .sort();
+
+    expect(() => unitRowProcessors(devices)).not.toThrow();
+    expect(
+      unitRowProcessors(devices)
+        .map((rule) => `${rule.vendor} ${rule.measurement}`)
+        .sort(),
+    ).toEqual(labelled('unit_row'));
+    expect(
+      rowLabelProcessors(devices)
+        .map((rule) => `${rule.vendor} ${rule.measurement}`)
+        .sort(),
+    ).toEqual(labelled('row_label'));
+  });
+
+  it('refuses a unit_row table whose dimension is not in DIMENSION_BY_TABLE', () => {
+    const apc = PDU_PROFILES['apc'];
+    const breaker = { name: 'pdu_breaker', index_as_tag: true, fields: [], unit_row: 'Breaker' };
+    const original = apc.tables;
+    Object.assign(apc, { tables: [...original, breaker] });
+    try {
+      expect(() => unitRowProcessors([{ ...V2_PDU, pdu_profile: 'apc' }])).toThrow(/pdu_breaker/);
+    } finally {
+      Object.assign(apc, { tables: original });
+    }
+  });
+
+  it('drops a negative reading only on the fields the profile marks unmetered when negative', () => {
+    const apc: OwnedDevice = { ...V2_PDU, pdu_profile: 'apc', snmp_community: 'pdu-comm' };
+    const rules = unitRowProcessors([apc]);
+
+    expect(rules.map((rule) => [rule.measurement, rule.dimension, rule.noun, rule.drop_when_negative])).toEqual([
+      ['pdu_branch', 'branch', 'Bank', []],
+      ['pdu_phase', 'phase', 'Phase', ['voltage_volts', 'power_watts', 'power_va', 'power_factor_percent']],
+    ]);
+    expect(renderOwnedDevicesConf([apc], CONFIG)).toContain(
+      'UNMETERED_WHEN_NEGATIVE = ["voltage_volts", "power_watts", "power_va", "power_factor_percent"]',
+    );
   });
 });
 

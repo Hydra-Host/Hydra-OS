@@ -84,7 +84,7 @@ describe('BgpSessionRecord', () => {
       expect(mockDelegate.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { organizationId: orgId },
-          orderBy: [{ name: 'asc' }],
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
           skip: 0,
           take: 50,
         }),
@@ -240,7 +240,7 @@ describe('BgpSessionRecord', () => {
       await BgpSessionRecord.listPaginated({ sort: 'status:desc' });
 
       expect(mockDelegate.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ orderBy: [{ status: 'desc' }, { name: 'asc' }] }),
+        expect.objectContaining({ orderBy: [{ status: 'desc' }, { name: 'asc' }, { id: 'asc' }] }),
       );
     });
 
@@ -249,7 +249,9 @@ describe('BgpSessionRecord', () => {
 
       await BgpSessionRecord.listPaginated({ sort: 'description:asc' });
 
-      expect(mockDelegate.findMany).toHaveBeenCalledWith(expect.objectContaining({ orderBy: [{ name: 'asc' }] }));
+      expect(mockDelegate.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+      );
     });
   });
 

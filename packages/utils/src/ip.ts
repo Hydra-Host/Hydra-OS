@@ -72,13 +72,14 @@ export function parseIpAddress(value: string): IpSpan | null {
   return null;
 }
 
-/** Parse an IPv4/IPv6 CIDR into its inclusive network span, or null if invalid. Named parseCidrSpan to stay co-importable with the {base, prefix} parseCidr in ipv4.ts. */
+/** Parse an IPv4/IPv6 CIDR into its inclusive network span, or null if invalid. The prefix must be canonical (no leading zeros). Named parseCidrSpan to stay co-importable with the {base, prefix} parseCidr in ipv4.ts. */
 export function parseCidrSpan(value: string): IpSpan | null {
   const slash = value.indexOf('/');
   if (slash === -1) return null;
   const address = value.slice(0, slash);
   const lengthText = value.slice(slash + 1);
-  if (!/^\d{1,3}$/.test(lengthText)) return null;
+  // A leading zero is rejected: some tools read "/032" as octal, so the text is not what the number says.
+  if (!/^(0|[1-9]\d{0,2})$/.test(lengthText)) return null;
   const length = parseInt(lengthText, 10);
 
   const v4 = ipv4ToBigInt(address);

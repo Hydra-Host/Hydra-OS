@@ -101,6 +101,10 @@ Layout options for a specific machine come from the `storageLayouts` and `defaul
 
 The endpoint is a toggle. Read `isLocked` from the deployment detail before you call it to confirm which state the call produces. The response message states the resulting state (`Deployment locked` or `Deployment unlocked`).
 
+## Maintenance windows
+
+While the server or its zone is in an active maintenance window, reprovision, power control, power cycle, reboot, and rescue mode activation and deactivation return `409`. The response `message` carries the window's customer-facing text. Deprovision stays available. Retry once the window has ended.
+
 ## Log export
 
 `POST /deployments/:id/logs` retrieves the serial-over-LAN (SOL) console output the zone controller streamed during provisioning. The body selects the job: `{"jobType": "Provision"}` or `{"jobType": "Reprovision"}`. The response returns timestamped `entries` in order and a `complete` flag. The flag is `true` once the zone controller has finished streaming.

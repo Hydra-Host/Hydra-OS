@@ -17,7 +17,7 @@ import type { HydraConnectConfig } from '../schemas';
 import { HYDRA_CONNECT_CONFIG } from './config.token';
 import { ConnectClient, type ConnectReply } from './connect.client';
 import {
-  bossVersion,
+  hydraosVersion,
   isSimulation,
   REGISTER_BACKOFF_BASE_MS,
   REGISTER_BACKOFF_MAX_MS,
@@ -97,7 +97,7 @@ export class ConnectorService implements OnApplicationBootstrap, OnApplicationSh
       const raced = await this.instances.find();
       if (raced) return raced;
 
-      const reply = await this.client.post('/instances/register', { bossVersion: bossVersion() });
+      const reply = await this.client.post('/instances/register', { hydraosVersion: hydraosVersion() });
       if (reply.status !== 201) {
         this.logger.warn(`Hydra Connect register returned HTTP ${reply.status}; retrying`);
         return null;
@@ -142,10 +142,10 @@ export class ConnectorService implements OnApplicationBootstrap, OnApplicationSh
     await this.instances.recordHeartbeat();
   }
 
-  /** The BOSS version, which plugins are enabled, and whether this is a sim hub. */
+  /** The Hydra OS version, which plugins are enabled, and whether this is a sim hub. */
   buildHeartbeat(): HeartbeatBody {
     return {
-      bossVersion: bossVersion(),
+      hydraosVersion: hydraosVersion(),
       sim: isSimulation(),
       plugins: [...this.enabledPlugins].sort().map((name) => ({
         name,

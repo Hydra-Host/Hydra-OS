@@ -32,6 +32,17 @@ export function planForScenario(id: string, opts?: PlanOpts): PlanJson | null {
       // Deprovision-only must target a non-INVENTORY device, else end-rental is a no-op and the run falsely passes.
       return { name: 'lifecycle-quick', ...(sel.includes('provision') ? {} : { select: 'any' }), steps };
     }
+    case 'ufm-partition':
+      return {
+        name: 'ufm-partition',
+        steps: [
+          { step: 'provision', params: { deploymentName: 'e2e-ufm' } },
+          { step: 'verify-ufm-partition' },
+          // asserted so a refused end-rental is what the run reports, not the release check it leaves failing
+          { ...endRental, assert: true },
+          { step: 'verify-ufm-released', always: true, assert: true },
+        ],
+      };
     case 'lifecycle-full':
       return {
         name: 'lifecycle-full',
@@ -159,6 +170,8 @@ export const STEP_CATALOG: PlanStepSpec[] = [
   { id: 'spoke-failover', label: 'Spoke failover (kill working spoke)', params: [] },
   { id: 'spoke-resume', label: 'Spoke restart-resume', params: [] },
   { id: 'end-rental', label: 'End rental → INVENTORY', params: [] },
+  { id: 'verify-ufm-partition', label: 'Verify UFM partition membership', params: [] },
+  { id: 'verify-ufm-released', label: 'Verify UFM partition released', params: [] },
 ];
 
 function defaultCloudInit(pubkey: string): string {

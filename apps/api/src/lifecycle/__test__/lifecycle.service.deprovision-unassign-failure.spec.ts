@@ -6,6 +6,7 @@ import { ActiveRecordRegistry } from '@repo/active-record';
 import { LifecycleJobPhase, RequestSource } from '@repo/database';
 import { LIFECYCLE_SCHEDULED_QUEUE, LIFECYCLE_WATCHDOG_QUEUE, POWER_WATCHDOG_JOB } from '@repo/lifecycle';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { HOST_CONTRACT_REGISTRY } from 'src/plugin-host/host-contract-registry';
 import { HostPluginGateBus } from 'src/plugin-host/host-plugin-gate-bus';
 import { PrismaClient } from 'src/prisma/prisma.client';
@@ -133,6 +134,7 @@ describe('LifecycleService.requestDeprovision when the VPC unassign throws the 4
         { provide: DeviceContextService, useValue: deviceContext },
         { provide: DeviceLifecycleClaim, useValue: deviceClaim },
         { provide: DeviceTokensService, useValue: {} },
+        { provide: NotificationPublisherService, useValue: { clearHref: vi.fn() } },
         { provide: DeviceRecordPublisher, useValue: {} },
         { provide: 'LoggerServiceLifecycleService', useValue: logger },
       ],
@@ -211,6 +213,7 @@ describe('LifecycleService.requestDeprovision when the VPC unassign throws the 4
         { provide: DeviceContextService, useValue: deviceContext },
         { provide: DeviceLifecycleClaim, useValue: deviceClaim },
         { provide: DeviceTokensService, useValue: {} },
+        { provide: NotificationPublisherService, useValue: { clearHref: vi.fn() } },
         { provide: DeviceRecordPublisher, useValue: {} },
         { provide: 'LoggerServiceLifecycleService', useValue: logger },
         { provide: 'LoggerServiceClusterNetworkService', useValue: logger },

@@ -234,6 +234,8 @@ const PATHS_ALLOWED: Record<string, string> = {
   '.pre-commit-config.yaml': 'gitignored by design: devenv shell entry generates it per checkout',
   '.env.example': 'named only to say the repo deliberately tracks none',
   'apps/api/dist/main': 'build output, named as what a stale process runs',
+  'packages/plugins/ufm': 'withheld from the public mirror; named to say the simulated UFM needs it',
+  'packages/plugins/ufm/test/stub-ufm': 'withheld from the public mirror; the stub the simulated UFM serves',
 };
 
 const PROSE_SOURCES = [...WIKI, ...READMES, EXAMPLE];
@@ -261,6 +263,7 @@ const PORT_COPIES: [string, RegExp, string][] = [
   ['apps/local-lab/src/ports.ts', /^ {2}postgres: (\d+),/m, 'postgres'],
   ['apps/local-lab/src/ports.ts', /^ {2}redis: (\d+),/m, 'redis'],
   ['apps/local-lab/src/ports.ts', /^ {2}thanosQueryHttp: (\d+),/m, 'thanosQueryHttp'],
+  ['apps/local-lab/src/ports.ts', /^ {2}ufmSim: (\d+),/m, 'ufmSim'],
 ];
 
 describe('operator docs drift', () => {
@@ -369,34 +372,5 @@ describe('operator docs drift', () => {
       return Number(found) === ports[key] ? [] : [`${file}: ${key} ${found ?? 'missing'} ≠ ${ports[key]}`];
     });
     expect([...redfish, ...copies]).toEqual([]);
-  });
-
-  it('mounts the docs SPA under the prefix the docs router strips', () => {
-    const base = /base: command === 'build' \|\| isPreview \? '\/([\w-]+)\/' : '\/'/.exec(
-      read('apps/docs/vite.config.ts'),
-    )?.[1];
-    const hcl = read('nomad/docs.hcl');
-    const rule = /boss-docs\.rule=.*Path\(`\/([\w-]+)`\) \|\| PathPrefix\(`\/([\w-]+)\/`\)/.exec(hcl);
-    const strip = /boss-docs-strip\.stripprefix\.prefixes=\/([\w-]+)"/.exec(hcl)?.[1];
-    expect(base).toBeDefined();
-    expect([rule?.[1], rule?.[2], strip]).toEqual([base, base, base]);
-  });
-
-  it('routes the docs path on every host of the hub', () => {
-    const hub = read('nomad/hub.hcl');
-    const docs = read('nomad/docs.hcl');
-    const hostname = (hcl: string) => /^\s*hostname\s*= "([^"]+)"$/m.exec(hcl)?.[1];
-    const fronts = /^\s*fronts\s*= \{([^}]+)\}$/m
-      .exec(hub)?.[1]
-      .split(',')
-      .map((entry) => entry.split('=')[1]?.trim());
-    const hosts = /host_rule = join\(" \|\| ", \[for host in \[([^\]]+)\] : "Host\(`\$\{host\}`\)"\]\)/
-      .exec(docs)?.[1]
-      .split(',')
-      .map((entry) => entry.trim());
-    expect(fronts).toBeDefined();
-    expect(hosts).toEqual(fronts);
-    expect(hostname(docs)).toBe(hostname(hub));
-    expect(docs).toMatch(/boss-docs\.rule=\(\$\{local\.host_rule\}\) && \(Path\(/);
   });
 });

@@ -24,7 +24,7 @@ export function pubKeyFromRaw(raw: Buffer): KeyObject {
   });
 }
 
-export function rawPub(key: KeyObject): Buffer {
+export function rawPub(key: KeyObject): Buffer<ArrayBuffer> {
   const der = key.export({ format: 'der', type: 'spki' });
   return Buffer.from(der.subarray(X25519_SPKI_PUB_PREFIX.length));
 }

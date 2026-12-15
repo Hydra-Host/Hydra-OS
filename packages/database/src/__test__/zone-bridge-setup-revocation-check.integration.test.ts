@@ -125,4 +125,59 @@ describe.skipIf(!connectionString)('ZoneBridgeSetup secrets/revocation CHECK con
       }),
     );
   });
+
+  const redisColumns = {
+    redisUrlEncrypted: 'enc(redis-url)',
+    redisPrefixEncrypted: 'enc(redis-prefix)',
+    redisEncryptionKeyEncrypted: 'enc(redis-encryption-key)',
+  };
+  const nullRedisColumns = {
+    redisUrlEncrypted: null,
+    redisPrefixEncrypted: null,
+    redisEncryptionKeyEncrypted: null,
+  };
+
+  it('accepts a live row with a full Redis credential, and a soft-revoke that nulls it with the rest', async () => {
+    const zone = await newZone('redis-happy');
+    await prisma.zoneBridgeSetup.create({ data: { ...liveRow(zone.id), ...redisColumns } });
+
+    const revoked = await prisma.zoneBridgeSetup.update({
+      where: { zoneId: zone.id },
+      data: {
+        secretIdEncrypted: null,
+        userPasswordEncrypted: null,
+        ipmiPasswordEncrypted: null,
+        sshPrivateKeyEncrypted: null,
+        ...nullRedisColumns,
+        revokedAt: new Date(),
+      },
+    });
+    expect(revoked.redisUrlEncrypted).toBeNull();
+    expect(revoked.redisPrefixEncrypted).toBeNull();
+    expect(revoked.redisEncryptionKeyEncrypted).toBeNull();
+  });
+
+  it('rejects a half-written Redis credential', async () => {
+    const zone = await newZone('redis-partial');
+    await expectCheckViolation(
+      prisma.zoneBridgeSetup.create({ data: { ...liveRow(zone.id), redisUrlEncrypted: 'enc(redis-url)' } }),
+    );
+  });
+
+  it('rejects a revoked record that still holds a Redis credential', async () => {
+    const zone = await newZone('redis-outlives');
+    await prisma.zoneBridgeSetup.create({ data: { ...liveRow(zone.id), ...redisColumns } });
+    await expectCheckViolation(
+      prisma.zoneBridgeSetup.update({
+        where: { zoneId: zone.id },
+        data: {
+          secretIdEncrypted: null,
+          userPasswordEncrypted: null,
+          ipmiPasswordEncrypted: null,
+          sshPrivateKeyEncrypted: null,
+          revokedAt: new Date(),
+        },
+      }),
+    );
+  });
 });

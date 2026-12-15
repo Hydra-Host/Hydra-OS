@@ -116,12 +116,14 @@ export function PduFacts(device: {
   ratedAmperage: number | null;
   voltageType: string | null;
   powerStatus: string | null;
+  switchable: boolean | null;
 }) {
   return (
     <>
       <SummaryRow label="Outlets">{device.outletCount}</SummaryRow>
       <SummaryRow label="Rated amperage">{unit(device.ratedAmperage, 'A')}</SummaryRow>
       <SummaryRow label="Voltage">{device.voltageType}</SummaryRow>
+      <SummaryRow label="Switchable">{device.switchable === null ? null : device.switchable ? 'Yes' : 'No'}</SummaryRow>
       {powerStatusRow(device.powerStatus)}
     </>
   );
@@ -271,10 +273,8 @@ const DEVICE_TABS: readonly ServerTab<DeviceTabGate>[] = [
   { name: 'Metadata', segment: 'metadata' },
 ];
 
-/**
- * An empty active device keeps its Interfaces tab, where interfaces get added. Passive hardware (patch panels,
- * rack brushes) has no network stack, so it shows the tab only when it has interfaces.
- */
+/** An empty active device keeps its Interfaces tab, where interfaces get added. Passive hardware (patch panels,
+ * rack brushes) has no network stack, so it shows the tab only when it has interfaces. */
 export function showsInterfaces(device: Pick<DeviceCore, 'counts'>, passive = false): boolean {
   return !passive || device.counts.interfaces > 0;
 }

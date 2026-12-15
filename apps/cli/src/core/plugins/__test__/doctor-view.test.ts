@@ -1,9 +1,12 @@
 // Golden render of the doctor from a fixture hub status; proves the figure's cells, sections and that no environment secret prints.
+import type { PluginContractBinding, PluginStatus } from '@repo/api-client';
 import { renderToString } from 'ink';
 import { stripVTControlCharacters } from 'node:util';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PluginStatusView } from '../../../tui/components/plugin-status-view.js';
+import { createCliClient } from '../../client.js';
+import { getPluginStatus } from '../status.js';
 
 const HUB = 'https://hub.example.com';
 const OPERATOR_FILE = '/etc/hydraos/hydraos.config.json';
@@ -13,11 +16,14 @@ const INERT =
 const SDN =
   '"hydraos/sdn-provider/v1" has 2 candidates (arista-cvp, netris). Each record picks one. A record with no choice fails the operation';
 
-function one(contract: string, fields: Record<string, unknown>) {
+function one(
+  contract: string,
+  fields: Pick<PluginContractBinding, 'provider' | 'reason'> & Partial<PluginContractBinding>,
+): PluginContractBinding {
   return { contract, cardinality: 'one', runsOn: 'hub', candidates: [], definedBy: 'hydraos', slots: [], ...fields };
 }
 
-const STATUS = {
+const STATUS: PluginStatus = {
   sdkVersion: '1.0.0',
   configLayers: [
     { kind: 'preset', spec: '@hydrahost/preset-recommended', version: '0.1.0' },
@@ -114,7 +120,7 @@ const STATUS = {
   ],
 };
 
-let columns: number | undefined;
+let columns = process.stdout.columns;
 
 beforeEach(() => {
   columns = process.stdout.columns;
@@ -125,9 +131,18 @@ beforeEach(() => {
 afterEach(() => {
   process.stdout.columns = columns;
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
-function render(status = STATUS): string[] {
+async function statusFromHub(body: unknown): Promise<PluginStatus> {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } })),
+  );
+  return getPluginStatus(createCliClient(HUB, { apiKey: 'key' }), HUB);
+}
+
+function render(status: PluginStatus = STATUS): string[] {
   const output = renderToString(React.createElement(PluginStatusView, { status, hubUrl: HUB }), { columns: 160 });
   return stripVTControlCharacters(output)
     .split('\n')
@@ -232,12 +247,13 @@ describe('PluginStatusView', () => {
     for (const value of Object.values(SECRETS)) expect(text).not.toContain(value);
   });
 
-  it('prints a reason code that it does not know as it is', () => {
-    const lines = render({
+  it('prints a reason code that it does not know as it is', async () => {
+    const status = await statusFromHub({
       ...STATUS,
       plugins: [{ ...STATUS.plugins[1], reason: 'patched' }],
       bindings: [one('hydraos/geocoder/v1', { provider: null, reason: 'explicit-unbound' })],
     });
+    const lines = render(status);
 
     expect(cells(lines, 'nomad')).toEqual(['nomad', '0.1.0', 'no', 'patched', '']);
     expect(cells(lines, 'hydraos/geocoder/v1')).toEqual(['hydraos/geocoder/v1', 'one', '(none)', 'explicit-unbound']);

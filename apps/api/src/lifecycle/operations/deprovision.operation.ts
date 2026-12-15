@@ -1,8 +1,11 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DeviceTokenRevocationReason } from '@repo/database';
+import { Logger } from 'src/common/decorators/logger.decorator';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
 import { endOpenRentalWithRevocation } from 'src/lifecycle/end-open-rental';
+import { LoggerService } from 'src/logger/logger.service';
+import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { ZctrlDeprovisionService } from 'src/zctrl/lifecycle/deprovision.service';
 import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
@@ -18,6 +21,8 @@ export class DeprovisionOperation {
     private readonly zctrlDeprovision: ZctrlDeprovisionService,
     private readonly deviceTokensService: DeviceTokensService,
     private readonly deviceContext: DeviceContextService,
+    private readonly notifications: NotificationPublisherService,
+    @Logger(DeprovisionOperation.name) private readonly logger: LoggerService,
   ) {}
 
   async assembleContext(deviceId: string, organizationId: string): Promise<DeprovisionContext> {
@@ -77,6 +82,8 @@ export class DeprovisionOperation {
     await endOpenRentalWithRevocation(this.deviceTokensService, record, {
       deviceId: params.deviceId,
       note: `Deployment ended by deprovision job ${params.jobId}`,
+      notifications: this.notifications,
+      warn: (message) => this.logger.warn(message),
     });
   }
 }

@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { CANONICAL_MAC_REGEX, canonicalMac, isCanonicalMac, mergeProxyAllowlist } from '..';
 
 describe('canonicalMac', () => {

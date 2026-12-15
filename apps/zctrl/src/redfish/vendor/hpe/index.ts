@@ -11,7 +11,6 @@ import {
   RecordTypeError,
 } from '../base/base.js';
 import type { RedfishDiscoveryHandler } from '../base/discovery.js';
-import { registerVendorProfile } from '../base/registry.js';
 import { BaseVendorProfile } from '../base/vendor-profile.js';
 
 const APP_CLASS = 'adapters-redfish';
@@ -111,5 +110,3 @@ export class HpVendorProfile extends BaseVendorProfile {
     }
   }
 }
-
-registerVendorProfile(new HpVendorProfile());

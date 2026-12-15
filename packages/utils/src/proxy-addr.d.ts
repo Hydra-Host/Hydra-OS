@@ -1,4 +1,4 @@
-// Minimal types for proxy-addr (no @types package); only `compile` is used.
+// Minimal types for proxy-addr (no @types package).
 declare module 'proxy-addr' {
   function proxyaddr(req: unknown, trust: unknown): string;
   namespace proxyaddr {

@@ -7,6 +7,7 @@ import {
   DHCPOFFER,
   DHCPREQUEST,
   OPT_DNS_SERVERS,
+  OPT_RELAY_AGENT_INFO,
   OPT_REQUESTED_IP,
   OPT_ROUTER,
   OPT_SERVER_ID,
@@ -402,6 +403,52 @@ describe('DHCP relay (giaddr) subnet selection', () => {
     expect(renew).not.toBeNull();
     expect(decodeReply(renew!.reply).messageType).toBe(DHCPACK);
     expect(renew!.target).toEqual({ address: relayGiaddr, port: 67 });
+  });
+
+  it('link selection picks a reservation-only relayed subnet when the giaddr is a relay loopback elsewhere', () => {
+    const engine = DhcpEngine.fromSubnets({
+      mode: 'AUTHORITATIVE',
+      networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_LOCAL] }],
+      relayed: [
+        makeSubnetConfig({ ...SUBNET_RELAYED, relayAgentIp: '192.168.99.1' }),
+        makeSubnetConfig({
+          ...SUBNET_RELAYED,
+          serverId: '',
+          cidr: '10.0.2.0/24',
+          rangeStart: '',
+          rangeEnd: '',
+          reservations: [{ mac: '00:0b:82:01:fc:42', ip: '10.0.2.10' }],
+          routers: ['10.0.2.1'],
+        }),
+      ],
+    });
+    const linkSelection = Buffer.concat([Buffer.from([0x01, 0x02, 0x65, 0x31, 0x05, 0x04]), encodeIp('10.0.2.1')]);
+
+    const offer = engine.handle(
+      request(DHCPDISCOVER, { giaddr: '192.168.99.1', options: new Map([[OPT_RELAY_AGENT_INFO, linkSelection]]) }),
+      SERVER_ID,
+      false,
+      ETH0_INGRESS,
+    );
+    expect(decodeReply(offer!.reply).yiaddr).toBe('10.0.2.10');
+    expect(offer!.target).toEqual({ address: '192.168.99.1', port: 67 });
+  });
+
+  it('a link selection that names no served subnet falls back to the giaddr match', () => {
+    const engine = DhcpEngine.fromSubnets({
+      mode: 'AUTHORITATIVE',
+      networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_LOCAL] }],
+      relayed: [makeSubnetConfig({ ...SUBNET_RELAYED, relayAgentIp: '192.168.99.1' })],
+    });
+    const linkSelection = Buffer.concat([Buffer.from([0x05, 0x04]), encodeIp('172.16.0.1')]);
+
+    const offer = engine.handle(
+      request(DHCPDISCOVER, { giaddr: '192.168.99.1', options: new Map([[OPT_RELAY_AGENT_INFO, linkSelection]]) }),
+      SERVER_ID,
+      false,
+      ETH0_INGRESS,
+    );
+    expect(decodeReply(offer!.reply).yiaddr).toBe('10.0.1.10');
   });
 
   it('giaddr that does not match any subnet returns null (drop)', () => {

@@ -12,7 +12,7 @@ declare global {
 const runtimeEnv: RuntimeEnv = (typeof window !== 'undefined' && window.__ENV__) || {};
 
 export function getDocsUrl(): string {
-  return runtimeEnv.DOCS_URL?.trim() || 'https://brokkr.hydrahost.com/';
+  return runtimeEnv.DOCS_URL?.trim() || 'https://brokkr.hydrahost.com/docs';
 }
 
 export function isRuntimeStacksEnabled(): boolean {

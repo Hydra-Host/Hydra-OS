@@ -8,7 +8,8 @@ import {
 import { rackFaceLabel, rackPositionLabel } from '@repo/domain-ui/components/rack-views';
 import { SummaryRow } from '@repo/ui/components/detail-section';
 import { FactCard } from '@repo/ui/components/fact-card';
-import { ChevronRight, MapPin } from 'lucide-react';
+import { HeaderFactExternal } from '@repo/ui/components/header-fact';
+import { ChevronRight, ExternalLink, MapPin } from 'lucide-react';
 import { Fragment, type ReactNode } from 'react';
 import { EmptyCell } from '~/components/empty-cell';
 import { EntityChip, EntityFact } from '~/components/entity-chip';
@@ -78,12 +79,24 @@ export function DeviceLocationFacts({
 
 type IpRef = { id: string; address: string } | null;
 
-/** Primary IPv4 and OOB IP boxes, each linking to its IP address. */
-export function PrimaryIpFacts({ device }: { device: { primaryIp4: IpRef; oobIp: IpRef } }) {
+/** Primary IPv4 and OOB IP boxes, each linking to its IP address; the Primary IPv4 opens `webUiUrl` when set. */
+export function PrimaryIpFacts({
+  device,
+  webUiUrl,
+}: {
+  device: { primaryIp4: IpRef; oobIp: IpRef };
+  webUiUrl?: string | null;
+}) {
   const target = (ip: IpRef) => ip && { id: ip.id, name: ip.address };
   return (
     <>
-      <EntityFact label="Primary IPv4" kind="ipAddress" target={target(device.primaryIp4)} />
+      {webUiUrl && device.primaryIp4 ? (
+        <HeaderFactExternal href={webUiUrl} label="Primary IPv4" icon={ExternalLink}>
+          {device.primaryIp4.address}
+        </HeaderFactExternal>
+      ) : (
+        <EntityFact label="Primary IPv4" kind="ipAddress" target={target(device.primaryIp4)} />
+      )}
       <EntityFact label="OOB IP" kind="ipAddress" target={target(device.oobIp)} />
     </>
   );

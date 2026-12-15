@@ -106,9 +106,9 @@ function sharedPackageGuard(): Plugin {
   };
 }
 
-// UTF-8 bytes of chunk code before compression: the measured size plus 5 percent, rounded up to the next 10 000.
+// UTF-8 bytes of the written chunk before compression: the measured size plus 5 percent, rounded up to the next 10 000.
 const ENTRY_SIZE_BUDGETS: Readonly<Record<string, number>> = {
-  main: 2370000,
+  main: 2560000,
   webvmTerminal: 20000,
 };
 
@@ -117,7 +117,8 @@ function entrySizeBudget(): Plugin {
   return {
     name: 'entry-size-budget',
     apply: 'build',
-    generateBundle(_options, bundle) {
+    // Vite adds the preload map after a plugin's generateBundle, so only writeBundle sees the shipped size.
+    writeBundle(_options, bundle) {
       const entries: EntryChunkSize[] = [];
       for (const output of Object.values(bundle)) {
         if (output.type === 'chunk' && output.isEntry) {

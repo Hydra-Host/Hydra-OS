@@ -1,7 +1,7 @@
 // Must be first: @hydrahost/plugins-config gates plugins at module-load time, so env vars must exist before it loads.
-import 'dotenv/config';
+import './load-env';
 
-// Must init after dotenv (OTEL_* env) and before plugins-config/@nestjs/core — require-patch instrumentation only covers modules loaded after it; guarded by telemetry-import-order.spec.ts.
+// Must init after the env file (OTEL_* env) and before plugins-config/@nestjs/core — require-patch instrumentation only covers modules loaded after it; guarded by telemetry-import-order.spec.ts.
 import './telemetry/init';
 
 import pluginsConfig, {
@@ -13,7 +13,6 @@ import { NestFactory } from '@nestjs/core';
 import { assertSsoVerificationLabel } from '@repo/sso';
 import { assertSandboxEnvSafe, describeSandbox } from '@repo/utils';
 
-import { Transport } from '@nestjs/microservices';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { resolveTrustProxyConfig, trustProxyBootWarning } from '@repo/utils/trust-proxy';
 import express from 'express';
@@ -22,6 +21,7 @@ import { blockUnsupportedMethods } from './common/block-unsupported-methods.midd
 import { bodyParserErrorHandler } from './common/body-parser-error-handler.middleware';
 import { runBootSeeds } from './common/bootstrap/boot-seeds';
 import { enableGracefulShutdown } from './common/bootstrap/graceful-shutdown';
+import { reportLegacyOperatorScopeKeys } from './common/bootstrap/report-legacy-operator-scope-keys';
 import { applyContentSecurityPolicy } from './common/content-security-policy';
 import { registerApiDocs } from './common/docs-setup';
 import { GateUnavailableErrorFilter } from './common/errors/gate-unavailable-error.filter';
@@ -34,7 +34,6 @@ import { TenantContextRequiredExceptionFilter } from './common/errors/tenant-con
 import { assertAuthBypassEnvSafe, describeAuthBypass, resolveAuthBypassPolicy } from './common/local-simulation';
 import { applyPluginDocuments, collectPluginDocuments } from './common/plugin-documents';
 import { useExtendedQueryParser } from './common/query-parser';
-import { createRedisTransportConnectionConfig } from './common/redis/redis.config';
 import { resolveStaffHost } from './common/staff-host';
 import { hubCorsDelegate, staffHostOriginGuard } from './common/staff-host-isolation';
 import { composeHubModule } from './hub-module';
@@ -122,26 +121,6 @@ async function bootstrap() {
 
     await registerApiDocs(app);
 
-    const redisTransportConfig = createRedisTransportConnectionConfig({
-      redisUrl: process.env.REDIS_URL,
-      redisCaCert: process.env.REDIS_CA_CERT,
-      nodeTlsRejectUnauthorized: process.env.NODE_TLS_REJECT_UNAUTHORIZED,
-    });
-    app.connectMicroservice({
-      transport: Transport.REDIS,
-      options: {
-        host: redisTransportConfig.host,
-        port: redisTransportConfig.port,
-        ...(redisTransportConfig.username ? { username: redisTransportConfig.username } : {}),
-        ...(redisTransportConfig.password ? { password: redisTransportConfig.password } : {}),
-        ...(redisTransportConfig.tls ? { tls: redisTransportConfig.tls } : {}),
-        retryAttempts: 5,
-        retryDelay: 3000,
-      },
-    });
-
-    await app.startAllMicroservices();
-
     const baseUrl = process.env.BASE_URL?.trim();
     if (process.env.NODE_ENV === 'production' && !baseUrl) {
       throw new Error('BASE_URL must be set in production (it is the CORS origin).');
@@ -151,6 +130,7 @@ async function bootstrap() {
     enableGracefulShutdown(app);
 
     await runBootSeeds(app);
+    await reportLegacyOperatorScopeKeys(app);
 
     const port = Number(process.env.HUB_PORT) || 3000;
     await app.listen(port);

@@ -5,6 +5,9 @@ import {
   CreateReservationInviteRequestSchema,
   DiagnosticLogsStateSchema,
   EditReservationInviteRequestSchema,
+  OperatorServerSchema,
+  OperatorServersQuerySchema,
+  OperatorServersResponseSchema,
   ServerFilterOptionsQuerySchema,
   ServerSchema,
   ServersQuerySchema,
@@ -268,6 +271,75 @@ describe('DiagnosticLogsStateSchema', () => {
     ).toBe(true);
     expect(ServerSchema.safeParse({ ...VALID_SERVER, diagnosticLogs: null }).success).toBe(true);
     expect(ServerSchema.safeParse(VALID_SERVER).success).toBe(true);
+  });
+});
+
+const VALID_OPERATOR_SERVER = {
+  id: 'dev-1',
+  name: 'gpu-0001',
+  zoneName: 'us-east-1',
+  gpuModel: 'H100',
+  gpuCount: 8,
+};
+
+describe('OperatorServerSchema', () => {
+  it('accepts a full row', () => {
+    expect(OperatorServerSchema.safeParse(VALID_OPERATOR_SERVER).success).toBe(true);
+  });
+
+  it('accepts a server with no zone and no GPU', () => {
+    expect(
+      OperatorServerSchema.safeParse({ ...VALID_OPERATOR_SERVER, zoneName: null, gpuModel: null, gpuCount: 0 }).success,
+    ).toBe(true);
+  });
+
+  it.each(['id', 'name', 'zoneName', 'gpuModel', 'gpuCount'])('rejects a row without %s', (field) => {
+    const row = Object.fromEntries(Object.entries(VALID_OPERATOR_SERVER).filter(([name]) => name !== field));
+    expect(OperatorServerSchema.safeParse(row).success).toBe(false);
+  });
+
+  it('rejects a GPU count that is not an integer', () => {
+    expect(OperatorServerSchema.safeParse({ ...VALID_OPERATOR_SERVER, gpuCount: 1.5 }).success).toBe(false);
+    expect(OperatorServerSchema.safeParse({ ...VALID_OPERATOR_SERVER, gpuCount: null }).success).toBe(false);
+  });
+});
+
+describe('OperatorServersResponseSchema', () => {
+  const meta = { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 };
+
+  it('accepts a page of rows with its pagination meta', () => {
+    expect(OperatorServersResponseSchema.safeParse({ data: [VALID_OPERATOR_SERVER], meta }).success).toBe(true);
+  });
+
+  it('rejects a page that holds a malformed row or no meta', () => {
+    expect(OperatorServersResponseSchema.safeParse({ data: [{ id: 'dev-1' }], meta }).success).toBe(false);
+    expect(OperatorServersResponseSchema.safeParse({ data: [VALID_OPERATOR_SERVER] }).success).toBe(false);
+  });
+});
+
+describe('OperatorServersQuerySchema', () => {
+  it('defaults the page to 1 and coerces the query strings', () => {
+    expect(OperatorServersQuerySchema.parse({})).toEqual({ page: 1 });
+    expect(OperatorServersQuerySchema.parse({ page: '3', pageSize: '50', search: 'gpu' })).toEqual({
+      page: 3,
+      pageSize: 50,
+      search: 'gpu',
+    });
+  });
+
+  it.each([{ page: 0 }, { page: 1.5 }, { pageSize: 0 }, { pageSize: 101 }])('rejects %o', (query) => {
+    expect(OperatorServersQuerySchema.safeParse(query).success).toBe(false);
+  });
+
+  it('rejects a search that is too long or holds a NUL character', () => {
+    expect(OperatorServersQuerySchema.safeParse({ search: 'a'.repeat(201) }).success).toBe(false);
+    expect(OperatorServersQuerySchema.safeParse({ search: 'gpu\0' }).success).toBe(false);
+  });
+
+  it('drops the sort and the filters of the shared pagination query', () => {
+    expect(OperatorServersQuerySchema.parse({ sort: 'name:desc', filters: 'status:eq:Inventory' })).toEqual({
+      page: 1,
+    });
   });
 });
 

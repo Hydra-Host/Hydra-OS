@@ -1,11 +1,13 @@
 import type { Device } from '@repo/database';
-import { EgressType, TeeCapability, ZoneEastWestNetworkType } from '@repo/database';
+import { EgressType, TeeCapability, ZoneEastWestNetworkType, ZoneNetworkType } from '@repo/database';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import type { PrismaClient } from 'src/prisma/prisma.client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import { COLLECTOR_HANDLERS } from '../collectors';
 import { CollectorRegistry } from '../collectors/collector.registry';
 import type { CollectorContext, CollectorHandler, DeviceMutation } from '../collectors/collector.types';
+import { COMPOSERS } from '../composers';
 import { ComposerRegistry } from '../composers/composer.registry';
 import type { Composer } from '../composers/composer.types';
 import type { DiscoveryEventsService } from '../discovery-events.service';
@@ -41,12 +43,14 @@ const makeHarness = ({
   serverUpdateCount = 1,
   issuesBySeverity = [],
   interfaceFindFirst = vi.fn().mockResolvedValue(null),
+  txDevice = null,
 }: {
   deviceFound?: boolean;
   transactionThrows?: boolean;
   serverUpdateCount?: number;
   issuesBySeverity?: Array<{ severity: 'INFO' | 'WARN' | 'ERROR'; _count: { _all: number } }>;
   interfaceFindFirst?: ReturnType<typeof vi.fn>;
+  txDevice?: { deviceModelId: string | null } | null;
 } = {}): Harness => {
   const deviceUpdate = vi.fn().mockResolvedValue(fakeDevice);
   let interfaceSeq = 0;
@@ -66,7 +70,12 @@ const makeHarness = ({
     $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => {
       if (transactionThrows) throw new Error('commit failed');
       const tx = {
-        device: { update: deviceUpdate, findUnique: vi.fn().mockResolvedValue(null) },
+        device: { update: deviceUpdate, findUnique: vi.fn().mockResolvedValue(txDevice) },
+        $queryRaw: vi.fn().mockResolvedValue([]),
+        manufacturer: {
+          createManyAndReturn: vi.fn().mockResolvedValue([{ id: 'manufacturer-1', name: 'Supermicro' }]),
+        },
+        deviceModel: { createManyAndReturn: vi.fn().mockResolvedValue([{ id: 'model-1' }]) },
         server: {
           updateMany: vi.fn().mockResolvedValue({ count: serverUpdateCount }),
         },
@@ -197,7 +206,7 @@ describe('DiscoveryOrchestratorService', () => {
       expect(prisma.device.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({
           include: expect.objectContaining({
-            zone: { select: { eastWestNetworkType: true, defaultEgressType: true } },
+            zone: { select: { networkType: true, eastWestNetworkType: true, defaultEgressType: true } },
           }),
         }),
       );
@@ -281,6 +290,80 @@ describe('DiscoveryOrchestratorService', () => {
       code: 'INTERFACE_MAC_CLASH',
       severity: 'WARN',
       detail: { owner: 'bond0', twin: 'eth0', macAddress: 'aa:bb:cc:dd:ee:01' },
+    });
+  });
+
+  // a vpc zone seeds interfaces and addresses, so a discovery report must never rewrite them
+  describe('vpc zone', () => {
+    const run = async (networkType: ZoneNetworkType) => {
+      const harness = makeHarness();
+      harness.prisma.device.findUnique.mockResolvedValue({ ...fakeDevice, zone: { networkType } });
+      const handlers = ['ghw_net', 'ip_a', 'ib_data', 'lldp', 'architecture'].map((name) => ({
+        ...okHandler(name),
+        vpcSkip: ['ghw_net', 'ip_a', 'lldp'].includes(name),
+      }));
+      for (const handler of handlers) harness.registry.register(handler);
+      const composers: Composer[] = ['network-ip', 'ipmi-interface', 'tee'].map((name) => ({
+        name,
+        vpcSkip: name !== 'tee',
+        compose: vi.fn(async () => ({})),
+      }));
+      for (const composer of composers) harness.composerRegistry.register(composer);
+
+      await harness.orchestrator.runDiscovery({
+        deviceId: 'dev-uuid-1',
+        zonePrefix: 'zp',
+        jobId: 'j',
+        bundle: { ghw_net: {}, ip_a: {}, ib_data: {}, lldp: {}, architecture: {} },
+        collectorCount: 5,
+      });
+
+      const ran = (mocks: Array<{ name: string }>, fn: 'handle' | 'compose') =>
+        mocks.filter((mock) => vi.mocked((mock as any)[fn]).mock.calls.length > 0).map((mock) => mock.name);
+      return { ...harness, handled: ran(handlers, 'handle'), composed: ran(composers, 'compose') };
+    };
+
+    it('runs only the collectors and composers that leave interfaces and addresses alone', async () => {
+      const { handled, composed, s3 } = await run(ZoneNetworkType.VPC);
+
+      // ib_data keeps running: the ufm partitions need the port GUIDs it keeps current
+      expect(handled).toEqual(['ib_data', 'architecture']);
+      expect(composed).toEqual(['tee']);
+      expect(s3.uploadCollectorPayload).toHaveBeenCalledTimes(5);
+    });
+
+    it('records each skip as VPC_ZONE and finalises PARTIAL', async () => {
+      const { recorderRecord, prisma } = await run(ZoneNetworkType.VPC);
+
+      const skipped = recorderRecord.mock.calls
+        .map(([issue]) => issue)
+        .filter((issue) => issue.code === 'VPC_ZONE')
+        .map((issue) => issue.collector ?? issue.composer);
+      expect(skipped).toEqual(['ghw_net', 'ip_a', 'lldp', 'network-ip', 'ipmi-interface']);
+      const updateCalls = prisma.discoveryRun.update.mock.calls;
+      expect(updateCalls[updateCalls.length - 1][0]).toMatchObject({
+        data: { status: 'PARTIAL', collectorsSkipped: ['ghw_net', 'ip_a', 'lldp'] },
+      });
+    });
+
+    // ib_data must stay unflagged: the ufm partitions need the port GUIDs it keeps current
+    it('flags exactly the collectors and composers that write seeded interfaces and addresses', () => {
+      const flagged = (units: Array<new () => { name: string; vpcSkip?: boolean }>) =>
+        units
+          .map((Unit) => new Unit())
+          .filter((unit) => unit.vpcSkip)
+          .map((unit) => unit.name);
+
+      expect(flagged(COLLECTOR_HANDLERS).sort()).toEqual(['ghw_net', 'ip_a', 'lldp']);
+      expect(flagged(COMPOSERS).sort()).toEqual(['ipmi-interface', 'network-ip']);
+    });
+
+    it('skips nothing in a flat zone', async () => {
+      const { handled, composed, recorderRecord } = await run(ZoneNetworkType.FLAT);
+
+      expect(handled).toEqual(['ghw_net', 'ip_a', 'ib_data', 'lldp', 'architecture']);
+      expect(composed).toEqual(['network-ip', 'ipmi-interface', 'tee']);
+      expect(recorderRecord).not.toHaveBeenCalledWith(expect.objectContaining({ code: 'VPC_ZONE' }));
     });
   });
 
@@ -434,6 +517,34 @@ describe('DiscoveryOrchestratorService', () => {
 
     expect(recorderRecord).toHaveBeenCalledWith(
       expect.objectContaining({ phase: 'COMMIT', code: 'SERVER_ROW_ABSENT', severity: 'INFO' }),
+    );
+  });
+
+  it('records a catalog row discovery adds under ghw_product, not the ib_data default of the interface issues', async () => {
+    const { orchestrator, recorderRecord, registry } = makeHarness({ txDevice: { deviceModelId: null } });
+    registry.register({
+      ...okHandler('ghw_product'),
+      handle: vi.fn(async () => ({ deviceModel: { manufacturer: 'Supermicro', model: 'SYS-222GS-NB3OT-ALC' } })),
+    });
+
+    await orchestrator.runDiscovery({
+      deviceId: 'dev-uuid-1',
+      zonePrefix: 'zp',
+      jobId: 'j',
+      bundle: { ghw_product: {} },
+      collectorCount: 1,
+    });
+
+    expect(recorderRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        phase: 'COMMIT',
+        collector: 'ghw_product',
+        code: 'MANUFACTURER_CREATED',
+        severity: 'INFO',
+      }),
+    );
+    expect(recorderRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ phase: 'COMMIT', collector: 'ghw_product', code: 'DEVICE_MODEL_CREATED' }),
     );
   });
 

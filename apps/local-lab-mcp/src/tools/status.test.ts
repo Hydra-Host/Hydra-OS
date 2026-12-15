@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTestServer, stubApi, type StubCall } from '../testkit.js';
+import { createTestServer, firstToolText, stubApi, type StubCall } from '../testkit.js';
 
 describe('status tools', () => {
   it('registers the status toolset', async () => {
@@ -28,7 +28,7 @@ describe('status tools', () => {
       }),
     );
     const result = await client.callTool({ name: 'lab_get_status', arguments: {} });
-    expect(JSON.parse(String(result.content[0]?.text))).toEqual({
+    expect(JSON.parse(String(firstToolText(result)))).toEqual({
       version: '1.2.3',
       selfSlot: 3,
       labTarget: { slot: null, checkout: null, source: 'explicit', own: true },
@@ -44,7 +44,7 @@ describe('status tools', () => {
     );
     const result = await client.callTool({ name: 'lab_get_status', arguments: {} });
     expect(result.isError).toBeUndefined();
-    expect(JSON.parse(String(result.content[0]?.text))).toEqual({
+    expect(JSON.parse(String(firstToolText(result)))).toEqual({
       version: '1.2.3',
       selfSlot: null,
       labTarget: { slot: null, checkout: null, source: 'explicit', own: true },
@@ -60,7 +60,7 @@ describe('status tools', () => {
     );
     const result = await client.callTool({ name: 'lab_get_status', arguments: {} });
     expect(result.isError).toBe(true);
-    expect(String(result.content[0]?.text)).toContain('listStacks: registry unreadable');
+    expect(String(firstToolText(result))).toContain('listStacks: registry unreadable');
   });
 
   it('lab_list_stacks returns the host stack listing', async () => {

@@ -39,7 +39,7 @@ export function BreadcrumbTypewriter({ crumbs }: { crumbs: Crumb[] }) {
 
   let pos = 0;
   return (
-    <div className="flex items-center overflow-hidden font-mono text-sm leading-tight font-bold">
+    <div className="flex min-w-0 items-center overflow-hidden font-mono text-xs leading-tight font-bold sm:text-sm">
       {crumbs.map((item, index) => {
         const isLast = index === crumbs.length - 1;
         const start = pos;
@@ -67,7 +67,9 @@ export function BreadcrumbTypewriter({ crumbs }: { crumbs: Crumb[] }) {
 
         return (
           <Fragment key={item.id}>
-            <span className="text-accent-glow mx-0.5">{slashVisible ? '/' : <span className="invisible">/</span>}</span>
+            <span className="text-accent-glow mx-px sm:mx-0.5">
+              {slashVisible ? '/' : <span className="invisible">/</span>}
+            </span>
             {cursorAfterSlash && cursor}
             {linkable ? (
               <Link to={item.path} className="text-muted-foreground hover:text-foreground">

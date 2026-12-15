@@ -1,8 +1,10 @@
 # Brokkr hub - the control plane. Runs on ONE machine (cloud or a central box).
 #
-# Postgres + Redis + a one-shot DB migration + the customer/operator app
-# (:3000), in LOCAL_SIMULATION_ENABLED mode. Bridges run on separate site
-# machines and connect back to THIS machine's Redis (see ../bridge/).
+# Postgres + Redis + Thanos (device metrics) + a one-shot DB migration + the
+# customer/operator app (:3000), in LOCAL_SIMULATION_ENABLED mode. Bridges run
+# on separate site machines and connect back to THIS machine's Redis (see
+# ../bridge/). Telegraf on each bridge remote-writes to the published metrics
+# port below.
 #
 #   cp .env.example .env        # then edit if needed
 #   docker compose up -d
@@ -10,8 +12,8 @@
 # The web UI is not served in this posture (see the NODE_ENV note in .env.example) —
 # interact via the REST API at http://localhost:3000/api/v1 (auth bypass in sim mode).
 #
-# WARNING: sim mode bypasses authentication — never expose :3000 (or Redis :6379) to an
-# untrusted network. See .env.example.
+# WARNING: sim mode bypasses authentication — never expose :3000, Redis :6379, or the
+# metrics-write port :19291 to an untrusted network. See .env.example.
 
 services:
   postgres:
@@ -47,6 +49,54 @@ services:
       timeout: 5s
       retries: 15
 
+  # Device metrics. Receive accepts Prometheus remote write; query serves the
+  # Prometheus HTTP API the hub plugin reads. Neither port is published: receive
+  # has no authentication, so the metrics-write proxy is the only way in.
+  # Retention covers the plugin's 36h query window.
+  thanos-receive:
+    image: quay.io/thanos/thanos:${THANOS_VERSION:-v0.39.2}
+    # The image user cannot create the TSDB directory on a fresh volume.
+    user: root
+    command:
+      - receive
+      - --tsdb.path=/data
+      - --tsdb.retention=48h
+      - --http-address=0.0.0.0:10902
+      - --grpc-address=0.0.0.0:10901
+      - --remote-write.address=0.0.0.0:19291
+      - --receive.capnproto-address=127.0.0.1:19391
+      - --label=receive_replica="0"
+    volumes:
+      - thanos-data:/data
+
+  thanos-query:
+    image: quay.io/thanos/thanos:${THANOS_VERSION:-v0.39.2}
+    command:
+      - query
+      - --http-address=0.0.0.0:10902
+      - --grpc-address=0.0.0.0:10901
+      - --endpoint=thanos-receive:10901
+      - --query.replica-label=receive_replica
+    depends_on:
+      - thanos-receive
+
+  # Basic auth in front of receive. Bridges reach HUB_HOST:${METRICS_WRITE_HOST_PORT}.
+  # No default credentials: the service exits at start until .env sets both values.
+  metrics-write:
+    # nginx:1.27-alpine with openssl baked in, so the start needs no package download
+    build: ./metrics-write
+    entrypoint: ['/bin/sh', '/entrypoint.sh']
+    environment:
+      METRICS_WRITE_USER: ${METRICS_WRITE_USER}
+      METRICS_WRITE_PASSWORD: ${METRICS_WRITE_PASSWORD}
+    ports:
+      - '${METRICS_WRITE_HOST_PORT:-19291}:8080'
+    volumes:
+      - ./metrics-write/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./metrics-write/entrypoint.sh:/entrypoint.sh:ro
+    depends_on:
+      - thanos-receive
+
   # One-shot Prisma migration from the repo checkout's migrations directory,
   # bind-mounted from three levels up (hub -> docker-compose -> fixtures -> repo root).
   # The app image also ships the migrations, and the brokkr-hub entrypoint runs
@@ -78,6 +128,10 @@ services:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      thanos-query:
+        condition: service_started
+      metrics-write:
+        condition: service_started
     healthcheck:
       test:
         [
@@ -94,3 +148,4 @@ services:
 volumes:
   pgdata:
   redis-data:
+  thanos-data:

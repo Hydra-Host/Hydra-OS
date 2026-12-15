@@ -13,12 +13,13 @@ const INTERNAL_OR_INBOUND = new Set([
   'ADMIN_OIDC_CLIENT_SECRET',
   'ADMIN_HYDRAOS_API_KEY',
   'HYDRAOS_BOOTSTRAP_API_KEY',
+  'HYDRAOS_EGRESS_READER_API_KEY',
   'HYDRAOS_BOOTSTRAP_SSO_CLIENT_SECRET',
 ]);
 
 function defaultProfileKeys(toml: string): string[] {
   const section = /^\[profiles\.default\]\n([\s\S]*?)(?=^\[profiles\.|(?![\s\S]))/m.exec(toml)?.[1] ?? '';
-  return [...section.matchAll(/^([A-Z0-9_]+)\s*=/gm)].map((match) => match[1]);
+  return [...section.matchAll(/^([A-Z0-9_]+)\s*=/gm)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 }
 
 describe.skipIf(!existsSync(secretspec))('SANDBOX_REFUSED_KEYS covers secretspec.toml', () => {

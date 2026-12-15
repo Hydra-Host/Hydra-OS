@@ -6,6 +6,7 @@ import { type IpAInput, ipASchema, ipInterfaceSchema } from './ip_a.schema';
 @Injectable()
 export class IpAHandler implements CollectorHandler<IpAInput> {
   readonly name = 'ip_a' as const;
+  readonly vpcSkip = true;
   readonly schema = ipASchema;
 
   async handle(input: IpAInput, ctx?: CollectorContext): Promise<DeviceMutation> {

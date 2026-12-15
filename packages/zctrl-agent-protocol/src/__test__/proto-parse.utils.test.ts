@@ -10,8 +10,8 @@ describe('protoMessageFields', () => {
     const proto =
       'message Two {\n  repeated string a = 1;\n  optional int32 b = 2;\n}\nmessage Three {\n  string c = 3;\n}\n';
     expect(protoMessageFields(proto, 'Two')).toEqual([
-      { repeated: true, type: 'string', name: 'a', number: 1 },
-      { repeated: false, type: 'int32', name: 'b', number: 2 },
+      { repeated: true, optional: false, type: 'string', name: 'a', number: 1 },
+      { repeated: false, optional: true, type: 'int32', name: 'b', number: 2 },
     ]);
   });
 

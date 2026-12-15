@@ -77,11 +77,21 @@ export const PlanStepSpecSchema = z.object({
   label: z.string().describe('Human label shown in the builder'),
   params: z.array(StepParamSpecSchema).describe('Editable params this step accepts'),
 });
-export const PlanStepJsonSchema = z.object({
-  step: z.string().describe('Registered step id'),
-  params: z.record(z.unknown()).optional().describe('Step params (validated by the engine at run time)'),
-  always: z.boolean().optional().describe('Cleanup step: runs in a finally even after an earlier step fails'),
-});
+export const PlanStepJsonSchema = z
+  .object({
+    step: z.string().describe('Registered step id'),
+    params: z.record(z.unknown()).optional().describe('Step params (validated by the engine at run time)'),
+    always: z.boolean().optional().describe('Cleanup step: runs in a finally even after an earlier step fails'),
+    assert: z
+      .boolean()
+      .optional()
+      .describe('With always: a failure of this cleanup step fails the run instead of only being logged'),
+  })
+  .superRefine((s, ctx) => {
+    if (s.assert && !s.always) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['assert'], message: 'assert needs always: true' });
+    }
+  });
 export const PlanJsonSchema = z.object({
   name: z.string().describe('Plan name'),
   select: z

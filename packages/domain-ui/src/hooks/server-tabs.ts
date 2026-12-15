@@ -3,6 +3,8 @@ export interface ServerTab<G extends string = string> {
   /** Path segment after the base path; '' is the landing tab. */
   segment: string;
   gate?: G;
+  /** Renders the label bold even when the tab is not selected. */
+  emphasized?: boolean;
 }
 
 export type TabGatePasses<G extends string, Gates> = Record<G, (gates: Gates) => boolean>;

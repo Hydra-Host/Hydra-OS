@@ -11,7 +11,10 @@ function validatePlanStep(raw: unknown, i: number): PlanStep {
   if (r.always !== undefined && typeof r.always !== 'boolean') {
     throw new Error(`plan.steps[${i}].always must be a boolean`);
   }
-  return { step: r.step, params: r.params, always: r.always === true };
+  if (r.assert !== undefined && typeof r.assert !== 'boolean') {
+    throw new Error(`plan.steps[${i}].assert must be a boolean`);
+  }
+  return { step: r.step, params: r.params, always: r.always === true, assert: r.assert === true };
 }
 
 /** Validate an arbitrary parsed object into a Plan (used for inline/assembled plans). */

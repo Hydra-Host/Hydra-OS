@@ -193,6 +193,7 @@ describe('validateWipe — EIO threshold', () => {
 
   beforeEach(() => {
     vi.mocked(mockedOpen).mockReset();
+    vi.mocked(waitForReadReady).mockReset();
   });
 
   afterEach(() => {

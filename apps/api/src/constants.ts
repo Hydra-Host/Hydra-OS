@@ -4,9 +4,9 @@ import { z } from 'zod';
 
 const FALLBACK_VERSION = '0.0.0-dev';
 
-// BROKKR_API_VERSION is set from the image's VERSION build arg (apps/api/Dockerfile).
+// HYDRAOS_VERSION is set from the image's VERSION build arg (apps/api/Dockerfile).
 function resolveApiVersion(): string {
-  const env = process.env.BROKKR_API_VERSION?.trim();
+  const env = process.env.HYDRAOS_VERSION?.trim();
   if (env) return env;
   try {
     const raw: unknown = JSON.parse(readFileSync(resolve(__dirname, '..', 'package.json'), 'utf-8'));

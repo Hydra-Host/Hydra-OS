@@ -13,6 +13,7 @@ export class GhwProductHandler implements CollectorHandler<GhwProductInput> {
       serial: input.product.serial_number,
       productSku: input.product.sku,
     };
-    return { deviceUpdate };
+    if (!input.product.vendor || !input.product.name) return { deviceUpdate };
+    return { deviceUpdate, deviceModel: { manufacturer: input.product.vendor, model: input.product.name } };
   }
 }

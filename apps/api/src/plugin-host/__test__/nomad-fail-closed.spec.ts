@@ -23,6 +23,8 @@ const NOMAD_ROUTE_KEYS = [
   'nomadJob',
   'nomadNodes',
   'nomadStop',
+  'nomadVarMerge',
+  'nomadVarDelete',
 ] as const;
 
 const NOMAD_PATHS = [
@@ -39,6 +41,8 @@ const NOMAD_PATHS = [
   `${API_PREFIX}/plugins/nomad/job`,
   `${API_PREFIX}/plugins/nomad/nodes`,
   `${API_PREFIX}/plugins/nomad/stop`,
+  `${API_PREFIX}/plugins/nomad/var-merge`,
+  `${API_PREFIX}/plugins/nomad/var-delete`,
 ] as const;
 
 const NOMAD_SRC_PATTERN = /plugin-nomad|NomadClient|@hydrahost\/plugin-nomad|\/nomad\//;

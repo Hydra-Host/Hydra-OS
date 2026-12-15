@@ -6,7 +6,7 @@ import { availableLayersFields } from './customizations';
 import { DeviceCoreSchema, DeviceCoreUpdateSchema, DeviceListFiltersSchema } from './device-core';
 import { InterfaceSchema } from './interface';
 import { IpxeBuildTargetSchema } from './ipam';
-import { PaginationQuerySchema } from './pagination';
+import { PaginationQuerySchema, createPaginatedResponseSchema } from './pagination';
 import { PLAIN_TEXT_DISALLOWED_PATTERNS, PLAIN_TEXT_RULES, rejectDisallowedPlainText } from './plain-text';
 import { zodEnumFromPrisma } from './prisma-enum';
 import { customizationsField, provisionCommonFields, teeField } from './provision';
@@ -357,6 +357,20 @@ export const ServersQuerySchema = PaginationQuerySchema.merge(DeviceListFiltersS
 
 export type ServersQuery = z.infer<typeof ServersQuerySchema>;
 
+export const OperatorServersQuerySchema = PaginationQuerySchema.pick({ page: true, pageSize: true, search: true });
+
+export const OperatorServerSchema = z.object({
+  id: z.string().describe('Unique identifier for the server'),
+  name: z.string().describe('Display name of the server'),
+  zoneName: z.string().nullable().describe('Name of the zone that holds the server, or null when it has no zone'),
+  gpuModel: z.string().nullable().describe('Model of the first GPU of the server, or null when it has no GPU'),
+  gpuCount: z.number().int().describe('Number of GPUs installed on the server'),
+});
+
+export type OperatorServer = z.infer<typeof OperatorServerSchema>;
+
+export const OperatorServersResponseSchema = createPaginatedResponseSchema(OperatorServerSchema);
+
 export const UpdateListingRequestSchema = z
   .object({
     hourlyPrice: z.number().describe('On-demand hourly price in USD'),
@@ -449,13 +463,13 @@ export const ProvisionServerRequestSchema = z.object({
   ...customizationsField,
   ...teeField,
   contractType: SelectableContractTypeSchema.optional().describe(
-    'Contract type for the deployment. Until commerce billing can price other terms, only RESERVED_ROLLING is accepted.',
+    'Contract type for the deployment. Only RESERVED_ROLLING is accepted.',
   ),
   isInterruptible: z
     .boolean()
     .optional()
     .describe(
-      'Legacy interruptible flag. When contractType is omitted, true maps to INTERRUPTIBLE (rejected until commerce billing); false/omitted defaults to RESERVED_ROLLING.',
+      'Legacy interruptible flag. When contractType is omitted, true maps to INTERRUPTIBLE (rejected); false/omitted defaults to RESERVED_ROLLING.',
     ),
   projectId: z.string().optional().describe('Project to assign the deployment to'),
   ipxeUrl: IpxeBootUrlSchema.optional().nullable(),
@@ -476,7 +490,7 @@ export const CreateReservationInviteRequestSchema = z.object({
   inviteeEmail: z.string().email().describe('Email of the buyer being invited'),
   organizationId: z.string().describe('Organization ID of the supplier'),
   contractType: SelectableContractTypeSchema.optional().describe(
-    'Contract type being offered. Until commerce billing can price other terms, only RESERVED_ROLLING is accepted.',
+    'Contract type being offered. Only RESERVED_ROLLING is accepted.',
   ),
   price: z.number().nonnegative().describe('Total price per billing period'),
   billingFrequency: BillingFrequencySchema.describe('How often the buyer will be billed'),
@@ -496,7 +510,7 @@ export type CreateReservationInviteRequest = z.infer<typeof CreateReservationInv
 
 export const EditReservationInviteRequestSchema = z.object({
   contractType: SelectableContractTypeSchema.optional().describe(
-    'Updated contract type. Until commerce billing can price other terms, only RESERVED_ROLLING is accepted.',
+    'Updated contract type. Only RESERVED_ROLLING is accepted.',
   ),
   price: z.number().nonnegative().describe('Updated price per billing period'),
   billingFrequency: BillingFrequencySchema.describe('Updated billing frequency'),

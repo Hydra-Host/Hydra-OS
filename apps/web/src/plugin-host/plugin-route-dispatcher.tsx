@@ -1,6 +1,5 @@
 import { useSession } from '@repo/auth/client';
 import { notFound, useLocation } from '@tanstack/react-router';
-import { useLayoutEffect } from 'react';
 
 import { BootScreen } from '~/components/boot-screen';
 import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
@@ -8,6 +7,7 @@ import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
 import { PluginErrorBoundary } from './plugin-error-boundary';
 import { usePluginRegistry } from './plugin-registry-provider';
 import { publicRedirectFromPluginAppMount } from './public-routes';
+import { useLocationReplace } from './use-location-replace';
 
 interface Props {
   pluginId: string;
@@ -19,11 +19,14 @@ export function PluginRouteDispatcher({ pluginId, splat }: Props) {
   const { data: session } = useSession();
   const organizationId = useActiveOrganizationId();
   const location = useLocation();
-  const publicHref = publicRedirectFromPluginAppMount(location.pathname, location.searchStr, registry.publicRoutes);
+  const publicHref = publicRedirectFromPluginAppMount(
+    location.pathname,
+    location.searchStr,
+    registry.publicRoutes,
+    registry.routes,
+  );
 
-  useLayoutEffect(() => {
-    if (publicHref) window.location.replace(publicHref);
-  }, [publicHref]);
+  useLocationReplace(publicHref);
 
   if (publicHref) {
     return null;

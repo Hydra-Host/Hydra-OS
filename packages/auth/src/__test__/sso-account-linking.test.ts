@@ -1,5 +1,6 @@
 import { createPrismaClient } from '@repo/database';
 import { assertSsoAccountCreationAllowed } from '@repo/sso';
+import { betterAuth, type BetterAuthOptions } from 'better-auth';
 import { handleOAuthUserInfo } from 'better-auth/oauth2';
 import { describe, expect, it, vi } from 'vitest';
 import { createAuthClient } from '../index';
@@ -9,7 +10,16 @@ const buildAuth = () => {
   return createAuthClient({ prismaClient });
 };
 
-type AuthContext = Awaited<ReturnType<typeof buildAuth>['$context']>;
+const buildContext = () => {
+  const options: BetterAuthOptions = buildAuth().options;
+  return betterAuth(options).$context;
+};
+
+type AuthContext = Awaited<ReturnType<typeof buildContext>>;
+
+const unexpectedResponse = (): never => {
+  throw new Error('the link flow must not redirect or raise through the endpoint context');
+};
 
 const endpointContext = (context: AuthContext): Parameters<typeof handleOAuthUserInfo>[0] => ({
   method: 'GET',
@@ -28,8 +38,8 @@ const endpointContext = (context: AuthContext): Parameters<typeof handleOAuthUse
   setSignedCookie: async () => '',
   responseHeaders: new Headers(),
   json: async (json) => json,
-  redirect: (url) => context.error('FOUND', { url }),
-  error: (...args) => context.error(...args),
+  redirect: unexpectedResponse,
+  error: unexpectedResponse,
   context,
 });
 
@@ -61,7 +71,7 @@ const linkInput = (emailVerified: boolean): Parameters<typeof handleOAuthUserInf
 });
 
 const stubAdapter = async (localEmailVerified = false) => {
-  const context = await buildAuth().$context;
+  const context = await buildContext();
   const localUser = { ...userFixture, emailVerified: localEmailVerified };
   const linkAccount = vi.fn().mockResolvedValue({ id: 'account-1' });
   const updateUser = vi.fn().mockResolvedValue({ ...localUser, emailVerified: true });
@@ -98,8 +108,8 @@ const blockedLinkGatePrisma = () => {
 
 describe('sso account linking', () => {
   it('keeps the local-email-verified requirement for account linking (pre-registration takeover defense)', () => {
-    const auth = buildAuth();
-    expect(auth.options.account?.accountLinking?.requireLocalEmailVerified).not.toBe(false);
+    const account: BetterAuthOptions['account'] = buildAuth().options.account;
+    expect(account?.accountLinking?.requireLocalEmailVerified).not.toBe(false);
   });
 
   it('refuses to link an idp-verified sso identity onto an unverified local password account', async () => {

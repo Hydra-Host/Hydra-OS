@@ -1,18 +1,19 @@
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import { CORE_SLOT_REPLACEABLE, CORE_SLOTS } from '../core-slots';
 
 function extensionSlotIds(): string[] {
-  const source = readFileSync(new URL('../slots.ts', import.meta.url), 'utf8');
+  const source = readFileSync(join(__dirname, '..', 'slots.ts'), 'utf8');
   const union = /^export type ExtensionSlot =([^;]+);$/m.exec(source)?.[1] ?? '';
-  return [...union.matchAll(/\| '([a-z-]+)'/g)].map((match) => match[1]);
+  return [...union.matchAll(/\| '([a-z-]+)'/g)].map((match) => match[1] ?? '');
 }
 
 function contributionMapIds(): string[] {
-  const source = readFileSync(new URL('../slots.ts', import.meta.url), 'utf8');
+  const source = readFileSync(join(__dirname, '..', 'slots.ts'), 'utf8');
   const body = /^export interface SlotContributionMap \{([^}]+)\}$/m.exec(source)?.[1] ?? '';
-  return [...body.matchAll(/^ {2}'([a-z-]+)':/gm)].map((match) => match[1]);
+  return [...body.matchAll(/^ {2}'([a-z-]+)':/gm)].map((match) => match[1] ?? '');
 }
 
 describe('CORE_SLOTS', () => {

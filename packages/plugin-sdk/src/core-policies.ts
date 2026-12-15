@@ -22,7 +22,7 @@ export interface SupplyTenancyPolicy {
   maxSupplyTenants(): number;
 }
 
-/** Decides whether the hub serves the zone Telemetry tab. Core keeps it on; an edition that runs telemetry from its admin app turns it off.
+/** Decides whether the hub serves the zone Telemetry tab. Core keeps it on; an edition that runs telemetry elsewhere turns it off.
  * @experimental */
 export interface ZoneTelemetryPolicy {
   hubTabEnabled(): boolean;

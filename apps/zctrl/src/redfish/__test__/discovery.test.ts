@@ -210,7 +210,7 @@ describe('dell discovery walk', () => {
       '/redfish/v1/Dell/Managers/iDRAC.Embedded.1/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus',
     );
     expect(device.jobserviceEndpoint).toBe('/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/Jobs');
-    expect(Object.keys(device.jobsByState).sort()).toEqual(['Pending', 'Running']);
+    expect(Object.keys(device.jobsByState ?? {}).sort()).toEqual(['Pending', 'Running']);
     expect(device.rebootNeeded).toBe(true);
     expect(device.biosPendingParams).toEqual({ AcPwrRcvry: 'On' });
     expect(Object.keys(device.registry).sort()).toEqual(['AcPwrRcvry', 'AesNi']);

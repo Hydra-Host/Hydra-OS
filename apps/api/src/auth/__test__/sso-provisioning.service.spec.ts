@@ -1,10 +1,13 @@
+import { mergePluginPermissions, type PluginPermissionSource } from '@hydrahost/plugin-sdk';
 import { NotFoundException } from '@nestjs/common';
+import { MAIN_APP_PERMISSIONS as CORE_APP_PERMISSIONS, RbacService, rolePermissionKeys } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
 import { createSsoProvisionUserAdapter } from '@repo/sso';
 import { describe, expect, it, vi } from 'vitest';
-import type { SsoProvisioningRule } from '../../organizations/sso/organization-sso.repository';
 import { storedConfigForwardsClaim } from '../../organizations/sso/organization-sso-provider.writer';
+import type { SsoProvisioningRule } from '../../organizations/sso/organization-sso.repository';
 import { type SsoDemotionRule } from '../../organizations/sso/sso-role-mapping.repository';
+import { buildSystemRoles } from '../../permissions/permissions.constants';
 import { SsoProvisioningService, type SsoProvisionUserData } from '../sso-provisioning.service';
 
 const DATA: SsoProvisionUserData = {
@@ -107,12 +110,10 @@ function build(
       };
     }),
     userIsBanned: vi.fn((user: { banned: boolean | null }) => user.banned === true),
-    withOwnerLock: vi
-      .fn()
-      .mockImplementation((organizationId: string, action: (t: typeof tx) => Promise<unknown>) => {
-        ownerLockOrgs.push(organizationId);
-        return action(tx);
-      }),
+    withOwnerLock: vi.fn().mockImplementation((organizationId: string, action: (t: typeof tx) => Promise<unknown>) => {
+      ownerLockOrgs.push(organizationId);
+      return action(tx);
+    }),
   };
   const prisma = {
     user: {
@@ -596,7 +597,11 @@ describe('SsoProvisioningService.provision role-claim resolution', () => {
   it.each([
     ['a member on the exact domain when the provider is exact', 'member@example.com', true],
     ['a subdomain member when the provider matches subdomains', 'member@eu.example.com', false],
-    ['a member whose email is off the provider domain when the provider matches subdomains', 'member@elsewhere.test', false],
+    [
+      'a member whose email is off the provider domain when the provider matches subdomains',
+      'member@elsewhere.test',
+      false,
+    ],
   ])('still re-syncs %s', async (_label, email, exactDomain) => {
     const { signIn, memberships, tx } = syncFor(email, exactDomain);
 
@@ -759,7 +764,13 @@ describe('SsoProvisioningService.provision role-claim resolution', () => {
 
     await service.provision({ ...DATA, claims: { roles: ['Developer', 'Owner'] } });
 
-    expect(memberships.create).toHaveBeenCalledWith('org-1', 'user-1', OrganizationMembershipRole.Member, 'role-dev', tx);
+    expect(memberships.create).toHaveBeenCalledWith(
+      'org-1',
+      'user-1',
+      OrganizationMembershipRole.Member,
+      'role-dev',
+      tx,
+    );
     expect(ssoProviders.recordRoleSyncDiagnostic).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ resolvedRoleId: 'role-dev' }),
@@ -1107,9 +1118,7 @@ describe('SsoProvisioningService role-sync event log', () => {
 
     // withOwnerLock in this fixture runs the callback directly (no real Prisma transaction), so a
     // thrown error here propagates out of provision() exactly as a real transaction rollback would.
-    await expect(service.provision({ ...DATA, claims: { roles: ['Admin'] } })).rejects.toThrow(
-      'event log unavailable',
-    );
+    await expect(service.provision({ ...DATA, claims: { roles: ['Admin'] } })).rejects.toThrow('event log unavailable');
     expect(memberships.updateAssignedRole).toHaveBeenCalledWith('member-1', 'role-admin', expect.anything());
   });
 });
@@ -1162,7 +1171,13 @@ describe('SsoProvisioningService.provision default role', () => {
 
     await service.provision({ ...DATA, claims: { roles: ['Admin'] } });
 
-    expect(memberships.create).toHaveBeenCalledWith('org-1', 'user-1', OrganizationMembershipRole.Member, 'role-admin', tx);
+    expect(memberships.create).toHaveBeenCalledWith(
+      'org-1',
+      'user-1',
+      OrganizationMembershipRole.Member,
+      'role-admin',
+      tx,
+    );
     expect(eventLog.recordInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
@@ -1179,7 +1194,13 @@ describe('SsoProvisioningService.provision default role', () => {
 
     await service.provision(DATA);
 
-    expect(memberships.create).toHaveBeenCalledWith('org-1', 'user-1', OrganizationMembershipRole.Member, 'role-custom', tx);
+    expect(memberships.create).toHaveBeenCalledWith(
+      'org-1',
+      'user-1',
+      OrganizationMembershipRole.Member,
+      'role-custom',
+      tx,
+    );
     expect(eventLog.recordInTransaction).not.toHaveBeenCalled();
   });
 
@@ -1191,7 +1212,13 @@ describe('SsoProvisioningService.provision default role', () => {
 
     await service.provision(DATA);
 
-    expect(memberships.create).toHaveBeenCalledWith('org-1', 'user-1', OrganizationMembershipRole.Member, 'role-member', tx);
+    expect(memberships.create).toHaveBeenCalledWith(
+      'org-1',
+      'user-1',
+      OrganizationMembershipRole.Member,
+      'role-member',
+      tx,
+    );
     expect(rbac.getRoleById).not.toHaveBeenCalled();
     expect(eventLog.recordInTransaction).not.toHaveBeenCalled();
   });
@@ -1428,13 +1455,15 @@ describe('SsoProvisioningService demotion on a missing claim', () => {
       label: 'unavailable',
       demotion: DEMOTION,
       roles: { 'role-support': {}, 'role-basic': 'not-found' as const },
-      message: 'SSO demotion cannot run for user=user-1 org=org-1: the default role=role-basic of provider=sso-org-1 is unavailable',
+      message:
+        'SSO demotion cannot run for user=user-1 org=org-1: the default role=role-basic of provider=sso-org-1 is unavailable',
     },
     {
       label: 'owner-capable',
       demotion: DEMOTION,
       roles: { 'role-support': {}, 'role-basic': { isOwnerCapable: true } },
-      message: 'SSO demotion cannot run for user=user-1 org=org-1: the default role=role-basic of provider=sso-org-1 is owner-capable',
+      message:
+        'SSO demotion cannot run for user=user-1 org=org-1: the default role=role-basic of provider=sso-org-1 is owner-capable',
     },
   ])('throws and changes no role when the default role is $label', async ({ demotion, roles, message }) => {
     const { service, memberships, eventLog } = buildDemotion({ demotion, roles });
@@ -1607,4 +1636,144 @@ describe('storedConfigForwardsClaim', () => {
   ])('is false for %s', (_label, config) => {
     expect(storedConfigForwardsClaim(config, 'roles')).toBe(false);
   });
+});
+
+describe('SsoProvisioningService multi-claim resolution with a custom organization role', () => {
+  const SYNTHETIC_PLUGINS: readonly PluginPermissionSource[] = [
+    {
+      plugin: {
+        id: 'synthetic-ops',
+        permissions: [
+          { resource: 'synthetic-ops', action: 'read', description: 'Read', audit: 'read-only', scope: 'operator' },
+          {
+            resource: 'synthetic-ops',
+            action: 'provision',
+            description: 'Provision',
+            audit: 'mutating',
+            scope: 'operator',
+          },
+          { resource: 'synthetic-ops', action: 'manage', description: 'Manage', audit: 'mutating', scope: 'operator' },
+        ],
+      },
+    },
+  ];
+
+  const SYNTHETIC_OPS_KEYS = ['synthetic-ops:read', 'synthetic-ops:provision', 'synthetic-ops:manage'];
+
+  const HUB_MAPPINGS = [
+    { externalValue: 'hydraos.admin', internalRoleId: 'role-admin' },
+    { externalValue: 'hydraos.operator', internalRoleId: 'role-operator' },
+    { externalValue: 'hydraos.synthetic-ops', internalRoleId: 'role-synthetic-ops' },
+    { externalValue: 'hydraos.reader', internalRoleId: 'role-reader' },
+  ];
+
+  async function buildWithSyntheticCatalogPermissions() {
+    const permissions = mergePluginPermissions(CORE_APP_PERMISSIONS, SYNTHETIC_PLUGINS);
+    const systemRoles = buildSystemRoles(SYNTHETIC_PLUGINS);
+    const operatorRole = systemRoles.find((role) => role.slug === 'operator');
+    if (!operatorRole) {
+      throw new Error('the operator system role is missing');
+    }
+    const syntheticOpsRole = {
+      slug: 'synthetic-ops',
+      permissions: [...operatorRole.permissions, ...SYNTHETIC_OPS_KEYS],
+    };
+    const storedRoles = [
+      ...systemRoles.map((r) => ({
+        id: `role-${r.slug}`,
+        slug: r.slug,
+        isSystem: true,
+        organizationId: null,
+        archivedAt: null,
+        rolePermissions: r.permissions.map((key) => {
+          const [resource, action] = key.split(':');
+          return { permission: { resource, action } };
+        }),
+      })),
+      {
+        id: 'role-synthetic-ops',
+        slug: syntheticOpsRole.slug,
+        isSystem: false,
+        organizationId: DATA.organizationId,
+        archivedAt: null,
+        rolePermissions: syntheticOpsRole.permissions.map((key) => {
+          const [resource, action] = key.split(':');
+          return { permission: { resource, action } };
+        }),
+      },
+    ];
+
+    const rbacPrisma = {
+      organizationMemberRole: {
+        findUnique: vi.fn(({ where }: { where: { id: string } }) =>
+          Promise.resolve(storedRoles.find((role) => role.id === where.id) ?? null),
+        ),
+      },
+    };
+    const realRbac = new RbacService(rbacPrisma as never, { permissions, systemRoles });
+
+    const rolesFixture: Record<string, RoleFixture> = {};
+    for (const role of storedRoles) {
+      const resolved = await realRbac.getRoleById(role.id, DATA.organizationId);
+      rolesFixture[role.id] = {
+        isOwnerCapable: resolved.isOwnerCapable,
+        permissionCount: rolePermissionKeys(resolved).length,
+      };
+    }
+
+    return {
+      ...build({
+        invitation: null,
+        roleSyncConfig: { claimName: 'groups', mappings: HUB_MAPPINGS },
+        roles: rolesFixture,
+      }),
+      rolesFixture,
+    };
+  }
+
+  it.each([
+    ['operator then synthetic-ops', ['hydraos.operator', 'hydraos.synthetic-ops']],
+    ['synthetic-ops then operator', ['hydraos.synthetic-ops', 'hydraos.operator']],
+    ['reader, operator, and synthetic-ops', ['hydraos.reader', 'hydraos.operator', 'hydraos.synthetic-ops']],
+  ])('selects the custom organization role over operator when claims are %s', async (_label, groups) => {
+    const { service, memberships, tx, rolesFixture } = await buildWithSyntheticCatalogPermissions();
+
+    expect(rolesFixture['role-synthetic-ops']?.permissionCount).toBe(
+      (rolesFixture['role-operator']?.permissionCount ?? 0) + 3,
+    );
+
+    await service.provision({ ...DATA, claims: { groups } });
+
+    expect(memberships.create).toHaveBeenCalledWith(
+      'org-1',
+      'user-1',
+      OrganizationMembershipRole.Member,
+      'role-synthetic-ops',
+      tx,
+    );
+  });
+
+  it.each([
+    ['admin then synthetic-ops', ['hydraos.admin', 'hydraos.synthetic-ops']],
+    ['synthetic-ops then admin', ['hydraos.synthetic-ops', 'hydraos.admin']],
+  ])(
+    'selects admin when paired with the custom organization role (%s) because admin holds more catalog permissions',
+    async (_label, groups) => {
+      const { service, memberships, tx, rolesFixture } = await buildWithSyntheticCatalogPermissions();
+
+      expect(rolesFixture['role-admin']?.permissionCount).toBeGreaterThan(
+        rolesFixture['role-synthetic-ops']?.permissionCount ?? 0,
+      );
+
+      await service.provision({ ...DATA, claims: { groups } });
+
+      expect(memberships.create).toHaveBeenCalledWith(
+        'org-1',
+        'user-1',
+        OrganizationMembershipRole.Member,
+        'role-admin',
+        tx,
+      );
+    },
+  );
 });

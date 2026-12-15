@@ -58,9 +58,9 @@
     "frontend"
   ],
   "scripts": {
-    "build": "tsc --build",
-    "dev": "tsc --build --watch",
-    "typecheck": "tsc --build",
+    "build": "tsc6 --build",
+    "dev": "tsc6 --build --watch",
+    "typecheck": "tsc6 --build",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.config.int.ts",
     "lint": "eslint ."
@@ -69,7 +69,6 @@
     "@hydrahost/plugin-sdk": "workspace:*",
     "@nestjs/schedule": "^6.1.1",
     "@repo/hydra-connect-client": "workspace:*",
-    "lucide-react": "^0.562.0",
     "zod": "^3.25.0"
   },
   "peerDependencies": {
@@ -103,11 +102,12 @@
     "@types/pg": "^8.15.0",
     "@types/react": "^19.2.0",
     "jsdom": "^27.4.0",
+    "lucide-react": "^0.562.0",
     "pg": "^8.17.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.0.0",
-    "typescript": "^5.9.3",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.0.17"
   }

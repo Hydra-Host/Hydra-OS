@@ -86,6 +86,10 @@ export const DhcpAtomSchema = z
               .describe(
                 'Option value in DHCP_OPTIONS grammar (e.g. "10.0.1.1", "aa:bb", "42s"). The zone controller encodes it to bytes via parseDhcpOptionValue.',
               ),
+            force: z
+              .boolean()
+              .optional()
+              .describe("Send even when the client's parameter request list omits the code; absent = only on request."),
           })
           .strict(),
       )

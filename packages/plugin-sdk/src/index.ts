@@ -132,6 +132,7 @@ export type {
 } from './dhcp-requests';
 export { PLUGIN_DNS_REQUESTS } from './dns-requests';
 export type { PluginDnsRepublishResult, PluginDnsRequests, PluginRepublishZoneDnsRequest } from './dns-requests';
+export { EMAIL_SEND_TIMEOUT_MS, PermanentEmailSendError } from './email-transport';
 export type { EmailMessage, EmailSender } from './email-transport';
 export { collectEnvNames, collectEnvSources, envDefault, envParsed } from './env-default';
 export type { EnvDefault } from './env-default';
@@ -139,10 +140,16 @@ export { HOST_PLUGIN_ID, PLUGIN_EVENT_BUS } from './events';
 export type { HydraOsEventHandler, HydraOsEventMap, HydraOsEventName, PluginEventBus } from './events';
 export { PLUGIN_FIREWALL_RENDERER } from './firewall-renderer';
 export type {
+  PluginFirewallApplyMissingCode,
+  PluginFirewallApplyMissingInput,
+  PluginFirewallApplyPayload,
+  PluginFirewallApplyRule,
   PluginFirewallBlock,
   PluginFirewallCommand,
   PluginFirewallFormat,
   PluginFirewallRenderer,
+  PluginRenderFirewallApplyPayloadRequest,
+  PluginRenderFirewallApplyPayloadResult,
   PluginRenderFirewallRequest,
   PluginRenderFirewallResult,
 } from './firewall-renderer';
@@ -222,8 +229,15 @@ export { PLUGIN_PHONE_HOME_PROCESSING } from './phone-home-processing';
 export type { PluginPhoneHomeProcessing } from './phone-home-processing';
 export { PLUGIN_AUDIT } from './plugin-audit';
 export type { PluginAudit, PluginAuditEntry, PluginAuditJsonValue } from './plugin-audit';
-export { PLUGIN_AUTH_CLIENT } from './plugin-auth-client';
-export type { PluginAuthClient, PluginVerifiedApiKey, PluginVerifyApiKeyResult } from './plugin-auth-client';
+export { PLUGIN_API_KEY_MINT, PLUGIN_AUTH_CLIENT } from './plugin-auth-client';
+export type {
+  PluginApiKeyMint,
+  PluginAuthClient,
+  PluginCreateApiKeyBody,
+  PluginMintedApiKey,
+  PluginVerifiedApiKey,
+  PluginVerifyApiKeyResult,
+} from './plugin-auth-client';
 export { getPluginConfigToken } from './plugin-config-token';
 export { PLUGIN_CONTRACTS } from './plugin-contracts';
 export type { ContractChoice, ContractImplementationEntry, PluginContracts } from './plugin-contracts';
@@ -242,7 +256,9 @@ export type { PluginIdentityBinder } from './plugin-identity-binder';
 export type { PluginManifest, PluginManifestBase } from './plugin-manifest';
 export { PLUGIN_NOTIFICATIONS, provisionThreadKey } from './plugin-notifications';
 export type {
+  PluginNotificationAlertSeverity,
   PluginNotificationChannels,
+  PluginNotificationDetail,
   PluginNotificationPublishInput,
   PluginNotifications,
 } from './plugin-notifications';
@@ -290,8 +306,14 @@ export type { PluginSchemaDb, PluginSchemaTransactionalDb, PluginTransactionOpti
 export { definePluginsConfig } from './plugins-config';
 export type { PluginConfigEntry } from './plugins-config';
 export { IS_PUBLIC_KEY } from './public-route';
-export { PLUGIN_REQUEST_CONTEXT } from './request-context';
-export type { PluginAuditPayload, PluginAuthType, PluginOperatorPolicy, PluginRequestContext } from './request-context';
+export { PLUGIN_REQUEST_CONTEXT, formatAuditActor } from './request-context';
+export type {
+  PluginAuditPayload,
+  PluginAuthType,
+  PluginOperatorPolicy,
+  PluginRequestContext,
+  PluginRequestEvidence,
+} from './request-context';
 export type { RouteMetadata, RouteVisibility } from './route-metadata';
 export type { GatedRouteAudience, PluginRoutePolicy, RouteAudience } from './route-policy';
 export { PLUGIN_SEALED_SECRETS } from './sealed-secrets';
@@ -306,7 +328,7 @@ export type {
   PluginWriteZoneSecretRequest,
 } from './sealed-secrets';
 export type { OrganizationMembershipRole, TenantType } from './shared-types';
-export { defineFrontendModule, defineSlot } from './slots';
+export { ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY, defineFrontendModule, defineSlot } from './slots';
 export type {
   ActionSlotContribution,
   AppBannerSlotContribution,
@@ -322,6 +344,7 @@ export type {
   DeploymentOverviewCardsContribution,
   DeploymentSlotProps,
   DetailTabEntity,
+  EntityDetailTabAppliesInput,
   EntityDetailTabSlotProps,
   EntityDetailTabsContribution,
   ExtensionSlot,
@@ -361,3 +384,9 @@ export type {
   SourceSlotContribution,
 } from './slots';
 export { API_PREFIX } from './version';
+export { PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD } from './zone-redis-credential-record';
+export type {
+  PluginZoneRedisCredential,
+  PluginZoneRedisCredentialRecord,
+  PluginZoneRedisCredentialWriteOutcome,
+} from './zone-redis-credential-record';

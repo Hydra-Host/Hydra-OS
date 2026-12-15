@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { ActiveRecordRegistry } from '@repo/active-record';
-import type { OperatingSystemSlug, ReprovisionDiskLayout } from '@repo/api-client';
+import { ActiveRecordRegistry, DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE } from '@repo/active-record';
+import { type OperatingSystemSlug, type ReprovisionDiskLayout } from '@repo/api-client';
 import { DeploymentType, InterruptibleClaimStatus, JobType, RequestSource, TeeCapability } from '@repo/database';
 import { LifecycleJobRecord } from '@repo/lifecycle';
 import { randomUUID } from 'crypto';
@@ -11,7 +11,9 @@ import { createLoggerMock, createLoggerProvidersForTest } from 'src/common/logge
 import { ConfigAtomWriter } from 'src/common/redis/config-atom-writer.service';
 import { BaremetalRecord } from 'src/devices/baremetal.record';
 import { LifecycleService } from 'src/lifecycle/lifecycle.service';
+import { MaintenanceGateService } from 'src/lifecycle/maintenance-gate.service';
 import {
+  mockDemandOrganization,
   mockDeployment,
   mockDeploymentLifecycleActionWithUser,
   mockDevice,
@@ -92,6 +94,7 @@ describe('DeploymentsService', () => {
   let mockLoggerError: Mock;
   let deploymentsLoggerWarn: Mock;
   let rescueModeService: RescueModeService;
+  let contextOrganizationId: string;
 
   const mockLifecycleService: {
     requestReboot: Mock;
@@ -124,6 +127,9 @@ describe('DeploymentsService', () => {
     interruptibleClaim: {
       findMany: vi.fn(),
     },
+    device: { findUnique: vi.fn() },
+    deviceMaintenance: { findFirst: vi.fn() },
+    zoneMaintenance: { findFirst: vi.fn() },
   };
 
   const mockDeploymentKeys = mockSshKeys.map((key) => ({
@@ -172,10 +178,14 @@ describe('DeploymentsService', () => {
     mockResolveZoneContext = vi.fn().mockResolvedValue({ zoneId: 'zone-1' });
     mockConfigAtomSetString = vi.fn().mockResolvedValue(undefined);
     mockConfigAtomDelKey = vi.fn().mockResolvedValue(undefined);
+    mockPrismaClient.device.findUnique.mockReset().mockResolvedValue({ zoneId: 'zone-1' });
+    mockPrismaClient.deviceMaintenance.findFirst.mockReset().mockResolvedValue(null);
+    mockPrismaClient.zoneMaintenance.findFirst.mockReset().mockResolvedValue(null);
+    contextOrganizationId = mockSupplyOrganization.id;
 
     mockContextService = {
       get organizationId() {
-        return mockSupplyOrganization.id;
+        return contextOrganizationId;
       },
       get userId() {
         return mockUser.id;
@@ -193,6 +203,7 @@ describe('DeploymentsService', () => {
       providers: [
         DeploymentsService,
         RescueModeService,
+        MaintenanceGateService,
         { provide: PrismaClient, useValue: mockPrismaClient },
         { provide: LifecycleService, useValue: mockLifecycleService },
         { provide: SolLogService, useValue: mockSolLogService },
@@ -254,6 +265,23 @@ describe('DeploymentsService', () => {
       reservationId: mockReservation.id,
       source: RequestSource.UI,
     };
+
+    it('answers the 409 the record raises when the active-nickname index rejects the name', async () => {
+      vi.spyOn(DeploymentProjectRecord, 'findOrCreateDefaultUnscoped').mockResolvedValue({ id: 'p-1' } as any);
+      vi.spyOn(DeploymentRecord, 'createWithRelations').mockRejectedValue(
+        new ConflictException(DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE),
+      );
+
+      await expect(service.createDeployment(baseCreateData)).rejects.toThrow(DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE);
+    });
+
+    it('lets any other create failure through unchanged', async () => {
+      vi.spyOn(DeploymentProjectRecord, 'findOrCreateDefaultUnscoped').mockResolvedValue({ id: 'p-1' } as any);
+      const failure = new Error('connection reset');
+      vi.spyOn(DeploymentRecord, 'createWithRelations').mockRejectedValue(failure);
+
+      await expect(service.createDeployment(baseCreateData)).rejects.toBe(failure);
+    });
 
     it("threads the org's existing default project id into the deployment", async () => {
       const createSpy = vi.spyOn(DeploymentRecord, 'createWithRelations').mockResolvedValue({} as any);
@@ -685,6 +713,7 @@ describe('DeploymentsService', () => {
       expect(mockLifecycleService.requestReboot).toHaveBeenCalledWith(
         expect.objectContaining({ deviceId: agg.server.device.id, deploymentId: mockDeployment.id }),
       );
+      expect(mockLifecycleService.requestReboot.mock.lastCall).toHaveLength(1);
       expect(mockContextService.requirePermission).toHaveBeenCalledWith('device', 'power-control');
       expect(result).toEqual({ data: { id: 'job-1' } });
     });
@@ -724,6 +753,7 @@ describe('DeploymentsService', () => {
           deploymentId: mockDeployment.id,
         }),
       );
+      expect(mockLifecycleService.requestPowerControl.mock.lastCall).toHaveLength(1);
       expect(result).toEqual({ data: { id: 'job-1' } });
     });
 
@@ -780,7 +810,7 @@ describe('DeploymentsService', () => {
 
   describe('updateDeploymentNickname', () => {
     it('should rename via DeploymentRecord and return presenter response', async () => {
-      const record = createMockRecord({ deploymentProjectId: 'p-1' });
+      const record = createMockRecord({ deploymentProjectId: 'p-1', customerId: 'customer-1', id: 'dep-1' });
       vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue({
         id: 'dep-1',
@@ -793,6 +823,28 @@ describe('DeploymentsService', () => {
       expect(record.rename).toHaveBeenCalledWith('New Name');
       expect(record.save).toHaveBeenCalled();
       expect(result).toEqual({ id: 'formatted' });
+    });
+
+    it('answers the 409 the record save raises for a taken name, without reading the renamed deployment', async () => {
+      const record = createMockRecord({ deploymentProjectId: 'p-1', customerId: 'customer-1', id: 'dep-1' });
+      record.save.mockRejectedValue(new ConflictException(DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE));
+      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
+      const aggregateSpy = vi.spyOn(DeploymentRecord, 'findActiveAggregateById');
+
+      const error = await service.updateDeploymentNickname(mockDeployment.id, { name: 'Taken' }).catch((e) => e);
+
+      expect(error).toBeInstanceOf(ConflictException);
+      expect(error).toHaveProperty('message', DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE);
+      expect(aggregateSpy).not.toHaveBeenCalled();
+    });
+
+    it('lets a non-conflict save failure through unchanged', async () => {
+      const record = createMockRecord({ deploymentProjectId: 'p-1', customerId: 'customer-1', id: 'dep-1' });
+      const failure = new Error('connection reset');
+      record.save.mockRejectedValue(failure);
+      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
+
+      await expect(service.updateDeploymentNickname(mockDeployment.id, { name: 'Free' })).rejects.toBe(failure);
     });
 
     it('should throw NotFoundException when not found', async () => {
@@ -847,6 +899,7 @@ describe('DeploymentsService', () => {
           tee: false,
         }),
       );
+      expect(mockLifecycleService.requestReprovision.mock.lastCall).toHaveLength(1);
       expect(result).toEqual({ id: 'job-1' });
       expect(unscoped).toHaveBeenCalledWith(mockAggregate.server.device.id, { includeDeleted: true });
       expect(scoped).not.toHaveBeenCalled();
@@ -1344,6 +1397,101 @@ describe('DeploymentsService', () => {
 
       await expect(service.deactivateRescueMode(mockDeployment.id)).rejects.toThrow(BadRequestException);
       expect(mockRebootDevice).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rescue mode during a maintenance window', () => {
+    function buildAggregate(customerId: string, rescueLayer: typeof mockRescueLiveOs | null) {
+      return {
+        ...mockDeployment,
+        customerId,
+        isLocked: false,
+        rescueLayer,
+        lifecycleActions: [],
+        lifecycleJobs: [],
+        server: { device: { ...mockDevice, ...mockDeviceMetadata } },
+        deploymentKeys: mockDeploymentKeys,
+      } as any;
+    }
+
+    const actions: Array<[string, typeof mockRescueLiveOs | null, (svc: DeploymentsService) => Promise<string>]> = [
+      ['activate', null, (svc) => svc.activateRescueMode(mockDeployment.id)],
+      ['deactivate', mockRescueLiveOs, (svc) => svc.deactivateRescueMode(mockDeployment.id)],
+    ];
+    const windows: Array<[string, { message: string } | null, { message: string } | null, string]> = [
+      ['device window', { message: 'Swapping DIMMs' }, null, 'Swapping DIMMs'],
+      ['zone window', null, { message: 'Zone power work' }, 'Zone power work'],
+    ];
+    const orgs: Array<[string, string]> = [
+      ['demand org', mockDemandOrganization.id],
+      ['supply org (DC self-provision)', mockSupplyOrganization.id],
+    ];
+    const matrix = actions.flatMap(([action, rescueLayer, call]) =>
+      windows.flatMap(([kind, deviceWindow, zoneWindow, message]) =>
+        orgs.map(([org, orgId]) => ({
+          action,
+          rescueLayer,
+          call,
+          kind,
+          deviceWindow,
+          zoneWindow,
+          message,
+          org,
+          orgId,
+        })),
+      ),
+    );
+
+    it.each(matrix)(
+      '$action is refused under a $kind for a $org customer',
+      async ({ rescueLayer, call, deviceWindow, zoneWindow, message, orgId }) => {
+        contextOrganizationId = orgId;
+        mockPrismaClient.deviceMaintenance.findFirst.mockResolvedValue(deviceWindow);
+        mockPrismaClient.zoneMaintenance.findFirst.mockResolvedValue(zoneWindow);
+        const aggregate = buildAggregate(orgId, rescueLayer);
+        vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
+        const record = createMockRecord();
+        vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
+        const activate = vi.spyOn(rescueModeService, 'activate');
+        const deactivate = vi.spyOn(rescueModeService, 'deactivate');
+
+        const error = await call(service).catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(ConflictException);
+        expect(error).toMatchObject({ message });
+        expect(mockPrismaClient.device.findUnique).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { id: aggregate.server.device.id } }),
+        );
+        expect(activate).not.toHaveBeenCalled();
+        expect(deactivate).not.toHaveBeenCalled();
+        expect(record.save).not.toHaveBeenCalled();
+        expect(mockConfigAtomSetString).not.toHaveBeenCalled();
+        expect(mockConfigAtomDelKey).not.toHaveBeenCalled();
+        expect(mockRebootDevice).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(actions)('%s reaches the rescue service when no window is active', async (action, rescueLayer, call) => {
+      vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(
+        buildAggregate(mockDemandOrganization.id, rescueLayer),
+      );
+      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
+      vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
+      const reached = vi.spyOn(rescueModeService, action === 'activate' ? 'activate' : 'deactivate');
+
+      await expect(call(service)).resolves.toEqual(expect.any(String));
+
+      expect(reached).toHaveBeenCalledOnce();
+      expect(mockRebootDevice).toHaveBeenCalledOnce();
+    });
+
+    it.each(actions)('%s answers 404 for an unknown deployment before reading any window', async (_a, _r, call) => {
+      vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(null);
+
+      await expect(call(service)).rejects.toThrow(NotFoundException);
+
+      expect(mockPrismaClient.device.findUnique).not.toHaveBeenCalled();
+      expect(mockPrismaClient.deviceMaintenance.findFirst).not.toHaveBeenCalled();
     });
   });
 

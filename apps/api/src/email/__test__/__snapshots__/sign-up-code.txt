@@ -1,0 +1,665 @@
+# What EmailService.send.signUpCode hands to the transport, one section per input case.
+# View: a line break follows every ">" in html and every \n; \\ \n \r \t \u{hex} are escapes;
+# \{filler*N} is N repeats of the preview filler; \{end} closes a value. The sha256 is over UTF-16LE.
+
+=== 1. ordinary values
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "alex@example.com"
+from: (none)
+subject: "Your sign-up code"
+html: 3896 units, sha256 4abb122a2596288967f40f31718672283d15cae65c558db462fd1e00ba75b964
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+654321</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+Wed, 23 Sep 2026 12:05:00 GMT<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 2. html metacharacters in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "<a&b>"c'@example.com"
+from: (none)
+subject: "Your sign-up code"
+html: 4033 units, sha256 10e83e9b9cfe54c08d8bb634ce343f3d2dc6ede5f9908b3475c6940d0d521cfb
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+&lt;1&amp;2&gt;&quot;3&#x27;</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+&lt;b&gt;Tom &amp; &quot;Jerry&#x27;s&quot;&lt;/b&gt; &lt;script&gt;alert(&#x27;x&#x27;)&lt;/script&gt; &amp;amp; &amp;lt; &amp;#39; ]]&gt; &gt;<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 3. unicode and emoji in every field
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "zoë@exämple.com"
+from: (none)
+subject: "Your sign-up code"
+html: 3937 units, sha256 e6c02f4da81b059188ba194cbbf35db6f6eab30eb351db5d5a9ce0a1b4e93265
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+１２３４５６</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+Zoë Åström — 東京 مرحبا नमस्ते straße ﬁre é “quoted” … 🎉 👩\u{200d}👩\u{200d}👧 🇯🇵<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 4. long strings without spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.example.com"
+from: (none)
+subject: "Your sign-up code"
+html: 5881 units, sha256 d052f3f22dd4172c458a76973e7b3d1ad6e252d1d045d8fde602b439b4d54c4f
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+w0é🚀w1é🚀w2é🚀w3é🚀w4é🚀w5é🚀w6é🚀w7é🚀w8é🚀w9é🚀w10é🚀w11é🚀w12é🚀w13é🚀w14é🚀w15é🚀w16é🚀w17é🚀w18é🚀w19é🚀w20é🚀w21é🚀w22é🚀w23é🚀w24é🚀w25é🚀w26é🚀w27é🚀w28é🚀w29é🚀w30é🚀w31é🚀w32é🚀w33é🚀w34é🚀w35é🚀w36é🚀w37é🚀w38é🚀w39é🚀w40é🚀w41é🚀w42é🚀w43é🚀w44é🚀w45é🚀w46é🚀w47é🚀w48é🚀w49é🚀w50é🚀w51é🚀w52é🚀w53é🚀w54é🚀w55é🚀w56é🚀w57é🚀w58é🚀w59é🚀w60é🚀w61é🚀w62é🚀w63é🚀w64é🚀w65é🚀w66é🚀w67é🚀w68é🚀w69é🚀w70é🚀w71é🚀w72é🚀w73é🚀w74é🚀w75é🚀w76é🚀w77é🚀w78é🚀w79é🚀w80é🚀w81é🚀w82é🚀w83é🚀w84é🚀w85é🚀w86é🚀w87é🚀w88é🚀w89é🚀w90é🚀w91é🚀w92é🚀w93é🚀w94é🚀w95é🚀w96é🚀w97é🚀w98é🚀w99é🚀w100é🚀w101é🚀w102é🚀w103é🚀w104é🚀w105é🚀w106é🚀w107é🚀w108é🚀w109é🚀w110é🚀w111é🚀w112é🚀w113é🚀w114é🚀w115é🚀w116é🚀w117é🚀w118é🚀w119é🚀w120é🚀w121é🚀w122é🚀w123é🚀w124é🚀w125é🚀w126é🚀w127é🚀w128é🚀w129é🚀w130é🚀w131é🚀w132é🚀w133é🚀w134é🚀w135é🚀w136é🚀w137é🚀w138é🚀w139é🚀w140é🚀w141é🚀w142é🚀w143é🚀w144é🚀w145é🚀w146é🚀w147é🚀w148é🚀w149é🚀w150é🚀w151é🚀w152é🚀w153é🚀w154é🚀w155é🚀w156é🚀w157é🚀w158é🚀w159é🚀<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 5. long strings with spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "alex@example.com"
+from: (none)
+subject: "Your sign-up code"
+html: 6199 units, sha256 363b1c3ba7507347aa27ed1a4b5f7f628e134c6bda87508e9f7be263d8545a0e
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69 word70 word71 word72 word73 word74 word75 word76 word77 word78 word79 word80 word81 word82 word83 word84 word85 word86 word87 word88 word89 word90 word91 word92 word93 word94 word95 word96 word97 word98 word99 word100 word101 word102 word103 word104 word105 word106 word107 word108 word109 word110 word111 word112 word113 word114 word115 word116 word117 word118 word119 word120 word121 word122 word123 word124 word125 word126 word127 word128 word129 word130 word131 word132 word133 word134 word135 word136 word137 word138 word139 word140 word141 word142 word143 word144 word145 word146 word147 word148 word149 word150 word151 word152 word153 word154 word155 word156 word157 word158 word159<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 6. newlines, tabs and runs of spaces
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: " alex @example.com\n"
+from: (none)
+subject: "Your sign-up code"
+html: 3971 units, sha256 6e2cfd65396b794527ac1a9906f06893d2561f373666bd10bc0f7a4ac5b3f5f4
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+ 12 34\t56\n
+</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+  two  spaces\tand a tab\n
+second line\r\n
+third line\n
+\n
+\n
+after blank lines \u{a0}nbsp\u{200b}zwsp\u{c}form feed\u{2028}separator  <!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 7. empty strings
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: ""
+from: (none)
+subject: "Your sign-up code"
+html: 3853 units, sha256 3fd799d66a8cf6da234330b2c3f21eb6c55c5b3d79ee706ba182c51dfc48be64
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 8. control characters and lone surrogates
+brand: (default)
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "alex@example.com"
+from: (none)
+subject: "Your sign-up code"
+html: 3979 units, sha256 a45f2849d3b2ffcde0721117269943cc2442c1e96f1748b2f80f60354b75c2ac
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — Hydra OS</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your Hydra OS account.<div>
+\{filler*95}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+Hydra OS</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+Hydra OS<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+nul\u{0} bell\u{7} esc\u{1b}[31m del\u{7f} nel\u{85} high\u{fffd} low\u{fffd} swapped\u{fffd}\u{fffd} bom\u{feff} end<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+Hydra OS<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The Hydra OS Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)
+
+=== 9. hostile brand
+brand: "R&D <Labs>  "Q"\tO'Neil 🚀"
+config: BASE_URL="https://app.example.com"
+outcome: sent, 1 message(s)
+keys: html, subject, to
+to: "alex@example.com"
+from: (none)
+subject: "Your sign-up code"
+html: 4029 units, sha256 5ed1f3825d5921539bdf911b5324da494b7e1c444293fd359c9e257d5f24ee0e
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html dir="ltr" lang="en">
+<head>
+<meta content="text/html; charset=UTF-8" http-equiv="Content-Type"/>
+<meta name="x-apple-disable-message-reformatting"/>
+<title>
+Your sign-up code — R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</title>
+</head>
+<body style="background-color:#f6f7f9;margin:0;padding:0">
+<!--$-->
+<!--html-->
+<!--head-->
+<div style="display:none;overflow:hidden;line-height:1px;opacity:0;max-height:0;max-width:0" data-skip-in-text="true">
+Use this code to finish creating your R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀 account.<div>
+\{filler*78}</div>
+</div>
+<!--body-->
+<table border="0" width="100%" cellPadding="0" cellSpacing="0" role="presentation" align="center">
+<tbody>
+<tr>
+<td style="background-color:#f6f7f9;color:#111827;font-family:-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, Roboto, Helvetica, Arial, sans-serif;margin:0;padding:32px 16px">
+<table align="center" width="100%" border="0" cellPadding="0" cellSpacing="0" role="presentation" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:28px 32px;border-top:1px solid #e5e7eb">
+<tbody>
+<tr style="width:100%">
+<td>
+<p style="font-size:12px;line-height:16px;font-weight:600;color:#6b7280;letter-spacing:0.02em;margin:0 0 16px;margin-top:0;margin-right:0;margin-bottom:16px;margin-left:0">
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀</p>
+<h1 style="font-size:19px;line-height:26px;font-weight:600;color:#111827;margin:0 0 12px">
+Your sign-up code</h1>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Hello,</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+Use this code to finish creating your <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+ account:</p>
+<p style="font-size:28px;line-height:36px;color:#5A4CFF;margin:4px 0 16px;font-weight:600;text-align:center;letter-spacing:0.12em;padding:16px;background-color:#f9fafb;border:1px solid #e5e7eb;border-radius:6px;margin-top:4px;margin-right:0;margin-bottom:16px;margin-left:0">
+654321</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+This code will expire on <!-- -->
+Wed, 23 Sep 2026 12:05:00 GMT<!-- -->
+. If you didn&#x27;t request this code, please ignore this email.</p>
+<p style="font-size:15px;line-height:24px;color:#374151;margin:0 0 12px;margin-top:0;margin-right:0;margin-bottom:12px;margin-left:0">
+For security reasons, never share this code with anyone. The <!-- -->
+R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀<!-- -->
+ team will never ask you for it.</p>
+<hr style="width:100%;border:none;border-top:1px solid #eaeaea;border-color:#e5e7eb;margin:24px 0 16px"/>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:0;margin-top:0;margin-bottom:0;margin-left:0;margin-right:0">
+If you&#x27;re having trouble logging in or have any questions, please don&#x27;t hesitate to contact our support team.</p>
+<p style="font-size:12px;line-height:18px;color:#6b7280;margin:8px 0 0;margin-top:8px;margin-right:0;margin-bottom:0;margin-left:0">
+The R&amp;D &lt;Labs&gt;  &quot;Q&quot;\tO&#x27;Neil 🚀 Team</p>
+</td>
+</tr>
+</tbody>
+</table>
+</td>
+</tr>
+</tbody>
+</table>
+<!--/$-->
+</body>
+</html>
+\{end}
+text: (none)

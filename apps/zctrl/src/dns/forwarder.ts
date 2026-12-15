@@ -58,9 +58,9 @@ function upstreamTryOrder(count: number, last: number): number[] {
 
 function lowerAscii(buf: Buffer): Buffer {
   const out = Buffer.from(buf);
-  for (let i = 0; i < out.length; i++) {
-    if (out[i] >= 0x41 && out[i] <= 0x5a) {
-      out[i] += 0x20;
+  for (const [i, byte] of out.entries()) {
+    if (byte >= 0x41 && byte <= 0x5a) {
+      out[i] = byte + 0x20;
     }
   }
   return out;
@@ -121,13 +121,17 @@ export function forwardQuery(query: Buffer, opts: ForwardOptions): Promise<Buffe
     let cursor = 0;
 
     const tryNext = (): void => {
-      if (cursor >= order.length) {
+      const upstreamIndex = order[cursor];
+      if (upstreamIndex === undefined) {
         reject(new ForwardError(`all upstreams failed: ${JSON.stringify([...upstreams])}`));
         return;
       }
-      const upstreamIndex = order[cursor];
       cursor += 1;
       const upstream = upstreams[upstreamIndex];
+      if (upstream === undefined) {
+        tryNext();
+        return;
+      }
 
       const socket = createSocket();
       let settled = false;
@@ -194,13 +198,17 @@ export function forwardQueryTcp(query: Buffer, opts: ForwardOptions): Promise<Bu
     let cursor = 0;
 
     const tryNext = (): void => {
-      if (cursor >= order.length) {
+      const upstreamIndex = order[cursor];
+      if (upstreamIndex === undefined) {
         reject(new ForwardError(`all upstreams failed (tcp): ${JSON.stringify([...upstreams])}`));
         return;
       }
-      const upstreamIndex = order[cursor];
       cursor += 1;
       const upstream = upstreams[upstreamIndex];
+      if (upstream === undefined) {
+        tryNext();
+        return;
+      }
 
       const socket = createTcpSocket();
       let settled = false;
@@ -231,10 +239,10 @@ export function forwardQueryTcp(query: Buffer, opts: ForwardOptions): Promise<Bu
         }
         chunks.push(chunk);
         const { messages } = deframe(Buffer.concat(chunks));
-        if (messages.length === 0) {
+        const reply = messages[0];
+        if (reply === undefined) {
           return;
         }
-        const reply = messages[0];
         if (!acceptReplyCore(reply, { txnId: expectedTxnId, question: expectedQuestion })) {
           fallThrough();
           return;

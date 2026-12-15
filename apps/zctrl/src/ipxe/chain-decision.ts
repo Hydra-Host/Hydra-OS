@@ -47,6 +47,10 @@ function liveOsReason(source: string | null | undefined): DiscoveryFlavorReason 
   return LIVE_OS_SOURCES.find((known) => known === source) ?? 'default';
 }
 
+function isSingleFlavor(configured: readonly DiscoveryFlavor[]): configured is readonly [DiscoveryFlavor] {
+  return configured.length === 1;
+}
+
 // a lone configured flavor is the only synced tree, so it boots every device; with both, an enrich override and then
 // the record's live_os decide, and 'placeholder' names a boot the hub had no real record for
 export function decideFlavor(
@@ -56,7 +60,7 @@ export function decideFlavor(
   placeholder: boolean,
   override: string | null = null,
 ): FlavorDecision {
-  if (configured.length === 1) {
+  if (isSingleFlavor(configured)) {
     const served = configured[0];
     const wanted = isLiveOsSlug(liveOs) ? LIVE_OS[liveOs].flavor : served;
     return wanted === served

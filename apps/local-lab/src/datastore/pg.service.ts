@@ -269,7 +269,7 @@ export class PgService implements OnModuleDestroy {
     }
   }
 
-  async getStorageLayouts(deviceId: string): Promise<Record<string, unknown> | null> {
+  async getStorageLayouts(deviceId: string): Promise<unknown> {
     try {
       const rows = await this.readTx(async (run) => {
         const res = await run('SELECT "storageLayouts" FROM "Server" WHERE "deviceId" = $1', [deviceId]);

@@ -15,7 +15,7 @@ import {
 import { ZoneNetworkType } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { zoneInventory } from '@repo/device-domain';
-import { toZoneAddressData } from '@repo/utils';
+import { loadOrganizationContactSources, toZoneAddressData, zoneContactsForCreate } from '@repo/utils';
 import Redis from 'ioredis';
 import { assertOrganizationNotDeleted } from 'src/auth/identity-guards';
 import { ContextService } from 'src/common/context/context.service';
@@ -188,7 +188,10 @@ export class ZonesService {
         });
       }
 
-      for (const contact of dto.contacts) {
+      const sources = await loadOrganizationContactSources(tx, zone.data.organizationId, dto.contacts);
+      const resolved = zoneContactsForCreate(dto.contacts, sources, (message) => new BadRequestException(message));
+
+      for (const contact of resolved) {
         await tx.contact.create({
           data: {
             zone: { connect: { id: zone.data.id } },

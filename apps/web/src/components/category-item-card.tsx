@@ -81,7 +81,7 @@ export function PrivateCategoryItemCard({
   userEmail,
 }: CategoryItemCardProps) {
   // Interruptible-only devices and hosts with active interruptible deployments cannot take
-  // Reserved Rolling until commerce billing is ready; hide the Rent CTA.
+  // Reserved Rolling is the only offered term; hide the Rent CTA for interruptible hosts.
   const provisionable = Boolean(
     !interruptibleOnly &&
       !isInterruptibleDeployment &&
@@ -162,7 +162,7 @@ export function PrivateCategoryItemCard({
                 </p>
               </div>
             )}
-            {provisionable ? (
+            {provisionable && (
               <Link to="/inventory/$deviceId" params={{ deviceId: id }} preload="intent">
                 <GradientBorder>
                   <Button className="bg-primary hover:bg-primary/90 text-primary-foreground w-full rounded-lg text-base">
@@ -170,12 +170,6 @@ export function PrivateCategoryItemCard({
                   </Button>
                 </GradientBorder>
               </Link>
-            ) : (
-              <GradientBorder>
-                <Button className="bg-primary hover:bg-primary/90 text-primary-foreground w-full rounded-lg text-base">
-                  Reserve
-                </Button>
-              </GradientBorder>
             )}
             <PluginSlot
               name="inventory-item-cta"

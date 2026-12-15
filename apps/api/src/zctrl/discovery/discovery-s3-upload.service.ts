@@ -1,13 +1,13 @@
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
+import { S3ObjectStore } from './s3-object-store';
 
 @Injectable()
 export class DiscoveryS3UploadService {
-  private client: S3Client | null = null;
+  private store: S3ObjectStore | null = null;
   private bucket: string;
 
   constructor(
@@ -41,21 +41,14 @@ export class DiscoveryS3UploadService {
     collectorName: string,
     raw: unknown,
   ): Promise<boolean> {
-    const client = this.getClient();
-    if (!client) return false;
+    const store = this.getStore();
+    if (!store) return false;
 
     const key = DiscoveryS3UploadService.collectorKey(deviceId, timestamp, collectorName);
 
     try {
       const body = typeof raw === 'string' ? raw : JSON.stringify(raw);
-      await client.send(
-        new PutObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-          Body: body,
-          ContentType: 'application/json',
-        }),
-      );
+      await store.putObject(key, body, 'application/json');
       this.logger.debug?.(`Uploaded collector ${collectorName} to S3: ${key} (${body.length} B)`);
       return true;
     } catch (error) {
@@ -64,8 +57,8 @@ export class DiscoveryS3UploadService {
     }
   }
 
-  private getClient(): S3Client | null {
-    if (this.client) return this.client;
+  private getStore(): S3ObjectStore | null {
+    if (this.store) return this.store;
 
     const endpoint = this.configService.get('S3_ENDPOINT_URL');
     const accessKeyId = this.configService.get('S3_ACCESS_KEY_ID');
@@ -76,12 +69,8 @@ export class DiscoveryS3UploadService {
       return null;
     }
 
-    this.client = new S3Client({
-      endpoint,
-      region: 'auto',
-      credentials: { accessKeyId, secretAccessKey },
-    });
+    this.store = new S3ObjectStore({ endpoint, bucket: this.bucket, accessKeyId, secretAccessKey });
 
-    return this.client;
+    return this.store;
   }
 }

@@ -8,7 +8,7 @@ vi.mock('@better-auth/sso', () => ({ discoverOIDCConfig }));
 const capturePredicate = async (options?: Parameters<typeof createSsoOidcDiscovery>[0]) => {
   discoverOIDCConfig.mockResolvedValue({ issuer: 'https://idp.example.com' });
   await createSsoOidcDiscovery(options)('https://idp.example.com');
-  const params = discoverOIDCConfig.mock.calls[0][0];
+  const params = discoverOIDCConfig.mock.calls[0]?.[0];
   expect(params.issuer).toBe('https://idp.example.com');
   return params.isTrustedOrigin;
 };
