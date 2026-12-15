@@ -1,6 +1,6 @@
 import { isMutatingPermission, permissionKey } from '@repo/auth/rbac';
 import type { EventOutcome } from '@repo/database';
-import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
+import { HUB_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import type { PermissionIntent } from './context.service';
 
 /** The intent bookkeeping every capture path shares; ContextService satisfies it structurally. */
@@ -24,7 +24,7 @@ export function selectIntents(
     .drainIntents()
     .filter(
       (intent) =>
-        intent.denied || isMutatingPermission(MAIN_APP_PERMISSIONS, permissionKey(intent.resource, intent.action)),
+        intent.denied || isMutatingPermission(HUB_APP_PERMISSIONS, permissionKey(intent.resource, intent.action)),
     );
   if (drained.length > 0 || superseded || !options) return drained;
 

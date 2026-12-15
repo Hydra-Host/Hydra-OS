@@ -24,7 +24,7 @@ interface ClusterNetworkTarget {
 }
 
 export interface ClusterNetworkAttachOutcome {
-  /** Why the provision must wait before it reaches the zone controller; null once every fabric write has verified. */
+  /** Why the provision must wait before it reaches the zone controller; null once the fabric and the SDN provider are ready. */
   pendingReason: string | null;
 }
 
@@ -40,13 +40,14 @@ export class ClusterNetworkService {
   // The east-west fabric attaches first, so its refusal lands before any SDN state exists; a later SDN failure undoes it.
   async attach(deploymentId: string, deviceId: string): Promise<ClusterNetworkAttachOutcome> {
     const fabric = await this.attachEastWest(deploymentId, deviceId);
+    let sdn: ClusterAttachResult | null;
     try {
-      await this.attachSdn(deploymentId, deviceId);
+      sdn = await this.attachSdn(deploymentId, deviceId);
     } catch (error) {
       if (fabric !== null) await this.detachEastWest(deploymentId, deviceId);
       throw error;
     }
-    return { pendingReason: fabric?.pendingReason ?? null };
+    return { pendingReason: fabric?.pendingReason ?? sdn?.pendingReason ?? null };
   }
 
   // Each detach is independent: a lookup error on one side must not leave the other side's membership behind.
@@ -64,12 +65,12 @@ export class ClusterNetworkService {
   }
 
   // Fail-closed on a provider error, an ambiguous provider choice, or a clusterable device with no SDN provider enabled.
-  private async attachSdn(deploymentId: string, deviceId: string): Promise<void> {
+  private async attachSdn(deploymentId: string, deviceId: string): Promise<ClusterAttachResult | null> {
     const target = await this.resolveTarget(deploymentId, deviceId, {
       requireDeployment: true,
       operation: 'attach',
     });
-    if (!target) return;
+    if (!target) return null;
 
     const result = await target.provider.attach({
       deploymentId,
@@ -78,11 +79,15 @@ export class ClusterNetworkService {
       zoneId: target.zoneId,
     });
 
-    this.eventBus.emit('cluster.attached', {
-      deploymentId,
-      clusterId: result.clusterId,
-      organizationId: target.organizationId,
-    });
+    // A pending attach emits nothing: the host attaches again on resume, and that call emits.
+    if (result.pendingReason === undefined) {
+      this.eventBus.emit('cluster.attached', {
+        deploymentId,
+        clusterId: result.clusterId,
+        organizationId: target.organizationId,
+      });
+    }
+    return result;
   }
 
   private async detachSdn(deploymentId: string, deviceId: string): Promise<void> {

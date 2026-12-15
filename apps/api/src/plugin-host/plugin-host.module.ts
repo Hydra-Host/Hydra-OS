@@ -74,6 +74,7 @@ export function seedGateAllowlist(
     PLUGIN_ENABLED_IDS,
     PLUGIN_ROUTE_TABLE,
     PluginEventBusModule,
+    AuthClientModule,
     ...pluginConfigTokens,
   ],
 })

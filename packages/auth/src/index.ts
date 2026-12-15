@@ -45,6 +45,7 @@ export type {
   MintedApiKeySummary,
 } from './api-key-mint.ts';
 export {
+  apiKeyOwnerPermissionChange,
   apiKeyScopePermissions,
   isGrantableApiKeyPermission,
   parseApiKeyPermissions,
@@ -52,11 +53,16 @@ export {
   permissionKeysToRecord,
   resolveEffectiveApiKeyPermissions,
 } from './api-key-permissions.ts';
-export type { ApiKeyPermissionScope } from './api-key-permissions.ts';
+export type { ApiKeyOwnerPermissionChange, ApiKeyPermissionScope } from './api-key-permissions.ts';
 export { isMainAppOwnerCapableRole } from './main-app-owner-role.ts';
 export { MIN_PASSWORD_LENGTH } from './password-policy.ts';
 export { BCRYPT_MAX_PASSWORD_BYTES, comparePassword, hashPassword } from './password.ts';
 export { REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
+export {
+  EGRESS_READER_USER_EMAIL,
+  OPERATOR_AUTOMATION_USER_EMAIL,
+  SEEDED_SERVICE_USER_EMAILS,
+} from './seeded-service-users.ts';
 export { SERVICE_USER_ORG_DISABLED_REASON, SERVICE_USER_PLATFORM_DISABLED_REASON } from './service-user-ban-reasons.ts';
 export type { SignInEvent, SignInMechanism } from './sign-in-events.ts';
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT_MAX, API_KEY_RATE_LIMIT_WINDOW_MS, deriveUserName };

@@ -880,12 +880,55 @@ describe('LifecycleService', () => {
 
       await expect(service.requestProvision(input)).rejects.toThrow('zone controller enqueue failed');
 
+      expect(clusterNetwork.detach).toHaveBeenCalledTimes(1);
       expect(clusterNetwork.detach).toHaveBeenCalledWith('dep-1', 'device-1');
       expect(eventBus.emit).toHaveBeenCalledWith(
         'provision.failed',
         expect.objectContaining({ jobId: 'job-1', deploymentId: 'dep-1', error: 'zone controller enqueue failed' }),
       );
       expect(eventBus.emit).not.toHaveBeenCalledWith('lifecycle.dispatched', expect.anything());
+    });
+
+    function failFirstJobSaveAfterAttach(): void {
+      const client = makeMockClient();
+      const update = client.lifecycleJob.update.getMockImplementation();
+      let failed = false;
+      client.lifecycleJob.update.mockImplementation((args: { data: Record<string, unknown> }) => {
+        if (!failed && clusterNetwork.attach.mock.calls.length > 0) {
+          failed = true;
+          throw new Error('db blip');
+        }
+        return update?.(args);
+      });
+      ActiveRecordRegistry.configureForTest(client, null);
+    }
+
+    it('releases the cluster network when the job save fails between the attach and the dispatch', async () => {
+      failFirstJobSaveAfterAttach();
+
+      await expect(service.requestProvision(input)).rejects.toThrow('db blip');
+
+      expect(provisionOperation.publish).not.toHaveBeenCalled();
+      expect(clusterNetwork.detach).toHaveBeenCalledTimes(1);
+      expect(clusterNetwork.detach).toHaveBeenCalledWith('dep-1', 'device-1');
+    });
+
+    it('releases a pending fabric apply when the job cannot be parked', async () => {
+      failFirstJobSaveAfterAttach();
+      clusterNetwork.attach.mockResolvedValueOnce({ pendingReason: 'waiting for the fabric apply' });
+
+      await expect(service.requestProvision(input)).rejects.toThrow('db blip');
+
+      expect(clusterNetwork.detach).toHaveBeenCalledTimes(1);
+      expect(clusterNetwork.detach).toHaveBeenCalledWith('dep-1', 'device-1');
+    });
+
+    it('leaves the cluster network alone when the attach itself fails', async () => {
+      clusterNetwork.attach.mockRejectedValueOnce(new Error('fabric refused'));
+
+      await expect(service.requestProvision(input)).rejects.toThrow('fabric refused');
+
+      expect(clusterNetwork.detach).not.toHaveBeenCalled();
     });
 
     it('tells the customer only a generic reason when a VPC hold finds no sdn provider', async () => {
@@ -1403,6 +1446,47 @@ describe('LifecycleService', () => {
       const failed = eventBus.emit.mock.calls.filter(([name]) => name === 'provision.failed');
       expect(failed).toHaveLength(1);
       expect(failed[0]?.[1]).not.toHaveProperty('customerNotified');
+    });
+
+    describe('abortDeferred and the cluster network', () => {
+      const idleDeployment = () => ({
+        data: { reservationId: 'res-1', endDate: null, isLocked: false },
+        endDeployment: vi.fn().mockReturnThis(),
+        save: vi.fn().mockResolvedValue(undefined),
+      });
+
+      it('detaches the network of a job the host parked for it, after the claim', async () => {
+        vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(deferredProvisionJob());
+        vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(idleDeployment());
+        const claim = vi.spyOn(LifecycleJobRecord, 'claimTransition');
+
+        await expect(service.abortDeferred('job-1', 'sdn failed')).resolves.toBe(true);
+
+        expect(clusterNetwork.detach).toHaveBeenCalledTimes(1);
+        expect(clusterNetwork.detach).toHaveBeenCalledWith('dep-1', 'device-1');
+        expect(claim.mock.invocationCallOrder[0]).toBeLessThan(clusterNetwork.detach.mock.invocationCallOrder[0]);
+      });
+
+      it('leaves the network alone for a job a gate parked', async () => {
+        const job = deferredProvisionJob(LifecycleJobPhase.AUTHORIZING);
+        job.defer('operator-hub');
+        vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
+        vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(idleDeployment());
+
+        await expect(service.abortDeferred('job-1', 'declined')).resolves.toBe(true);
+
+        expect(clusterNetwork.detach).not.toHaveBeenCalled();
+      });
+
+      it('leaves the network alone when the claim is lost', async () => {
+        vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(deferredProvisionJob());
+        vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(idleDeployment());
+        vi.spyOn(LifecycleJobRecord, 'claimTransition').mockResolvedValue(false);
+
+        await expect(service.abortDeferred('job-1', 'sdn failed')).resolves.toBe(false);
+
+        expect(clusterNetwork.detach).not.toHaveBeenCalled();
+      });
     });
 
     it('abortDeferred returns true when it aborts and false on a no-op', async () => {

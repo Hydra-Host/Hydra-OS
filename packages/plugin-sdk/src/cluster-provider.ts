@@ -9,8 +9,8 @@ export interface ClusterAttachRequest {
 
 export interface ClusterAttachResult {
   clusterId: string;
-  /** Set while the fabric write is still in flight: the host must not reach the zone controller before the provider reports
-   * `deployment.fabric_applied`; `deployment.fabric_failed` ends the provision instead. */
+  /** Set while the network is not ready: the host parks the provision and calls `attach` again on resume, so `attach` must be idempotent.
+   * East-west fabric: `deployment.fabric_applied` resumes it and `deployment.fabric_failed` (apply) ends it. SDN provider: resume or abort through `PLUGIN_LIFECYCLE`. */
   pendingReason?: string;
 }
 

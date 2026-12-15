@@ -101,6 +101,77 @@ function build(opts: {
   return { service, repo, logger, ctx, eventLog, membershipsRepo, prisma };
 }
 
+describe('OrganizationsService.listForUser role projection', () => {
+  it('shows mixed tenant roles and redacts pure operator-scope roles', async () => {
+    const tenantRole = {
+      id: 'role-tenant',
+      name: 'Member',
+      slug: 'member',
+      rolePermissions: [{ permission: { resource: 'device', action: 'read' } }],
+    };
+    const mixedRole = {
+      id: 'role-mixed',
+      name: 'Hybrid',
+      slug: 'hybrid',
+      rolePermissions: [
+        { permission: { resource: 'device', action: 'read' } },
+        { permission: { resource: 'admin.users', action: 'read' } },
+      ],
+    };
+    const operatorRole = {
+      id: 'role-operator',
+      name: 'Ops Only',
+      slug: 'ops',
+      rolePermissions: [{ permission: { resource: 'admin.users', action: 'read' } }],
+    };
+    const { service } = build({
+      memberships: [
+        {
+          organization: {
+            id: 'org-tenant',
+            name: 'Tenant',
+            tenantType: TenantType.DemandCustomer,
+            logo: null,
+            isInstanceOperator: false,
+          },
+          assignedRoleId: 'role-tenant',
+          assignedRole: tenantRole,
+          isDefaultOrg: true,
+        },
+        {
+          organization: {
+            id: 'org-mixed',
+            name: 'Mixed',
+            tenantType: TenantType.DemandCustomer,
+            logo: null,
+            isInstanceOperator: false,
+          },
+          assignedRoleId: 'role-mixed',
+          assignedRole: mixedRole,
+          isDefaultOrg: false,
+        },
+        {
+          organization: {
+            id: 'org-operator',
+            name: 'Operator',
+            tenantType: TenantType.DemandCustomer,
+            logo: null,
+            isInstanceOperator: false,
+          },
+          assignedRoleId: 'role-operator',
+          assignedRole: operatorRole,
+          isDefaultOrg: false,
+        },
+      ],
+      rbacResolver: { resolveEffectivePermissions: vi.fn().mockResolvedValue(new Set()) },
+    });
+
+    const page = await service.listForUser('u1', { page: 1, limit: 50 });
+    const byId = Object.fromEntries(page.data.map((organization) => [organization.id, organization.role]));
+    expect(byId).toEqual({ 'org-tenant': 'Member', 'org-mixed': 'Hybrid', 'org-operator': 'Managed role' });
+  });
+});
+
 describe('OrganizationsService.listForUser — permission audience of each membership', () => {
   const SCOPE_CATALOG: PermissionDefinition[] = [
     { resource: 'device', action: 'read', description: '', audit: 'read-only' },

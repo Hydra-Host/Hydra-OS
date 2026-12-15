@@ -81,11 +81,11 @@ Both are managed at `/api/v1/pdus` and `/api/v1/cdus` (list, get, update, decomm
 
 ## Manufacturers
 
-Manufacturers are the vendors that device models point to. Each has a unique name, an optional unique URL-safe slug and an optional description, and reads include how many device models it has. The catalog is instance-wide: manufacturers belong to no organization, so every organization sees the same list. CRUD lives at `/api/v1/manufacturers` and is gated by the `manufacturer` permissions. A duplicate name or slug returns `409`, and so does deleting a manufacturer that still has device models; delete or reassign those models first.
+Manufacturers are the vendors that device models point to. Each has a unique name, an optional unique URL-safe slug and an optional description, and reads include how many device models it has. The catalog is instance-wide: manufacturers belong to no organization, so every organization sees the same list. CRUD lives at `/api/v1/manufacturers` and is gated by the `manufacturer` permissions. Every organization can read the catalog, but `manufacturer:create`, `manufacturer:update` and `manufacturer:delete` are operator-scope: only a caller in the operator audience changes it. A duplicate name or slug returns `409`, and so does deleting a manufacturer that still has device models; delete or reassign those models first.
 
 ## The device model catalog
 
-Device models describe a hardware type once so that racking math and power budgets do not repeat per device. A model references a manufacturer from the manufacturer catalog and records a model name (unique per manufacturer), an optional URL-safe slug, a form factor, a full-depth flag, a height in U, and a maximum power draw in watts. CRUD lives at `/api/v1/device-models`.
+Device models describe a hardware type once so that racking math and power budgets do not repeat per device. A model references a manufacturer from the manufacturer catalog and records a model name (unique per manufacturer), an optional URL-safe slug, a form factor, a full-depth flag, a height in U, and a maximum power draw in watts. CRUD lives at `/api/v1/device-models`. Like manufacturers, device models belong to no organization, so a change to one reaches the devices of every organization. Every organization can read the catalog, but `device-model:create`, `device-model:update` and `device-model:delete` are operator-scope: only a caller in the operator audience changes it.
 
 ## Tags
 

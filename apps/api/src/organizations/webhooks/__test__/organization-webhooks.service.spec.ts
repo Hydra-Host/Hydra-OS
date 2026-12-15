@@ -315,14 +315,15 @@ describe('OrganizationWebhooksService list sorting', () => {
 });
 
 describe('OrganizationWebhooksService list search', () => {
+  const createdAt = new Date('2026-01-01T00:00:00Z');
   const webhook = (id: string, endpoint: string, description: string | null) => ({
     id,
     endpoint,
     description,
     events: ['DEVICE_LISTING_UPDATED'],
     isActive: true,
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt,
+    updatedAt: createdAt,
   });
 
   function withWebhooks() {

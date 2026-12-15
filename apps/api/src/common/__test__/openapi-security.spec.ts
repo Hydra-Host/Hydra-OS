@@ -1,3 +1,4 @@
+import pluginsConfig from '@hydrahost/plugins-config';
 import { API_PREFIX } from '@repo/api-client';
 import { describe, expect, it } from 'vitest';
 import { warmPublicOpenApi } from '../../../test/setup/warm-public-openapi';
@@ -8,18 +9,18 @@ warmPublicOpenApi();
 
 const METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const;
 
+const pluginEnabled = (id: string) => pluginsConfig.some((entry) => entry.enabled && entry.plugin.id === id);
+
 const PUBLIC_OPERATION_IDS = [
   'getHello',
   'getInventory',
   'getCategoryPrices',
   'getCategoryAvailability',
   'getEnabledPlugins',
-  'getOffers',
-  'getFilterOptions',
-  'getOfferById',
-  'getPublicProperties',
-  'submitAnonymousDemand',
-] as const;
+  ...(pluginEnabled('bid-ask')
+    ? ['getOffers', 'getFilterOptions', 'getOfferById', 'getPublicProperties', 'submitAnonymousDemand']
+    : []),
+];
 
 describe('generateApiDocument security', () => {
   it('leaves public operations without an api key requirement', async () => {

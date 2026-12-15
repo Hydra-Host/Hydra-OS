@@ -64,3 +64,14 @@ describe('selectIntents', () => {
     expect(intents).toEqual([]);
   });
 });
+
+describe('selectIntents operator-scope plugin keys', () => {
+  it('keeps an allowed mutating operator-scope plugin gate so its audit row is written', () => {
+    const intents = inRequest((svc) => {
+      svc.pushIntent('admin.users', 'ban', false);
+      return selectIntents(svc, undefined);
+    });
+
+    expect(intents).toEqual([expect.objectContaining({ resource: 'admin.users', action: 'ban', denied: false })]);
+  });
+});

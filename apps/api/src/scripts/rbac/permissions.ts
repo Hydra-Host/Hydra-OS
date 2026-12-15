@@ -2,7 +2,7 @@
 
 import { createPrismaClient, type PrismaClient } from '@repo/database';
 import { getErrorMessage } from '../../common/error-utils';
-import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../../permissions/permissions.constants';
+import { HUB_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../../permissions/permissions.constants';
 function permissionKey(resource: string, action: string): string {
   return `${resource}:${action}`;
 }
@@ -27,7 +27,7 @@ export async function seedPermissions(db: PrismaClient): Promise<SeedSummary> {
   const existingKeys = new Set(existing.map((p) => permissionKey(p.resource, p.action)));
   let created = 0;
 
-  for (const perm of MAIN_APP_PERMISSIONS) {
+  for (const perm of HUB_APP_PERMISSIONS) {
     const key = permissionKey(perm.resource, perm.action);
     if (!existingKeys.has(key)) created++;
     const record = await db.permission.upsert({

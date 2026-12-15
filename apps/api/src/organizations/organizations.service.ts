@@ -15,7 +15,7 @@ import {
   UpdateOrganizationRequest,
 } from '@repo/api-client';
 import type { SecondaryStorage } from '@repo/auth';
-import { RbacResolverService, roleBelongsToCatalog } from '@repo/auth/rbac';
+import { RbacResolverService } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, TenantType } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { zoneContactSourceSelect } from '@repo/utils';
@@ -26,7 +26,7 @@ import { getErrorMessage } from 'src/common/error-utils';
 import { DeploymentProjectRecord } from 'src/deployments/deployment-project.record';
 import { EventLogService } from 'src/event-log/event-log.service';
 import { LoggerService } from 'src/logger/logger.service';
-import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
+import { roleVisibleToTenant } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { AllowedOrgTypesProvider } from './allowed-org-types.provider';
 import { OrganizationMembershipsRepository } from './members/organization-members.repository';
@@ -106,7 +106,7 @@ export class OrganizationsService {
 
     const organizations = await Promise.all(
       memberships.map(async (m) => {
-        const roleVisible = roleBelongsToCatalog(MAIN_APP_PERMISSIONS, m.assignedRole);
+        const roleVisible = roleVisibleToTenant(m.assignedRole);
         // a @SessionOnly route binds no identity, so the facts are the membership and the session that the guard stored
         const operatorAudience = this.operatorAudience.isOperatorAudience(
           sessionAudienceFacts(

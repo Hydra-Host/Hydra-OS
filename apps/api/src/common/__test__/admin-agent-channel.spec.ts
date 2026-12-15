@@ -89,7 +89,7 @@ const adminCount = (env: string) =>
   Number(/\n {2}admin = \{\n\s+count\s+= (\d+)/.exec(readTemplate(`nomadvars/${env}.nomadvars`))?.[1]);
 
 describe.skipIf(!hasFiles)('service of the agent channel on its own host', () => {
-  const service = agentServiceBody();
+  const service = hasFiles ? agentServiceBody() : '';
 
   it('registers a second admin service on the agent port, only when the switch is on', () => {
     expect(service).toContain(`for_each = local.agent_channel_enabled ? ["${SERVICE}"] : []`);
@@ -218,7 +218,7 @@ describe.skipIf(!hasFiles)('service of the agent channel on its own host', () =>
 });
 
 describe.skipIf(!hasFiles)('nomad/admin.env.tpl agent channel block', () => {
-  const template = readTemplate('admin.env.tpl');
+  const template = readTemplateIfPresent('admin.env.tpl');
   const start = template.indexOf(GUARD);
   const guarded = template.slice(start, template.indexOf('{{- end }}', start));
 
@@ -262,8 +262,8 @@ describe.skipIf(!hasFiles)('nomad/admin.env.tpl agent channel block', () => {
 });
 
 describe.skipIf(!hasFiles)('zone setup keys of the hub and the admin', () => {
-  const adminTemplate = readTemplate('zone-setup.env.tpl');
-  const hubTemplate = readTemplate('zone-redis.env.tpl');
+  const adminTemplate = readTemplateIfPresent('zone-setup.env.tpl');
+  const hubTemplate = readTemplateIfPresent('zone-redis.env.tpl');
   const job = () => readTemplate('hub.hcl');
   const code = (template: string) =>
     template

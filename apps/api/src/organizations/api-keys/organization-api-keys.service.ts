@@ -21,12 +21,7 @@ import {
   permissionKeysToRecord,
   type MintedApiKey,
 } from '@repo/auth';
-import {
-  normalizePermissionSet,
-  RbacResolverService,
-  roleBelongsToCatalog,
-  type RolePermissionSource,
-} from '@repo/auth/rbac';
+import { normalizePermissionSet, RbacResolverService, type RolePermissionSource } from '@repo/auth/rbac';
 import { UserKind } from '@repo/database';
 import { PaginatedResult, paginateQuery, PaginationQuery } from '@repo/database/pagination';
 import { AuthType } from 'src/auth/identity-context';
@@ -42,7 +37,7 @@ import { buildContextEventWrite, type ContextEvent } from 'src/event-log/context
 import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogMetadata, EventLogWrite } from 'src/event-log/event-log.types';
 import { LoggerService } from 'src/logger/logger.service';
-import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
+import { HUB_APP_PERMISSIONS, roleVisibleToTenant } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { requireServiceUserManageSession } from '../service-users/service-user-manage-session';
 import { apiKeysPaginationConfig } from './organization-api-keys.pagination';
@@ -66,7 +61,7 @@ export interface MintOrganizationApiKeyInput {
 
 function displayRole(role: ({ name: string } & RolePermissionSource) | null | undefined): string {
   if (!role) return 'Member';
-  return roleBelongsToCatalog(MAIN_APP_PERMISSIONS, role) ? role.name : 'Managed role';
+  return roleVisibleToTenant(role) ? role.name : 'Managed role';
 }
 
 /** An explicit empty scope used to collapse to "inherit", which silently handed a key every permission
@@ -81,7 +76,7 @@ function publicApiKeyPermissions(value: string | null): string[] | null {
   const scope = parseApiKeyPermissionScope(value);
   if (scope.kind === 'inherit') return null;
   if (scope.kind === 'malformed') return [];
-  return Array.from(normalizePermissionSet(MAIN_APP_PERMISSIONS, scope.permissions));
+  return Array.from(normalizePermissionSet(HUB_APP_PERMISSIONS, scope.permissions));
 }
 
 @Injectable()

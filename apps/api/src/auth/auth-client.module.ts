@@ -35,6 +35,9 @@ import { getSsoSecretPepper } from './sso-secret-pepper';
 
 const AUTH_SESSION_CACHE_HANDLE = 'AUTH_SESSION_CACHE_HANDLE';
 
+/** Re-provides the session cache under a second token so a scoped module can re-export it under 'AUTH_SESSION_CACHE' without exporting AUTH_CLIENT. */
+export const AUTH_SESSION_CACHE_SOURCE = 'AUTH_SESSION_CACHE_SOURCE';
+
 // BASE_URL is the API origin, so better-auth roots the emailed link and its relative callback there; WEB_BASE_URL is where a person can actually open them.
 export function toWebOriginResetLink(url: string, env: NodeJS.ProcessEnv = process.env): string {
   const webBaseUrl = env.WEB_BASE_URL?.trim();
@@ -293,6 +296,7 @@ export function buildAuthClient(
       useFactory: (handle: RedisSecondaryStorageHandle | null): SecondaryStorage | null => handle?.storage ?? null,
       inject: [AUTH_SESSION_CACHE_HANDLE],
     },
+    { provide: AUTH_SESSION_CACHE_SOURCE, useExisting: 'AUTH_SESSION_CACHE' },
     {
       provide: 'AUTH_CLIENT',
       useFactory: buildAuthClient,
@@ -317,7 +321,7 @@ export function buildAuthClient(
         }),
     },
   ],
-  exports: ['AUTH_CLIENT', 'AUTH_SESSION_CACHE', 'SSO_OIDC_DISCOVERY', AuthRepository],
+  exports: ['AUTH_CLIENT', 'AUTH_SESSION_CACHE', AUTH_SESSION_CACHE_SOURCE, 'SSO_OIDC_DISCOVERY', AuthRepository],
 })
 export class AuthClientModule implements OnModuleDestroy {
   constructor(

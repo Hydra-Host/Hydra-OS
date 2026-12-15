@@ -13,18 +13,22 @@ import {
   type ServiceUser,
   type ServiceUsersQuery,
 } from '@repo/api-client';
-import { apiKeyScopePermissions, parseApiKeyPermissionScope, SERVICE_USER_ORG_DISABLED_REASON } from '@repo/auth';
-import { RbacService, roleBelongsToCatalog } from '@repo/auth/rbac';
+import {
+  apiKeyScopePermissions,
+  parseApiKeyPermissionScope,
+  SEEDED_SERVICE_USER_EMAILS,
+  SERVICE_USER_ORG_DISABLED_REASON,
+} from '@repo/auth';
+import { RbacService } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, UserKind, type Prisma } from '@repo/database';
 import { paginateQuery, type PaginatedResult } from '@repo/database/pagination';
 import { randomUUID } from 'node:crypto';
-import { SEEDED_SERVICE_USER_EMAILS } from 'src/common/bootstrap/seed-operator-automation-key';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { buildContextEventWrite, type ContextEvent } from 'src/event-log/context-event-write';
 import { EventLogService } from 'src/event-log/event-log.service';
 import { LoggerService } from 'src/logger/logger.service';
-import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
+import { roleVisibleToTenant } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { OrganizationApiKeysService } from '../api-keys/organization-api-keys.service';
 import { SERVICE_USER_EVENTS } from './organization-service-users.events';
@@ -380,7 +384,7 @@ export class OrganizationServiceUsersService {
 
   private toServiceUser(row: ServiceUserRow): ServiceUser {
     const disabled = this.rbacService.userIsBanned(row.user);
-    const roleVisible = roleBelongsToCatalog(MAIN_APP_PERMISSIONS, row.assignedRole);
+    const roleVisible = roleVisibleToTenant(row.assignedRole);
     return {
       id: row.user.id,
       name: row.user.name ?? '',

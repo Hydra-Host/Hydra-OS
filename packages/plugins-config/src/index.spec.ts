@@ -309,7 +309,7 @@ describe('plugins-config index', () => {
         HYDRAOS_BASE_PRESET: MANAGED_PRESET,
       });
 
-      expect(enabled).toMatchObject({ 'managed-edition': true, 'operator-hub': false });
+      expect(enabled).toMatchObject({ 'managed-edition': true, 'operator-hub': true });
       expect(operatorPolicyRow(mod)).toMatchObject({
         provider: 'managed-edition',
         reason: 'bind',
@@ -321,13 +321,13 @@ describe('plugins-config index', () => {
       expect(deprecations).toEqual([]);
     });
 
-    it('keeps operator-hub off and fails the policy bindings when only managed-edition is disabled', async () => {
+    it('keeps the operator-hub of the managed preset and fails the policy bindings when only managed-edition is disabled', async () => {
       const { mod, enabled } = await loadIndex({
         HYDRAOS_PLUGIN_MANAGED_EDITION_ENABLED: 'false',
         HYDRAOS_BASE_PRESET: MANAGED_PRESET,
       });
 
-      expect(enabled).toMatchObject({ 'managed-edition': false, 'operator-hub': false });
+      expect(enabled).toMatchObject({ 'managed-edition': false, 'operator-hub': true });
       expect(() => mod.assertContractBindings(mod.contractBindings)).toThrow(`"${OPERATOR_POLICY_CONTRACT}"`);
     });
 

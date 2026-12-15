@@ -26,7 +26,7 @@ const rendersIn = (group: string, name: string) =>
   groupBody(readTemplate('hub.hcl'), group).includes(`file("nomad/${name}")`);
 
 describe.skipIf(!hasFiles)('nomad/admin.env.tpl registration token delivery block', () => {
-  const template = readTemplate('admin.env.tpl');
+  const template = readTemplateIfPresent('admin.env.tpl');
 
   it('renders the flag inside one guard on the job meta, and nowhere else', () => {
     const start = template.indexOf(GUARD);
@@ -57,7 +57,7 @@ describe.skipIf(!hasFiles)('nomad/admin.env.tpl registration token delivery bloc
 });
 
 describe.skipIf(!hasFiles)('per-env switch of registration token delivery in nomad/hub.hcl', () => {
-  const job = readTemplate('hub.hcl');
+  const job = readTemplateIfPresent('hub.hcl');
 
   it('turns delivery on in stg only, so turning prod on fails this spec', () => {
     expect(job).toContain(`${META}_by_env = { dev = false, stg = true, prod = false }`);

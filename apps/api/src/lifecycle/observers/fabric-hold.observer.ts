@@ -57,11 +57,10 @@ export class FabricHoldObserver implements OnModuleInit, OnModuleDestroy {
     try {
       const job = await this.heldProvision(event.deploymentId);
       if (job !== null) {
-        const aborted = await this.lifecycle.abortDeferred(
+        await this.lifecycle.abortDeferred(
           job.data.id,
           `InfiniBand partition${event.pkey === null ? '' : ` ${event.pkey}`} apply failed: ${event.message}`,
         );
-        if (aborted) await this.releaseOrphan(event.deploymentId, event.deviceId, 'failed to apply');
         return;
       }
       if (await this.deploymentEnded(event.deploymentId)) {

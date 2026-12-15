@@ -1,7 +1,7 @@
 import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { OrganizationMembersQuery } from '@repo/api-client';
-import { RbacService, roleBelongsToCatalog, type RolePermissionSource } from '@repo/auth/rbac';
+import { RbacService, type RolePermissionSource } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -9,7 +9,7 @@ import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogMetadata } from 'src/event-log/event-log.types';
 import { LoggerService } from 'src/logger/logger.service';
 import { OrganizationSsoRepository } from 'src/organizations/sso/organization-sso.repository';
-import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
+import { roleVisibleToTenant } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { recordMemberRoleChanged } from './member-role-changed-event';
 import { OrganizationMembershipsRepository } from './organization-members.repository';
@@ -39,7 +39,7 @@ function projectRole<
   },
 >(member: T) {
   const { assignedRole, role: _legacyRole, ...rest } = member;
-  const visible = roleBelongsToCatalog(MAIN_APP_PERMISSIONS, assignedRole);
+  const visible = roleVisibleToTenant(assignedRole);
   return {
     ...rest,
     role: visible ? assignedRole.name : 'Managed role',
@@ -127,9 +127,7 @@ export class OrganizationMembershipsService {
       });
       return {
         deletedMembership: deleted,
-        targetRole: roleBelongsToCatalog(MAIN_APP_PERMISSIONS, current.assignedRole)
-          ? current.assignedRole.name
-          : 'managed',
+        targetRole: roleVisibleToTenant(current.assignedRole) ? current.assignedRole.name : 'managed',
       };
     });
     this.supersede(handle);
@@ -233,9 +231,7 @@ export class OrganizationMembershipsService {
     return {
       userId: membership.userId,
       organizationId: membership.organizationId,
-      role: !roleBelongsToCatalog(MAIN_APP_PERMISSIONS, membership.assignedRole)
-        ? 'Managed role'
-        : membership.assignedRole.name,
+      role: !roleVisibleToTenant(membership.assignedRole) ? 'Managed role' : membership.assignedRole.name,
       isDefaultOrg: membership.isDefaultOrg ?? true,
     };
   }

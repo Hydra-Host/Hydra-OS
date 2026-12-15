@@ -236,6 +236,112 @@ describe('RbacService ordinary assignment policy', () => {
   });
 });
 
+describe('RbacService service-user role assignment', () => {
+  function build() {
+    const roles = {
+      owner: role('owner', Array.from(ownerPermissions)),
+      reader: role('reader', ['member:read']),
+      'reader-2': role('reader-2', ['member:read']),
+    };
+    const owner = member('owner-1', 'owner-1-user', roles.owner);
+    const members = {
+      'svc-member': { row: member('svc-member', 'svc-user', roles.reader), kind: 'Service' },
+      'human-member': { row: member('human-member', 'human-user', roles.reader), kind: 'Human' },
+      'owner-1': { row: owner, kind: 'Human' },
+    };
+    const tx = {
+      $executeRaw: vi.fn(),
+      member: {
+        findUnique: vi.fn(({ where }) => {
+          const found = members[where.id as keyof typeof members];
+          const kind = where.user?.kind;
+          return Promise.resolve(found && (kind === undefined || kind === found.kind) ? found.row : null);
+        }),
+        findMany: vi.fn().mockResolvedValue([owner]),
+        update: vi.fn(({ where, data }) =>
+          Promise.resolve({ ...members[where.id as keyof typeof members].row, assignedRoleId: data.assignedRoleId }),
+        ),
+      },
+      organizationMemberRole: {
+        findUnique: vi.fn(({ where }) => Promise.resolve(roles[where.id as keyof typeof roles] ?? null)),
+      },
+    };
+    const $transaction = vi.fn((callback) => callback(tx));
+    return { service: new RbacService(asPrisma({ $transaction }), catalog), tx, $transaction };
+  }
+  const actor = { userId: 'actor', permissions: managerPermissions };
+
+  it('assigns an ordinary role to a service user under one owner lock and runs emit on the same client', async () => {
+    const { service, tx, $transaction } = build();
+    const emit = vi.fn().mockResolvedValue(undefined);
+
+    await service.assignRoleToMemberOrServiceUser(ORG, 'svc-member', 'reader-2', actor, emit);
+
+    expect($transaction).toHaveBeenCalledTimes(1);
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.member.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'svc-member' }, data: { assignedRoleId: 'reader-2' } }),
+    );
+    expect(emit).toHaveBeenCalledWith(tx);
+  });
+
+  it('still assigns an ordinary role to a human member through the shared helper', async () => {
+    const { service, tx } = build();
+
+    await service.assignRoleToMemberOrServiceUser(ORG, 'human-member', 'reader-2', actor);
+
+    // exact match: objectContaining would let an empty user filter pass against { kind: 'Human' }
+    const lookup = tx.member.findUnique.mock.calls.find(([args]) => args.where?.id === 'human-member');
+    expect(lookup?.[0].where).toEqual({ id: 'human-member', user: {} });
+    expect(tx.member.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'human-member' }, data: { assignedRoleId: 'reader-2' } }),
+    );
+  });
+
+  it('keeps strict dominance and the owner-capable refusal for a service user', async () => {
+    await expect(
+      build().service.assignRoleToMemberOrServiceUser(ORG, 'svc-member', 'reader-2', {
+        userId: 'actor',
+        permissions: readerPermissions,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      build().service.assignRoleToMemberOrServiceUser(ORG, 'svc-member', 'owner', {
+        userId: 'actor',
+        permissions: ownerPermissions,
+      }),
+    ).rejects.toThrow(/owner-management/);
+  });
+
+  it('treats a service user as not found on the default assignment', async () => {
+    const { service, tx } = build();
+
+    await expect(service.assignRoleToMember(ORG, 'svc-member', 'reader-2', actor)).rejects.toThrow(
+      new NotFoundException('Member not found'),
+    );
+    expect(tx.member.update).not.toHaveBeenCalled();
+  });
+
+  it('treats a service user as not found in every owner flow', async () => {
+    const grant = build();
+    await expect(grant.service.grantOwnerAccess(ORG, 'svc-member', 'owner', ownerPermissions)).rejects.toThrow(
+      NotFoundException,
+    );
+    const revoke = build();
+    await expect(revoke.service.revokeOwnerAccess(ORG, 'svc-member', 'reader', ownerPermissions)).rejects.toThrow(
+      NotFoundException,
+    );
+    const transfer = build();
+    await expect(
+      transfer.service.transferOwnership(ORG, 'owner-1', 'svc-member', 'owner', 'reader', ownerPermissions),
+    ).rejects.toThrow(NotFoundException);
+
+    for (const { tx } of [grant, revoke, transfer]) {
+      expect(tx.member.update).not.toHaveBeenCalled();
+    }
+  });
+});
+
 describe('RbacService owner-role creation policy', () => {
   function build() {
     const created = role('custom-owner', Array.from(ownerPermissions), ORG);

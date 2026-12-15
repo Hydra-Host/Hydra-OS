@@ -81,6 +81,12 @@ A minor release can raise the floor of an optional peer to the version that the 
   `/plugins/<id>` of such a plugin goes to its first public path for each viewer, so its
   authenticated pages live at deeper paths and its table cannot declare `/`. A module that compiled
   before compiles unchanged.
+- The host honours `pendingReason` from `ClusterNetworkProvider.attach` of an SDN provider (`hydraos/sdn-provider/v1`),
+  not only from the east-west fabric provider. It parks the provision and emits `lifecycle.deferred` (`cause: 'fabric'`),
+  and the provider resumes it with `PLUGIN_LIFECYCLE.resumeDeferred` or aborts it with `abortDeferred`, after which the
+  host calls `detach`. A resume calls `attach` again: while it still reports `pendingReason` the job parks again,
+  `lifecycle.deferred` fires again and `resumeDeferred` returns `false`. A provider that never sets `pendingReason` is
+  unaffected.
 
 ### Experimental
 

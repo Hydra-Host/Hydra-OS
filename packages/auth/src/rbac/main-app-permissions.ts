@@ -138,14 +138,52 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
   { resource: 'cloud-init-template', action: 'delete', description: 'Delete cloud-init templates', audit: 'mutating' },
 
   { resource: 'device-model', action: 'read', description: 'View device models', audit: 'read-only' },
-  { resource: 'device-model', action: 'create', description: 'Create device models', audit: 'mutating' },
-  { resource: 'device-model', action: 'update', description: 'Update device models', audit: 'mutating' },
-  { resource: 'device-model', action: 'delete', description: 'Delete device models', audit: 'mutating' },
+  // device models are instance-wide rows; a write changes the slug and telemetry of every organization's devices
+  {
+    resource: 'device-model',
+    action: 'create',
+    description: 'Create device models',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  {
+    resource: 'device-model',
+    action: 'update',
+    description: 'Update device models',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  {
+    resource: 'device-model',
+    action: 'delete',
+    description: 'Delete device models',
+    audit: 'mutating',
+    scope: 'operator',
+  },
 
   { resource: 'manufacturer', action: 'read', description: 'View manufacturers', audit: 'read-only' },
-  { resource: 'manufacturer', action: 'create', description: 'Create manufacturers', audit: 'mutating' },
-  { resource: 'manufacturer', action: 'update', description: 'Update manufacturers', audit: 'mutating' },
-  { resource: 'manufacturer', action: 'delete', description: 'Delete manufacturers', audit: 'mutating' },
+  // manufacturers are instance-wide rows, so a write changes the catalog of every organization
+  {
+    resource: 'manufacturer',
+    action: 'create',
+    description: 'Create manufacturers',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  {
+    resource: 'manufacturer',
+    action: 'update',
+    description: 'Update manufacturers',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  {
+    resource: 'manufacturer',
+    action: 'delete',
+    description: 'Delete manufacturers',
+    audit: 'mutating',
+    scope: 'operator',
+  },
 
   // Deliberately not `read` — Member derives all `:read` keys, and device credentials must never flow there.
   {

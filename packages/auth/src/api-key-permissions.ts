@@ -88,6 +88,26 @@ export function resolveEffectiveApiKeyPermissions(
   };
 }
 
+export interface ApiKeyOwnerPermissionChange {
+  scope: ApiKeyPermissionScope['kind'];
+  lostPermissions: string[];
+  gainedPermissions: string[];
+}
+
+export function apiKeyOwnerPermissionChange(
+  raw: unknown,
+  currentLivePermissions: ReadonlySet<string>,
+  nextLivePermissions: ReadonlySet<string>,
+): ApiKeyOwnerPermissionChange {
+  const before = resolveEffectiveApiKeyPermissions(raw, currentLivePermissions).permissions;
+  const after = resolveEffectiveApiKeyPermissions(raw, nextLivePermissions).permissions;
+  return {
+    scope: parseApiKeyPermissionScope(raw).kind,
+    lostPermissions: [...before].filter((permission) => !after.has(permission)).sort(),
+    gainedPermissions: [...after].filter((permission) => !before.has(permission)).sort(),
+  };
+}
+
 export function parseApiKeyPermissions(raw: unknown): string[] {
   const scope = parseApiKeyPermissionScope(raw);
   return scope.kind === 'explicit' ? scope.permissions : [];

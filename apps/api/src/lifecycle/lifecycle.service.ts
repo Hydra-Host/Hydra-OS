@@ -344,12 +344,7 @@ export class LifecycleService {
       },
       dispatch: async (jobId, prep) => {
         const deploymentId = this.requireDeploymentId(prep.deploymentId, 'provision dispatch');
-        try {
-          await this.provisionOperation.publish(input, deploymentId, ctx.pubkeys, jobId);
-        } catch (error) {
-          await this.clusterNetwork.detach(deploymentId, input.deviceId);
-          throw error;
-        }
+        await this.provisionOperation.publish(input, deploymentId, ctx.pubkeys, jobId);
       },
       bypassMaintenanceGate: options?.bypassMaintenanceGate,
     });
@@ -1041,6 +1036,10 @@ export class LifecycleService {
     }
     job.abort(reason);
     this.emitRequestFailure(job, options?.customerNotified);
+    // A host hold (deferredBy null) attached the network; a gate deferral parked before any attach.
+    if (!job.data.deferredBy && job.data.deploymentId && job.data.deviceId) {
+      await this.clusterNetwork.detach(job.data.deploymentId, job.data.deviceId);
+    }
     if (job.data.deploymentId) await this.endReservationForDeployment(job.data.deploymentId);
     const claimId = this.tryReadClaimId(job.data.payload);
     if (claimId) await this.releaseInterruptibleClaim(claimId);
@@ -1436,6 +1435,7 @@ export class LifecycleService {
 
     let prep: PrepareResult = {};
     let dispatchEntered = false;
+    let holdCompleted = false;
     let result: ProceedOutcome;
     const prepare = params.prepare;
     const gate = params.gate;
@@ -1443,7 +1443,13 @@ export class LifecycleService {
     try {
       result = await this.proceed(job, {
         gate: gate ? (jobId) => gate(jobId, params.gateOverride ?? false) : undefined,
-        hold: hold ? (jobId) => hold(jobId, prep) : undefined,
+        hold: hold
+          ? async (jobId) => {
+              const reason = await hold(jobId, prep);
+              holdCompleted = true;
+              return reason;
+            }
+          : undefined,
         prepare: prepare
           ? async () => {
               prep = await prepare(job.data.id);
@@ -1461,6 +1467,7 @@ export class LifecycleService {
     } catch (error) {
       // The zone controller never accepted the job, so inbound will never fire — signal the orphaned Deployment for billing's refund compensation here.
       this.emitRequestFailure(job);
+      if (holdCompleted && prep.deploymentId) await this.clusterNetwork.detach(prep.deploymentId, params.deviceId);
       // prep.deploymentId, not params/job deploymentId: only a deployment this job's prepare created is ours to end.
       const rentalEnded =
         params.jobType === JobType.Provision && prep.deploymentId

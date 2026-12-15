@@ -6,7 +6,7 @@ import { PrismaClient } from './prisma/prisma.client';
 
 import { ConfigModule } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
-import { AuthClientModule } from './auth/auth-client.module';
+import { AUTH_SESSION_CACHE_SOURCE, AuthClientModule } from './auth/auth-client.module';
 import { AuthModule } from './auth/auth.module';
 import { BmcModule } from './bmc/bmc.module';
 import { PluginPhoneHomeModule } from './bmc/plugin-phone-home.module';
@@ -340,15 +340,18 @@ export class AppModule {
       module: ScopedApiKeyMintModule,
       imports: allowed ? [AuthClientModule] : [],
       providers: [
-        allowed
-          ? {
-              provide: PLUGIN_API_KEY_MINT,
-              useFactory: (authClient: AuthClient) => createPluginApiKeyMint(authClient, pluginId),
-              inject: ['AUTH_CLIENT'],
-            }
-          : { provide: PLUGIN_API_KEY_MINT, useValue: deniedApiKeyMint(pluginId) },
+        ...(allowed
+          ? [
+              {
+                provide: PLUGIN_API_KEY_MINT,
+                useFactory: (authClient: AuthClient) => createPluginApiKeyMint(authClient, pluginId),
+                inject: ['AUTH_CLIENT'],
+              },
+              { provide: 'AUTH_SESSION_CACHE', useExisting: AUTH_SESSION_CACHE_SOURCE },
+            ]
+          : [{ provide: PLUGIN_API_KEY_MINT, useValue: deniedApiKeyMint(pluginId) }]),
       ],
-      exports: [PLUGIN_API_KEY_MINT],
+      exports: allowed ? ['AUTH_SESSION_CACHE', PLUGIN_API_KEY_MINT] : [PLUGIN_API_KEY_MINT],
     };
   }
 

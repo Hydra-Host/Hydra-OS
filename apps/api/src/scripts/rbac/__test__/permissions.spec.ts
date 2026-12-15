@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@repo/database', () => ({ createPrismaClient: vi.fn() }));
 vi.mock('../../../permissions/permissions.constants', () => ({
-  MAIN_APP_PERMISSIONS: [
+  HUB_APP_PERMISSIONS: [
     { resource: 'zone', action: 'read', description: 'Read zones' },
     { resource: 'zone', action: 'create', description: 'Create zones' },
   ],

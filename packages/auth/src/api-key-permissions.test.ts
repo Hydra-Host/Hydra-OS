@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  apiKeyOwnerPermissionChange,
   apiKeyScopePermissions,
   isGrantableApiKeyPermission,
   NON_DELEGABLE_API_KEY_ACTIONS,
@@ -159,5 +160,40 @@ describe('apiKeyScopePermissions', () => {
     ['malformed', { kind: 'malformed' as const }, []],
   ])('projects a %s scope onto the wire permissions', (_kind, scope, expected) => {
     expect(apiKeyScopePermissions(scope)).toEqual(expected);
+  });
+});
+
+describe('apiKeyOwnerPermissionChange', () => {
+  const current = new Set(['admin.servers:read', 'admin.device-secrets:read']);
+  const next = new Set(['admin.servers:read', 'admin.zone-secrets:read']);
+
+  it('reports the explicit entries that stop working and the ones that start working', () => {
+    expect(
+      apiKeyOwnerPermissionChange(
+        { 'admin.servers': ['read'], 'admin.device-secrets': ['read'], 'admin.zone-secrets': ['read'] },
+        current,
+        next,
+      ),
+    ).toEqual({
+      scope: 'explicit',
+      lostPermissions: ['admin.device-secrets:read'],
+      gainedPermissions: ['admin.zone-secrets:read'],
+    });
+  });
+
+  it('reports an inherit-scope key moving with the whole live set', () => {
+    expect(apiKeyOwnerPermissionChange(null, new Set(['admin.servers:read']), next)).toEqual({
+      scope: 'inherit',
+      lostPermissions: [],
+      gainedPermissions: ['admin.zone-secrets:read'],
+    });
+  });
+
+  it('reports no change for a malformed scope, which holds nothing under either role', () => {
+    expect(apiKeyOwnerPermissionChange('{bad', current, next)).toEqual({
+      scope: 'malformed',
+      lostPermissions: [],
+      gainedPermissions: [],
+    });
   });
 });

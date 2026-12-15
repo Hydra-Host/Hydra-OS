@@ -7,14 +7,15 @@ import {
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { SERVICE_USER_EMPTY_PERMISSIONS_MESSAGE } from '@repo/api-client';
-import { SERVICE_USER_ORG_DISABLED_REASON, SERVICE_USER_PLATFORM_DISABLED_REASON } from '@repo/auth';
-import { PRISMA_CLIENT, RBAC_CONFIG, RbacResolverService, RbacService } from '@repo/auth/rbac';
-import { AuthType } from 'src/auth/identity-context';
-import { OperatorAudienceService } from 'src/common/authz/operator-audience';
 import {
   EGRESS_READER_USER_EMAIL,
   OPERATOR_AUTOMATION_USER_EMAIL,
-} from 'src/common/bootstrap/seed-operator-automation-key';
+  SERVICE_USER_ORG_DISABLED_REASON,
+  SERVICE_USER_PLATFORM_DISABLED_REASON,
+} from '@repo/auth';
+import { PRISMA_CLIENT, RBAC_CONFIG, RbacResolverService, RbacService } from '@repo/auth/rbac';
+import { AuthType } from 'src/auth/identity-context';
+import { OperatorAudienceService } from 'src/common/authz/operator-audience';
 import { ContextService } from 'src/common/context/context.service';
 import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogWrite } from 'src/event-log/event-log.types';
@@ -593,6 +594,42 @@ describe('OrganizationServiceUsersService.listServiceUsers', () => {
     const { service } = await harness({ slug });
 
     await expect(service.listServiceUsers({ page: 1 })).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('shows mixed tenant and operator roles by name while redacting pure operator roles', async () => {
+    const { service, store } = await harness({ slug: 'owner' });
+    store.roles.set('role-operator-scope', {
+      id: 'role-operator-scope',
+      name: 'Ops Reader',
+      organizationId: ORG_A,
+      isSystem: false,
+      archivedAt: null,
+      permissions: ['device:read', 'admin.users:read'],
+    });
+    store.roles.set('role-operator-only', {
+      id: 'role-operator-only',
+      name: 'Hidden Ops',
+      organizationId: ORG_A,
+      isSystem: false,
+      archivedAt: null,
+      permissions: ['admin.users:read'],
+    });
+    const member = store.members.find((entry) => entry.userId === 'su-a');
+    const ownerMember = store.members.find((entry) => entry.userId === 'su-a-owner');
+    if (!member || !ownerMember) throw new Error('fixture member missing');
+    member.assignedRoleId = 'role-operator-scope';
+    ownerMember.assignedRoleId = 'role-operator-only';
+
+    const result = await service.listServiceUsers({ page: 1 });
+
+    expect(result.data.find((entry) => entry.id === 'su-a')).toMatchObject({
+      role: 'Ops Reader',
+      roleId: 'role-operator-scope',
+    });
+    expect(result.data.find((entry) => entry.id === 'su-a-owner')).toMatchObject({
+      role: 'Managed role',
+      roleId: null,
+    });
   });
 });
 

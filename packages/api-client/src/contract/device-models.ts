@@ -10,7 +10,7 @@ import {
 } from '../schemas/device-models';
 import { ErrorResponseSchema } from '../schemas/responses';
 import { type RouteMetadata } from './metadata';
-import { authedErrorResponses } from './responses';
+import { authedErrorResponses, authedRoleGatedErrorResponses } from './responses';
 
 const c = initContract();
 
@@ -42,9 +42,15 @@ export const deviceModelsRoutes = c.router({
     method: 'POST',
     path: '/device-models',
     body: CreateDeviceModelRequestSchema,
-    responses: { ...authedErrorResponses, 201: DeviceModelSchema, 400: ErrorResponseSchema, 409: ErrorResponseSchema },
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      201: DeviceModelSchema,
+      400: ErrorResponseSchema,
+      409: ErrorResponseSchema,
+    },
     summary: 'Create device model',
-    description: 'Creates a new device model definition.',
+    description:
+      'Creates a new device model definition. Device models are shared by every organization, so this requires the operator-scope device-model:create permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
   updateDeviceModel: {
@@ -53,14 +59,15 @@ export const deviceModelsRoutes = c.router({
     pathParams: IdParamSchema,
     body: UpdateDeviceModelRequestSchema,
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       200: DeviceModelSchema,
       400: ErrorResponseSchema,
       404: ErrorResponseSchema,
       409: ErrorResponseSchema,
     },
     summary: 'Update device model',
-    description: 'Updates an existing device model by its UUID.',
+    description:
+      'Updates an existing device model by its UUID. A new manufacturer or model re-derives the slug the zone controller uses. Requires the operator-scope device-model:update permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
   deleteDeviceModel: {
@@ -68,9 +75,15 @@ export const deviceModelsRoutes = c.router({
     path: '/device-models/:id',
     pathParams: IdParamSchema,
     body: z.object({}).optional(),
-    responses: { ...authedErrorResponses, 204: z.void(), 404: ErrorResponseSchema, 409: ErrorResponseSchema },
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      204: z.void(),
+      404: ErrorResponseSchema,
+      409: ErrorResponseSchema,
+    },
     summary: 'Delete device model',
-    description: 'Deletes a device model by its UUID. Refused with 409 while any device still uses the model.',
+    description:
+      'Deletes a device model by its UUID. Refused with 409 while any device still uses the model. Requires the operator-scope device-model:delete permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

@@ -49,7 +49,7 @@ export const manufacturersRoutes = c.router({
     },
     summary: 'Create manufacturer',
     description:
-      'Creates a manufacturer. The slug is derived from the name unless supplied; names and slugs are unique.',
+      'Creates a manufacturer. The slug is derived from the name unless supplied; names and slugs are unique. Manufacturers are shared by every organization, so this requires the operator-scope manufacturer:create permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
   updateManufacturer: {
@@ -65,7 +65,8 @@ export const manufacturersRoutes = c.router({
       409: ErrorResponseSchema,
     },
     summary: 'Update manufacturer',
-    description: 'Updates a manufacturer by its UUID. Renaming without an explicit slug re-derives the slug.',
+    description:
+      'Updates a manufacturer by its UUID. Renaming without an explicit slug re-derives the slug. Requires the operator-scope manufacturer:update permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
   deleteManufacturer: {
@@ -76,7 +77,7 @@ export const manufacturersRoutes = c.router({
     responses: { ...authedRoleGatedErrorResponses, 204: z.void(), 404: ErrorResponseSchema, 409: ErrorResponseSchema },
     summary: 'Delete manufacturer',
     description:
-      'Deletes a manufacturer by its UUID together with its contacts. Refused with 409 while any device model names the manufacturer.',
+      'Deletes a manufacturer by its UUID together with its contacts. Refused with 409 while any device model names the manufacturer. Requires the operator-scope manufacturer:delete permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

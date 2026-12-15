@@ -3,7 +3,9 @@ import {
   API_KEY_PREFIX,
   API_KEY_RATE_LIMIT_MAX,
   API_KEY_RATE_LIMIT_WINDOW_MS,
+  EGRESS_READER_USER_EMAIL,
   isGrantableApiKeyPermission,
+  OPERATOR_AUTOMATION_USER_EMAIL,
   parseApiKeyPermissions,
   permissionKeysToRecord,
 } from '@repo/auth';
@@ -17,8 +19,6 @@ import { hashApiKey } from './api-key-hash';
 
 export const OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS = 15_000;
 export const OPERATOR_AUTOMATION_KEY_NAME = 'operator automation (environment)';
-export const OPERATOR_AUTOMATION_USER_EMAIL = 'operator-automation@internal.brokkr';
-export const EGRESS_READER_USER_EMAIL = 'egress-reader@internal.brokkr';
 export const EGRESS_READER_PERMISSIONS: readonly string[] = ['zctrl-egress:read'];
 const MIN_KEY_LENGTH = 40;
 const KEY_PATTERN = new RegExp(`^${API_KEY_PREFIX}[A-Za-z0-9_-]+$`);
@@ -81,11 +81,6 @@ export const EGRESS_READER_KEY: SeededKeySpec = {
   roleNamespace: 'e58124b2-c84f-404f-a97b-fa4f63fa564f',
   operatorScopeGranted: true,
 };
-
-export const SEEDED_SERVICE_USER_EMAILS: ReadonlySet<string> = new Set([
-  OPERATOR_AUTOMATION_USER_EMAIL,
-  EGRESS_READER_USER_EMAIL,
-]);
 
 const emptyToUndefined = (value: unknown) => (typeof value === 'string' && value.trim() === '' ? undefined : value);
 const optionalText = z.preprocess(emptyToUndefined, z.string().trim().optional());

@@ -1,6 +1,6 @@
 import { isOwnerCapable, operatorScopeKeys, tenantScopeCatalog } from '@repo/auth/rbac';
 import { createPrismaClient, type PrismaClient } from '@repo/database';
-import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/permissions.constants';
+import { HUB_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/permissions.constants';
 import { seedPermissions } from 'src/scripts/rbac/permissions';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedPermissionRows } from './seed-permission-rows';
@@ -11,8 +11,8 @@ function permissionKey(resource: string, action: string): string {
   return `${resource}:${action}`;
 }
 
-const catalogKeys = MAIN_APP_PERMISSIONS.map((permission) => permissionKey(permission.resource, permission.action));
-const tenantCatalogKeys = tenantScopeCatalog(MAIN_APP_PERMISSIONS).map((permission) =>
+const catalogKeys = HUB_APP_PERMISSIONS.map((permission) => permissionKey(permission.resource, permission.action));
+const tenantCatalogKeys = tenantScopeCatalog(HUB_APP_PERMISSIONS).map((permission) =>
   permissionKey(permission.resource, permission.action),
 );
 
@@ -55,7 +55,7 @@ describe.skipIf(!connectionString)('owner system role capability (integration, l
 
   beforeAll(async () => {
     prisma = createPrismaClient({ connectionString: connectionString! });
-    await seedPermissionRows(prisma, MAIN_APP_PERMISSIONS);
+    await seedPermissionRows(prisma, HUB_APP_PERMISSIONS);
     await seedPermissions(prisma);
 
     ownerPermissions = await loadSystemRolePermissionKeys(prisma, 'owner');
@@ -83,7 +83,7 @@ describe.skipIf(!connectionString)('owner system role capability (integration, l
   });
 
   it('persists no operator-scope key on any system role', async () => {
-    const operatorKeys = operatorScopeKeys(MAIN_APP_PERMISSIONS);
+    const operatorKeys = operatorScopeKeys(HUB_APP_PERMISSIONS);
     const rows = await prisma.rolePermission.findMany({
       where: { role: { isSystem: true } },
       select: { role: { select: { slug: true } }, permission: { select: { resource: true, action: true } } },
@@ -97,7 +97,7 @@ describe.skipIf(!connectionString)('owner system role capability (integration, l
   });
 
   it('is owner-capable across the persisted catalog', () => {
-    const persistedCatalog = MAIN_APP_PERMISSIONS.filter((permission) =>
+    const persistedCatalog = HUB_APP_PERMISSIONS.filter((permission) =>
       persistedKeys.has(permissionKey(permission.resource, permission.action)),
     );
 
@@ -118,6 +118,6 @@ describe.skipIf(!connectionString)('owner system role capability (integration, l
     withheld.delete(dropped);
 
     expect(tenantKeysPersistedButUnheld(persistedKeys, withheld)).toEqual([dropped]);
-    expect(isOwnerCapable(MAIN_APP_PERMISSIONS, withheld)).toBe(false);
+    expect(isOwnerCapable(HUB_APP_PERMISSIONS, withheld)).toBe(false);
   });
 });

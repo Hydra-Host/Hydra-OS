@@ -3,6 +3,10 @@ import pluginsConfig from '@hydrahost/plugins-config';
 import {
   MAIN_APP_PERMISSIONS as CORE_APP_PERMISSIONS,
   type PermissionDefinition,
+  permissionKey,
+  roleBelongsToCatalog,
+  rolePermissionKeys,
+  type RolePermissionSource,
   tenantScopeCatalog,
 } from '@repo/auth/rbac';
 
@@ -14,11 +18,41 @@ export interface SystemRoleDefinition {
   pluginGrantable: boolean;
 }
 
-function permissionKey(resource: string, action: string): string {
-  return `${resource}:${action}`;
+const CORE_PERMISSION_KEYS = new Set(
+  CORE_APP_PERMISSIONS.map((permission) => permissionKey(permission.resource, permission.action)),
+);
+
+const MERGED_APP_PERMISSIONS = mergePluginPermissions(CORE_APP_PERMISSIONS, pluginsConfig);
+
+function isOperatorPluginPermission(permission: PermissionDefinition): boolean {
+  return (
+    permission.scope === 'operator' && !CORE_PERMISSION_KEYS.has(permissionKey(permission.resource, permission.action))
+  );
 }
 
-export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = mergePluginPermissions(CORE_APP_PERMISSIONS, pluginsConfig);
+/** Full hub RBAC catalog; used for seeding and audience resolution. */
+export const HUB_APP_PERMISSIONS: PermissionDefinition[] = MERGED_APP_PERMISSIONS;
+
+/** Core plus tenant-scope plugin keys; operator-scope plugin keys stay out at merge. */
+export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = MERGED_APP_PERMISSIONS.filter(
+  (permission) => !isOperatorPluginPermission(permission),
+);
+
+/** Operator-scope plugin keys kept out of MAIN so tenant projections need no post-filter. */
+export const OPERATOR_APP_PERMISSIONS: PermissionDefinition[] =
+  MERGED_APP_PERMISSIONS.filter(isOperatorPluginPermission);
+
+const TENANT_PERMISSION_KEY_SET = new Set(
+  tenantScopeCatalog(HUB_APP_PERMISSIONS).map((permission) => permissionKey(permission.resource, permission.action)),
+);
+
+/** Tenant-visible assigned roles: known to the hub catalog and holding at least one tenant-scope key (pure operator roles stay hidden). */
+export function roleVisibleToTenant(role: RolePermissionSource): boolean {
+  if (!roleBelongsToCatalog(HUB_APP_PERMISSIONS, role)) return false;
+  const keys = rolePermissionKeys(role);
+  if (keys.length === 0) return true;
+  return keys.some((key) => TENANT_PERMISSION_KEY_SET.has(key));
+}
 
 export function buildSystemRoles(plugins: readonly PluginPermissionSource[]): SystemRoleDefinition[] {
   const allKeys = tenantScopeCatalog(mergePluginPermissions(CORE_APP_PERMISSIONS, plugins)).map((p) =>

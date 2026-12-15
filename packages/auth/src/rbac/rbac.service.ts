@@ -423,8 +423,30 @@ export class RbacService {
     actor: { userId: string; permissions: ReadonlySet<string> },
     emit?: TransactionEmit,
   ) {
+    return this.assignOrdinaryRole(organizationId, memberId, roleId, actor, humanUserWhere, emit);
+  }
+
+  /** Hydra Host access only: owner flows and tenant member paths stay human-only. */
+  async assignRoleToMemberOrServiceUser(
+    organizationId: string,
+    memberId: string,
+    roleId: string,
+    actor: { userId: string; permissions: ReadonlySet<string> },
+    emit?: TransactionEmit,
+  ) {
+    return this.assignOrdinaryRole(organizationId, memberId, roleId, actor, {}, emit);
+  }
+
+  private async assignOrdinaryRole(
+    organizationId: string,
+    memberId: string,
+    roleId: string,
+    actor: { userId: string; permissions: ReadonlySet<string> },
+    userWhere: Prisma.UserWhereInput,
+    emit?: TransactionEmit,
+  ) {
     return this.withOwnerLock(organizationId, async (tx) => {
-      const [member, role] = await Promise.all([this.loadMember(tx, memberId), this.loadRole(tx, roleId)]);
+      const [member, role] = await Promise.all([this.loadMember(tx, memberId, userWhere), this.loadRole(tx, roleId)]);
       this.assertOrdinaryAssignmentAllowed(organizationId, member, role, actor);
 
       const updated = await tx.member.update({
@@ -635,9 +657,13 @@ export class RbacService {
     return this.isOwnerCapable(rolePermissionKeys(role));
   }
 
-  private loadMember(tx: Prisma.TransactionClient, memberId: string) {
+  private loadMember(
+    tx: Prisma.TransactionClient,
+    memberId: string,
+    userWhere: Prisma.UserWhereInput = humanUserWhere,
+  ) {
     return tx.member.findUnique({
-      where: { id: memberId, user: humanUserWhere },
+      where: { id: memberId, user: userWhere },
       include: memberRoleInclude,
     });
   }

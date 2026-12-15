@@ -108,9 +108,9 @@ declare module '@hydrahost/plugin-sdk' {
       source: RequestSource;
       performedBy: string;
       reason: string;
-      /** The authorize gate parked the job (an approval), or an east-west fabric write has yet to verify. */
+      /** The authorize gate parked the job (an approval), or the network is not ready: an east-west fabric write has yet to verify, or an SDN provider returned `pendingReason`. */
       cause: 'gate' | 'fabric';
-      /** Plugin id the host gate bus attested for a gate deferral; null for a fabric hold. */
+      /** Plugin id the host gate bus attested for a gate deferral; null for a network hold. */
       deferredBy: string | null;
     };
   }

@@ -216,9 +216,9 @@ describe('OrganizationApiKeysService role enforcement', () => {
 });
 
 describe('OrganizationApiKeysService.createApiKey role (same rule as the reads)', () => {
-  it('reports "Managed role" when the owner\'s assigned role holds a permission outside the hub catalog', async () => {
+  it('reports "Managed role" when the owner\'s assigned role is operator-scope only', async () => {
     const { service, memberFindUnique } = build(Admin, ['api-key:create']);
-    memberFindUnique.mockResolvedValueOnce(assignedRole('hydra-admin', ['api-key:create', 'admin.devices:read']));
+    memberFindUnique.mockResolvedValueOnce(assignedRole('hydra-admin', ['admin.users:read']));
     const result = await service.createApiKey({}, { name: 'k' });
     expect(result.role).toBe('Managed role');
     expect(memberFindUnique).toHaveBeenCalledWith(
@@ -1449,5 +1449,26 @@ describe('OrganizationApiKeysService.listApiKeys advanced filters', () => {
     await service.listApiKeys({ filters: 'secret:eq:brk_live' });
 
     expect(whereOf(findMany)).toEqual({ organizationId: 'org-1', enabled: true });
+  });
+});
+
+describe('OrganizationApiKeysService.listApiKeys stored scope projection', () => {
+  it('keeps operator-scope plugin keys a stored key scope holds', async () => {
+    const { service, findMany, count } = build(Admin, ['api-key:read']);
+    findMany.mockResolvedValueOnce([
+      {
+        id: 'key-1',
+        name: 'ops',
+        userId: 'u1',
+        organizationId: 'org-1',
+        permissions: '{"device":["read"],"admin.users":["read"]}',
+        user: { name: 'A', email: 'a@example.com', members: [] },
+      },
+    ]);
+    count.mockResolvedValueOnce(1);
+
+    const result = await service.listApiKeys({});
+
+    expect([...(result.data[0].permissions ?? [])].sort()).toEqual(['admin.users:read', 'device:read']);
   });
 });

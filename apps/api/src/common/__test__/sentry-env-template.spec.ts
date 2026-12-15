@@ -11,7 +11,7 @@ function groupBody(job: string, name: string): string {
 }
 
 describe.skipIf(!hasTemplate('hub.hcl'))('hub.hcl sentry.env template', () => {
-  const job = readTemplate('hub.hcl');
+  const job = readTemplateIfPresent('hub.hcl');
   const appGroup = groupBody(job, 'app');
   const adminGroup = groupBody(job, 'admin');
 

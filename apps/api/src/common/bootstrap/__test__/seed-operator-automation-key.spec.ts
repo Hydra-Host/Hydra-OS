@@ -1,6 +1,7 @@
 // Proves the operator automation key seed is idempotent, never rejects, never logs the key, and stores a scope the API-key guard enforces.
 // Setup: a mocked Nest container with a Prisma double; the stored scope is read back through buildApiKeyIdentityContext.
 import { Logger } from '@nestjs/common';
+import { EGRESS_READER_USER_EMAIL, OPERATOR_AUTOMATION_USER_EMAIL } from '@repo/auth';
 import {
   isOwnerCapable,
   type PermissionAudienceOptions,
@@ -15,10 +16,8 @@ import { PrismaClient } from '../../../prisma/prisma.client';
 import { hashApiKey } from '../api-key-hash';
 import {
   EGRESS_READER_KEY,
-  EGRESS_READER_USER_EMAIL,
   OPERATOR_AUTOMATION_KEY_NAME,
   OPERATOR_AUTOMATION_KEY_SEED_LIMIT_MS,
-  OPERATOR_AUTOMATION_USER_EMAIL,
   operatorAutomationKeyId,
   operatorAutomationRoleId,
   seededKeyId,

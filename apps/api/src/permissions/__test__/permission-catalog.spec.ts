@@ -1,6 +1,5 @@
 import { collectPluginRoleGrants, mergePluginPermissions, type PluginPermissionSource } from '@hydrahost/plugin-sdk';
 import pluginsConfig from '@hydrahost/plugins-config';
-import { describe, expect, it, vi } from 'vitest';
 import {
   MAIN_APP_PERMISSIONS as CORE_APP_PERMISSIONS,
   isOwnerCapable,
@@ -8,11 +7,18 @@ import {
   tenantScopeCatalog,
   type PermissionDefinition,
 } from '@repo/auth/rbac';
-import { buildSystemRoles, MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../permissions.constants';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  buildSystemRoles,
+  HUB_APP_PERMISSIONS,
+  MAIN_APP_PERMISSIONS,
+  MAIN_APP_SYSTEM_ROLES,
+  OPERATOR_APP_PERMISSIONS,
+} from '../permissions.constants';
 
 const key = (resource: string, action: string) => `${resource}:${action}`;
-const catalogKeys = new Set(MAIN_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
-const tenantCatalogKeys = new Set(tenantScopeCatalog(MAIN_APP_PERMISSIONS).map((p) => key(p.resource, p.action)));
+const catalogKeys = new Set(HUB_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
+const tenantCatalogKeys = new Set(tenantScopeCatalog(HUB_APP_PERMISSIONS).map((p) => key(p.resource, p.action)));
 const memberPerms = new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.slug === 'member')!.permissions);
 const adminPerms = new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.slug === 'admin')!.permissions);
 const ownerPerms = new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.slug === 'owner')!.permissions);
@@ -58,13 +64,22 @@ describe('permission catalog', () => {
   });
 
   it('has no duplicate resource:action entries', () => {
-    expect(catalogKeys.size).toBe(MAIN_APP_PERMISSIONS.length);
+    expect(catalogKeys.size).toBe(HUB_APP_PERMISSIONS.length);
+  });
+
+  it('keeps operator-scope plugin keys out of MAIN_APP_PERMISSIONS', () => {
+    expect(OPERATOR_APP_PERMISSIONS.length).toBeGreaterThan(0);
+    const mainKeys = new Set(MAIN_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
+    for (const permission of OPERATOR_APP_PERMISSIONS) {
+      expect(permission.scope).toBe('operator');
+      expect(mainKeys.has(key(permission.resource, permission.action))).toBe(false);
+    }
   });
 
   it('reserves owner management for the full-catalog Owner system role', () => {
     expect(ownerPerms.has('organization:manage-owners')).toBe(true);
     expect(ownerPerms).toEqual(tenantCatalogKeys);
-    for (const k of operatorScopeKeys(MAIN_APP_PERMISSIONS)) {
+    for (const k of operatorScopeKeys(HUB_APP_PERMISSIONS)) {
       expect(ownerPerms.has(k)).toBe(false);
     }
     expect(adminPerms.has('organization:manage-owners')).toBe(false);
@@ -89,7 +104,7 @@ describe('permission catalog', () => {
 
   it('grants non-operator plugin :read keys to Member and withholds their other actions (operator-scope keys are held by no system role)', () => {
     const coreKeys = new Set(CORE_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
-    for (const permission of MAIN_APP_PERMISSIONS) {
+    for (const permission of HUB_APP_PERMISSIONS) {
       const k = key(permission.resource, permission.action);
       if (coreKeys.has(k)) continue;
       if (permission.scope === 'operator') {
@@ -104,15 +119,52 @@ describe('permission catalog', () => {
     }
   });
 
-  it('marks exactly the cross-tenant read keys of the core catalog as operator-scope', () => {
+  it('marks exactly the cross-tenant reads and the instance-wide catalog writes of the core catalog as operator-scope', () => {
     const operatorScopeKeys = CORE_APP_PERMISSIONS.filter((p) => p.scope === 'operator').map((p) =>
       key(p.resource, p.action),
     );
-    expect(operatorScopeKeys.sort()).toEqual(['admin.organizations:read', 'admin.servers:read', 'zctrl-egress:read']);
+    expect(operatorScopeKeys.sort()).toEqual([
+      'admin.organizations:read',
+      'admin.servers:read',
+      'device-model:create',
+      'device-model:delete',
+      'device-model:update',
+      'manufacturer:create',
+      'manufacturer:delete',
+      'manufacturer:update',
+      'zctrl-egress:read',
+    ]);
   });
 
+  it.each([
+    'manufacturer:create',
+    'manufacturer:update',
+    'manufacturer:delete',
+    'device-model:create',
+    'device-model:update',
+    'device-model:delete',
+  ])('keeps %s out of the tenant catalog and every system role, and classifies it mutating', (k) => {
+    expect(catalogKeys.has(k)).toBe(true);
+    expect(tenantCatalogKeys.has(k)).toBe(false);
+    expect(auditOf(k)).toBe('mutating');
+    for (const role of MAIN_APP_SYSTEM_ROLES) {
+      expect(role.permissions, role.slug).not.toContain(k);
+    }
+  });
+
+  it.each(['manufacturer:read', 'device-model:read'])(
+    'keeps %s tenant-scope for every system role that reads the catalog',
+    (k) => {
+      expect(tenantCatalogKeys.has(k)).toBe(true);
+      expect(auditOf(k)).toBe('read-only');
+      for (const slug of ['owner', 'admin', 'operator', 'member', 'reader']) {
+        expect(roleKeys(slug).has(k), slug).toBe(true);
+      }
+    },
+  );
+
   it('gives no system role an operator-scope key', () => {
-    const operatorKeys = operatorScopeKeys(MAIN_APP_PERMISSIONS);
+    const operatorKeys = operatorScopeKeys(HUB_APP_PERMISSIONS);
     for (const role of MAIN_APP_SYSTEM_ROLES) {
       expect(role.permissions.filter((k) => operatorKeys.has(k))).toEqual([]);
     }
@@ -123,9 +175,10 @@ const roleKeys = (slug: string) => new Set(MAIN_APP_SYSTEM_ROLES.find((r) => r.s
 const readerPerms = roleKeys('reader');
 const operatorPerms = roleKeys('operator');
 const billingPerms = roleKeys('billing');
-const auditOf = (k: string) => MAIN_APP_PERMISSIONS.find((p) => key(p.resource, p.action) === k)?.audit;
+const auditOf = (k: string) => HUB_APP_PERMISSIONS.find((p) => key(p.resource, p.action) === k)?.audit;
 
 const pluginGrants = collectPluginRoleGrants(pluginsConfig);
+const commerceInstalled = pluginsConfig.some((entry) => entry.plugin.id === 'commerce');
 const operatorGranted = pluginGrants.get('operator') ?? [];
 const EXPECTED_PLUGIN_GRANTS: Record<string, string[]> = {
   operator: [
@@ -143,18 +196,18 @@ const EXPECTED_PLUGIN_GRANTS: Record<string, string[]> = {
     'rediscloud:provision',
     'rediscloud:cancel',
   ],
-  billing: ['billing:read', 'billing:update'],
+  ...(commerceInstalled ? { billing: ['billing:read', 'billing:update'] } : {}),
 };
 const ADMIN_ONLY_PLUGIN_KEYS: string[] = [];
 const coreKeySet = new Set(CORE_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
-const pluginNonReadKeys = tenantScopeCatalog(MAIN_APP_PERMISSIONS)
+const pluginNonReadKeys = tenantScopeCatalog(HUB_APP_PERMISSIONS)
   .map((p) => key(p.resource, p.action))
   .filter((k) => !coreKeySet.has(k) && !k.endsWith(':read'));
 
 describe('system roles', () => {
-  it('defines Owner, Admin, Operator, Member, Reader and Billing with unique slugs', () => {
+  it('defines Owner, Admin, Operator, Member and Reader, and Billing with commerce, with unique slugs', () => {
     const slugs = MAIN_APP_SYSTEM_ROLES.map((r) => r.slug);
-    expect(slugs).toEqual(['owner', 'admin', 'operator', 'member', 'reader', 'billing']);
+    expect(slugs).toEqual(['owner', 'admin', 'operator', 'member', 'reader', ...(commerceInstalled ? ['billing'] : [])]);
     expect(new Set(slugs).size).toBe(slugs.length);
   });
 
@@ -172,8 +225,12 @@ describe('system roles', () => {
   });
 
   it('grants exactly the expected plugin keys to each role', () => {
-    const declared = Object.fromEntries([...pluginGrants].filter(([, keys]) => keys.length > 0).map(([slug, keys]) => [slug, [...keys].sort()]));
-    const expected = Object.fromEntries(Object.entries(EXPECTED_PLUGIN_GRANTS).map(([slug, keys]) => [slug, [...keys].sort()]));
+    const declared = Object.fromEntries(
+      [...pluginGrants].filter(([, keys]) => keys.length > 0).map(([slug, keys]) => [slug, [...keys].sort()]),
+    );
+    const expected = Object.fromEntries(
+      Object.entries(EXPECTED_PLUGIN_GRANTS).map(([slug, keys]) => [slug, [...keys].sort()]),
+    );
     expect(declared).toEqual(expected);
   });
 
@@ -226,7 +283,13 @@ describe('system roles', () => {
   describe('Operator', () => {
     it('holds everything Member holds plus the operator permissions', () => {
       for (const k of memberPerms) expect(operatorPerms.has(k)).toBe(true);
-      for (const k of ['device-secret:access', 'zone:register', 'device:update', 'device:health-check', 'job-log:access']) {
+      for (const k of [
+        'device-secret:access',
+        'zone:register',
+        'device:update',
+        'device:health-check',
+        'job-log:access',
+      ]) {
         expect(operatorPerms.has(k)).toBe(true);
       }
     });
@@ -260,12 +323,18 @@ describe('system roles', () => {
       for (const k of readerPerms) expect(auditOf(k)).toBe('read-only');
     });
 
-    it.each(['api-key:read', 'webhook:read', 'invitation:read', 'service-user:read', 'billing:read', 'device-secret:access', 'event-log:access', 'job-log:access'])(
-      'does not hold %s',
-      (k) => {
-        expect(readerPerms.has(k)).toBe(false);
-      },
-    );
+    it.each([
+      'api-key:read',
+      'webhook:read',
+      'invitation:read',
+      'service-user:read',
+      'billing:read',
+      'device-secret:access',
+      'event-log:access',
+      'job-log:access',
+    ])('does not hold %s', (k) => {
+      expect(readerPerms.has(k)).toBe(false);
+    });
 
     it('can see devices, deployments, zones and records', () => {
       for (const k of ['device:read', 'deployment:read', 'zone:read', 'dcim:read', 'ipam:read', 'network:read']) {
@@ -274,7 +343,7 @@ describe('system roles', () => {
     });
   });
 
-  describe('Billing', () => {
+  describe.skipIf(!commerceInstalled)('Billing', () => {
     it('manages billing and sees deployments and members, and nothing on devices or zones', () => {
       for (const k of ['billing:read', 'billing:update', 'organization:read', 'member:read', 'deployment:read']) {
         expect(billingPerms.has(k)).toBe(true);
@@ -303,7 +372,13 @@ describe('buildSystemRoles', () => {
 
   it('has no Billing role when no plugin grants to it', () => {
     expect(slugsOf([])).toEqual(['owner', 'admin', 'operator', 'member', 'reader']);
-    expect(slugsOf([plugin({ operator: ['synthetic:run'] })])).toEqual(['owner', 'admin', 'operator', 'member', 'reader']);
+    expect(slugsOf([plugin({ operator: ['synthetic:run'] })])).toEqual([
+      'owner',
+      'admin',
+      'operator',
+      'member',
+      'reader',
+    ]);
   });
 
   it('adds Billing with its core keys and the granted plugin keys when a plugin grants to it', () => {
@@ -353,8 +428,17 @@ describe('buildSystemRoles', () => {
   });
 
   it('marks Owner and Admin as not grantable and the others as grantable', () => {
-    const grantable = Object.fromEntries(buildSystemRoles([plugin({ billing: ['synthetic:run'] })]).map((r) => [r.slug, r.pluginGrantable]));
-    expect(grantable).toEqual({ owner: false, admin: false, operator: true, member: true, reader: true, billing: true });
+    const grantable = Object.fromEntries(
+      buildSystemRoles([plugin({ billing: ['synthetic:run'] })]).map((r) => [r.slug, r.pluginGrantable]),
+    );
+    expect(grantable).toEqual({
+      owner: false,
+      admin: false,
+      operator: true,
+      member: true,
+      reader: true,
+      billing: true,
+    });
   });
 
   const scopeProbe: PluginPermissionSource = {
@@ -425,7 +509,7 @@ describe('the catalog of a hub that has a plugin off', () => {
   it('gives each system role the same keys when a plugin off turns on', () => {
     const allOn = pluginsConfig.map((entry) => ({ ...entry, enabled: true }));
     expect(buildSystemRoles(allOn)).toEqual(MAIN_APP_SYSTEM_ROLES);
-    expect(mergePluginPermissions(CORE_APP_PERMISSIONS, allOn)).toEqual(MAIN_APP_PERMISSIONS);
+    expect(mergePluginPermissions(CORE_APP_PERMISSIONS, allOn)).toEqual(HUB_APP_PERMISSIONS);
   });
 
   it('drops the keys and the role grants of a plugin off whose manifest did not load, a known gap', () => {

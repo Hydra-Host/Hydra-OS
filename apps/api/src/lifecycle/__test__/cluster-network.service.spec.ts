@@ -29,7 +29,10 @@ describe('ClusterNetworkService', () => {
     provider: 'netris',
     attach: vi.fn(async () => {
       calls.push('netris.attach');
-      return { clusterId: 'netris-cluster' };
+      return {
+        clusterId: 'netris-cluster',
+        ...(netrisPendingReason === undefined ? {} : { pendingReason: netrisPendingReason }),
+      };
     }),
     detach: vi.fn(async () => {
       calls.push('netris.detach');
@@ -46,6 +49,7 @@ describe('ClusterNetworkService', () => {
     }),
   };
   let ufmPendingReason: string | undefined;
+  let netrisPendingReason: string | undefined;
   const ufm = {
     provider: 'ufm',
     attach: vi.fn(async () => {
@@ -107,6 +111,7 @@ describe('ClusterNetworkService', () => {
     vi.clearAllMocks();
     calls.length = 0;
     ufmPendingReason = undefined;
+    netrisPendingReason = undefined;
     sdn = [{ pluginId: 'netris', implementation: netris }];
     eastWest = {};
     unattached = undefined;
@@ -349,6 +354,30 @@ describe('ClusterNetworkService', () => {
     await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: ufmPendingReason });
 
     expect(calls).toEqual(['ufm.attach', 'netris.attach']);
+  });
+
+  it('returns the pendingReason of an sdn provider and emits cluster.attached only once it is gone', async () => {
+    netrisPendingReason = 'waiting for the VPC of netris to come up';
+
+    await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: netrisPendingReason });
+    expect(eventBus.emit).not.toHaveBeenCalledWith('cluster.attached', expect.anything());
+
+    netrisPendingReason = undefined;
+
+    await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: null });
+    expect(eventBus.emit).toHaveBeenCalledWith('cluster.attached', {
+      deploymentId: 'dep-1',
+      clusterId: 'netris-cluster',
+      organizationId: 'org-1',
+    });
+  });
+
+  it('reports the east-west reason when the fabric and the sdn provider are both pending', async () => {
+    ufmPendingReason = 'fabric apply pending';
+    netrisPendingReason = 'sdn pending';
+    eastWest = { INFINIBAND: ufm };
+
+    await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: 'fabric apply pending' });
   });
 
   it('reports nothing pending when no fabric provider takes part', async () => {

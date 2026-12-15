@@ -5,7 +5,7 @@ const VAULT_PATH = 'etc/data/boss/netris';
 const KEYS = ['NETRIS_API_URL', 'NETRIS_USERNAME', 'NETRIS_PASSWORD'];
 
 describe.skipIf(!hasTemplate('netris.env.tpl'))('netris.env.tpl', () => {
-  const template = readTemplate('netris.env.tpl');
+  const template = readTemplateIfPresent('netris.env.tpl');
 
   it('reads the netris credentials from the boss netris secret', () => {
     expect(template).toContain(`secret "${VAULT_PATH}"`);

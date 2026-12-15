@@ -11,6 +11,7 @@ import {
   HUB_JOB_DC,
   nomadDir,
   readTemplate,
+  readTemplateIfPresent,
   renderHubJob,
   setEnvSwitch,
 } from './env-template-test-helpers';
@@ -48,7 +49,7 @@ const nomadvarsEnvs = hasTemplate('nomadvars')
   : [];
 
 describe.skipIf(!hasFiles)('TCP router of the agent channel with TLS passthrough', () => {
-  const service = agentServiceBody();
+  const service = hasFiles ? agentServiceBody() : '';
   const tags = tagLines(service);
 
   it('registers a second admin service on the agent port, only when the switch is on', () => {
@@ -139,7 +140,7 @@ describe.skipIf(!hasFiles)('TCP router of the agent channel with TLS passthrough
 });
 
 describe.skipIf(!hasFiles)('nomad/admin.env.tpl agent channel block', () => {
-  const template = readTemplate('admin.env.tpl');
+  const template = readTemplateIfPresent('admin.env.tpl');
   const block = template.slice(template.indexOf(GUARD));
 
   it('renders the listener address from the listen-host meta, and only when that meta is not empty', () => {

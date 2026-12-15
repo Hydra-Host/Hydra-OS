@@ -1,5 +1,4 @@
 import { PLUGIN_EVENT_BUS } from '@hydrahost/plugin-sdk';
-import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JobType, LifecycleJobPhase, RequestSource } from '@repo/database';
 import { LifecycleJobRecord } from '@repo/lifecycle';
@@ -122,7 +121,7 @@ describe('FabricHoldObserver', () => {
     expect(lifecycle.resumeDeferred).toHaveBeenCalledWith('job-1');
   });
 
-  it('ends the held provision and releases the host when its apply failed', async () => {
+  it('ends the held provision when its apply failed and leaves the release to abortDeferred', async () => {
     vi.spyOn(LifecycleJobRecord, 'findOneUnscoped').mockResolvedValue(heldJob());
 
     await emit('deployment.fabric_failed', failed);
@@ -131,7 +130,7 @@ describe('FabricHoldObserver', () => {
       'job-1',
       'InfiniBand partition 0x1000 apply failed: guid never showed up',
     );
-    expect(clusterNetwork.detach).toHaveBeenCalledWith('dep-1', 'device-1');
+    expect(clusterNetwork.detach).not.toHaveBeenCalled();
     expect(lifecycle.resumeDeferred).not.toHaveBeenCalled();
   });
 
@@ -153,17 +152,6 @@ describe('FabricHoldObserver', () => {
     await emit('deployment.fabric_applied', applied);
 
     expect(clusterNetwork.detach).not.toHaveBeenCalled();
-  });
-
-  it('warns instead of releasing when the failed apply names no device', async () => {
-    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
-    vi.spyOn(LifecycleJobRecord, 'findOneUnscoped').mockResolvedValue(heldJob());
-
-    await emit('deployment.fabric_failed', { ...failed, deviceId: null });
-
-    expect(lifecycle.abortDeferred).toHaveBeenCalled();
-    expect(clusterNetwork.detach).not.toHaveBeenCalled();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('no device is known to release it'));
   });
 
   it('does not release when another actor already ended the held provision', async () => {
