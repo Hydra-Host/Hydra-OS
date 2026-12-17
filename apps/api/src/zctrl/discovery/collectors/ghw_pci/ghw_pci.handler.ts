@@ -1,13 +1,27 @@
 import { Injectable } from '@nestjs/common';
-import type { CollectorHandler, DeviceMutation, PciDeviceUpsert } from '../collector.types';
+import type {
+  CollectorContext,
+  CollectorHandler,
+  DeviceMutation,
+  GpuUpsert,
+  PciDeviceUpsert,
+} from '../collector.types';
+import { nvidiaSchema } from '../nvidia/nvidia.schema';
 import { type GhwPciInput, ghwPciDeviceSchema, ghwPciSchema } from './ghw_pci.schema';
+
+// Intel Gaudi (Habana Labs) cards are PCI "processing accelerators": nvidia-smi does not report them, so the PCI bus is
+// where discovery sees them. Memory is the card's HBM as its own tool (hl-smi) reports it.
+const HABANA_VENDOR_ID = '1da3';
+const HABANA_MODELS: Record<string, { model: string; memoryTotalMb: number }> = {
+  '1020': { model: 'Intel Gaudi2', memoryTotalMb: 98304 },
+};
 
 @Injectable()
 export class GhwPciHandler implements CollectorHandler<GhwPciInput> {
   readonly name = 'ghw_pci' as const;
   readonly schema = ghwPciSchema;
 
-  async handle(input: GhwPciInput): Promise<DeviceMutation> {
+  async handle(input: GhwPciInput, ctx?: CollectorContext): Promise<DeviceMutation> {
     const devices: PciDeviceUpsert[] = [];
     const failures: string[] = [];
 
@@ -37,8 +51,24 @@ export class GhwPciHandler implements CollectorHandler<GhwPciInput> {
         ? [`ghw_pci: ${failures.length}/${input.pci.Devices.length} devices skipped (malformed)`]
         : undefined;
 
+    // GPU rows are keyed by index and the nvidia collector numbers its own, so a host with NVIDIA GPUs is left to it.
+    // Only a payload the nvidia collector accepts counts: the orchestrator skips one that fails its schema.
+    const nvidia = nvidiaSchema.safeParse(ctx?.rawBundle?.nvidia);
+    const nvidiaReportedGpus = nvidia.success && 'gpus' in nvidia.data && nvidia.data.gpus.length > 0;
+    const gaudiGpus: GpuUpsert[] = nvidiaReportedGpus
+      ? []
+      : devices
+          .filter((d) => d.vendorId.toLowerCase() === HABANA_VENDOR_ID && d.productId.toLowerCase() in HABANA_MODELS)
+          .sort((a, b) => a.address.localeCompare(b.address))
+          .map((d, index) => ({
+            index,
+            vendor: 'INTEL' as const,
+            pciBusId: d.address,
+            ...HABANA_MODELS[d.productId.toLowerCase()]!,
+          }));
+
     return {
-      upserts: devices.length ? { pciDevices: devices } : undefined,
+      upserts: devices.length ? { pciDevices: devices, ...(gaudiGpus.length ? { gpus: gaudiGpus } : {}) } : undefined,
       warnings,
       pciDevicesPartial: failures.length > 0,
     };

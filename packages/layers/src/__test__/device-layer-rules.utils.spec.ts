@@ -18,6 +18,21 @@ describe('hardwareEligibleLayerSlugs', () => {
     });
   });
 
+  describe('Intel Gaudi', () => {
+    it('returns the Gaudi driver layer, mellanox-ofed, docker and rke2 — nothing of the NVIDIA stack', () => {
+      expect(hardwareEligibleLayerSlugs('Intel Gaudi2', false)).toEqual([
+        'gaudi-driver-1.24',
+        'mellanox-ofed',
+        'docker',
+        'rke2-1.36',
+      ]);
+    });
+
+    it('offers no tee-setup: Gaudi is not a TEE-capable GPU model', () => {
+      expect(hardwareEligibleLayerSlugs('Intel Gaudi2', true)).not.toContain('tee-setup');
+    });
+  });
+
   describe('Blackwell B300', () => {
     it('returns 580/595 + 13.0/13.1 + pytorch-cu130 + misc', () => {
       const slugs = hardwareEligibleLayerSlugs('NVIDIA B300', false);
