@@ -53,6 +53,7 @@ export interface ResolveDeviceOptions {
   timeoutS?: number;
   pollIntervalS?: number;
   renderFacts?: Record<string, string> | null;
+  allowRenderOnMiss?: () => Promise<boolean>;
 }
 
 function nowMs(): number {
@@ -91,6 +92,7 @@ export class DeviceRecordService {
       timeoutS = DEFAULT_RESOLVE_TIMEOUT_S,
       pollIntervalS = DEFAULT_POLL_INTERVAL_S,
       renderFacts = null,
+      allowRenderOnMiss,
     } = options;
 
     // Fillers are dropped here too (not only in ChainService) so no resolveDevice caller can false-hit or mint colliding device:lookup keys via render-on-miss.
@@ -110,6 +112,11 @@ export class DeviceRecordService {
     if (deviceId !== null) {
       this.logger.info(`Resolved device ${deviceId} via pointer lookup`, jobId);
       return this.fetchRecordOrKnownMissing(deviceId, jobId, remainingBudgetS(deadline));
+    }
+
+    if (allowRenderOnMiss && !(await allowRenderOnMiss())) {
+      this.logger.warn('Skipping hub render-on-miss: unknown-device rate limit exceeded', jobId);
+      return ResolveOutcome.UNKNOWN;
     }
 
     const sent = await this.requestRenderForIdentifiers(usable, buildarch, renderFacts);

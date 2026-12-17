@@ -55,6 +55,7 @@ export class ChainService {
     buildarch: string | null | undefined,
     jobId: string,
     renderFacts?: Record<string, string> | null,
+    allowRenderOnMiss?: () => Promise<boolean>,
   ): Promise<ResolveResult> {
     const stripLaaMacs = !getApplicationConfig().localSimulationEnabled;
     const usable: Record<string, string> = {};
@@ -92,6 +93,7 @@ export class ChainService {
       jobId,
       timeoutS: CHAIN_RESOLVE_TIMEOUT_S,
       renderFacts: renderFacts ?? null,
+      ...(allowRenderOnMiss ? { allowRenderOnMiss } : {}),
     });
   }
 

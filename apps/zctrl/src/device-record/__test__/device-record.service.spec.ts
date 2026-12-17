@@ -340,6 +340,37 @@ describe('pointer validation against the pointers the device publishes', () => {
     expect(enq).not.toHaveBeenCalled();
     expect(cache.get).not.toHaveBeenCalledWith(`device:${OTHER_UUID}:device_record`, 'j');
   });
+
+  it('skips hub render-on-miss when allowRenderOnMiss returns false', async () => {
+    const cache = makeCache();
+    const enq = vi.fn<EnqueueRenderRequest>(async () => true);
+    const allowRenderOnMiss = vi.fn(async () => false);
+    const svc = new DeviceRecordService(cache, enq);
+
+    const result = await svc.resolveDevice(
+      { mac: '00:11:22:33:44:55' },
+      { jobId: 'j', timeoutS: 0.05, pollIntervalS: 0.01, allowRenderOnMiss },
+    );
+
+    expect(result).toBe(ResolveOutcome.UNKNOWN);
+    expect(allowRenderOnMiss).toHaveBeenCalledTimes(1);
+    expect(enq).not.toHaveBeenCalled();
+  });
+
+  it('never consults allowRenderOnMiss when a pointer resolves a known device', async () => {
+    const cache = publishedCache({ [MAC_KEY]: DEVICE_UUID });
+    const rec = makeRecord(DEVICE_UUID);
+    getAtomMock.mockResolvedValueOnce(rec);
+    const enq = vi.fn<EnqueueRenderRequest>(async () => true);
+    const allowRenderOnMiss = vi.fn(async () => false);
+    const svc = new DeviceRecordService(cache, enq);
+
+    const result = await svc.resolveDevice({ mac: 'aa:bb:cc:dd:ee:ff' }, { jobId: 'j', allowRenderOnMiss });
+
+    expect(result).toEqual(rec);
+    expect(allowRenderOnMiss).not.toHaveBeenCalled();
+    expect(enq).not.toHaveBeenCalled();
+  });
 });
 
 describe('isPlaceholder', () => {

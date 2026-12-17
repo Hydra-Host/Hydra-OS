@@ -27,6 +27,10 @@ export class DocsController {
 
   @Get('apispec.json')
   async getApispec(@Res() reply: FastifyReply): Promise<void> {
+    if (!this.docsService.isApiSpecEnabled()) {
+      await reply.status(404).send(errorResponse('API specification is disabled'));
+      return;
+    }
     try {
       const specDict = this.docsService.getSpecDict();
       await reply.status(200).send(specDict);

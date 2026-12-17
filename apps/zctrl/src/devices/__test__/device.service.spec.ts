@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import { RedisOperationError } from '../../common/redis/redis-client';
+import { resetApplicationConfigForTests } from '../../core/application.config';
 import type { DeviceRecord } from '../../device-record/device-record.schema';
 import { deviceRecordSchema } from '../../device-record/device-record.schema';
 import type { NetplanAtom } from '../../device-record/netplan/netplan.schema';
@@ -575,5 +576,69 @@ describe('DeviceService.registerPendingDevice', () => {
       },
     });
     await expect(service.registerPendingDevice({ mac: '00:11:22:33:44:55' })).resolves.toBe(false);
+  });
+
+  it('strips LAA MACs and falls back to serial when not in local simulation', async () => {
+    const { service, cache } = makeService();
+    const confirmed = await service.registerPendingDevice({
+      mac: '02:11:22:33:44:55',
+      ipmi_mac: 'be:3a:f2:b6:05:9f',
+      serial: 'SN-REAL-2',
+    });
+    expect(confirmed).toBe(true);
+    const [key, mapping] = cache.hset.mock.calls[0];
+    expect(key).toBe('discovery:pending:sn-real-2');
+    expect(mapping['mac']).toBeUndefined();
+    expect(mapping['ipmi_mac']).toBeUndefined();
+    expect(mapping['serial']).toBe('SN-REAL-2');
+  });
+
+  it('skips registration when only an LAA MAC and BIOS placeholders are provided', async () => {
+    const { service, cache } = makeService();
+    const confirmed = await service.registerPendingDevice({
+      mac: '02:11:22:33:44:55',
+      serial: 'To Be Filled By O.E.M.',
+      system_uuid: '00000000-0000-0000-0000-000000000000',
+    });
+    expect(confirmed).toBe(false);
+    expect(cache.hset).not.toHaveBeenCalled();
+  });
+
+  it('drops malformed IPs, zero MAC, placeholders, and control chars before writing to Redis', async () => {
+    const { service, cache } = makeService();
+    const confirmed = await service.registerPendingDevice({
+      mac: '00-11-22-33-44-55',
+      ip: '0.0.0.0',
+      ipmi_ip: '127.0.0.1',
+      ipmi_mac: '00:00:00:00:00:00',
+      manufacturer: 'Default string',
+      serial: 'SN\nINJECT',
+      board_serial: 'BS-OK',
+    });
+    expect(confirmed).toBe(true);
+    const [key, mapping] = cache.hset.mock.calls[0];
+    expect(key).toBe('discovery:pending:00:11:22:33:44:55');
+    expect(mapping).toEqual({
+      mac: '00:11:22:33:44:55',
+      board_serial: 'BS-OK',
+    });
+  });
+
+  it('preserves LAA MACs when LOCAL_SIMULATION_ENABLED is true', async () => {
+    const prior = process.env.LOCAL_SIMULATION_ENABLED;
+    process.env.LOCAL_SIMULATION_ENABLED = 'true';
+    resetApplicationConfigForTests();
+    try {
+      const { service, cache } = makeService();
+      const confirmed = await service.registerPendingDevice({ mac: '52:54:00:da:00:01', ip: '192.168.200.10' });
+      expect(confirmed).toBe(true);
+      const [key, mapping] = cache.hset.mock.calls[0];
+      expect(key).toBe('discovery:pending:52:54:00:da:00:01');
+      expect(mapping['mac']).toBe('52:54:00:da:00:01');
+    } finally {
+      if (prior === undefined) delete process.env.LOCAL_SIMULATION_ENABLED;
+      else process.env.LOCAL_SIMULATION_ENABLED = prior;
+      resetApplicationConfigForTests();
+    }
   });
 });

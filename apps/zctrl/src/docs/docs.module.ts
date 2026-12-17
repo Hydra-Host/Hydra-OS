@@ -12,6 +12,7 @@ export class DocsModule implements OnModuleInit {
   constructor(private readonly docsService: DocsService) {}
 
   async onModuleInit(): Promise<void> {
+    if (!this.docsService.isApiSpecEnabled()) return;
     await this.docsService.initializeSpec();
   }
 }

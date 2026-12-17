@@ -9,6 +9,7 @@ import { DocsService } from '../docs.service.js';
 
 interface DocsFlags {
   defaultFormat: 'swagger' | 'redoc';
+  apiSpec?: boolean;
   swagger: boolean;
   redoc: boolean;
 }
@@ -25,7 +26,9 @@ describe('DocsController /docs redirect (e2e)', () => {
         {
           provide: DocsService,
           useValue: {
+            getSpecDict: vi.fn(() => ({ openapi: '3.0.0' })),
             getDefaultDocsFormat: vi.fn(() => flags.defaultFormat),
+            isApiSpecEnabled: vi.fn(() => flags.apiSpec ?? false),
             isSwaggerEnabled: vi.fn(() => flags.swagger),
             isRedocEnabled: vi.fn(() => flags.redoc),
           },
@@ -64,5 +67,17 @@ describe('DocsController /docs redirect (e2e)', () => {
     const server = await boot({ defaultFormat: 'redoc', swagger: false, redoc: false });
     const res = await server.inject({ method: 'GET', url: '/docs' });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('answers 404 on /apispec.json when disabled and 200 when enabled', async () => {
+    const disabled = await boot({ defaultFormat: 'redoc', apiSpec: false, swagger: false, redoc: false });
+    expect((await disabled.inject({ method: 'GET', url: '/apispec.json' })).statusCode).toBe(404);
+    await disabled.close();
+    app = undefined;
+
+    const enabled = await boot({ defaultFormat: 'redoc', apiSpec: true, swagger: true, redoc: true });
+    const res = await enabled.inject({ method: 'GET', url: '/apispec.json' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ openapi: '3.0.0' });
   });
 });

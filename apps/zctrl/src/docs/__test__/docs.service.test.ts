@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OpenApiSpec } from '../api-doc.js';
+import { DocsModule } from '../docs.module.js';
 import { DocsService, DocsServiceError, FileNotFoundError } from '../docs.service.js';
 
 vi.mock('node:fs', async () => {
@@ -14,6 +15,7 @@ const docsConfigStub = {
   apiTitle: 'Test API',
   apiServerDescription: 'Test API Server',
   docsAssetsPath: '/test/docs/assets',
+  enableApiSpec: true,
   enableSwaggerUi: true,
   enableRedoc: true,
   defaultDocsFormat: 'swagger',
@@ -46,6 +48,7 @@ function buildService(): DocsService {
 describe('DocsService', () => {
   beforeEach(() => {
     vi.mocked(existsSync).mockReturnValue(true);
+    docsConfigStub.enableApiSpec = true;
     docsConfigStub.enableSwaggerUi = true;
     docsConfigStub.enableRedoc = true;
     docsConfigStub.defaultDocsFormat = 'swagger';
@@ -106,6 +109,7 @@ describe('DocsService', () => {
 
   it('exposes configuration via getters', () => {
     const service = buildService();
+    expect(service.isApiSpecEnabled()).toBe(true);
     expect(service.isSwaggerEnabled()).toBe(true);
     expect(service.isRedocEnabled()).toBe(true);
     expect(service.getDefaultDocsFormat()).toBe('swagger');
@@ -169,5 +173,21 @@ describe('DocsService template rendering', () => {
 
     await expect(service.renderRedoc()).rejects.toThrowError(FileNotFoundError);
     await expect(service.renderRedoc()).rejects.toThrowError(/redoc\.html\.njk template not found/);
+  });
+});
+
+describe('DocsModule.onModuleInit', () => {
+  it('skips initializeSpec when API spec is disabled', async () => {
+    const initializeSpec = vi.fn(async () => ({}));
+    const mod = new DocsModule({ isApiSpecEnabled: () => false, initializeSpec } as never);
+    await mod.onModuleInit();
+    expect(initializeSpec).not.toHaveBeenCalled();
+  });
+
+  it('calls initializeSpec when API spec is enabled', async () => {
+    const initializeSpec = vi.fn(async () => ({}));
+    const mod = new DocsModule({ isApiSpecEnabled: () => true, initializeSpec } as never);
+    await mod.onModuleInit();
+    expect(initializeSpec).toHaveBeenCalledOnce();
   });
 });

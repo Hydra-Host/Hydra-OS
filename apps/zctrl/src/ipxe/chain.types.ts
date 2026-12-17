@@ -44,6 +44,21 @@ export interface KernelNetworkPlan {
 
 export const NO_KERNEL_NETWORK: KernelNetworkPlan = { params: [], mode: 'dhcp' };
 
+export interface PendingDeviceFacts {
+  mac: string;
+  ip: string;
+  manufacturer: string;
+  ipmi_mac: string;
+  ipmi_ip: string;
+  ipmi_tag: string;
+  serial: string;
+  board_serial: string;
+  chassis_serial: string;
+  system_uuid: string;
+  platform: string;
+  buildarch: string;
+}
+
 export interface RenderForRecordContext {
   record: ResolveResult;
   request: RenderRequest;

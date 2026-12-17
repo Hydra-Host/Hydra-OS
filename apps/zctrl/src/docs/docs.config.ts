@@ -13,6 +13,7 @@ export interface DocsConfig {
   docsAssetsPath: string;
   swaggerUiVersion: string;
   redocVersion: string;
+  enableApiSpec: boolean;
   enableSwaggerUi: boolean;
   enableRedoc: boolean;
   defaultDocsFormat: string;
@@ -134,6 +135,7 @@ export function buildDocsConfig(env: NodeJS.ProcessEnv = process.env): DocsConfi
   const apiContactName = 'Hydra OS API Support';
   const apiContactUrl = 'https://hydrahost.com';
   const docsAssetsPath = join(resolveAssetsDir(env), 'docs');
+  const docsEnabled = !['false', '0'].includes((env.DOCS_ENABLED ?? '').trim().toLowerCase());
   return {
     apiTitle,
     apiContactName,
@@ -142,8 +144,9 @@ export function buildDocsConfig(env: NodeJS.ProcessEnv = process.env): DocsConfi
     docsAssetsPath,
     swaggerUiVersion: '5.18.2',
     redocVersion: '2.5.2',
-    enableSwaggerUi: true,
-    enableRedoc: true,
+    enableApiSpec: docsEnabled,
+    enableSwaggerUi: docsEnabled,
+    enableRedoc: docsEnabled,
     defaultDocsFormat: 'redoc',
     swaggerUiConfig: SWAGGER_UI_CONFIG,
     redocOptions: REDOC_OPTIONS,

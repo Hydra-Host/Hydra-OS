@@ -888,17 +888,9 @@ in
         ( cd "$DEVENV_ROOT" && devenv tasks run hub:init apps:init --show-output )
         ( cd "$DEVENV_ROOT" && devenv up -d )
       fi
-      # `devenv up -d` returns before process-compose is listening; wait for the socket so
-      # stack-reconcile doesn't race it with a spurious "unreachable" on a cold bring-up.
-      for _ in $(seq 1 60); do
-        [ -S "$PC_SOCK" ] && process-compose -U -u "$PC_SOCK" process list -o json >/dev/null 2>&1 && break
-        sleep 1
-      done
-      # record the pc-supervisor pid (NOT $$ — this shell exits right after) + stamp the slot
-      # the eval rendered; the stamp is what stack-claim.sh's drift guard compares against.
-      ( cd "$DEVENV_ROOT" \
-        && bash devenv/lib/stack-registry.sh refresh-pid "$(cat "$DEVENV_ROOT/.devenv/processes.pid" 2>/dev/null || echo 0)" "$DEVENV_ROOT" \
-        && devenv eval stack.slot 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["stack.slot"])' > "$DEVENV_STATE/stack-slot-applied" || true )
+      # waits for the socket so stack-reconcile doesn't race it with a spurious "unreachable" on a
+      # cold bring-up, then records the supervisor pid and the applied slot.
+      bash "$DEVENV_ROOT/devenv/scripts/stack-record-up.sh"
       # a not-ready stack exits STACK_NOT_READY_RC, never a real failure's code, and names what is
       # not ready. stack-restart runs the reconcile as its own phase, so it opts out here.
       if [ -z "''${STACK_UP_NO_RECONCILE:-}" ]; then

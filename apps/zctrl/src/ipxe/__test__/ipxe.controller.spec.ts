@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { resetApplicationConfigForTests } from '../../core/application.config';
 import { deviceRecordSchema, type DeviceRecord } from '../../device-record/device-record.schema';
 import { ResolveOutcome, type ResolveResult } from '../../device-record/device-record.service';
 
@@ -126,10 +127,14 @@ function stubResults(opts: { throwOnEnqueue?: boolean } = {}): StubResults {
 
 interface StubRateLimit {
   check: Mock<(...args: any[]) => Promise<boolean>>;
+  checkUnknownWrite: Mock<(...args: any[]) => Promise<boolean>>;
 }
 
-function stubRateLimit(opts: { allow?: boolean } = {}): StubRateLimit {
-  return { check: vi.fn(async () => opts.allow ?? true) };
+function stubRateLimit(opts: { allow?: boolean; allowUnknown?: boolean } = {}): StubRateLimit {
+  return {
+    check: vi.fn(async () => opts.allow ?? true),
+    checkUnknownWrite: vi.fn(async () => opts.allowUnknown ?? true),
+  };
 }
 
 function buildController(
@@ -282,7 +287,7 @@ describe('iPXE controller — /api/chain', () => {
     const controller = buildController(stub, registrar);
     const { reply, recorded } = recordingReply();
     await controller.chainEndpoint(
-      { buildarch: 'x86_64', mac: '00:11:22:33:44:55', ipmi_mac: 'aa:bb:cc:dd:ee:ff' },
+      { buildarch: 'x86_64', mac: '00:11:22:33:44:55', ipmi_mac: '7c:c2:55:92:02:9c' },
       makeRequest(),
       reply,
     );
@@ -290,7 +295,7 @@ describe('iPXE controller — /api/chain', () => {
     expect(registrar).toHaveBeenCalledTimes(1);
     const facts = registrar.mock.calls[0]?.[1];
     expect(facts?.mac).toBe('00:11:22:33:44:55');
-    expect(facts?.ipmi_mac).toBe('aa:bb:cc:dd:ee:ff');
+    expect(facts?.ipmi_mac).toBe('7c:c2:55:92:02:9c');
   });
 
   it('still boots (200) and warns when registerPendingDevice rejects', async () => {
@@ -356,7 +361,7 @@ describe('iPXE controller — /api/chain', () => {
         buildarch: 'x86_64',
         mac: '00:11:22:33:44:55',
         serial: 'TJYXUSIUKG',
-        ipmi_mac: 'aa:bb:cc:dd:ee:ff',
+        ipmi_mac: '7c:c2:55:92:02:9c',
         manufacturer: 'Lenovo',
       },
       makeRequest(),
@@ -366,7 +371,7 @@ describe('iPXE controller — /api/chain', () => {
     expect(registrar).toHaveBeenCalledTimes(1);
     const facts = registrar.mock.calls[0]?.[1];
     expect(facts?.serial).toBe('TJYXUSIUKG');
-    expect(facts?.ipmi_mac).toBe('aa:bb:cc:dd:ee:ff');
+    expect(facts?.ipmi_mac).toBe('7c:c2:55:92:02:9c');
     expect(facts?.manufacturer).toBe('Lenovo');
   });
 
@@ -441,7 +446,7 @@ describe('iPXE controller — /api/chain', () => {
     expect(recorded.status).toBe(200);
     expect(registrar).not.toHaveBeenCalled();
     expect(recordChainHit).toHaveBeenCalledTimes(1);
-    expect(recordChainHit.mock.calls[0]?.slice(1)).toEqual(['00-11-22-33-44-55', record.id, null]);
+    expect(recordChainHit.mock.calls[0]?.slice(1)).toEqual(['00:11:22:33:44:55', record.id, null]);
   });
 
   it('writes the chain marker again with the handoff the render reported', async () => {
@@ -473,8 +478,8 @@ describe('iPXE controller — /api/chain', () => {
     await controller.chainEndpoint({ buildarch: 'x86_64', mac: '00-11-22-33-44-55' }, makeRequest(), reply);
     expect(recorded.status).toBe(200);
     expect(recordChainHit).toHaveBeenCalledTimes(2);
-    expect(recordChainHit.mock.calls[0]?.slice(1)).toEqual(['00-11-22-33-44-55', record.id, null]);
-    expect(recordChainHit.mock.calls[1]?.slice(1)).toEqual(['00-11-22-33-44-55', record.id, handoff]);
+    expect(recordChainHit.mock.calls[0]?.slice(1)).toEqual(['00:11:22:33:44:55', record.id, null]);
+    expect(recordChainHit.mock.calls[1]?.slice(1)).toEqual(['00:11:22:33:44:55', record.id, handoff]);
   });
 
   it('records a chain hit for an unknown device before registering it pending', async () => {
@@ -579,7 +584,7 @@ describe('iPXE controller — /api/chain', () => {
       {
         buildarch: 'x86_64',
         mac: '00:11:22:33:44:55',
-        ipmi_mac: 'aa:bb:cc:dd:ee:ff',
+        ipmi_mac: '7c:c2:55:92:02:9c',
         serial: 'ABC-123',
         ip: '10.0.0.5',
         ipmi_ip: '10.0.0.9',
@@ -592,10 +597,201 @@ describe('iPXE controller — /api/chain', () => {
     expect(stub.resolveRecord).toHaveBeenCalledTimes(1);
     const identifiers = stub.resolveRecord.mock.calls[0]?.[0] as Record<string, string>;
     expect(identifiers.mac).toBe('00:11:22:33:44:55');
-    expect(identifiers.ipmi_mac).toBe('aa:bb:cc:dd:ee:ff');
+    expect(identifiers.ipmi_mac).toBe('7c:c2:55:92:02:9c');
     expect(identifiers.serial).toBe('ABC-123');
     const renderFacts = stub.resolveRecord.mock.calls[0]?.[3] as Record<string, string>;
     expect(renderFacts).toEqual({ ip: '10.0.0.5', ipmi_ip: '10.0.0.9', manufacturer: 'Dell' });
+  });
+
+  it('strips LAA MACs before registerPendingDevice, recordChainMarker, and renderForRecord', async () => {
+    const stub = stubChain({
+      resolveResult: ResolveOutcome.UNKNOWN,
+      renderResult: '#!ipxe\nboot',
+    });
+    const registrar = vi.fn(async (_jobId: string, _facts: PendingDeviceFacts): Promise<boolean> => true);
+    const recordChainHit = vi.fn(async () => {});
+    const controller = buildController(stub, registrar, undefined, recordChainHit);
+    const { reply, recorded } = recordingReply();
+    await controller.chainEndpoint(
+      {
+        buildarch: 'x86_64',
+        mac: '02:11:22:33:44:55',
+        ipmi_mac: 'be:3a:f2:b6:05:9f',
+        serial: 'SN-REAL-9',
+      },
+      makeRequest(),
+      reply,
+    );
+    expect(recorded.status).toBe(200);
+    expect(recordChainHit).not.toHaveBeenCalled();
+    expect(registrar).toHaveBeenCalledTimes(1);
+    expect(registrar.mock.calls[0]?.[1]).toMatchObject({
+      mac: '',
+      ipmi_mac: '',
+      serial: 'SN-REAL-9',
+    });
+    expect(stub.renderForRecord.mock.calls[0]?.[1]).toMatchObject({ mac_address: '' });
+  });
+
+  it('skips pending registration and chain marker when only an LAA MAC and placeholders are supplied', async () => {
+    const stub = stubChain({
+      resolveResult: ResolveOutcome.UNKNOWN,
+      renderResult: '#!ipxe\nboot',
+    });
+    const registrar = vi.fn(async (): Promise<boolean> => true);
+    const recordChainHit = vi.fn(async () => {});
+    const controller = buildController(stub, registrar, undefined, recordChainHit);
+    const { reply, recorded } = recordingReply();
+    await controller.chainEndpoint(
+      {
+        buildarch: 'x86_64',
+        mac: '02:11:22:33:44:55',
+        serial: 'To Be Filled By O.E.M.',
+        system_uuid: '00000000-0000-0000-0000-000000000000',
+      },
+      makeRequest(),
+      reply,
+    );
+    expect(recorded.status).toBe(200);
+    expect(registrar).not.toHaveBeenCalled();
+    expect(recordChainHit).not.toHaveBeenCalled();
+  });
+
+  it('keeps LAA MACs for pending registration when LOCAL_SIMULATION_ENABLED is true', async () => {
+    const prior = process.env.LOCAL_SIMULATION_ENABLED;
+    process.env.LOCAL_SIMULATION_ENABLED = 'true';
+    resetApplicationConfigForTests();
+    try {
+      const stub = stubChain({
+        resolveResult: ResolveOutcome.UNKNOWN,
+        renderResult: '#!ipxe\nboot',
+      });
+      const registrar = vi.fn(async (_jobId: string, _facts: PendingDeviceFacts): Promise<boolean> => true);
+      const recordChainHit = vi.fn(async () => {});
+      const controller = buildController(stub, registrar, undefined, recordChainHit);
+      const { reply, recorded } = recordingReply();
+      await controller.chainEndpoint(
+        { buildarch: 'x86_64', mac: '52:54:00:da:00:01' },
+        makeRequest(),
+        reply,
+      );
+      expect(recorded.status).toBe(200);
+      expect(registrar).toHaveBeenCalledTimes(1);
+      expect(registrar.mock.calls[0]?.[1]?.mac).toBe('52:54:00:da:00:01');
+      expect(recordChainHit).toHaveBeenCalledTimes(1);
+    } finally {
+      if (prior === undefined) delete process.env.LOCAL_SIMULATION_ENABLED;
+      else process.env.LOCAL_SIMULATION_ENABLED = prior;
+      resetApplicationConfigForTests();
+    }
+  });
+
+  it('drops invalid IPs, invalid ipmi_mac, BIOS placeholders, and control chars before resolveRecord and registerPendingDevice', async () => {
+    const stub = stubChain({
+      resolveResult: ResolveOutcome.UNKNOWN,
+      renderResult: '#!ipxe\nboot',
+    });
+    const registrar = vi.fn(async (_jobId: string, _facts: PendingDeviceFacts): Promise<boolean> => true);
+    const controller = buildController(stub, registrar);
+    const { reply, recorded } = recordingReply();
+    await controller.chainEndpoint(
+      {
+        buildarch: 'x86_64',
+        mac: '00:11:22:33:44:55',
+        ip: '0.0.0.0',
+        ipmi_ip: 'not-an-ip',
+        ipmi_mac: 'garbage\nmac',
+        ipmi_tag: 'tag\r\ninject',
+        manufacturer: 'Default string',
+        serial: 'To Be Filled By O.E.M.',
+        board_serial: 'BS-REAL',
+        chassis_serial: '01234567890123456789AB',
+        system_uuid: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+      },
+      makeRequest(),
+      reply,
+    );
+    expect(recorded.status).toBe(200);
+    expect(stub.resolveRecord.mock.calls[0]?.[0]).toEqual({
+      mac: '00:11:22:33:44:55',
+      board_serial: 'BS-REAL',
+    });
+    expect(stub.resolveRecord.mock.calls[0]?.[3]).toEqual({
+      ip: '',
+      ipmi_ip: '',
+      manufacturer: '',
+    });
+    expect(registrar).toHaveBeenCalledTimes(1);
+    expect(registrar.mock.calls[0]?.[1]).toEqual({
+      mac: '00:11:22:33:44:55',
+      ip: '',
+      manufacturer: '',
+      ipmi_mac: '',
+      ipmi_ip: '',
+      ipmi_tag: '',
+      serial: '',
+      board_serial: 'BS-REAL',
+      chassis_serial: '',
+      system_uuid: '',
+      platform: '',
+      buildarch: 'x86_64',
+    });
+  });
+
+  it('returns 429 and skips chain marker and pending writes when unknown-device write limit is exhausted', async () => {
+    const stub = stubChain({
+      resolveResult: ResolveOutcome.UNKNOWN,
+      renderResult: '#!ipxe\nboot',
+    });
+    const registrar = vi.fn(async (): Promise<boolean> => true);
+    const recordChainHit = vi.fn(async () => {});
+    const rateLimit = stubRateLimit({ allow: true, allowUnknown: false });
+    const controller = buildController(stub, registrar, undefined, recordChainHit, undefined, rateLimit);
+    const { reply, recorded } = recordingReply();
+    await controller.chainEndpoint({ buildarch: 'x86_64', mac: '00:11:22:33:44:55' }, makeRequest(), reply);
+    expect(recorded.status).toBe(429);
+    expect(String(recorded.body)).toBe('rate limited');
+    expect(rateLimit.checkUnknownWrite).toHaveBeenCalledTimes(1);
+    expect(registrar).not.toHaveBeenCalled();
+    expect(recordChainHit).not.toHaveBeenCalled();
+    expect(stub.renderForRecord).not.toHaveBeenCalled();
+  });
+
+  it('does not consume unknown-device write budget for a known real device', async () => {
+    const stub = stubChain({
+      resolveResult: realRecord(),
+      renderResult: '#!ipxe\nboot',
+    });
+    const rateLimit = stubRateLimit({ allow: true, allowUnknown: false });
+    const controller = buildController(stub, undefined, undefined, undefined, undefined, rateLimit);
+    const { reply, recorded } = recordingReply();
+    await controller.chainEndpoint({ buildarch: 'x86_64', mac: '00:11:22:33:44:55' }, makeRequest(), reply);
+    expect(recorded.status).toBe(200);
+    expect(rateLimit.checkUnknownWrite).not.toHaveBeenCalled();
+  });
+
+  it('charges at most one unknown-device budget token when both render-on-miss and pending write consult it', async () => {
+    const stub = stubChain({ renderResult: '#!ipxe\nboot' });
+    stub.resolveRecord.mockImplementation(
+      async (
+        _identifiers: unknown,
+        _buildarch: unknown,
+        _jobId: string,
+        _renderFacts: unknown,
+        allowRenderOnMiss?: () => Promise<boolean>,
+      ) => {
+        await allowRenderOnMiss?.();
+        return ResolveOutcome.UNKNOWN;
+      },
+    );
+    const registrar = vi.fn(async (): Promise<boolean> => true);
+    const rateLimit = stubRateLimit({ allow: true, allowUnknown: true });
+    const controller = buildController(stub, registrar, undefined, undefined, undefined, rateLimit);
+    const { reply, recorded } = recordingReply();
+    await controller.chainEndpoint({ buildarch: 'x86_64', mac: '00:11:22:33:44:55' }, makeRequest(), reply);
+    expect(recorded.status).toBe(200);
+    expect(rateLimit.checkUnknownWrite).toHaveBeenCalledTimes(1);
+    expect(registrar).toHaveBeenCalledTimes(1);
   });
 });
 

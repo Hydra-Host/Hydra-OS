@@ -29,4 +29,18 @@ describe('ipxeChainBodySchema length bounds', () => {
   it('rejects an oversized platform even within the allowed character set', () => {
     expect(ipxeChainBodySchema.safeParse({ platform: 'a'.repeat(65) }).success).toBe(false);
   });
+
+  it.each(['', '00:11:22:33:44:55', '00-11-22-33-44-55', '0011.2233.4455', 'be:3a:f2:b6:05:9f'])(
+    'accepts empty or valid 48-bit mac %j',
+    (mac) => {
+      expect(ipxeChainBodySchema.safeParse({ mac }).success).toBe(true);
+    },
+  );
+
+  it.each(['00:11', ':::::', '00::11::22::33::44::55', '00:11:22:33:44:55:66', 'deadbeef'])(
+    'rejects non-48-bit mac %j at the boundary',
+    (mac) => {
+      expect(ipxeChainBodySchema.safeParse({ mac }).success).toBe(false);
+    },
+  );
 });

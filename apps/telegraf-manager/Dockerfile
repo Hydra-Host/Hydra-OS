@@ -20,20 +20,35 @@ WORKDIR /src
 
 # Manifest-only staging so the install layer re-keys only on lockfile/package.json changes.
 FROM node-base AS manifests
+# Pinned and installed above the context copy so a repo change never re-resolves it; apps/api/Dockerfile
+# gives the reason the pin is hard.
+RUN pnpm add -g turbo@2.7.5
 COPY . /all
 RUN mkdir /out && cd /all && \
     cp --parents pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json /out/ && \
     find apps packages -maxdepth 3 -name package.json -not -path '*/node_modules/*' \
       -exec cp --parents {} /out/ \;
+# Only out/full is consumed: the install stays on the root lockfile, which resolves every workspace.
+RUN cd /all && turbo prune telegraf-manager --docker
 
 FROM node-base AS pnpm-base
 COPY --from=manifests /out/ ./
 RUN pnpm install --frozen-lockfile
-COPY . .
+# BuildKit keys a stage COPY by the copied content, so a change outside these workspaces leaves this
+# layer and the install above it intact.
+COPY --from=manifests /all/out/full/apps ./apps
+COPY --from=manifests /all/out/full/packages ./packages
+COPY --from=manifests /all/turbo.json ./
 
 FROM pnpm-base AS build
 # turbo (not bare pnpm --filter) so @repo/* workspace deps build first.
-RUN pnpm exec turbo run build --filter=telegraf-manager && test -f apps/telegraf-manager/dist/main.js
+# The remote cache guard, noCheck and the digests: see apps/api/Dockerfile.
+ARG TURBO_API
+ARG TURBO_TEAM
+RUN --mount=type=secret,id=turbo_token --mount=type=secret,id=turbo_sig --mount=type=secret,id=ci_ca_bundle \
+    --mount=type=bind,source=scripts/docker/turbo-build.sh,target=/usr/local/lib/image-build/turbo-build.sh \
+    sh /usr/local/lib/image-build/turbo-build.sh -- build --filter=telegraf-manager && \
+    test -f apps/telegraf-manager/dist/main.js
 # `pnpm deploy --prod` writes the self-contained runtime tree; dist/ is grafted next to it.
 RUN pnpm --config.trustLockfile=true --filter telegraf-manager deploy --prod /deploy && \
     cp -R apps/telegraf-manager/dist /deploy/dist && \

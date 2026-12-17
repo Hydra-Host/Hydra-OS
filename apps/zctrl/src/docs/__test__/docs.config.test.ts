@@ -19,10 +19,28 @@ describe('buildDocsConfig — defaults', () => {
     expect(cfg.apiServerDescription).toBe('Zone Controller Server');
     expect(cfg.swaggerUiVersion).toBe('5.18.2');
     expect(cfg.redocVersion).toBe('2.5.2');
+    expect(cfg.enableApiSpec).toBe(true);
     expect(cfg.enableSwaggerUi).toBe(true);
     expect(cfg.enableRedoc).toBe(true);
     expect(cfg.defaultDocsFormat).toBe('redoc');
   });
+
+  it.each(['false', 'FALSE', ' False ', '0'])('disables API spec and docs UIs when DOCS_ENABLED=%j', (value) => {
+    const cfg = buildDocsConfig({ DOCS_ENABLED: value });
+    expect(cfg.enableApiSpec).toBe(false);
+    expect(cfg.enableSwaggerUi).toBe(false);
+    expect(cfg.enableRedoc).toBe(false);
+  });
+
+  it.each([undefined, '', 'true', 'TRUE', '1', 'yes'])(
+    'keeps API spec and docs UIs enabled when DOCS_ENABLED=%j',
+    (value) => {
+      const cfg = buildDocsConfig(value === undefined ? {} : { DOCS_ENABLED: value });
+      expect(cfg.enableApiSpec).toBe(true);
+      expect(cfg.enableSwaggerUi).toBe(true);
+      expect(cfg.enableRedoc).toBe(true);
+    },
+  );
 
   it('resolves docsAssetsPath under the configured ASSETS_DIR', () => {
     const cfg = buildDocsConfig({ ASSETS_DIR: '/test/app/root/assets' });

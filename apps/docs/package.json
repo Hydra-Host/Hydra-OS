@@ -11,7 +11,7 @@
   ],
   "scripts": {
     "dev": "vite",
-    "build": "tsr generate && tsc && vite build",
+    "build": "tsr generate && sh -c 'tsc & vite build; v=$?; wait $! && exit $v'",
     "preview": "vite preview",
     "typecheck": "tsr generate && tsc --noEmit",
     "test": "node --test scripts/*.test.mjs",

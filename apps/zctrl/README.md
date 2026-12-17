@@ -29,7 +29,7 @@ The zone controller's REST surface is **unauthenticated**. There is no HTTP auth
 - `/api/chain` — iPXE chain content (`src/ipxe/ipxe.controller.ts`).
 - `/api/chain-unreachable` — iPXE reports that it gave up chainloading (`src/ipxe/ipxe.controller.ts`).
 - `/api/boot-readiness` — boot diagnostic findings (`src/diagnostics/boot-readiness.controller.ts`).
-- `/apispec.json`, `/docs`, `/docs/swagger`, `/docs/redoc` — OpenAPI spec and API docs (`src/docs/docs.controller.ts`).
+- `/apispec.json`, `/docs`, `/docs/swagger`, `/docs/redoc` — OpenAPI spec and API docs (`src/docs/docs.controller.ts`; enabled by default, set `DOCS_ENABLED=false` to turn them off. The managed zone job sets it).
 
 Several of these (discovery, grub, initrd, chain) serve boot artifacts and iPXE chain content — they are part of the bare-metal provisioning control surface, not just observability. The list above reflects the controllers registered at the time of writing; treat `app.module.ts` as authoritative if it has since changed.
 

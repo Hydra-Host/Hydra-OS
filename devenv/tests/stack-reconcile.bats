@@ -168,6 +168,16 @@ trace_index() { # <line>
   [ ! -s "$PC_TRACE" ]
 }
 
+@test "a stopped process outside the reconciled namespaces is left alone" {
+  write_state "[$(healthy postgres datastore),$(healthy hub-api hub),{\"name\":\"commerce\",\"namespace\":\"commerce\",\"status\":\"Completed\",\"is_ready\":\"-\"},{\"name\":\"commerce-web\",\"namespace\":\"commerce\",\"status\":\"Stopped\",\"is_ready\":\"-\"}]"
+
+  RECONCILE_INCLUDE_CC=1 run bash "$SCRIPT"
+
+  [ "$status" -eq 0 ]
+  [ ! -s "$PC_TRACE" ]
+  [[ "$output" != *commerce* ]]
+}
+
 skipped_on_healthy_postgres() {
   printf '{"name":"redis","namespace":"datastore","status":"Skipped","is_ready":"-","depends_on":["postgres"],"cleared_by":"postgres","on_start":{"status":"Skipped","is_ready":"-"},"on_stop":{"status":"Skipped","is_ready":"-"}}'
 }

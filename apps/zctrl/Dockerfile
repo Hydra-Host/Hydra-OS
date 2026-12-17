@@ -166,41 +166,54 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 WORKDIR /src
 
 # Manifest-only staging: the install layer re-keys only when the lockfile/package.jsons
-# change, so source edits reuse the node-gyp-compiled node_modules. NOT `turbo prune`:
-# every turbo release (2.5-2.10) drops the peer-cyclic vitest<->@vitest/coverage-v8
-# snapshots (apps/zctrl devDeps) from its pruned lockfile while keeping references,
-# failing the frozen install — so we install the full workspace from the root lockfile.
+# change, so source edits reuse the node-gyp-compiled node_modules. The install reads the
+# full root lockfile, not the pruned one: every turbo release (2.5-2.10) drops the
+# peer-cyclic vitest<->@vitest/coverage-v8 snapshots (apps/zctrl devDeps) from its pruned
+# lockfile while keeping references, failing the frozen install — so the prune below only
+# supplies the out/full source tree.
 FROM node-base AS manifests
+# Hard pin before the context copy so it stays cached; the reason is in apps/api/Dockerfile.
+RUN pnpm add -g turbo@2.7.5
 COPY . /all
 RUN mkdir /out && cd /all && \
     cp --parents pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json /out/ && \
     find apps packages -maxdepth 3 -name package.json -not -path '*/node_modules/*' \
       -exec cp --parents {} /out/ \;
+RUN cd /all && turbo prune zctrl live-agent --docker
 
 FROM node-base AS pnpm-base
 COPY --from=manifests /out/ ./
 RUN pnpm install --frozen-lockfile
-COPY . .
-# api-client imports @repo/database/enums from gitignored generated/client/enums.ts.
-RUN pnpm exec buf generate && \
-    pnpm --filter @repo/database db:generate && \
-    pnpm --filter @repo/zctrl-agent-protocol build && \
-    pnpm --filter @repo/api-client build
 
-FROM pnpm-base AS agent-build
+# Only the pruned workspaces and the root files their builds read. BuildKit keys a COPY from a
+# stage by content, so an edit elsewhere in the repo reuses every layer below.
+FROM pnpm-base AS workspace-build
+COPY --from=manifests /all/out/full/apps     ./apps
+COPY --from=manifests /all/out/full/packages ./packages
+COPY --from=manifests /all/turbo.json /all/buf.yaml /all/buf.gen.yaml ./
+COPY --from=manifests /all/proto ./proto
+
+# The remote cache guard, noCheck and the digests: see apps/api/Dockerfile.
+ARG TURBO_API
+ARG TURBO_TEAM
+RUN --mount=type=secret,id=turbo_token --mount=type=secret,id=turbo_sig --mount=type=secret,id=ci_ca_bundle \
+    --mount=type=bind,source=scripts/docker/turbo-build.sh,target=/usr/local/lib/image-build/turbo-build.sh \
+    sh /usr/local/lib/image-build/turbo-build.sh --digest proto -- build --filter=zctrl --filter=live-agent^... && \
+    test -f apps/zctrl/dist/main.js
+
+FROM workspace-build AS agent-build
 # tsup bakes AGENT_VERSION into the agent bundle (see apps/live-agent/tsup.config.ts's
 # version model), so VERSION must be consumed here — and only here among the build
 # stages — right before the build, re-keying just this stage on a version bump.
 ARG VERSION
 ENV AGENT_VERSION=${VERSION}
-# turbo (not bare `pnpm --filter`) so live-agent's workspace deps build first — tsup
-# bundles @repo/api-client (via @repo/utils), which must have its dist/ before bundling.
-RUN pnpm exec turbo run build --filter=live-agent && \
+# tsup alone (no turbo) so AGENT_VERSION reaches only tsup: turbo hashes AGENT_VERSION into
+# every build task, re-keying the whole closure workspace-build already built, whose dists are
+# what live-agent bundles.
+RUN pnpm --filter live-agent build && \
     test -f apps/live-agent/dist/main.js
 
-FROM pnpm-base AS bridge-build
-RUN pnpm exec turbo run build --filter=zctrl && \
-    test -f apps/zctrl/dist/main.js
+FROM workspace-build AS bridge-build
 
 # `pnpm deploy --prod` writes the self-contained runtime tree to /bridge-deploy; dist/
 # and assets/ are grafted next to it for a one-shot COPY in the release stage.

@@ -54,7 +54,7 @@
     "frontend"
   ],
   "scripts": {
-    "build": "tsc6 --build tsconfig.backend.json tsconfig.frontend.json",
+    "build": "sh -c 'tsc6 --build tsconfig.backend.json & tsc6 --build tsconfig.frontend.json; v=$?; wait $! && exit $v'",
     "dev": "tsc6 --build --watch",
     "typecheck": "tsc6 --build",
     "test": "vitest run",

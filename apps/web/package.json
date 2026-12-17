@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsr generate && tsc --checkers 1 && vite build",
+    "build": "tsr generate && sh -c 'tsc --checkers 1 & vite build; v=$?; wait $! && exit $v'",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",

@@ -89,9 +89,10 @@ pnpm install
 
 ## Quality Gates
 
-Run these from the repo root before opening a PR. `build`, `lint`, `typecheck`,
-and `test` are the same commands the GitHub Actions workflow runs on your pull
-request, orchestrated across the workspace by Turborepo:
+Run these from the repo root before opening a PR. No workflow runs them on the
+mirror. The internal pipeline runs them when a maintainer applies your PR to the
+internal repository.
+Turborepo orchestrates them across the workspace:
 
 ```bash
 pnpm typecheck   # TypeScript type checking

@@ -90,8 +90,9 @@ The open-source boundary is an allowlist file in the source repository. The publ
 Published files are copied as written, with no content redaction step. Proprietary packages are optional dependencies loaded through guarded runtime requires. No install or build step needs proprietary code. Diffing the mirror against the allowlist verifies the boundary, which makes the boundary machine auditable. The allowlist is not itself published. Under default-deny, it is scrubbed like any other unlisted path, so the audit runs from the internal repository rather than from the mirror alone.
 
 <Note>
-  The public mirror runs its own CI on every pull request and on every push to master. The job installs the tree from
-  the lockfile, then runs lint, build, type-check, and test.
+  The release pipeline checks the public tree before each push to the mirror. The job installs the tree from the
+  lockfile, then runs lint, build, type-check, test, and the license check. A pull request on the mirror gets the CLA
+  check only.
 </Note>
 
 ## What the open-source tree withholds

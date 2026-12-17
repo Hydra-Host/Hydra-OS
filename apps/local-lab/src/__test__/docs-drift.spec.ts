@@ -236,6 +236,7 @@ const PATHS_ALLOWED: Record<string, string> = {
   'apps/api/dist/main': 'build output, named as what a stale process runs',
   'packages/plugins/ufm': 'withheld from the public mirror; named to say the simulated UFM needs it',
   'packages/plugins/ufm/test/stub-ufm': 'withheld from the public mirror; the stub the simulated UFM serves',
+  'devenv/modules/private': 'withheld from the public mirror; a private app registers its devenv wiring there',
 };
 
 const PROSE_SOURCES = [...WIKI, ...READMES, EXAMPLE];

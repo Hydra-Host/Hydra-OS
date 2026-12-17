@@ -22,7 +22,10 @@ function buildService(opts: {
     return counts?.shift() ?? 1;
   });
   const redis = { incrWindow } as unknown as RedisService;
-  return { service: new ChainRateLimitService(redis, { limit: 2, windowS: 60 }), incrWindow };
+  return {
+    service: new ChainRateLimitService(redis, { limit: 2, windowS: 60, unknownLimit: 3, unknownWindowS: 3600 }),
+    incrWindow,
+  };
 }
 
 describe('chain rate limit service', () => {
@@ -81,15 +84,53 @@ describe('chain rate limit service', () => {
     expect(vi.mocked(logWarning)).toHaveBeenCalledTimes(2);
   });
 
+  it('enforces the sustained unknown-device write limit under its own key and window', async () => {
+    const { service, incrWindow } = buildService({ counts: [1, 2, 3, 4] });
+    expect(await service.checkUnknownWrite('10.0.0.9', 'job-1')).toBe(true);
+    expect(await service.checkUnknownWrite('10.0.0.9', 'job-2')).toBe(true);
+    expect(await service.checkUnknownWrite('10.0.0.9', 'job-3')).toBe(true);
+    expect(await service.checkUnknownWrite('10.0.0.9', 'job-4')).toBe(false);
+    expect(incrWindow).toHaveBeenCalledWith('rl:chain:unknown:10.0.0.9', 3600, 'job-1');
+  });
+
+  it('fails open on checkUnknownWrite when Redis errors', async () => {
+    const { service } = buildService({ reject: true });
+    await expect(service.checkUnknownWrite('10.0.0.9', 'job-1')).resolves.toBe(true);
+    expect(vi.mocked(logWarning)).toHaveBeenCalledTimes(1);
+  });
+
   it('reads limit and window from env, keeping positive defaults', () => {
-    expect(buildChainRateLimitConfig({ IPXE_CHAIN_RATE_LIMIT: '120', IPXE_CHAIN_RATE_WINDOW_S: '30' } as NodeJS.ProcessEnv)).toEqual({
+    expect(
+      buildChainRateLimitConfig({
+        IPXE_CHAIN_RATE_LIMIT: '120',
+        IPXE_CHAIN_RATE_WINDOW_S: '30',
+        IPXE_CHAIN_UNKNOWN_RATE_LIMIT: '50',
+        IPXE_CHAIN_UNKNOWN_RATE_WINDOW_S: '1800',
+      } as NodeJS.ProcessEnv),
+    ).toEqual({
       limit: 120,
       windowS: 30,
+      unknownLimit: 50,
+      unknownWindowS: 1800,
     });
-    expect(buildChainRateLimitConfig({} as NodeJS.ProcessEnv)).toEqual({ limit: 60, windowS: 60 });
-    expect(buildChainRateLimitConfig({ IPXE_CHAIN_RATE_LIMIT: '0', IPXE_CHAIN_RATE_WINDOW_S: '-5' } as NodeJS.ProcessEnv)).toEqual({
-      limit: 60,
+    expect(buildChainRateLimitConfig({} as NodeJS.ProcessEnv)).toEqual({
+      limit: 10,
       windowS: 60,
+      unknownLimit: 20,
+      unknownWindowS: 3600,
+    });
+    expect(
+      buildChainRateLimitConfig({
+        IPXE_CHAIN_RATE_LIMIT: '0',
+        IPXE_CHAIN_RATE_WINDOW_S: '-5',
+        IPXE_CHAIN_UNKNOWN_RATE_LIMIT: 'abc',
+        IPXE_CHAIN_UNKNOWN_RATE_WINDOW_S: '0',
+      } as NodeJS.ProcessEnv),
+    ).toEqual({
+      limit: 10,
+      windowS: 60,
+      unknownLimit: 20,
+      unknownWindowS: 3600,
     });
   });
 });

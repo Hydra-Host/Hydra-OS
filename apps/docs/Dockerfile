@@ -26,15 +26,22 @@ WORKDIR /app
 # Hard pin (see apps/api/Dockerfile): an unpinned turbo re-prunes each release and
 # cold-rebuilds every layer below. Bump alongside the root turbo devDependency.
 RUN pnpm add -g turbo@2.7.5
-COPY . .
-RUN turbo prune @repo/docs api --docker && cp .pnpmfile.cjs pnpm-lock.yaml out/json/
+# The build context is a bind mount, not a layer: see apps/api/Dockerfile.
+RUN --mount=type=bind,target=/src \
+    cd /src && turbo prune @repo/docs api --docker --out-dir /app/out && \
+    cp .pnpmfile.cjs pnpm-lock.yaml /app/out/json/
+
+# Its own stage, so the repair re-runs only when a manifest or the lockfile changes: see apps/api/Dockerfile.
+FROM base AS lockfile
+WORKDIR /app
+COPY --from=pruner /app/out/json/ .
 # pnpm prunes the root lockfile, because turbo's pruned lockfile lacks vitest: see apps/api/Dockerfile.
-RUN cd out/json && pnpm install --lockfile-only --fix-lockfile
+RUN pnpm install --lockfile-only --fix-lockfile
 
 # Stage 2: install deps, build the SPA, generate the Redoc reference, assemble dist.
 FROM base AS builder
 WORKDIR /app
-COPY --from=pruner /app/out/json/ .
+COPY --from=lockfile /app/ .
 RUN pnpm install --frozen-lockfile
 COPY --from=pruner /app/out/full/ .
 # Vite bundles @repo/ui from source, so no separate package build is needed.
@@ -47,10 +54,15 @@ ENV VITE_DOCS_EDIT_BASE=$VITE_DOCS_EDIT_BASE
 # itself). The offline generator imports those packages' built dist/ and the Prisma
 # client (produced by the database build), so they must exist before it runs; api's
 # own nest build is not needed.
-RUN pnpm turbo run build --filter=@repo/docs --filter=api^...
-# Generate the public API reference offline (writes apps/api/openapi/{public.json,index.html}).
-# The generator only runs its body when passed --seed-script (see the script).
-RUN cd apps/api && pnpm exec tsx src/scripts/openapi/generate-openapi.ts --seed-script
+# api#docs:generate is that generator: it writes the public API reference to
+# apps/api/openapi/{public.json,index.html}. As a turbo task it runs beside the SPA build, and a
+# build with no change in api or its dependencies restores the reference from the cache.
+# The remote cache guard, noCheck and the digests: see apps/api/Dockerfile.
+ARG TURBO_API
+ARG TURBO_TEAM
+RUN --mount=type=secret,id=turbo_token --mount=type=secret,id=turbo_sig --mount=type=secret,id=ci_ca_bundle \
+    --mount=type=bind,source=scripts/docker/turbo-build.sh,target=/usr/local/lib/image-build/turbo-build.sh \
+    sh /usr/local/lib/image-build/turbo-build.sh --digest plugin-docs -- build api#docs:generate --filter=@repo/docs --filter=api^...
 # Bundle Redoc under /api so it serves at that path from the static output. The
 # generated HTML inlines the spec, so no reference rewrite is needed; public.json
 # is copied alongside for direct access.

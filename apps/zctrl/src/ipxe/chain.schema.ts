@@ -1,14 +1,25 @@
 import { z } from 'zod';
 
+import { STRICT_MAC_PATTERN } from './chain.helpers';
+
 const platformSlugPattern = /^[a-zA-Z0-9_-]*$/;
 const macFieldPattern = /^[0-9A-Fa-f:.-]*$/;
+
+function isEmptyOrValidMac(value: string): boolean {
+  return value === '' || STRICT_MAC_PATTERN.test(value);
+}
 
 // Length caps: attacker-supplied facts persist to discovery:pending:<mac> for 30 days, so unbounded values are a Redis storage-amplification / poisoning vector.
 export const ipxeChainBodySchema = z.object({
   platform: z.string().max(64).regex(platformSlugPattern, 'platform must contain only [a-zA-Z0-9_-]').default(''),
   buildarch: z.string().max(32).default(''),
   ip: z.string().max(64).default(''),
-  mac: z.string().max(64).regex(macFieldPattern, 'mac must contain only hex digits and [:.-]').default(''),
+  mac: z
+    .string()
+    .max(64)
+    .regex(macFieldPattern, 'mac must contain only hex digits and [:.-]')
+    .refine(isEmptyOrValidMac, 'mac must be empty or a valid 48-bit MAC address')
+    .default(''),
   serial: z.string().max(256).default(''),
   manufacturer: z.string().max(256).default(''),
   ipmi_mac: z.string().max(64).default(''),

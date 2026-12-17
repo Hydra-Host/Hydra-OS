@@ -3,7 +3,7 @@ import { Clipboard, ClipboardCheck, type LucideIcon } from 'lucide-react';
 import * as React from 'react';
 
 import { useCopyToClipboard } from '../hooks/use-copy-to-clipboard';
-import type { EntityKindDef } from './link-chip';
+import { type EntityKindDef, isExternalEntityLink } from './link-chip';
 import { cn } from './utils';
 
 // -ml-px/-mt-px collapse the borders of touching boxes into one line; `HeaderFacts` pads them back
@@ -108,15 +108,23 @@ export interface EntityFactProps<K extends string> {
 export function createEntityFact<K extends string>(kinds: Record<K, EntityKindDef>) {
   return function EntityFact({ label, kind, target }: EntityFactProps<K>) {
     const { icon, route } = kinds[kind];
-    if (!target || !route) {
+    const link = target && route ? route(target.id) : null;
+    if (!target || !link) {
       return (
         <HeaderFact label={label} icon={icon}>
           {target?.name}
         </HeaderFact>
       );
     }
+    if (isExternalEntityLink(link)) {
+      return (
+        <HeaderFactExternal href={link.href} label={label} icon={icon}>
+          {target.name}
+        </HeaderFactExternal>
+      );
+    }
     return (
-      <HeaderFactLink {...route(target.id)} label={label} icon={icon}>
+      <HeaderFactLink {...link} label={label} icon={icon}>
         {target.name}
       </HeaderFactLink>
     );

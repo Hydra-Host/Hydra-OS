@@ -7,15 +7,17 @@ import { extractClientIpFromRequest } from '../common/job-id.service';
 import { extractJobIdFromRequest } from '../common/middleware/job-id.middleware';
 import type { BootHandoff } from '../common/redis/boot-markers.schema';
 import { BULLMQ_RESULTS_SERVICE } from '../composition/composition-tokens';
+import { getApplicationConfig } from '../core/application.config';
 import { isPlaceholder } from '../device-record/device-record.schema';
 import { isResolveOutcome, ResolveOutcome } from '../device-record/device-record.service';
 import { logError, logInfo, logWarning } from '../logger/logger.service';
 
 import { apiDoc } from '../docs/api-doc.js';
 import { ChainRateLimitService } from './chain-rate-limit.service';
-import { extractIdentifiers, sanitizeChainJobId } from './chain.helpers';
+import { extractIdentifiers, sanitizeChainFacts, sanitizeChainJobId, sanitizeChainMac } from './chain.helpers';
 import { chainUnreachableQuerySchema, ipxeChainBodySchema } from './chain.schema';
 import { ChainService } from './chain.service';
+import type { PendingDeviceFacts } from './chain.types';
 import { IpxeServiceError } from './ipxe-errors';
 import type { RenderRequest } from './ipxe-renderer.helpers';
 
@@ -27,20 +29,7 @@ function isProvisioningPhase(status: string | null | undefined): boolean {
   return typeof status === 'string' && PROVISIONING_PHASE_STATUSES.has(status.toLowerCase());
 }
 
-export interface PendingDeviceFacts {
-  mac: string;
-  ip: string;
-  manufacturer: string;
-  ipmi_mac: string;
-  ipmi_ip: string;
-  ipmi_tag: string;
-  serial: string;
-  board_serial: string;
-  chassis_serial: string;
-  system_uuid: string;
-  platform: string;
-  buildarch: string;
-}
+export type { PendingDeviceFacts } from './chain.types';
 
 export type PendingDeviceRegistrar = (jobId: string, facts: PendingDeviceFacts) => Promise<boolean>;
 
@@ -142,47 +131,80 @@ export class IpxeController {
         { jobId, appClassName: APP_CLASS_NAME },
       );
 
+      const stripLaaMacs = !getApplicationConfig().localSimulationEnabled;
+      const pendingFacts = sanitizeChainFacts(params, { stripLaaMacs });
+
       const ipxeRequest: RenderRequest = {
         platform: params.platform,
         buildarch: params.buildarch,
-        mac_address: params.mac,
+        mac_address: pendingFacts.mac,
         retry_count: params.retry_count,
       };
       this.chain.validateRequest(ipxeRequest);
 
-      const identifiers = extractIdentifiers(params);
+      if (stripLaaMacs) {
+        const droppedLaa: Record<string, string> = {};
+        const validRawMac = params.mac ? sanitizeChainMac(params.mac, false) : '';
+        if (validRawMac && !pendingFacts.mac) droppedLaa.mac = validRawMac;
+        const validRawIpmiMac = params.ipmi_mac ? sanitizeChainMac(params.ipmi_mac, false) : '';
+        if (validRawIpmiMac && !pendingFacts.ipmi_mac) droppedLaa.ipmi_mac = validRawIpmiMac;
+        if (Object.keys(droppedLaa).length > 0) {
+          await logWarning(`Ignoring locally-administered MAC(s) on /api/chain: ${JSON.stringify(droppedLaa)}`, {
+            jobId,
+            appClassName: APP_CLASS_NAME,
+          });
+        }
+      }
+
+      const identifiers = extractIdentifiers(pendingFacts);
       // renderFacts feed the hub's placeholder atom; they never reach discovery:pending — the enrichment write below is what the commissioning grid reads.
-      const renderFacts = { ip: params.ip, ipmi_ip: params.ipmi_ip, manufacturer: params.manufacturer };
-      const record = await this.chain.resolveRecord(identifiers, params.buildarch, jobId, renderFacts);
+      const renderFacts = {
+        ip: pendingFacts.ip,
+        ipmi_ip: pendingFacts.ipmi_ip,
+        manufacturer: pendingFacts.manufacturer,
+      };
+
+      // Memoize per request so a single unknown boot consumes at most one sustained-budget token across render-on-miss and discovery:pending.
+      let unknownWriteAllowed: boolean | null = null;
+      const allowUnknownWrite = async (): Promise<boolean> => {
+        if (unknownWriteAllowed !== null) return unknownWriteAllowed;
+        unknownWriteAllowed = this.rateLimit ? await this.rateLimit.checkUnknownWrite(clientIp, jobId) : true;
+        return unknownWriteAllowed;
+      };
+
+      const record = await this.chain.resolveRecord(
+        identifiers,
+        params.buildarch,
+        jobId,
+        renderFacts,
+        allowUnknownWrite,
+      );
       const deviceId = isResolveOutcome(record) ? null : record.id;
+
+      const hasIdentifier = Boolean(pendingFacts.mac || pendingFacts.system_uuid || pendingFacts.serial);
+      const notYetRealDevice =
+        record === ResolveOutcome.UNKNOWN || (!isResolveOutcome(record) && isPlaceholder(record));
+
+      if (unknownWriteAllowed === false || (notYetRealDevice && hasIdentifier && !(await allowUnknownWrite()))) {
+        await logWarning(`iPXE chain unknown-device rate limited for ${clientIp}`, {
+          jobId,
+          appClassName: APP_CLASS_NAME,
+        });
+        reply.status(HttpStatus.TOO_MANY_REQUESTS).header('content-type', 'text/plain').send('rate limited');
+        return;
+      }
 
       // the bare marker lands before the pending record so the hub never sees a pending device without its
       // chain hit; what the script handed the machine is known only after the render and is written then
-      await this.recordChainMarker(jobId, params.mac, deviceId, null);
+      await this.recordChainMarker(jobId, pendingFacts.mac, deviceId, null);
 
-      const hasIdentifier = Boolean(params.mac || params.system_uuid || params.serial);
-      const notYetRealDevice =
-        record === ResolveOutcome.UNKNOWN || (!isResolveOutcome(record) && isPlaceholder(record));
       let pendingRegistered = false;
       if (hasIdentifier && notYetRealDevice && this.registerPendingDevice) {
         try {
-          pendingRegistered = await this.registerPendingDevice(jobId, {
-            mac: params.mac,
-            ip: params.ip,
-            manufacturer: params.manufacturer,
-            ipmi_mac: params.ipmi_mac,
-            ipmi_ip: params.ipmi_ip,
-            ipmi_tag: params.ipmi_tag,
-            serial: params.serial,
-            board_serial: params.board_serial,
-            chassis_serial: params.chassis_serial,
-            system_uuid: params.system_uuid,
-            platform: params.platform,
-            buildarch: params.buildarch,
-          });
+          pendingRegistered = await this.registerPendingDevice(jobId, pendingFacts);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          const identity = params.mac || params.system_uuid || params.serial || '(none)';
+          const identity = pendingFacts.mac || pendingFacts.system_uuid || pendingFacts.serial || '(none)';
           await logWarning(`discovery:pending write failed for ${identity}: ${message}`, {
             jobId,
             appClassName: APP_CLASS_NAME,
@@ -194,7 +216,7 @@ export class IpxeController {
       const ipxeScript = await this.chain.renderForRecord(record, ipxeRequest, jobId, pendingRegistered, (handoff) => {
         served.handoff = handoff;
       });
-      if (served.handoff !== null) await this.recordChainMarker(jobId, params.mac, deviceId, served.handoff);
+      if (served.handoff !== null) await this.recordChainMarker(jobId, pendingFacts.mac, deviceId, served.handoff);
       reply.status(HttpStatus.OK).header('content-type', 'text/plain').send(ipxeScript);
     } catch (error) {
       if (error instanceof IpxeServiceError) {

@@ -56,4 +56,30 @@ describe('iPXE /api/chain (wire — real urlencoded body through Fastify)', () =
     const identifiers = chainStub.resolveRecord.mock.calls[0]?.[0];
     expect(identifiers).toMatchObject({ mac: '00:11:22:33:44:55', serial: 'ABC-123' });
   });
+
+  it('rejects a non-48-bit mac with 400 on the wire', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/chain',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload: 'platform=efi&buildarch=x86_64&mac=00%3A11',
+    });
+
+    expect(res.statusCode).toBe(400);
+  });
+
+  it('strips LAA MACs and placeholder strings on the wire while still serving 200', async () => {
+    chainStub.resolveRecord.mockClear();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/chain',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      payload:
+        'platform=efi&buildarch=x86_64&mac=02%3A11%3A22%3A33%3A44%3A55&ip=0.0.0.0&serial=To+Be+Filled+By+O.E.M.&board_serial=BS-7',
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(chainStub.resolveRecord.mock.calls[0]?.[0]).toEqual({ board_serial: 'BS-7' });
+    expect(chainStub.resolveRecord.mock.calls[0]?.[3]).toEqual({ ip: '', ipmi_ip: '', manufacturer: '' });
+  });
 });

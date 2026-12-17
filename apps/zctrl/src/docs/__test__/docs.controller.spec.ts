@@ -47,6 +47,7 @@ function makeDocsService(overrides: Record<string, unknown> = {}): any {
   return {
     getSpecDict: vi.fn(() => ({})),
     getDefaultDocsFormat: vi.fn(() => 'swagger'),
+    isApiSpecEnabled: vi.fn(() => true),
     isSwaggerEnabled: vi.fn(() => true),
     isRedocEnabled: vi.fn(() => true),
     renderSwaggerUi: vi.fn(async () => '<html>Swagger UI</html>'),
@@ -92,6 +93,18 @@ describe('routes/docs — apispec.json', () => {
 
     expect(recorded.status).toBe(500);
     expect((recorded.body as Record<string, unknown>)['error']).toBeDefined();
+  });
+
+  it('returns 404 when the API spec is disabled without reading the spec', async () => {
+    const getSpecDict = vi.fn(() => ({ openapi: '3.0.0' }));
+    const service = makeDocsService({ isApiSpecEnabled: vi.fn(() => false), getSpecDict });
+    const controller = new DocsController(service, makeLogger());
+    const { reply, recorded } = recordingReply();
+
+    await controller.getApispec(reply);
+
+    expect(recorded.status).toBe(404);
+    expect(getSpecDict).not.toHaveBeenCalled();
   });
 
   it('returns 200 with {} when the spec is empty', async () => {

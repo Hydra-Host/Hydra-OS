@@ -29,16 +29,26 @@ WORKDIR /app
 # and 2.10.x emits broken pruned lockfiles for some workspace subsets (see
 # apps/zctrl/Dockerfile). Bump this pin alongside the root turbo devDependency.
 RUN pnpm add -g turbo@2.7.5
-COPY . .
 # Prune both api and web since api serves web's static files.
 # turbo leaves .pnpmfile.cjs out of the pruned tree, and the lockfile records that file's checksum.
-RUN turbo prune api web --docker && cp .pnpmfile.cjs pnpm-lock.yaml out/json/
+# The build context is a bind mount, not a layer: `COPY . .` writes every file of the context again
+# on each build. The stage holds only the pruned tree and the root files that a later stage copies.
+RUN --mount=type=bind,target=/src \
+    cd /src && turbo prune api web --docker --out-dir /app/out && \
+    cp .pnpmfile.cjs pnpm-lock.yaml /app/out/json/ && \
+    cp LICENSE NOTICE THIRD-PARTY-LICENSES.md /app/
+
+# The repair reads only out/json. BuildKit keys a COPY from a stage by content, so in its own
+# stage the repair re-runs only when a manifest or the lockfile changes.
+FROM base AS lockfile
+WORKDIR /app
+COPY --from=pruner /app/out/json/ .
 # pnpm prunes the root lockfile, so nothing is resolved again. turbo's pruned lockfile lacks vitest
 # (2.7.5 does not read a versioned override, vitest@4), and a repair of it takes the newest release.
-RUN cd out/json && pnpm install --lockfile-only --fix-lockfile
+RUN pnpm install --lockfile-only --fix-lockfile
 
 # Stage 2: Install dependencies
-FROM base AS installer
+FROM base AS deps
 WORKDIR /app
 
 # Install OpenSSL for Prisma
@@ -46,8 +56,19 @@ WORKDIR /app
 RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 
 # First install dependencies (as they change less often)
-COPY --from=pruner /app/out/json/ .
-RUN pnpm install --frozen-lockfile
+COPY --from=lockfile /app/ .
+# `pnpm deploy` makes the third-party tree of the api deploy here, from the manifests and the lockfile
+# alone: in the RUN that fills the store pnpm clones or links the files, and a source change does not
+# make the tree again. The runner copies it from this stage, so BuildKit neither hashes nor exports
+# it after a source change.
+# A workspace package is only its package.json at this point, so those go: the deploy step of the
+# build stage puts in the built packages.
+RUN pnpm install --frozen-lockfile && \
+    pnpm --config.trustLockfile=true --filter=api deploy --prod /api-deps && \
+    rm -rf /api-deps/node_modules/@repo /api-deps/node_modules/@hydrahost
+
+# Stage 3: Build
+FROM deps AS installer
 
 # Copy source code and build
 COPY --from=pruner /app/out/full/ .
@@ -60,44 +81,45 @@ RUN if [ -f /app/plugins/package.json ]; then \
       pnpm --dir /app/plugins install --frozen-lockfile; \
     fi
 
-# Generate Prisma client and build both api and web apps
+# Build both api and web apps; turbo's @repo/database#build depends on db:generate,
+# so a separate generate here would only do the work twice.
 # Bump Node heap from the default ~2GB: one plugin's tsc build runs out of it.
 ENV NODE_OPTIONS="--max-old-space-size=4096"
-# Remote turbo cache: secrets/args are optional — absent (local builds, cache-env
-# failure) the guard no-ops and the build runs uncached.
+# scripts/docker/turbo-build.sh takes the cache credentials when they are there and emits with noCheck
+# only then: the Typecheck job owns type errors, and react-spa.json does not extend base.json, so the
+# SPA builds keep their tsc check. A build with no credentials keeps the check. --digest operator-root
+# exports the digest of the operator root because a tree with no git hashes no $TURBO_ROOT$ input.
 ARG TURBO_API
 ARG TURBO_TEAM
 # the web build bakes in the brand, which the base preset can choose
 ARG HYDRAOS_BASE_PRESET=""
 RUN --mount=type=secret,id=turbo_token --mount=type=secret,id=turbo_sig --mount=type=secret,id=ci_ca_bundle \
-    if [ -n "$TURBO_API" ] && [ -s /run/secrets/turbo_token ]; then \
-      TURBO_TOKEN="$(cat /run/secrets/turbo_token)" && \
-      TURBO_REMOTE_CACHE_SIGNATURE_KEY="$(cat /run/secrets/turbo_sig)" && \
-      export TURBO_TOKEN TURBO_REMOTE_CACHE_SIGNATURE_KEY && \
-      export SSL_CERT_FILE=/run/secrets/ci_ca_bundle && \
-      export NODE_EXTRA_CA_CERTS=/run/secrets/ci_ca_bundle; \
-    fi && \
-    pnpm --filter @repo/database db:generate && \
-    pnpm turbo run build --filter=api --filter=web
+    --mount=type=bind,source=scripts/docker/turbo-build.sh,target=/usr/local/lib/image-build/turbo-build.sh \
+    sh /usr/local/lib/image-build/turbo-build.sh --digest operator-root -- build --filter=api --filter=web
 
 # Rewrite workspace exports from dev src/*.ts to built dist — before the deploy,
 # so the deploy tree inherits the corrected manifests.
 RUN node -e "const fs=require('fs'); const targets=['./packages/database/package.json','./packages/auth/package.json','./packages/sso/package.json','./packages/utils/package.json','./packages/active-record/package.json','./packages/crypto/package.json','./packages/lifecycle/package.json','./packages/telemetry/package.json']; for (const p of targets){const pkg=JSON.parse(fs.readFileSync(p,'utf8')); pkg.main='./dist/index.js'; pkg.types='./dist/index.d.ts'; if(pkg.exports && pkg.exports['.']){pkg.exports['.'].import='./dist/index.js'; pkg.exports['.'].require='./dist/index.js'; pkg.exports['.'].types='./dist/index.d.ts';} fs.writeFileSync(p, JSON.stringify(pkg, null, 2)+'\n');}"
 
-# `pnpm deploy --prod` materializes apps/api + its full workspace dep graph into
-# /api-deploy, so new api deps land in the image automatically (a missed COPY once
-# shipped a boot-crashing image: MODULE_NOT_FOUND @repo/telemetry). injectWorkspacePackages picks
-# the lockfile-driven deploy; --legacy re-resolved every range from the registry instead.
+# `pnpm deploy --prod` materializes apps/api + its full workspace dep graph, so new api deps land
+# in the image automatically (a missed COPY once shipped a boot-crashing image: MODULE_NOT_FOUND
+# @repo/telemetry). injectWorkspacePackages picks the lockfile-driven deploy; --legacy re-resolved
+# every range from the registry instead.
+# scripts/docker/deploy-tree.sh splits this deploy into the third-party part (the deps stage) and the
+# rest (item 5 of "Image build stages" in docs/architecture/ci.md); the runner copies the rest from
+# /out, not a path in / (item 9).
 # A plugin backend loads only when its plugin is enabled, so docker-deploy-check.cjs is the one
-# step that finds a package that such a backend requires and the tree lacks.
-RUN pnpm --config.trustLockfile=true --filter=api deploy --prod /api-deploy && \
-    test -f /api-deploy/dist/main.js && \
-    test -d /api-deploy/node_modules/@repo/database/generated && \
-    node apps/api/docker-deploy-check.cjs /api-deploy && \
-    HYDRAOS_PLUGIN_ROOT=/app/plugins node -e "['@repo/lifecycle','@repo/telemetry','@repo/database','@repo/auth','@repo/sso','@repo/active-record','@repo/crypto','@repo/hub-zctrl-protocol','@repo/utils','@repo/api-client','@repo/stack-core','@hydrahost/plugins-config'].forEach(m=>{const r=require.resolve(m,{paths:['/api-deploy']}); if(!r.endsWith('.js')) throw new Error(m+' resolves to non-JS: '+r);}); require(require.resolve('@hydrahost/plugins-config',{paths:['/api-deploy']})).loadPluginsConfig(undefined,{strict:true})"
-
-# only a root with a package.json reaches the runner, so an image built without one keeps the same /app tree.
-RUN mkdir -p /operator-root && if [ -f /app/plugins/package.json ]; then cp -a /app/plugins /operator-root/plugins; fi
+# step that finds a package that such a backend requires and the tree lacks. The checks read
+# /api-deps, which holds the complete tree at that point.
+RUN --mount=type=bind,source=scripts/docker/deploy-tree.sh,target=/usr/local/lib/image-build/deploy-tree.sh \
+    sh /usr/local/lib/image-build/deploy-tree.sh assemble api api && \
+    test -f /api-deps/dist/main.js && \
+    test -d /api-deps/node_modules/@repo/database/generated && \
+    node apps/api/docker-deploy-check.cjs /api-deps && \
+    HYDRAOS_PLUGIN_ROOT=/app/plugins node -e "['@repo/lifecycle','@repo/telemetry','@repo/database','@repo/auth','@repo/sso','@repo/active-record','@repo/crypto','@repo/hub-zctrl-protocol','@repo/utils','@repo/api-client','@repo/stack-core','@hydrahost/plugins-config'].forEach(m=>{const r=require.resolve(m,{paths:['/api-deps']}); if(!r.endsWith('.js')) throw new Error(m+' resolves to non-JS: '+r);}); require(require.resolve('@hydrahost/plugins-config',{paths:['/api-deps']})).loadPluginsConfig(undefined,{strict:true})" && \
+    sh /usr/local/lib/image-build/deploy-tree.sh split api && \
+    mkdir /out/operator-root && \
+    if [ -f /app/plugins/package.json ]; then cp -a /app/plugins /out/operator-root/plugins; fi
 
 # Stage 4: Production runner
 FROM base AS runner
@@ -122,20 +144,25 @@ USER nestjs
 
 # The api and its full workspace-dependency forest, self-contained (see the deploy above): the
 # workspace packages and the plugins load from this tree, so no copy of packages/ ships beside it.
-COPY --from=installer --chown=nestjs:nodejs /api-deploy ./apps/api
-COPY --from=installer --chown=nestjs:nodejs /app/apps/web/dist ./apps/web/dist
-COPY --from=installer --chown=nestjs:nodejs /operator-root/ ./
-
-# The operator file's JSON schema, at the path the plugin install guide gives for `$schema`.
-COPY --from=installer --chown=nestjs:nodejs /app/packages/plugins-config/dist/hydraos.config.schema.json ./packages/plugins-config/dist/hydraos.config.schema.json
-
+# The third-party tree comes first, from the deps stage: its layer changes only with the lockfile.
+COPY --from=deps --chown=nestjs:nodejs /api-deps/ ./apps/api/
 # Ship the schema + migrations + prisma config so the entrypoint can run
 # `prisma migrate deploy` on start (see docker-entrypoint.sh). prisma.config.ts
 # resolves the schema folder and the DATABASE_URL datasource at runtime.
 COPY --from=installer --chown=nestjs:nodejs /app/packages/database/prisma ./packages/database/prisma
 COPY --from=installer --chown=nestjs:nodejs /app/packages/database/prisma.config.ts ./packages/database/prisma.config.ts
 # Image gate: the migrate CLI must start and load prisma.config.ts and the schema through the link.
+# It reads only the third-party tree and the schema, so it stands above the copies that a source
+# change repeats.
 RUN cd /app/packages/database && CHECKPOINT_DISABLE=1 /app/node_modules/.bin/prisma validate
+
+COPY --from=installer --chown=nestjs:nodejs /out/api-deploy ./apps/api
+COPY --from=installer --chown=nestjs:nodejs /app/apps/web/dist ./apps/web/dist
+COPY --from=installer --chown=nestjs:nodejs /out/operator-root/ ./
+
+# The operator file's JSON schema, at the path the plugin install guide gives for `$schema`.
+COPY --from=installer --chown=nestjs:nodejs /app/packages/plugins-config/dist/hydraos.config.schema.json ./packages/plugins-config/dist/hydraos.config.schema.json
+
 
 # Ship license/attribution files in the runtime image (turbo prune drops root files).
 COPY --from=pruner --chown=nestjs:nodejs /app/LICENSE /app/NOTICE /app/THIRD-PARTY-LICENSES.md ./

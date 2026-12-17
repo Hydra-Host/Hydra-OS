@@ -124,6 +124,10 @@ export class DocsService {
     return this.specDict;
   }
 
+  isApiSpecEnabled(): boolean {
+    return getDocsConfig().enableApiSpec;
+  }
+
   isSwaggerEnabled(): boolean {
     return getDocsConfig().enableSwaggerUi;
   }

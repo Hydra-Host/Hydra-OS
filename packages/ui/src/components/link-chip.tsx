@@ -86,10 +86,19 @@ ChipButton.displayName = 'ChipButton';
 /** Link chip for a foreign key: icon + label, navigates to the target's detail page. */
 export const LinkChip = createLink(ChipAnchor);
 
+export interface ExternalEntityLink {
+  /** Absolute URL, opened in a new tab. */
+  href: string;
+}
+
+export function isExternalEntityLink(link: LinkOptions | ExternalEntityLink): link is ExternalEntityLink {
+  return 'href' in link && typeof link.href === 'string' && !('to' in link);
+}
+
 export interface EntityKindDef {
   icon: LucideIcon;
-  /** `null` while the kind has no detail page; the chip then renders muted and unlinked. */
-  route: ((id: string) => LinkOptions) | null;
+  /** `null` while the kind has no detail page, or a function that returns `null` for an id it cannot link; the chip then renders muted and unlinked. */
+  route: ((id: string) => LinkOptions | ExternalEntityLink | null) | null;
 }
 
 export interface EntityChipProps<K extends string> {
@@ -103,9 +112,21 @@ export interface EntityChipProps<K extends string> {
 export function createEntityChip<K extends string>(kinds: Record<K, EntityKindDef>) {
   return function EntityChip({ kind, id, label, secondary }: EntityChipProps<K>) {
     const { icon, route } = kinds[kind];
-    if (!route) return <Chip icon={icon} label={label} secondary={secondary} />;
-    return (
-      <LinkChip {...route(id)} icon={icon} label={label} secondary={secondary} onClick={(e) => e.stopPropagation()} />
-    );
+    const link = route ? route(id) : null;
+    if (!link) return <Chip icon={icon} label={label} secondary={secondary} />;
+    if (isExternalEntityLink(link)) {
+      return (
+        <ChipAnchor
+          href={link.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          icon={icon}
+          label={label}
+          secondary={secondary}
+          onClick={(e) => e.stopPropagation()}
+        />
+      );
+    }
+    return <LinkChip {...link} icon={icon} label={label} secondary={secondary} onClick={(e) => e.stopPropagation()} />;
   };
 }

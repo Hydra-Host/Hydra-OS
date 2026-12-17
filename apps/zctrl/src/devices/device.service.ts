@@ -5,9 +5,11 @@ import { isRecord } from '@repo/utils';
 
 import { PENDING_DEVICE_TTL_S } from '../common/redis/boot-markers.schema';
 import { RedisOperationError } from '../common/redis/redis-client';
-import { deviceRecord, discoveryPending, netplanConfig, normalizeDiscoveryMac } from '../common/redis/redis-keys';
+import { deviceRecord, discoveryPending, netplanConfig } from '../common/redis/redis-keys';
+import { getApplicationConfig } from '../core/application.config';
 import { type DeviceRecord, deviceRecordSchema } from '../device-record/device-record.schema';
 import { type NetplanAtom, netplanAtomSchema } from '../device-record/netplan/netplan.schema';
+import { sanitizeChainFact } from '../ipxe/chain.helpers';
 import { pythonFalsy } from '../saga-framework/truthiness';
 
 // optional trailing '\n' tolerated; '\r\n' must still reject (corpus vector "trailing_crlf")
@@ -239,24 +241,21 @@ export class DeviceService {
 
   async registerPendingDevice(facts: DeviceData): Promise<boolean> {
     try {
-      const rawMac = facts['mac'];
-      const hasMac = typeof rawMac === 'string' && rawMac !== '';
+      const stripLaaMacs = !getApplicationConfig().localSimulationEnabled;
+      const sanitized = sanitizePendingFactsData(facts, stripLaaMacs);
+      const mac = typeof sanitized['mac'] === 'string' ? sanitized['mac'] : '';
 
       let key: string;
-      let normalized: DeviceData;
-      if (hasMac) {
-        const mac = normalizeDiscoveryMac(rawMac);
+      if (mac !== '') {
         key = discoveryPending(mac);
-        normalized = { ...facts, mac };
       } else {
-        const fallback = pendingFallbackIdentifier(facts);
+        const fallback = pendingFallbackIdentifier(sanitized);
         if (fallback === null) return false;
         key = discoveryPending(fallback);
-        normalized = { ...facts };
       }
 
       const mapping: Record<string, string> = {};
-      for (const [k, v] of Object.entries(normalized)) {
+      for (const [k, v] of Object.entries(sanitized)) {
         if (pythonFalsy(v)) continue;
         mapping[k] = typeof v === 'string' ? v : stringify(v);
       }
@@ -341,6 +340,14 @@ export class DeviceService {
     if (atom === null) return null;
     return atom.yaml;
   }
+}
+
+function sanitizePendingFactsData(facts: DeviceData, stripLaaMacs: boolean): DeviceData {
+  const result: DeviceData = {};
+  for (const [key, value] of Object.entries(facts)) {
+    result[key] = typeof value === 'string' ? sanitizeChainFact(key, value, stripLaaMacs) : value;
+  }
+  return result;
 }
 
 function pendingFallbackIdentifier(facts: DeviceData): string | null {

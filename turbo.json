@@ -66,6 +66,14 @@
       "inputs": ["$TURBO_ROOT$/proto/**", "$TURBO_ROOT$/buf.gen.yaml", "$TURBO_ROOT$/buf.yaml"],
       "outputs": ["src/gen/**"]
     },
+    // A tree with no git (an image build) hashes no $TURBO_ROOT$ input. The image build passes a digest of
+    // them in a variable: PROTO_INPUTS_DIGEST here, OPERATOR_ROOT_DIGEST and PLUGIN_DOCS_DIGEST in the builds below.
+    // Not on the generic gen: every package has a placeholder gen task that build depends on, so a proto change would re-key every build.
+    "@repo/agent-channel-client#gen": {
+      "inputs": ["$TURBO_ROOT$/proto/**", "$TURBO_ROOT$/buf.gen.yaml", "$TURBO_ROOT$/buf.yaml"],
+      "outputs": ["src/gen/**"],
+      "env": ["PROTO_INPUTS_DIGEST"]
+    },
     "@repo/agent-channel-client#build": {
       "dependsOn": ["^build", "gen"],
       "outputs": []
@@ -89,11 +97,24 @@
       "outputs": ["dist/**"],
       "env": ["AGENT_VERSION"]
     },
+    // The API reference of the docs image: it reads the api source and the built workspace packages.
+    "api#docs:generate": {
+      "dependsOn": ["^build"],
+      "outputs": ["openapi/**"],
+      "env": ["HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_*", "HH_FORCE_BOSS"]
+    },
     // The web build bakes in the enabled brand, which these variables and the operator files choose.
     "web#build": {
       "dependsOn": ["^build", "gen"],
       "outputs": ["dist/**"],
-      "env": ["AGENT_VERSION", "HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_*", "HH_FORCE_BOSS"],
+      "env": [
+        "AGENT_VERSION",
+        "HYDRAOS_BASE_PRESET",
+        "HYDRAOS_CONFIG",
+        "HYDRAOS_PLUGIN_*",
+        "HH_FORCE_BOSS",
+        "OPERATOR_ROOT_DIGEST"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/hydraos.config.{ts,mts,cts,js,mjs,cjs,json}",
@@ -110,7 +131,8 @@
         "HYDRAOS_CONFIG",
         "HYDRAOS_PLUGIN_ROOT",
         "HYDRAOS_PLUGIN_*",
-        "HH_FORCE_BOSS"
+        "HH_FORCE_BOSS",
+        "PLUGIN_DOCS_DIGEST"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -123,8 +145,14 @@
     // The operator file may live at the repo root and is read while this package generates frontend imports.
     "@hydrahost/plugins-config#build": {
       "dependsOn": ["^build", "gen"],
-      "outputs": ["dist/**", "src/*.generated.css", "$TURBO_ROOT$/plugins/.hydraos/**"],
-      "env": ["HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_ROOT"],
+      "outputs": [
+        "dist/**",
+        "src/*.generated.css",
+        "src/*.generated.ts",
+        "src/*.generated.d.ts",
+        "$TURBO_ROOT$/plugins/.hydraos/**"
+      ],
+      "env": ["HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_ROOT", "OPERATOR_ROOT_DIGEST"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/hydraos.config.{ts,mts,cts,js,mjs,cjs,json}",

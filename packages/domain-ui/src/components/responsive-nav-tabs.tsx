@@ -19,6 +19,8 @@ interface Tab {
   emphasized?: boolean;
 }
 
+const ABSOLUTE_URL = /^https?:\/\//i;
+
 // accent outline and text; the selected state still fills the tab, so the active tab reads as usual
 const EMPHASIZED_TAB = 'text-accent ring-accent rounded-sm font-bold ring-1';
 
@@ -42,7 +44,9 @@ export function ResponsiveNavTabs({ tabs, activeValue, tabsListClassName }: Resp
           value={activeValue}
           onChange={(e) => {
             const tab = tabs.find((t) => (t.value ?? t.href) === e.target.value);
-            if (tab) navigate({ to: tab.href });
+            if (!tab) return;
+            if (ABSOLUTE_URL.test(tab.href)) window.location.assign(tab.href);
+            else navigate({ to: tab.href });
           }}
           className="bg-background text-foreground border-border w-full appearance-none rounded-md border px-3 py-2 pr-8 font-mono text-sm"
         >

@@ -8,10 +8,11 @@ vars:
   SIM_DIR:
     sh: echo "$DEVENV_ROOT/apps/local-sim"
 
-# Deploy/ops and release-hygiene verbs live in the taskfile directory, which is stripped from the public
-# mirror. `optional` keeps the root Taskfile parseable where they are absent; `flatten` keeps
-# the included task names bare (the CI config invokes several of them unprefixed) and `dir`
-# anchors each task's own relative `dir:` at the repo root rather than at the included taskfile directory.
+# Deploy/ops and release-hygiene verbs, and the dev verbs of private apps, live in the taskfile
+# directory, which is stripped from the public mirror. `optional` keeps the root Taskfile parseable
+# where they are absent; `flatten` keeps the included task names bare (the CI config invokes several
+# of them unprefixed) and `dir` anchors each task's own relative `dir:` at the repo root rather than
+# at the included taskfile directory.
 includes:
   ops:
     taskfile: ./taskfiles/ops.yml
@@ -25,6 +26,11 @@ includes:
     dir: '{{.ROOT_DIR}}'
   nix-cache:
     taskfile: ./taskfiles/nix-cache.yml
+    optional: true
+    flatten: true
+    dir: '{{.ROOT_DIR}}'
+  private-apps:
+    taskfile: ./taskfiles/private-apps.yml
     optional: true
     flatten: true
     dir: '{{.ROOT_DIR}}'

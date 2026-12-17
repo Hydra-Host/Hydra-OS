@@ -13,6 +13,15 @@ export const IDENTIFIER_KINDS = [
 export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
 
 export const MAC_KINDS: ReadonlySet<string> = new Set(['mac', 'ipmi_mac']);
+export const IP_KINDS: ReadonlySet<string> = new Set(['ip', 'ipmi_ip']);
+export const HARDWARE_FACT_KINDS: ReadonlySet<string> = new Set([
+  'serial',
+  'board_serial',
+  'chassis_serial',
+  'manufacturer',
+  'ipmi_tag',
+  'system_uuid',
+]);
 
 // BMC USB/RNDIS NICs share firmware-default LAA MACs across identical hardware, so these must not be device-identity keys; malformed input is treated as usable.
 export function isLocallyAdministeredMac(value: string): boolean {
@@ -34,6 +43,8 @@ const PLACEHOLDER_PATTERNS: readonly RegExp[] = [
   /^system (serial number|manufacturer|product name|version|sku number)$/i,
   /^free form asset tag$/i,
   /^chassis asset tag$/i,
+  /^0{8}-0{4}-0{4}-0{4}-0{12}$/,
+  /^f{8}-f{4}-f{4}-f{4}-f{12}$/i,
 ];
 
 const PLACEHOLDER_EXACT: ReadonlySet<string> = new Set(['na', 'n/a']);
