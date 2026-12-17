@@ -17,7 +17,7 @@ interface TopologySnapshotDiffCorpus {
 
 const corpus = loadCorpus<TopologySnapshotDiffCorpus>({
   name: 'topology-snapshot-diff-v1',
-  sha256: '31384206fb70c085584f53d0419351965eeb4c9fe30830433dd47a50b97ab828',
+  sha256: '2f20f1a41a8fb1b764a7a6a49855e75843c1210eaeb8fa48768d669ff2dc1647',
   minVectors: { vectors: 40 },
 });
 

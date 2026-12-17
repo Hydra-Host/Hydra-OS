@@ -81,7 +81,7 @@ Full endpoint-level detail is in [API authentication](/api-authentication).
 
 ### API keys in the CLI
 
-The [CLI](/api/cli) signs in as you or with a key. `brokkr login` prompts for your email, password, and 6-digit code. `brokkr login --api-key` prompts for the key.
+The [CLI](/api/cli) signs in as you or with a key. `hydraos login` prompts for your email, password, and 6-digit code. `hydraos login --api-key` prompts for the key.
 
 <Warning>
   Avoid passing the key value on the command line. The CLI warns that it leaks through shell history and process
@@ -91,19 +91,19 @@ The [CLI](/api/cli) signs in as you or with a key. `brokkr login` prompts for yo
 Most commands resolve credentials in this order:
 
 1. The `HYDRAOS_API_KEY` environment variable (whitespace-trimmed).
-2. The saved session for the active environment (`~/.config/brokkr/session-<env>.json`). An API-key login stores the key here, and a password login stores the session cookie.
-3. The `apiKey` field on the active environment in `~/.config/brokkr/config.json`.
+2. The saved session for the active environment (`~/.config/hydraos/session-<env>.json`). An API-key login stores the key here, and a password login stores the session cookie.
+3. The `apiKey` field on the active environment in `~/.config/hydraos/config.json`.
 
-If none resolve, the CLI exits with `Not logged in. Run: brokkr login`.
+If none resolve, the CLI exits with `Not logged in. Run: hydraos login`.
 
 <Note>
   The profile fetch and organization listing skip the environment variable and start at the saved session. With
   `HYDRAOS_API_KEY` set and a password session still on disk, those two commands answer as the session user while other
-  commands, including `brokkr whoami`, act as the key.
+  commands, including `hydraos whoami`, act as the key.
 </Note>
 
-Credential files are written with restrictive permissions. The `~/.config/brokkr` directory is created mode `0700`, and the config and session files are written mode `0600`. `brokkr logout` deletes the session file and clears the config-file key, so a logged-out machine cannot fall back to a stale credential.
+Credential files are written with restrictive permissions. The `~/.config/hydraos` directory is created mode `0700`, and the config and session files are written mode `0600`. `hydraos logout` deletes the session file and clears the config-file key, so a logged-out machine cannot fall back to a stale credential. It does not touch the `~/.config/brokkr` folder of versions before the rename: delete that folder once no older CLI uses it.
 
 ### API keys and MCP
 
-The CLI ships an MCP server (stdio transport) that exposes deployment, inventory, DCIM, organization, and account tools to AI agents. See [AI agents and MCP](/api/ai-agents-and-mcp). The MCP server authenticates with the same resolution order as the CLI. Most tools re-read config and session state on every call, so a long-running MCP server picks up an external `brokkr login` or `brokkr env use` without a restart. The identity tools (`whoami`, `list_organizations`, `get_profile`) read cached state and can report a stale identity until another tool call refreshes it.
+The CLI ships an MCP server (stdio transport) that exposes deployment, inventory, DCIM, organization, and account tools to AI agents. See [AI agents and MCP](/api/ai-agents-and-mcp). The MCP server authenticates with the same resolution order as the CLI. Most tools re-read config and session state on every call, so a long-running MCP server picks up an external `hydraos login` or `hydraos env use` without a restart. The identity tools (`whoami`, `list_organizations`, `get_profile`) read cached state and can report a stale identity until another tool call refreshes it.

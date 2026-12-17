@@ -3,8 +3,10 @@ import {
   API_KEY_PREFIX,
   API_KEY_RATE_LIMIT_MAX,
   API_KEY_RATE_LIMIT_WINDOW_MS,
+  EGRESS_READER_ROLE_SLUG,
   EGRESS_READER_USER_EMAIL,
   isGrantableApiKeyPermission,
+  OPERATOR_AUTOMATION_ROLE_SLUG,
   OPERATOR_AUTOMATION_USER_EMAIL,
   parseApiKeyPermissions,
   permissionKeysToRecord,
@@ -49,7 +51,7 @@ export const OPERATOR_AUTOMATION_KEY: SeededKeySpec = {
   keyName: OPERATOR_AUTOMATION_KEY_NAME,
   userEmail: OPERATOR_AUTOMATION_USER_EMAIL,
   userName: 'Operator automation',
-  roleSlug: 'hub-automation',
+  roleSlug: OPERATOR_AUTOMATION_ROLE_SLUG,
   roleName: 'Hub automation',
   roleDescription:
     'Managed by the hub for its automation API key. Each hub start restores this role and sets its permissions to the list in the hub environment.',
@@ -71,7 +73,7 @@ export const EGRESS_READER_KEY: SeededKeySpec = {
   keyName: 'egress reader (environment)',
   userEmail: EGRESS_READER_USER_EMAIL,
   userName: 'Egress reader',
-  roleSlug: 'hub-egress-reader',
+  roleSlug: EGRESS_READER_ROLE_SLUG,
   roleName: 'Hub egress reader',
   roleDescription:
     'Managed by the hub for its egress reader API key. Each hub start restores this role and sets its permissions to zctrl-egress:read alone.',
@@ -130,15 +132,13 @@ const EgressReaderKeyEnvSchema = z
     HYDRAOS_EGRESS_READER_API_KEY: keyText,
     HYDRAOS_OPERATOR_ORG_ID: requiredWith(EGRESS_READER_KEY.keyVariable),
   })
-  .transform(
-    (env): SeededKeyConfig => ({
-      spec: EGRESS_READER_KEY,
-      apiKey: env.HYDRAOS_EGRESS_READER_API_KEY,
-      permissions: [...EGRESS_READER_PERMISSIONS],
-      roleSlug: undefined,
-      organizationId: env.HYDRAOS_OPERATOR_ORG_ID,
-    }),
-  );
+  .transform((env): SeededKeyConfig => ({
+    spec: EGRESS_READER_KEY,
+    apiKey: env.HYDRAOS_EGRESS_READER_API_KEY,
+    permissions: [...EGRESS_READER_PERMISSIONS],
+    roleSlug: undefined,
+    organizationId: env.HYDRAOS_OPERATOR_ORG_ID,
+  }));
 
 function invalidEnvironment(label: string, error: z.ZodError): Error {
   const problems = error.issues.map((issue) => `${issue.path.join('.')} ${issue.message}`).join('; ');

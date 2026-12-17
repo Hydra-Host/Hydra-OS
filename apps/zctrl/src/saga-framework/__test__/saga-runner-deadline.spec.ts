@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { SagaRunnerService } from '../saga-runner.service';
-import type { SagaContext, SagaDef, StepWarning } from '../saga.types';
+import type { SagaContext, SagaSteps, StepWarning } from '../saga.types';
 import { JobStatus } from '../state.types';
 import {
   makeInMemoryPlanManager,
@@ -18,7 +18,7 @@ const WARNING: StepWarning = { code: 'PXE-117', message: 'the kernel booted with
 async function runWaitStep(execute: (ctx: SagaContext) => Promise<unknown>) {
   const notifications: NotificationEvent[] = [];
   const rewindLog: Array<[string, string]> = [];
-  const saga: SagaDef = {
+  const saga: SagaSteps = {
     name: 'commission',
     steps: [{ name: 'wait_for_brokkr_live', operation: 'Wait for Hydra OS Live', maxAttempts: 1, execute }],
   };
@@ -35,7 +35,9 @@ describe('SagaRunnerService step deadline publishing', () => {
       return { os_ready: true };
     });
 
-    const running = run.notifications.filter((event) => event.status === JobStatus.RUNNING && event.step_name !== '__plan__');
+    const running = run.notifications.filter(
+      (event) => event.status === JobStatus.RUNNING && event.step_name !== '__plan__',
+    );
     expect(running).toHaveLength(2);
     expect(running[0]).toMatchObject({ result: null, deadline: null });
     expect(running[1]).toMatchObject({ result: null, deadline: DEADLINE, warning: null });
@@ -48,7 +50,7 @@ describe('SagaRunnerService step deadline publishing', () => {
     const notifications: NotificationEvent[] = [];
     const rewindLog: Array<[string, string]> = [];
     const { manager } = makeInMemoryPlanManager(makePlan([makeStep('wait_for_brokkr_live')]), rewindLog);
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'commission',
       steps: [
         {

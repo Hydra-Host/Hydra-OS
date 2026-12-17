@@ -59,7 +59,7 @@ INSERT INTO "ZoneMaintenance" (
 SELECT '05d2064c-58f0-5e60-88ce-404f12c7a661', '00000000-0000-0000-0000-111111111111', 'Quarterly generator service',
        'Generator testing completed successfully.', NULL, NOW() - INTERVAL '30 days', u.id,
        NOW() - INTERVAL '29 days', u.id, NOW() - INTERVAL '30 days', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message, "expectedEndAt" = EXCLUDED."expectedEndAt",
     "enabledAt" = EXCLUDED."enabledAt", "enabledBy" = EXCLUDED."enabledBy",
@@ -73,7 +73,7 @@ SELECT '878d5060-d001-5e91-9f44-92ae9bf24713', '00000000-0000-0000-0000-11111111
        'Network fabric upgrade completed successfully.',
        NOW() - INTERVAL '6 days', NOW() - INTERVAL '7 days', u.id,
        NOW() - INTERVAL '6 days', u.id, NOW() - INTERVAL '7 days', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message,
     "expectedEndAt" = EXCLUDED."expectedEndAt", "enabledAt" = EXCLUDED."enabledAt",
@@ -205,7 +205,7 @@ INSERT INTO "ZoneMaintenance" (
 SELECT 'dab725df-5754-5c06-baed-cd926e637b61', '00000000-0000-0000-0000-111111111112', 'Quarterly generator service',
        'Generator testing completed successfully.', NULL, NOW() - INTERVAL '30 days', u.id,
        NOW() - INTERVAL '29 days', u.id, NOW() - INTERVAL '30 days', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message, "expectedEndAt" = EXCLUDED."expectedEndAt",
     "enabledAt" = EXCLUDED."enabledAt", "enabledBy" = EXCLUDED."enabledBy",
@@ -219,7 +219,7 @@ SELECT '3d891108-a3eb-522b-b76a-eac9de5abc01', '00000000-0000-0000-0000-11111111
        'Network fabric upgrade completed successfully.',
        NOW() - INTERVAL '6 days', NOW() - INTERVAL '7 days', u.id,
        NOW() - INTERVAL '6 days', u.id, NOW() - INTERVAL '7 days', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message,
     "expectedEndAt" = EXCLUDED."expectedEndAt", "enabledAt" = EXCLUDED."enabledAt",
@@ -416,7 +416,7 @@ SELECT '4f44a47f-9723-56be-8424-5ebad5b3695e', '0dab6ea4-66ab-5c75-85d4-a2dbb8c3
        'Zone offline for cooling plant repairs. ETA tomorrow.',
        NOW() + INTERVAL '1 day', NOW() - INTERVAL '2 hours', u.id,
        NULL, NULL, NOW() - INTERVAL '2 hours', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message,
     "expectedEndAt" = EXCLUDED."expectedEndAt", "enabledAt" = EXCLUDED."enabledAt",

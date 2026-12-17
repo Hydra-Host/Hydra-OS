@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json .",
     "generate-vectors": "tsx test-vectors/generate.ts"
   },
   "devDependencies": {

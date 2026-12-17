@@ -58,6 +58,7 @@
       "import": "./src/components/logos/animated-sidebar-logo.tsx"
     },
     "./styles/brokkr.css": "./src/styles/brokkr.css",
+    "./styles/hydraos.css": "./src/styles/hydraos.css",
     "./styles/terminal-theme.css": "./src/styles/terminal-theme.css",
     "./bottom-bar": {
       "types": "./src/components/bottom-bar/index.ts",
@@ -139,7 +140,7 @@
     "@types/react": "^19.2.8",
     "@types/react-dom": "^19.2.3",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitejs/plugin-react": "^5.1.2",
+    "@vitejs/plugin-react": "^6.3.1",
     "happy-dom": "20.11.6",
     "jsdom": "^27.4.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

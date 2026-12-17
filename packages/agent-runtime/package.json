@@ -17,7 +17,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf *.tsbuildinfo",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.11.0",

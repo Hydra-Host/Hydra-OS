@@ -4,6 +4,8 @@ import { ModulesContainer } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { isRecord } from '@repo/utils';
+
 import { AppModule } from '../../app.module.js';
 import { buildOpenApiSpec, type OpenApiSpec } from '../api-doc.js';
 
@@ -19,10 +21,6 @@ function normalize(path: string): string {
     .replace(/\{[^}]+\}/g, '{}')
     .replace(/:[^/]+/g, '{}')
     .replace(/\*/g, '{}');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 describe('zctrl OpenAPI document covers the mounted HTTP routes', () => {

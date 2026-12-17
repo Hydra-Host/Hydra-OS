@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -26,9 +27,9 @@ Actions:
   deactivate  Exit rescue mode and reboot to primary OS
 
 Examples:
-  brokkr deployments:rescue                                    Interactive mode
-  brokkr deployments:rescue <id> --action activate             Enter rescue mode
-  brokkr deployments:rescue <id> --action deactivate --json    Exit rescue mode`,
+  ${cliName()} deployments:rescue                                    Interactive mode
+  ${cliName()} deployments:rescue <id> --action activate             Enter rescue mode
+  ${cliName()} deployments:rescue <id> --action deactivate --json    Exit rescue mode`,
     )
     .action(async (idArg: string | undefined, flags: { action?: string; json: boolean }) => {
       requireManagePermission('deployment:update');

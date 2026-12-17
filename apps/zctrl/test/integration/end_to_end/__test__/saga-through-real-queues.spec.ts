@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import type { ProcessableJob } from '../../../../src/bullmq/handlers.service';
 import type {
@@ -176,6 +177,7 @@ function buildTestSaga(agent: FakeAgent): SagaDef {
 
   return {
     name: SAGA_NAME,
+    payloadSchema: z.record(z.unknown()),
     steps: [
       { name: 'ping', operation: 'Ping agent', execute: stepPing },
       {
@@ -250,7 +252,7 @@ function makeHarness(scripted: readonly Scripted[] = SCRIPTED_HAPPY_PATH): Harne
   };
 
   const cooldownClearer = new RecordingCooldownClearer();
-  const handler = new SagaJobHandler(cache, planManager, runner, registry, {}, config, cooldownClearer, silentLogger);
+  const handler = new SagaJobHandler(cache, planManager, runner, registry, config, cooldownClearer, silentLogger);
 
   return { agent, cache, planManager, producer, cooldownClearer, handler, saga };
 }

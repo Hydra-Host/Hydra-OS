@@ -4,13 +4,12 @@ import {
   type ZoneControllerPluginSagaDef,
   type ZoneControllerPluginSagas,
 } from '@hydrahost/plugin-sdk';
-import type { ZodSchema } from 'zod';
+import type { ZodTypeAny } from 'zod';
 
 import type { SagaContext, SagaDef } from '../saga-framework/saga.types.js';
 
 export interface PluginSagaRegistrar {
   registerSagaDef(saga: SagaDef): void;
-  registerPayloadSchema(sagaName: string, schema: ZodSchema): void;
 }
 
 function toPluginContext(ctx: SagaContext): ZoneControllerPluginSagaContext {
@@ -31,10 +30,10 @@ export class PrefixedZctrlPluginSagas implements ZoneControllerPluginSagas {
     private readonly pluginId: string,
   ) {}
 
-  register(def: ZoneControllerPluginSagaDef, payloadSchema: ZodSchema): void {
-    const name = pluginSagaName(this.pluginId, def.name);
+  register(def: ZoneControllerPluginSagaDef, payloadSchema: ZodTypeAny): void {
     this.registrar.registerSagaDef({
-      name,
+      name: pluginSagaName(this.pluginId, def.name),
+      payloadSchema,
       steps: def.steps.map((step) => ({
         name: step.name,
         operation: step.operation,
@@ -43,6 +42,5 @@ export class PrefixedZctrlPluginSagas implements ZoneControllerPluginSagas {
         recovery: step.recovery?.map((action) => ({ rewindTo: action.rewindTo, description: action.description })),
       })),
     });
-    this.registrar.registerPayloadSchema(name, payloadSchema);
   }
 }

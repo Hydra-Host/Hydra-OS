@@ -37,7 +37,7 @@ describe('getPluginStatus', () => {
     hubAnswers(403, { statusCode: 403, message: 'This action is restricted to the instance operator and staff' });
 
     await expect(getPluginStatus(client(), HUB)).rejects.toThrow(
-      'This hub shows plugin status only to the instance operator and staff. Log in with an account whose active organization is the operator organization, or with a staff account: brokkr login',
+      'This hub shows plugin status only to the instance operator and staff. Log in with an account whose active organization is the operator organization, or with a staff account: hydraos login',
     );
   });
 

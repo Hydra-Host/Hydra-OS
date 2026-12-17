@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import type { Command } from 'commander';
 import {
@@ -28,7 +29,7 @@ function resolveShell(arg: string | undefined): Shell {
   const detected = detectShell();
   if (!detected) {
     fail(
-      'Could not detect your shell from $SHELL. Run with an explicit shell: `brokkr completion install <bash|zsh|fish>`',
+      `Could not detect your shell from $SHELL. Run with an explicit shell: \`${cliName()} completion install <bash|zsh|fish>\``,
     );
   }
   return detected;
@@ -44,12 +45,12 @@ export function registerCompletionCommands(program: Command): void {
       'after',
       `
 What this does:
-  zsh / bash   Appends an 'eval "$(brokkr completion script <shell>)"' block to
+  zsh / bash   Appends an 'eval "$(hydraos completion script <shell>)"' block to
                ~/.zshrc or ~/.bashrc (idempotent — safe to run twice).
-  fish         Writes ~/.config/fish/completions/brokkr.fish (auto-loaded by fish).
+  fish         Writes hydraos.fish and brokkr.fish to ~/.config/fish/completions/ (auto-loaded by fish).
 
 Restart your shell (or 'source' the rc file) to activate.
-Remove at any time with: brokkr completion uninstall`,
+Remove at any time with: ${cliName()} completion uninstall`,
     )
     .action((shellArg: string | undefined) => {
       const shell = resolveShell(shellArg);

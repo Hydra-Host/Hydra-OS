@@ -14,15 +14,17 @@ To upgrade a self-hosted {BRAND_NAME} hub, bump the image tag and restart the st
 
 The app image bundles the schema migrations alongside the Prisma client, and the hub container runs `prisma migrate deploy` from that bundle at every start (`RUN_DB_MIGRATIONS` defaults to true). The migrations applied always match the app version in the image. Applying zero pending migrations is a no-op, so every `docker compose up -d` is safe to repeat. Plugin migrations run when the hub boots. The hub's runtime database role needs CREATE on the database for this step, also when `RUN_DB_MIGRATIONS=false`.
 
-A migration that fails stops the app from booting, and the container restarts until it succeeds. The migration output is at the top of `docker compose logs brokkr-hub`.
+A migration that fails stops the app from booting, and the container restarts until it succeeds. The migration output is at the top of `docker compose logs hydraos-hub`.
 
 ```bash
 cd <your-hub-unit-directory>
 # edit .env: HYDRAOS_HUB_IMAGE=hydrahost/hydra-os-hub:<new-tag>
 docker compose pull
-docker compose up -d
-docker compose logs brokkr-hub | head   # migration output precedes app boot
+docker compose up -d --remove-orphans
+docker compose logs hydraos-hub | head   # migration output precedes app boot
 ```
+
+`--remove-orphans` stops a container left from the old `brokkr-hub` service name, which would otherwise hold port 3000. The volumes stay.
 
 Upgrade a zone controller the same way in each zone: set `HYDRAOS_ZCTRL_IMAGE` in its `.env`, then run `docker compose pull && docker compose up -d`. Zone controllers have no migration step. They receive their configuration from Hydra OS over Redis.
 

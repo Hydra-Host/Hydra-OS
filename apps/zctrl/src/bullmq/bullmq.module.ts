@@ -59,8 +59,6 @@ import {
   type SagaCooldownCache,
   type SagaCooldownLogger,
 } from './saga-cooldown-clearer.service';
-import { SAGA_PAYLOAD_SCHEMA_REGISTRY, sagaPayloadSchemaRegistry } from './saga-payload-schema-registry.provider';
-import type { SagaPayloadSchemaRegistry } from './saga-payload-validate';
 import type {
   SagaCooldownClearer,
   SagaDefProvider,
@@ -135,12 +133,8 @@ export class BullmqHandlerRegistrar {
 }
 
 @Module({
-  providers: [
-    BullmqSupervisorService,
-    BullmqRegistryService,
-    { provide: SAGA_PAYLOAD_SCHEMA_REGISTRY, useValue: sagaPayloadSchemaRegistry },
-  ],
-  exports: [BullmqSupervisorService, BullmqRegistryService, SAGA_PAYLOAD_SCHEMA_REGISTRY],
+  providers: [BullmqSupervisorService, BullmqRegistryService],
+  exports: [BullmqSupervisorService, BullmqRegistryService],
 })
 export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown {
   constructor(
@@ -200,29 +194,16 @@ export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApp
         planManager: SagaPlanManagerLike,
         runner: SagaRunnerLike,
         sagaProvider: SagaDefProvider,
-        schemas: SagaPayloadSchemaRegistry,
         config: SagaHandlerConfig,
         cooldownClearer: SagaCooldownClearer,
         logger: SagaHandlerLogger,
         workResults: SagaWorkResultPurger | null,
-      ) =>
-        new SagaJobHandler(
-          cache,
-          planManager,
-          runner,
-          sagaProvider,
-          schemas,
-          config,
-          cooldownClearer,
-          logger,
-          workResults,
-        ),
+      ) => new SagaJobHandler(cache, planManager, runner, sagaProvider, config, cooldownClearer, logger, workResults),
       inject: [
         SAGA_HANDLER_CACHE,
         SAGA_HANDLER_PLAN_MANAGER,
         SAGA_HANDLER_RUNNER,
         SAGA_HANDLER_DEF_PROVIDER,
-        SAGA_PAYLOAD_SCHEMA_REGISTRY,
         SAGA_HANDLER_CONFIG,
         SagaCooldownClearerService,
         SAGA_HANDLER_LOGGER,
@@ -323,7 +304,6 @@ export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApp
     const providers: Provider[] = [
       BullmqSupervisorService,
       BullmqRegistryService,
-      { provide: SAGA_PAYLOAD_SCHEMA_REGISTRY, useValue: sagaPayloadSchemaRegistry },
       aliasProvider(SAGA_HANDLER_CACHE, options.sagaHandlerCacheToken),
       aliasProvider(SAGA_HANDLER_PLAN_MANAGER, options.sagaHandlerPlanManagerToken),
       aliasProvider(SAGA_HANDLER_RUNNER, options.sagaHandlerRunnerToken),
@@ -355,7 +335,6 @@ export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApp
         BullmqSupervisorService,
         BullmqRegistryService,
         BullmqProcessorService,
-        SAGA_PAYLOAD_SCHEMA_REGISTRY,
         SagaJobHandler,
         CollectionJobHandler,
         SagaCooldownClearerService,

@@ -14,7 +14,7 @@ describe('devAllowedHosts', () => {
     vi.unstubAllEnvs();
   });
 
-  it('keeps vite 7 wildcard-localhost default', () => {
+  it('keeps the wildcard-localhost default', () => {
     expect(devAllowedHosts()).toEqual(DEFAULTS);
   });
 

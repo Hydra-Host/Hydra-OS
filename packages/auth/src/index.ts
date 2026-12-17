@@ -59,7 +59,9 @@ export { MIN_PASSWORD_LENGTH } from './password-policy.ts';
 export { BCRYPT_MAX_PASSWORD_BYTES, comparePassword, hashPassword } from './password.ts';
 export { REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
 export {
+  EGRESS_READER_ROLE_SLUG,
   EGRESS_READER_USER_EMAIL,
+  OPERATOR_AUTOMATION_ROLE_SLUG,
   OPERATOR_AUTOMATION_USER_EMAIL,
   SEEDED_SERVICE_USER_EMAILS,
 } from './seeded-service-users.ts';

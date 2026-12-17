@@ -1,8 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
+import { ManufacturerRecord } from '@repo/global-catalogs';
 import type { ContextService } from 'src/common/context/context.service';
 import type { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ManufacturerRecord } from '../manufacturer.record';
 import { ManufacturersService } from '../manufacturers.service';
 
 const row = {
@@ -36,9 +36,7 @@ describe('ManufacturersService', () => {
     const result = await service.list({ page: 1 });
 
     expect(requirePermission).toHaveBeenCalledWith('manufacturer', 'read');
-    expect(groupBy).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { manufacturerId: { in: ['m-1'] } } }),
-    );
+    expect(groupBy).toHaveBeenCalledWith(expect.objectContaining({ where: { manufacturerId: { in: ['m-1'] } } }));
     expect(result.meta).toEqual(meta);
     expect(result.data).toEqual([{ ...row, deviceModelCount: 3 }]);
   });
@@ -98,7 +96,7 @@ describe('ManufacturersService', () => {
 
   it('delete gates on manufacturer:delete and delegates to the record', async () => {
     const { service, requirePermission } = build();
-    const deleteById = vi.spyOn(ManufacturerRecord, 'deleteById').mockResolvedValue();
+    const deleteById = vi.spyOn(ManufacturerRecord, 'deleteById').mockResolvedValue(ManufacturerRecord.fromRow(row));
 
     await service.delete('m-1');
 

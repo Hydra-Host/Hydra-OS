@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -20,8 +21,8 @@ export function registerProjectsCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr deployments:projects                 List projects
-  brokkr deployments:projects --json          List projects as JSON`,
+  ${cliName()} deployments:projects                 List projects
+  ${cliName()} deployments:projects --json          List projects as JSON`,
     )
     .action(async (flags: PaginationFlags) => {
       const result = await withSpinner('Fetching projects...', async () => {
@@ -39,7 +40,7 @@ Examples:
           title="Projects"
           columns={projectListColumns}
           rows={result.data}
-          footer={paginationFooter(result.meta, 'brokkr deployments:projects')}
+          footer={paginationFooter(result.meta, 'deployments:projects')}
         />,
       );
     });

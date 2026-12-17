@@ -1,5 +1,5 @@
 // Proves: logging out ends the session, shows the public inventory, and protected pages need login again.
-// Setup: seeded owner brokkr@brokkr.local (read only).
+// Setup: seeded owner hydraos@hydraos.local (read only).
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { expectBrowserSession, signIn, signOutFromAccountMenu } from '../support/auth.js';

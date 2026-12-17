@@ -33,7 +33,7 @@ export class ZctrlInventoryCollectionService {
   ): Promise<{ jobId: string }> {
     // enqueueSagaJobOrCoalesce keys the BullMQ job by coalesceKey, so coalesceKey is the jobId on every path
     const coalesceKey = `inventory-cron-${deviceId}`;
-    // a coalesced trigger must leave no lifecycle row: DISPATCHED cannot reach ABORTED, so peek before recording one
+    // a coalesced trigger must leave no lifecycle row, so peek before recording one
     if (await this.zctrlQueueService.hasActiveSagaJob(zoneId, coalesceKey)) {
       this.logger.log(
         `inventory_collection coalesced onto the active job for device ${deviceId}: jobId=${coalesceKey}`,

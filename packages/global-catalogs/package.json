@@ -1,0 +1,40 @@
+{
+  "name": "@repo/global-catalogs",
+  "version": "0.0.0",
+  "description": "Records and domain rules of the global infrastructure catalogs: regions, rack roles, manufacturers, circuit types, facilities and colocations, and the contacts of the last two. Shared by the hub and the plugins that manage these catalogs; every read and write is explicitly unscoped.",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "require": "./dist/index.js",
+      "import": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc6 -p tsconfig.build.json",
+    "dev": "tsc6 --watch -p tsconfig.build.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.11",
+    "@repo/active-record": "workspace:*",
+    "@repo/api-client": "workspace:*",
+    "@repo/database": "workspace:*",
+    "@repo/utils": "workspace:*",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/typescript-config": "workspace:*",
+    "@types/node": "^22.0.0",
+    "@typescript/native": "npm:typescript@^7.0.2",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "vitest": "^4.0.17"
+  }
+}

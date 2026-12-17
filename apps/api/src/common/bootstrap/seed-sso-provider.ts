@@ -11,8 +11,8 @@ import { resolveAuthBypassPolicy } from '../local-simulation';
 
 const SSO_ORG_ID = '00000000-0000-0000-0000-000000000003';
 const SSO_REQUIRED_ORG_ID = '00000000-0000-0000-0000-000000000004';
-const SSO_OWNER_EMAIL = 'sso-owner@brokkr.local';
-const SSO_INVITEE_EMAIL = 'sso-invitee@sso.brokkr.local';
+const SSO_OWNER_EMAIL = 'sso-owner@hydraos.local';
+const SSO_INVITEE_EMAIL = 'sso-invitee@sso.hydraos.local';
 const INVITATION_TTL_MS = 48 * 60 * 60 * 1000;
 
 interface SsoProviderSpec {
@@ -22,8 +22,8 @@ interface SsoProviderSpec {
 }
 
 const SSO_PROVIDER_SPECS: SsoProviderSpec[] = [
-  { organizationId: SSO_ORG_ID, domain: 'sso.brokkr.local', required: false },
-  { organizationId: SSO_REQUIRED_ORG_ID, domain: 'sso-required.brokkr.local', required: true },
+  { organizationId: SSO_ORG_ID, domain: 'sso.hydraos.local', required: false },
+  { organizationId: SSO_REQUIRED_ORG_ID, domain: 'sso-required.hydraos.local', required: true },
 ];
 
 // the Dex layout is answered here, with no request, so the hub boots while Dex is down

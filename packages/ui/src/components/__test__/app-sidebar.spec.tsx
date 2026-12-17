@@ -54,7 +54,7 @@ const sections: NavSection[] = [
   },
 ];
 
-function renderSidebar() {
+function renderSidebar(banner?: React.ReactNode) {
   vi.stubGlobal(
     'matchMedia',
     vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
@@ -66,6 +66,7 @@ function renderSidebar() {
         dashboard={{ title: 'Dashboard', url: '/dashboard', icon: Icon }}
         pinnedStorageKey="web:pinned-leaves"
         recentStorageKey="web:recent-leaves"
+        banner={banner}
       />
     </SidebarProvider>,
   );
@@ -88,6 +89,20 @@ describe('AppSidebar', () => {
     configureUiBrand({ Logo: (props) => <svg data-testid="brand-logo" {...props} /> });
     renderSidebar();
     expect(screen.getByTestId('brand-logo')).toHaveAttribute('data-slot', 'nav-logo-modern');
+  });
+
+  it('renders the banner in its own row right under the logo block', () => {
+    const { container } = renderSidebar(<span>Heads up</span>);
+    const logo = container.querySelector('[data-slot="sidebar-logo"]');
+    const banner = container.querySelector('[data-slot="sidebar-banner"]');
+    expect(logo?.nextElementSibling).toBe(banner);
+    expect(banner).toHaveTextContent('Heads up');
+  });
+
+  it('renders no banner row without a banner', () => {
+    const { container } = renderSidebar();
+    expect(container.querySelector('[data-slot="sidebar-logo"]')).not.toBeNull();
+    expect(container.querySelector('[data-slot="sidebar-banner"]')).toBeNull();
   });
 
   it('opens only the accordion that owns the current route and marks the leaf active', () => {

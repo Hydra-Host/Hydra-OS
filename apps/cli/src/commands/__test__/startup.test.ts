@@ -22,6 +22,6 @@ describe('cli startup under tsx', () => {
     const result = runCli(['dcim', 'servers:settings', '--help']);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Usage: brokkr dcim servers:settings');
+    expect(result.stdout).toContain('Usage: hydraos dcim servers:settings');
   }, 60_000);
 });

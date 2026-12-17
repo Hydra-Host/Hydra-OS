@@ -127,8 +127,10 @@ function PasswordChecklist({ criteria }: { criteria?: PasswordCriteria }) {
   );
 }
 
-interface FormPasswordInputProps<T extends FieldValues>
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'name' | 'type'> {
+interface FormPasswordInputProps<T extends FieldValues> extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  'name' | 'type'
+> {
   control: Control<T>;
   name: Path<T>;
   label: string;

@@ -1,5 +1,5 @@
 // Proves: a signed-out visitor who opens a protected page is sent to login, then back to that page with its data loaded.
-// Setup: seeded owner brokkr@brokkr.local (read only).
+// Setup: seeded owner hydraos@hydraos.local (read only).
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { submitLogin } from '../support/auth.js';

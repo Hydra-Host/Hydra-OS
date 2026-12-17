@@ -33,6 +33,7 @@ import { SessionOnly } from 'src/auth/decorators/session-only.decorator';
 import { UnifiedIdentityGuard } from 'src/auth/unified-identity.guard';
 import { OperatorAudienceService } from 'src/common/authz/operator-audience';
 import { DesignationOperatorPolicy, OPERATOR_POLICY } from 'src/common/authz/operator-policy';
+import { NoStaffPolicy } from 'src/common/authz/staff-policy';
 import { ContextService } from 'src/common/context/context.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import request from 'supertest';
@@ -167,7 +168,7 @@ function guardProviders(
     { provide: RbacResolverService, useValue: { resolveEffectivePermissions: async () => new Set<string>() } },
     {
       provide: OperatorAudienceService,
-      useValue: { isOperatorAudience: () => false, pinnedStaffOrganizationId: () => null },
+      useValue: new OperatorAudienceService(new DesignationOperatorPolicy(), new NoStaffPolicy()),
     },
     { provide: ConfigService, useValue: { get: () => 'true' } },
     { provide: 'LoggerServiceUnifiedIdentityGuard', useValue: { error: vi.fn() } },
@@ -180,7 +181,7 @@ async function startApp(moduleRef: TestingModule): Promise<INestApplication> {
   const app = moduleRef.createNestApplication();
   const contextService = app.get(ContextService);
   app.use((_req: unknown, _res: unknown, next: () => void) => contextService.run({ requestId: 'test-req' }, next));
-  await app.init();
+  await app.listen(0, '127.0.0.1');
   return app;
 }
 

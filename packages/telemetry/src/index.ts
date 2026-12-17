@@ -9,6 +9,8 @@ import { isLogsEnabled, isTelemetryEnabled, markDisabled, markStarted } from './
 
 export { resolveOtlpTracesTarget } from './otlp-target';
 export type { OtlpTracesTarget } from './otlp-target';
+export { QUEUE_JOB_STATES, QUEUE_JOBS_METRIC, registerQueueJobsGauge } from './queue-jobs-gauge';
+export type { QueueJobsGauge, QueueJobsGaugeOptions, QueueJobsSource } from './queue-jobs-gauge';
 export type { TelemetryPreset } from './sdk';
 export { getTelemetryStatus, isTelemetryEnabled } from './status';
 export type { TelemetryStatus } from './status';

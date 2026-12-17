@@ -1,4 +1,6 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { powerOffSagaPayloadSchema } from './power-off.schema';
 
 export interface PowerOffSagaStepServices {
   pcValidateIpmi: SagaStepExecutor;
@@ -7,8 +9,9 @@ export interface PowerOffSagaStepServices {
 }
 
 export function buildPowerOffSaga(steps: PowerOffSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'power_off',
+    payloadSchema: powerOffSagaPayloadSchema,
     steps: [
       {
         name: 'validate_ipmi',
@@ -30,5 +33,5 @@ export function buildPowerOffSaga(steps: PowerOffSagaStepServices): SagaDef {
         recovery: [{ rewindTo: 'power_off', description: 'Retry power off' }],
       },
     ],
-  };
+  });
 }

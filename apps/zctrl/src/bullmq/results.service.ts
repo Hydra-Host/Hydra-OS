@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
+import type { JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
 import type { StepDeadline, StepWarning } from '../saga-framework/saga.types';
 
 import { isRecord } from '@repo/utils';
@@ -358,7 +359,7 @@ export class ResultsService {
     operation?: string | null;
     status: string;
     deviceId: unknown;
-    eventType?: string;
+    eventType?: JobResultEnvelopeInput['event_type'];
     actionType: string;
     result?: Record<string, unknown> | null;
     error?: string | null;
@@ -366,6 +367,7 @@ export class ResultsService {
     deadline?: StepDeadline | null;
     warning?: StepWarning | null;
     metadata?: Record<string, unknown> | null;
+    hardwareTouched?: boolean;
   }): Promise<boolean> {
     const queue = await this.queueProvider.getResultsQueue();
     if (queue === null) {
@@ -395,6 +397,7 @@ export class ResultsService {
         result,
         result_ref: resultRef,
         error: args.error,
+        hardware_touched: args.hardwareTouched,
         attempt: args.attempt,
         deadline: args.deadline,
         warning: args.warning,

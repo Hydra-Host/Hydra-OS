@@ -1,10 +1,12 @@
 import { ENRICH_PLAN_TTL_S, isRecord } from '@repo/utils';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   PlanManagerService,
   RedisLike,
   deserializeLifecyclePlan,
+  rewindStepsFrom,
   serializeLifecyclePlan,
   transitionPlanStep,
 } from '../plan-manager.service';
@@ -517,6 +519,28 @@ describe('transitionPlanStep: a hub-cancelled plan stays cancelled', () => {
   });
 });
 
+describe('rewindStepsFrom: a hub-cancelled plan stays cancelled', () => {
+  const steps = () => [
+    buildStep('power_off', { status: JobStatus.COMPLETED, started_at: 10, completed_at: 20 }),
+    buildStep('power_on', { status: JobStatus.FAILED, started_at: 20, completed_at: 25, error: 'bmc refused' }),
+  ];
+
+  it('returns a cancelled plan unchanged', () => {
+    const plan = buildPlan(steps(), { status: JobStatus.CANCELLED, started_at: 10, completed_at: 30 });
+
+    expect(rewindStepsFrom(plan, { rewindTo: 'power_off', failedStep: 'power_on' })).toBe(plan);
+  });
+
+  it('rewinds the same steps of a plan that is not cancelled', () => {
+    const plan = buildPlan(steps(), { status: JobStatus.FAILED, started_at: 10, completed_at: 25 });
+
+    const result = rewindStepsFrom(plan, { rewindTo: 'power_off', failedStep: 'power_on' });
+
+    expect(result.status).toBe(JobStatus.RUNNING);
+    expect(result.steps.map((s) => s.status)).toEqual([JobStatus.PENDING, JobStatus.PENDING]);
+  });
+});
+
 describe('plan-manager Pattern B: serialize round-trip', () => {
   it('serialize -> JSON -> deserialize -> serialize is stable', () => {
     const plan = buildPlan(
@@ -540,7 +564,11 @@ describe('plan-manager Pattern B: serialize round-trip', () => {
 
 describe('plan-manager persistInitialPlan: zctrl-local durability gate', () => {
   const SAGA = 'test_zctrl_local_saga';
-  registerSagaDef({ name: SAGA, steps: [{ name: 'step_one', operation: 'Step one', execute: async () => ({}) }] });
+  registerSagaDef({
+    name: SAGA,
+    payloadSchema: z.record(z.unknown()),
+    steps: [{ name: 'step_one', operation: 'Step one', execute: async () => ({}) }],
+  });
 
   it('returns false and touches Redis not at all for an unknown saga', async () => {
     const { cache, calls } = makeScriptedCache([]);

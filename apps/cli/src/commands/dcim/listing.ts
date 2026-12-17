@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -37,11 +38,11 @@ visibility, on-demand pricing, and floor (interruptible) pricing.
 Price values are in USD per hour (e.g. 4.50 for $4.50/hr).
 
 Examples:
-  brokkr dcim servers:listing                                            Interactive mode
-  brokkr dcim servers:listing <id> --hourly-price 4.50 --listed on       Set price and list
-  brokkr dcim servers:listing <id> --hourly-price 4.50 --floor-price 2.50 --listed on --interruptible-only off
-  brokkr dcim servers:listing <id> --listed off                          Delist server
-  brokkr dcim servers:listing <id> --hourly-price 5.00 --json            JSON output`,
+  ${cliName()} dcim servers:listing                                            Interactive mode
+  ${cliName()} dcim servers:listing <id> --hourly-price 4.50 --listed on       Set price and list
+  ${cliName()} dcim servers:listing <id> --hourly-price 4.50 --floor-price 2.50 --listed on --interruptible-only off
+  ${cliName()} dcim servers:listing <id> --listed off                          Delist server
+  ${cliName()} dcim servers:listing <id> --hourly-price 5.00 --json            JSON output`,
     )
     .action(
       async (

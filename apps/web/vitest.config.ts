@@ -1,7 +1,10 @@
+import { junitReporters, silentPassedInCi } from '@repo/vite-config/vitest';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
 import { defineConfig } from 'vitest/config';
+
+const hookTests = 'src/hooks/**/*.{test,spec}.ts';
 
 export default defineConfig({
   plugins: [
@@ -16,9 +19,29 @@ export default defineConfig({
     // the heavier jsdom specs run in about 120 ms locally and past five seconds on a busy ci runner
     testTimeout: 15_000,
     globals: true,
-    environment: 'jsdom',
-    setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.{test,spec}.{ts,tsx}'],
+    silent: silentPassedInCi(),
+    reporters: junitReporters('web'),
+    pool: 'threads',
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'logic',
+          environment: 'node',
+          include: ['src/**/*.{test,spec}.ts'],
+          exclude: [hookTests],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'ui',
+          environment: 'jsdom',
+          include: ['src/**/*.{test,spec}.tsx', hookTests],
+          setupFiles: ['./src/test/setup.ts'],
+        },
+      },
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],

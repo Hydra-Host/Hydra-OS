@@ -1,3 +1,4 @@
+export * from './cli-name.js';
 export * from './output.js';
 export * from './pagination.js';
 export * from './paths.js';

@@ -48,7 +48,7 @@
     "build": "pnpm generate --schema && tsc6 -p tsconfig.build.json",
     "dev": "pnpm generate && tsc6 -p tsconfig.build.json --watch",
     "typecheck": "pnpm generate && tsc --noEmit --tsBuildInfoFile dist/tsconfig.typecheck.tsbuildinfo",
-    "lint": "eslint .",
+    "lint": "oxlint --type-aware -c ../eslint-config/oxlint-nest.json --ignore-pattern 'scripts/**' --ignore-pattern 'fixtures/**' --ignore-pattern 'src/*.generated.ts' .",
     "test": "vitest run"
   },
   "dependencies": {
@@ -66,6 +66,14 @@
     "@hydrahost/plugin-nomad": "workspace:*",
     "@hydrahost/plugin-radar-geocoding": "workspace:*",
     "@hydrahost/plugin-rediscloud-zone-acl": "workspace:*"
+  },
+  "dependenciesMeta": {
+    "@hydrahost/plugin-operator-inventory": {
+      "injected": false
+    },
+    "@hydrahost/plugin-operator-observability": {
+      "injected": false
+    }
   },
   "devDependencies": {
     "@nestjs/common": "^11.1.11",

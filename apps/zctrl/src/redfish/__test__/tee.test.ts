@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { JsonRecord } from '../vendor/base/base.js';
 import { RedfishDevice } from '../vendor/base/base.js';
 import { RedfishTeeHandler } from '../vendor/base/tee.js';
+import { RedfishDellHandler } from '../vendor/dell/dell.js';
 import type { SupermicroTeeResolution } from '../vendor/supermicro/tee-attributes.js';
 import {
   resolveSupermicroTee,
@@ -233,12 +234,41 @@ describe('dell idrac9', () => {
       h.device.rebootNeeded = true;
       return true;
     });
-    h.reboot.mockImplementation(async () => {
+    const lifecycle = vi.spyOn(RedfishDellHandler.prototype, 'runBiosConfigLifecycle').mockImplementation(async () => {
       h.device.rebootNeeded = false;
+      return 'lifecycleRan';
     });
     const result = await h.handler.setTee(true);
     expect(result).toBe(true);
-    expect(h.reboot.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(lifecycle.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(h.reboot).not.toHaveBeenCalled();
+  });
+
+  it('disable stops before the next stage when iDRAC refuses the stage commit', async () => {
+    const h = build('dell', 'idrac9', 'r760');
+    h.seq.mockImplementation(async () => {
+      h.device.rebootNeeded = true;
+      return true;
+    });
+    const lifecycle = vi.spyOn(RedfishDellHandler.prototype, 'runBiosConfigLifecycle').mockResolvedValue('jobRefused');
+    const result = await h.handler.setTee(false);
+    expect(result).toBe(false);
+    expect(h.seq.mock.calls.length).toBe(1);
+    expect(lifecycle).toHaveBeenCalledTimes(1);
+  });
+
+  it('enable reports false when iDRAC refuses the final commit', async () => {
+    const h = build('dell', 'idrac9', 'r760');
+    let stage = 0;
+    h.seq.mockImplementation(async () => {
+      stage += 1;
+      h.device.rebootNeeded = stage === 5;
+      return true;
+    });
+    vi.spyOn(RedfishDellHandler.prototype, 'runBiosConfigLifecycle').mockResolvedValue('jobRefused');
+    const result = await h.handler.setTee(true);
+    expect(result).toBe(false);
+    expect(h.seq.mock.calls.length).toBe(5);
   });
 });
 

@@ -3,8 +3,10 @@ import { DellRedfishLib, JobOutcome } from './lib.js';
 
 const APP_CLASS = 'adapters-redfish';
 
+export type DellBiosConfigOutcome = 'jobRefused' | 'lifecycleRan';
+
 export class RedfishDellHandler extends DellRedfishLib {
-  async runBiosConfigLifecycle(): Promise<void> {
+  async runBiosConfigLifecycle(): Promise<DellBiosConfigOutcome> {
     const baseline = await this.getLastResetTime();
 
     const biosPath = !isEmptyRecord(this.device.biosPendingParams);
@@ -12,8 +14,7 @@ export class RedfishDellHandler extends DellRedfishLib {
     if (biosPath) {
       const [accepted, jobUrl] = await this.createBiosConfigJob();
       if (!accepted) {
-        this.device.rebootNeeded = false;
-        return;
+        return 'jobRefused';
       }
       if (jobUrl) {
         jobOutcome = await this.waitForBiosJobTerminal(jobUrl);
@@ -31,6 +32,7 @@ export class RedfishDellHandler extends DellRedfishLib {
     if (jobClean && rebootOutcome === 'os_running') {
       this.device.rebootNeeded = false;
     }
+    return 'lifecycleRan';
   }
 
   // iDRAC rejects every BIOS PATCH while a BIOS job is committed, so run it before staging new values

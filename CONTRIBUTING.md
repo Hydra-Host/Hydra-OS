@@ -41,14 +41,38 @@ a tree derived from the internal branch, so a pull request merged directly here
 would be overwritten at the next release.
 
 Accepted contributions are instead back-ported into the internal monorepo, and
-reach this repository at the next release as part of that tree. Your authorship
-survives the round trip: the back-port carries your commit's `Signed-off-by:`
-and `Co-authored-by:` trailers, and the published commit credits every
-contributor whose work it includes.
+reach this repository at a release. The maintainers review your pull request
+here on GitHub, and apply the change in the internal repository themselves.
+You do not need to rebase or resolve anything here, and you can ignore a
+conflict notice. If you push more commits, say so in a comment, so that a
+maintainer can back-port them too.
+
+Your pull request stays open until the release that contains your change. At
+that release, this repository normally gets a commit that is authored by you,
+under your GitHub noreply address, and your pull request is marked as
+merged or closed, with a comment that links the commit. Changes that came out
+of review can be part of that commit. GitHub can take some time to list you as a
+contributor. A release candidate does not change your pull request.
+
+A pull request that changes files under `.github/` does not show as merged.
+It is closed, with a comment that links the release, and you still get the
+commit that credits you. Workflow files can run with the secrets of this repository, so a
+pull request that changes them is never merged here.
+
+If you pushed commits that we did not back-port, your pull request stays open,
+and the comment says so. If you closed the pull request yourself, it stays
+closed. If we could not match your pull request to the change, it stays open,
+and a maintainer handles it by hand.
+
+In a few cases the credit is a co-author line on the release commit instead of
+a commit of your own: when the back-port is shared with another pull request,
+when it changes dependency manifests or lockfiles, when the commit would be much
+larger than your pull request, or when the files end up unchanged. In rare
+cases a maintainer has to credit or close the pull request by hand, and then you
+get neither a commit nor a co-author line.
 
 In practice nothing changes about how you contribute — review and discussion
-happen on your PR as usual. Just expect your PR to be **closed with a link to
-the shipped change** rather than showing as merged.
+happen on your PR as usual.
 
 ## Development Setup
 
@@ -71,10 +95,10 @@ request, orchestrated across the workspace by Turborepo:
 
 ```bash
 pnpm typecheck   # TypeScript type checking
-pnpm lint        # ESLint
+pnpm lint        # Oxlint and ESLint
 pnpm test        # Unit tests (Vitest)
 pnpm build       # Build every app and package
-pnpm format      # Auto-format the tree (treefmt)
+pnpm format      # Auto-format the tree (treefmt with Oxfmt)
 ```
 
 Please make sure `typecheck`, `lint`, and `test` are green before requesting

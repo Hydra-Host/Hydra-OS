@@ -15,7 +15,7 @@ const originalDefaultEnv = process.env.BROKKR_DEFAULT_ENV;
 process.env.BROKKR_DEFAULT_ENV = 'brokkr';
 const { getConnectionMode, initConfigIfNeeded, invalidateConfigCache, listEnvironments } = await import('../env.js');
 
-const configFile = join(home, '.config', 'brokkr', 'config.json');
+const configFile = join(home, '.config', 'hydraos', 'config.json');
 
 describe('initConfigIfNeeded', () => {
   beforeEach(() => {
@@ -44,7 +44,7 @@ describe('initConfigIfNeeded', () => {
 
   it('leaves an existing config untouched, so BROKKR_DEFAULT_ENV applies only on first run', () => {
     const existing = '{"activeEnv":"local","environments":{"local":{"apiUrl":"http://localhost:3000"}}}';
-    mkdirSync(join(home, '.config', 'brokkr'), { recursive: true });
+    mkdirSync(join(home, '.config', 'hydraos'), { recursive: true });
     writeFileSync(configFile, existing);
 
     getConnectionMode();

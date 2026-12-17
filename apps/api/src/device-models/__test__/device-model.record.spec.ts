@@ -43,7 +43,7 @@ describe('DeviceModelRecord', () => {
     delete: vi.fn(),
     count: vi.fn(),
   };
-  const manufacturerDelegate = { findFirst: vi.fn() };
+  const manufacturerDelegate = { findUnique: vi.fn() };
   const device = { groupBy: vi.fn(), count: vi.fn(), updateMany: vi.fn() };
   const client = {
     deviceModel,
@@ -91,7 +91,7 @@ describe('DeviceModelRecord', () => {
   });
 
   it('creates against an existing manufacturer and derives the slug from its name', async () => {
-    manufacturerDelegate.findFirst.mockResolvedValue(manufacturer);
+    manufacturerDelegate.findUnique.mockResolvedValue(manufacturer);
     deviceModel.findFirst.mockResolvedValue(null);
     deviceModel.create.mockResolvedValue(row);
 
@@ -104,7 +104,7 @@ describe('DeviceModelRecord', () => {
   });
 
   it('passes airflow through on create and leaves a null airflow unset', async () => {
-    manufacturerDelegate.findFirst.mockResolvedValue(manufacturer);
+    manufacturerDelegate.findUnique.mockResolvedValue(manufacturer);
     deviceModel.create.mockResolvedValue(row);
 
     await DeviceModelRecord.createOne({ manufacturerId: 'mfr-1', model: 'R760', airflow: Airflow.FrontToRear });
@@ -115,12 +115,12 @@ describe('DeviceModelRecord', () => {
   });
 
   it('404s a create against an unknown manufacturer and 409s a duplicate model', async () => {
-    manufacturerDelegate.findFirst.mockResolvedValueOnce(null);
+    manufacturerDelegate.findUnique.mockResolvedValueOnce(null);
     await expect(DeviceModelRecord.createOne({ manufacturerId: 'nope', model: 'X' })).rejects.toThrow(
       NotFoundException,
     );
 
-    manufacturerDelegate.findFirst.mockResolvedValueOnce(manufacturer);
+    manufacturerDelegate.findUnique.mockResolvedValueOnce(manufacturer);
     deviceModel.create.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: 'test' }),
     );
@@ -131,7 +131,7 @@ describe('DeviceModelRecord', () => {
 
   it('re-derives the slug only when the manufacturer or model changes', async () => {
     deviceModel.findFirst.mockResolvedValueOnce(row);
-    manufacturerDelegate.findFirst.mockResolvedValue({ ...manufacturer, id: 'mfr-2', name: 'Supermicro' });
+    manufacturerDelegate.findUnique.mockResolvedValue({ ...manufacturer, id: 'mfr-2', name: 'Supermicro' });
     deviceModel.update.mockResolvedValue(row);
 
     await DeviceModelRecord.updateById('dm-1', { manufacturerId: 'mfr-2' });

@@ -10,7 +10,7 @@ enum HubX509CaStatus {
 //   - "nomad-client": the dedicated Nomad client root the hub signs zone controller mTLS certificates with. A
 //     self-signed root the hub generates, complete from creation; the relying servers are configured to trust it.
 //   - "zctrl-tls": the hub intermediate that signs the zone controller nginx server certificate. The hub generates
-//     the key and a CSR; the `pki/brokkr` owner signs it once under the Brokkr Root; an owner then installs the
+//     the key and a CSR; the owner of the issuing CA above it signs it once; an owner then installs the
 //     signed certificate and chain. The row has no certificate until then (csrPem is set instead).
 //   - "agent-channel": the self-signed root that signs the TLS leaf of the zone controller agent channel. Complete
 //     from creation like the Nomad root; its critical name constraints permit only the agent-channel host.

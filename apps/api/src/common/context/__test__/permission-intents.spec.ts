@@ -1,7 +1,12 @@
 import { DesignationOperatorPolicy } from 'src/common/authz/operator-policy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ContextService, type PermissionIntent } from '../context.service';
 import { selectIntents } from '../permission-intents';
+
+vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
+  const { withOperatorScopeFixture } = await import('../../../../test/support/operator-scope-fixture');
+  return withOperatorScopeFixture(await importOriginal<typeof import('@hydrahost/plugins-config')>());
+});
 
 const COLOCATION_UPDATE = { resource: 'colocation', action: 'update' };
 
@@ -68,10 +73,10 @@ describe('selectIntents', () => {
 describe('selectIntents operator-scope plugin keys', () => {
   it('keeps an allowed mutating operator-scope plugin gate so its audit row is written', () => {
     const intents = inRequest((svc) => {
-      svc.pushIntent('admin.users', 'ban', false);
+      svc.pushIntent('fixture-ops', 'ban', false);
       return selectIntents(svc, undefined);
     });
 
-    expect(intents).toEqual([expect.objectContaining({ resource: 'admin.users', action: 'ban', denied: false })]);
+    expect(intents).toEqual([expect.objectContaining({ resource: 'fixture-ops', action: 'ban', denied: false })]);
   });
 });

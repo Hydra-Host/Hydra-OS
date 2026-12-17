@@ -58,7 +58,7 @@ export const LifecycleJobEventSchema = z.object({
   eventType: z
     .string()
     .describe(
-      'Zone controller event kind such as job_started, job_completed, job_failed; hub-stamped rows use power_watchdog, stuck_sweep, phone_home',
+      'Zone controller event kind such as job_started, job_completed, job_failed; hub-stamped rows use power_watchdog, stuck_sweep, phone_home, plan_cancel',
     ),
   status: z.string().describe('Step outcome the zone controller reported, for example complete or failed'),
   result: z
@@ -84,7 +84,7 @@ export const LifecycleJobEventSchema = z.object({
   origin: z
     .enum(['bridge', 'hub'])
     .describe(
-      "'hub' for rows the engine stamped itself (power_watchdog, stuck_sweep, phone_home); the zone controller otherwise",
+      "'hub' for rows the engine stamped itself (power_watchdog, stuck_sweep, phone_home, plan_cancel); the zone controller otherwise",
     ),
 });
 export type LifecycleJobEvent = z.infer<typeof LifecycleJobEventSchema>;

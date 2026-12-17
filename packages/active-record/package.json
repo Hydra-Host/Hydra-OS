@@ -17,7 +17,7 @@
     "dev": "tsc6 --watch -p tsconfig.build.json",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "oxlint --type-aware -c ../eslint-config/oxlint-types.json . && eslint .",
     "gen:record": "tsx src/generator/cli.ts"
   },
   "dependencies": {

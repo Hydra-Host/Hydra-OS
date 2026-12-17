@@ -706,7 +706,7 @@
         "peer_ip": "10.0.0.5",
         "snapshot": [
           [
-            "bridge-a.zone-9-57-16.brokkr.internal",
+            "bridge-a.zone-0-0-1.example.test",
             [
               {
                 "iface": "eth0",
@@ -722,7 +722,7 @@
         "entries": [
           {
             "ip": "10.0.0.1",
-            "hostname": "bridge-a.zone-9-57-16.brokkr.internal"
+            "hostname": "bridge-a.zone-0-0-1.example.test"
           }
         ]
       }

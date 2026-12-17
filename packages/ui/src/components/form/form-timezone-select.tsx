@@ -1,5 +1,6 @@
 import { defaultFilter } from 'cmdk';
 import type { Control, FieldValues, Path } from 'react-hook-form';
+import { zoneOffsetMinutes } from '../../lib/time-zone';
 import { FormCombobox } from './form-combobox';
 
 // Intl.supportedValuesOf omits these valid ids, and a browser on a UTC clock resolves its zone to 'UTC'.
@@ -23,35 +24,12 @@ function zoneName(timeZone: string, date: Date, timeZoneName: 'longGeneric' | 's
     .find((part) => part.type === 'timeZoneName')?.value;
 }
 
-function offsetMinutes(timeZone: string, date: Date): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(date);
-  const read = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value);
-  const zonedAsUtc = Date.UTC(
-    read('year'),
-    read('month') - 1,
-    read('day'),
-    read('hour'),
-    read('minute'),
-    read('second'),
-  );
-  return (zonedAsUtc - date.getTime()) / 60_000;
-}
-
 function abbreviations(timeZone: string): string {
   const winter = zoneName(timeZone, WINTER, 'short');
   const summer = zoneName(timeZone, SUMMER, 'short');
   if (winter === undefined || summer === undefined || winter === summer) return winter ?? summer ?? '';
   // The smaller offset is standard time, so CST stays before CDT south of the equator.
-  const winterIsStandard = offsetMinutes(timeZone, WINTER) <= offsetMinutes(timeZone, SUMMER);
+  const winterIsStandard = zoneOffsetMinutes(WINTER, timeZone) <= zoneOffsetMinutes(SUMMER, timeZone);
   return winterIsStandard ? `${winter}/${summer}` : `${summer}/${winter}`;
 }
 

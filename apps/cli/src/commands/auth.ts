@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import {
@@ -81,7 +82,7 @@ async function pickOrganization(): Promise<void> {
       },
     });
   } catch {
-    warn('Could not fetch organizations. Run: brokkr org select');
+    warn(`Could not fetch organizations. Run: ${cliName()} org select`);
     return;
   }
 
@@ -108,7 +109,7 @@ async function pickOrganization(): Promise<void> {
     await setActiveOrganization(selected.id);
   } catch (err) {
     warn(
-      `Could not set active organization: ${getErrorMessage(err)}. Run ${chalk.bold('brokkr org select')} to try again.`,
+      `Could not set active organization: ${getErrorMessage(err)}. Run ${chalk.bold(`${cliName()} org select`)} to try again.`,
     );
     return;
   }
@@ -249,13 +250,13 @@ export function registerAuthCommands(program: Command, opts?: { isBridge?: boole
       const credential = findCredential();
       const apiKey = credential && 'apiKey' in credential ? credential.apiKey : undefined;
 
-      if (!session && !apiKey) fail(`Not logged in. Run: ${chalk.bold('brokkr login')}`);
+      if (!session && !apiKey) fail(`Not logged in. Run: ${chalk.bold(`${cliName()} login`)}`);
 
       if (apiKey) {
         const org = await withSpinner('Checking API key...', () => verifyApiKey(baseUrl, apiKey), {
           onError: () => {
             clearSession();
-            fail(`API key invalid or expired. Run: ${chalk.bold('brokkr login --api-key')}`);
+            fail(`API key invalid or expired. Run: ${chalk.bold(`${cliName()} login --api-key`)}`);
           },
         });
 
@@ -272,12 +273,12 @@ export function registerAuthCommands(program: Command, opts?: { isBridge?: boole
         return;
       }
 
-      if (!session) fail(`Not logged in. Run: ${chalk.bold('brokkr login')}`);
+      if (!session) fail(`Not logged in. Run: ${chalk.bold(`${cliName()} login`)}`);
 
       const user = await withSpinner('Checking session...', () => fetchSession(baseUrl, session.cookie), {
         onError: () => {
           clearSession();
-          fail(`Session expired. Run: ${chalk.bold('brokkr login')}`);
+          fail(`Session expired. Run: ${chalk.bold(`${cliName()} login`)}`);
         },
       });
 
@@ -296,7 +297,7 @@ export function registerAuthCommands(program: Command, opts?: { isBridge?: boole
 
       const orgLabel = org
         ? `${chalk.bold(org.name)} ${dim(`[${org.tenantType}]`)}`
-        : chalk.yellow('None') + ` — run ${chalk.bold('brokkr org select')}`;
+        : chalk.yellow('None') + ` — run ${chalk.bold(`${cliName()} org select`)}`;
 
       console.log('');
       info('User        ', `${chalk.bold(user.email)}${user.name ? dim(` (${user.name})`) : ''}`);

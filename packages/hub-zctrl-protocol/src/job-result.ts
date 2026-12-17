@@ -26,7 +26,16 @@ const jobResultEnvelopeFields = z.object({
     .describe(
       'Id of a result the zone controller offloaded to {zone}:results:work:data:{id} instead of sending it inline',
     ),
-  error: z.object({ message: z.string() }).nullable().optional(),
+  error: z
+    .object({
+      message: z.string(),
+      hardware_touched: z
+        .boolean()
+        .optional()
+        .describe('False when no mutating step ran; absent means touched, as zone controllers that predate it send'),
+    })
+    .nullable()
+    .optional(),
   attempt: z.number().default(0),
   deadline_at_ms: z
     .number()

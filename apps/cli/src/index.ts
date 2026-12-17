@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+import { setCliName } from '@repo/cli-core/cli-name';
+
+setCliName(process.argv[1]);
 const args = process.argv.slice(2);
 const shouldLaunchTui = args.length === 0 || (args.length === 1 && args[0] === 'tui');
 

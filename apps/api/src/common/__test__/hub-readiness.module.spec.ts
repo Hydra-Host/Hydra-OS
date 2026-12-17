@@ -4,7 +4,6 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createHubReadinessDatabase, HUB_READINESS_IDLE_LIMIT_MS } from '../hub-readiness.module';
 import type { HubReadinessDatabase } from '../hub-readiness.service';
-import { hasTemplate, readTemplate } from './env-template-test-helpers';
 
 const LIMIT_MS = 300;
 const SLACK_MS = 1500;
@@ -176,14 +175,5 @@ describe('createHubReadinessDatabase', () => {
 
   it('sets the idle limit to 60 s', () => {
     expect(HUB_READINESS_IDLE_LIMIT_MS).toBe(60_000);
-  });
-
-  it.skipIf(!hasTemplate('hub.hcl'))('keeps the idle limit above each probe interval of the hub job', () => {
-    const intervals = [...readTemplate('hub.hcl').matchAll(/interval\s*=\s*"?(\d+)s/g)].map(
-      (match) => Number(match[1]) * 1000,
-    );
-
-    expect(intervals.length).toBeGreaterThan(0);
-    expect(HUB_READINESS_IDLE_LIMIT_MS).toBeGreaterThan(Math.max(...intervals));
   });
 });

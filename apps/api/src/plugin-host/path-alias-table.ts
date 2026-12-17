@@ -67,7 +67,8 @@ interface Segment {
 }
 
 const LITERAL_SEGMENT = /^[A-Za-z0-9._~-]+$/;
-const PARAM_SEGMENT = /^:[A-Za-z][A-Za-z0-9_]*$/;
+export const PARAM_SEGMENT_SOURCE = ':[A-Za-z][A-Za-z0-9_]*';
+const PARAM_SEGMENT = new RegExp(`^${PARAM_SEGMENT_SOURCE}$`);
 const DOT_SEGMENTS = new Set(['.', '..']);
 const ALL_METHODS = 'ALL';
 const SOURCE_ROOT_DEPTH = PATH_ALIAS_SOURCE_ROOT.split('/').filter(Boolean).length;

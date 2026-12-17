@@ -30,7 +30,7 @@ interface ResultPublisherKeysCorpus {
 
 const corpus = loadCorpus<ResultPublisherKeysCorpus>({
   name: 'result-publisher-keys-v1',
-  sha256: 'a39b8089df65bf21d1271acf09ecceae074568abafb15e0d35088f54aed11af5',
+  sha256: '9967945e9c92dd9a3affac6760a8917aa3dee22ee5f65b937479dee4416fcc27',
   minVectors: { vectors: 21 },
 });
 

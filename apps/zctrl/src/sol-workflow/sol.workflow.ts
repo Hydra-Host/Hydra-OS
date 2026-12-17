@@ -1,4 +1,6 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { solSagaPayloadSchema } from './sol.schema';
 
 export interface SolSagaStepServices {
   ensureSolEnabled: SagaStepExecutor;
@@ -7,8 +9,9 @@ export interface SolSagaStepServices {
 }
 
 export function buildSolSaga(steps: SolSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'sol',
+    payloadSchema: solSagaPayloadSchema,
     steps: [
       {
         name: 'ensure_sol_enabled',
@@ -28,5 +31,5 @@ export function buildSolSaga(steps: SolSagaStepServices): SagaDef {
         recovery: [{ rewindTo: 'deactivate_sol', description: 'Clean up and retry SOL' }],
       },
     ],
-  };
+  });
 }

@@ -24,9 +24,9 @@ async function makeApp(options?: {
   pendingInvitation?: { id: string; expiresAt: Date };
   providers?: StoredProvider[];
 }) {
-  const users = new Map([['sso-owner@brokkr.local', { id: 'user-sso-owner' }]]);
+  const users = new Map([['sso-owner@hydraos.local', { id: 'user-sso-owner' }]]);
   if (options?.inviteeExists) {
-    users.set('sso-invitee@sso.brokkr.local', { id: 'user-invitee' });
+    users.set('sso-invitee@sso.hydraos.local', { id: 'user-invitee' });
   }
   const providers = new Map((options?.providers ?? []).map((provider) => [provider.providerId, provider]));
   const merge = (providerId: string, data: Partial<SsoProvider>) => {
@@ -121,8 +121,8 @@ const legacyProvider = (
 });
 
 const legacyProviders = (issuer?: string) => [
-  legacyProvider(SSO_ORG_ID, 'sso.brokkr.local', issuer),
-  legacyProvider(SSO_REQUIRED_ORG_ID, 'sso-required.brokkr.local', issuer),
+  legacyProvider(SSO_ORG_ID, 'sso.hydraos.local', issuer),
+  legacyProvider(SSO_REQUIRED_ORG_ID, 'sso-required.hydraos.local', issuer),
 ];
 
 const uniqueViolation = () =>
@@ -167,7 +167,7 @@ describe('seedSsoProviders', () => {
     expect(first).toMatchObject({
       providerId: `org-${SSO_ORG_ID}`,
       issuer: DEX_ISSUER,
-      domain: 'sso.brokkr.local',
+      domain: 'sso.hydraos.local',
       organizationId: SSO_ORG_ID,
       domainVerificationToken: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
@@ -175,7 +175,7 @@ describe('seedSsoProviders', () => {
     expect(storedSecret(first.oidcConfig)).toBe('brokkr-local-secret');
     expect(second).toMatchObject({
       providerId: `org-${SSO_REQUIRED_ORG_ID}`,
-      domain: 'sso-required.brokkr.local',
+      domain: 'sso-required.hydraos.local',
       organizationId: SSO_REQUIRED_ORG_ID,
     });
 
@@ -296,8 +296,8 @@ describe('seedSsoProviders', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { app, prisma, providers } = await makeApp({
       providers: [
-        legacyProvider(SSO_ORG_ID, 'sso.brokkr.local', DEX_ISSUER, earlier),
-        legacyProvider(SSO_REQUIRED_ORG_ID, 'sso-required.brokkr.local', DEX_ISSUER, earlier),
+        legacyProvider(SSO_ORG_ID, 'sso.hydraos.local', DEX_ISSUER, earlier),
+        legacyProvider(SSO_REQUIRED_ORG_ID, 'sso-required.hydraos.local', DEX_ISSUER, earlier),
       ],
     });
 
@@ -333,7 +333,7 @@ describe('seedSsoProviders', () => {
       domainVerifiedAt: null,
     });
     const { app, prisma, providers } = await makeApp({
-      providers: [created(SSO_ORG_ID, 'sso.brokkr.local'), created(SSO_REQUIRED_ORG_ID, 'sso-required.brokkr.local')],
+      providers: [created(SSO_ORG_ID, 'sso.hydraos.local'), created(SSO_REQUIRED_ORG_ID, 'sso-required.hydraos.local')],
     });
     const verifiedElsewhere = new Date('2025-12-31T23:59:59.000Z');
     prisma.ssoProvider.updateMany.mockImplementation(({ where }) => {
@@ -379,7 +379,7 @@ describe('seedSsoProviders', () => {
 
     expect(prisma.invitation.create).toHaveBeenCalledWith({
       data: {
-        email: 'sso-invitee@sso.brokkr.local',
+        email: 'sso-invitee@sso.hydraos.local',
         organizationId: SSO_ORG_ID,
         assignedRoleId: 'role-member',
         status: 'pending',

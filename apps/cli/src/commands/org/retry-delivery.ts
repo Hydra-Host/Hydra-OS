@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -17,9 +18,9 @@ export function registerRetryDeliveryCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr org retry-delivery                         Interactive: pick from failed deliveries
-  brokkr org retry-delivery <id>                    One-shot: retry by ID
-  brokkr org retry-delivery <id> --json             One-shot with JSON output`,
+  ${cliName()} org retry-delivery                         Interactive: pick from failed deliveries
+  ${cliName()} org retry-delivery <id>                    One-shot: retry by ID
+  ${cliName()} org retry-delivery <id> --json             One-shot with JSON output`,
     )
     .action(async (idArg: string | undefined, flags: { json: boolean }) => {
       const client = getAuthenticatedClient();

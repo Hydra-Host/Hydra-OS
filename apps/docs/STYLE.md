@@ -72,10 +72,11 @@ interchangeable.
   capitalized, "zone controller" is lowercase inside a sentence. Architectural
   names are lowercase.
 - Code identifiers, image names, and env vars stay as written in code
-  (`hydrahost/hydra-os-hub`, `BRIDGE_HOSTNAME`). Technical names from before
-  the rename keep `brokkr` because readers type them: the `brokkr` and
-  `brokkr-mcp` commands, `@hydrahost/brokkr-cli`, `BROKKR_*` env vars, paths
-  such as `/opt/brokkr` and `~/.config/brokkr`, the `brokkr.lan` boot domain,
+  (`hydrahost/hydra-os-hub`, `BRIDGE_HOSTNAME`). The CLI commands are
+  `hydraos` and `hydraos-mcp`; `brokkr` and `brokkr-mcp` still work, and only
+  the CLI pages say so. Technical names from before the rename keep `brokkr`
+  because readers type them: `@hydrahost/brokkr-cli`, `BROKKR_*` env vars, paths
+  such as `/opt/brokkr`, the `brokkr.lan` boot domain,
   and image, chart and job names. Write them in code font.
 
 ### General rules
@@ -125,7 +126,7 @@ A new section must be added to `SECTIONS` in the manifest.
   scope on every docs page with no import. Never write `**Warning:**` prefix
   paragraphs or dramatize caveats inline. Both accept an optional `title` prop.
 - Callout bodies are prose paragraphs only. A markdown list inside a callout
-  breaks the MDX compiler after Prettier reformats it; write the items as
+  breaks the MDX compiler after formatting; write the items as
   sentences instead.
 - Link at the point of need. End-of-section "Read [X] and [Y]." lines are fine.
 - Tables for enumerable facts. Fragments are acceptable in table cells, never

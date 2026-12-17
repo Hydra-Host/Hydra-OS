@@ -2,6 +2,7 @@ import { createPublicKey, generateKeyPairSync } from 'node:crypto';
 
 import { UnrecoverableError } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-server';
 import { canonicalizeAad, seal as cryptoSeal } from '@repo/crypto';
@@ -37,7 +38,6 @@ import {
 } from '../handlers.service.js';
 import { InboundEnvelopeOpenerService } from '../inbound-envelope.service.js';
 import { redactPayloadForLog } from '../redact.js';
-import type { SagaPayloadSchemaRegistry } from '../saga-payload-validate.js';
 import {
   SagaJobHandler,
   type SagaCooldownClearer,
@@ -137,7 +137,6 @@ function reopenResealed(
   return fx.opener.open({ ...job, data: stored });
 }
 
-const EMPTY_SCHEMAS: SagaPayloadSchemaRegistry = {};
 const LOCK_WAIT_CACHE_METHODS = {
   readLockInfo: async () => null,
   get: async () => null,
@@ -185,7 +184,7 @@ function makeSagaFakes(overrides: Partial<SagaFakes> = {}): SagaFakes {
       execute: async () => ({ status: 'completed' }),
     },
     sagaProvider: overrides.sagaProvider ?? {
-      getSagaDef: () => ({ name: 'fake' }) as never,
+      getSagaDef: () => ({ name: 'fake', payloadSchema: z.record(z.unknown()), steps: [] }),
     },
     cooldown: overrides.cooldown ?? {
       clearCooldownAndEnqueue: async () => {},
@@ -203,7 +202,6 @@ function makeSagaHandler(overrides: Partial<SagaFakes> = {}): SagaJobHandler {
     fakes.planManager,
     fakes.runner,
     fakes.sagaProvider,
-    EMPTY_SCHEMAS,
     fakes.config,
     fakes.cooldown,
     fakes.logger,
@@ -929,7 +927,7 @@ describe('BullmqProcessorService.process', () => {
     expect(notifyStepTransition.mock.calls[0][0].error).toContain('BRIDGE_PLUGIN_<ID>_ENABLED');
   });
 
-  it('publishes nothing for an unregistered core saga', async () => {
+  it('reports an unregistered core saga to the hub as a terminal plan failure, then rethrows', async () => {
     const notifyStepTransition = vi.fn<LifecycleNotifications['notifyStepTransition']>(async () => undefined);
     const failingHandler: JobHandler = async () => {
       throw new UnknownSagaWorkflow('not_a_saga');
@@ -939,7 +937,14 @@ describe('BullmqProcessorService.process', () => {
 
     await expect(service.process(job, 'token')).rejects.toBeInstanceOf(UnknownSagaWorkflow);
 
-    expect(notifyStepTransition).not.toHaveBeenCalled();
+    expect(notifyStepTransition).toHaveBeenCalledTimes(1);
+    expect(notifyStepTransition.mock.calls[0][0]).toMatchObject({
+      planId: 'plan-core',
+      stepName: '__plan__',
+      status: JobStatus.FAILED,
+      error: "saga 'not_a_saga' is not registered on this zone controller",
+      result: { error_code: 'saga_not_registered', retryable: false, saga: 'not_a_saga' },
+    });
   });
 
   it('moves LockLost to delayed for the default recovery delay and throws CrossZctrlHandoff', async () => {
@@ -1402,7 +1407,6 @@ describe('SagaJobHandler', () => {
       makeSagaFakes().planManager,
       makeSagaFakes().runner,
       makeSagaFakes().sagaProvider,
-      EMPTY_SCHEMAS,
       makeSagaConfig(),
       { clearCooldownAndEnqueue },
       {
@@ -1448,7 +1452,6 @@ describe('SagaJobHandler', () => {
         },
       },
       makeSagaFakes().sagaProvider,
-      EMPTY_SCHEMAS,
       makeSagaConfig(),
       { clearCooldownAndEnqueue: async () => {} },
       {
@@ -1940,7 +1943,6 @@ describe('SagaJobHandler — lock renewal lifecycle', () => {
       makeSagaFakes().planManager,
       runner,
       makeSagaFakes().sagaProvider,
-      EMPTY_SCHEMAS,
       makeSagaConfig(),
       { clearCooldownAndEnqueue },
       logger,
@@ -2005,7 +2007,6 @@ describe('SagaJobHandler — lock renewal lifecycle', () => {
       makeSagaFakes().planManager,
       runner,
       makeSagaFakes().sagaProvider,
-      EMPTY_SCHEMAS,
       makeSagaConfig(),
       { clearCooldownAndEnqueue: async () => {} },
       logger,
@@ -2043,7 +2044,6 @@ describe('SagaJobHandler — lock renewal lifecycle', () => {
       makeSagaFakes().planManager,
       runner,
       makeSagaFakes().sagaProvider,
-      EMPTY_SCHEMAS,
       makeSagaConfig(),
       { clearCooldownAndEnqueue: async () => {} },
       SILENT,
@@ -2078,7 +2078,6 @@ describe('SagaJobHandler — lock renewal lifecycle', () => {
       makeSagaFakes().planManager,
       runner,
       makeSagaFakes().sagaProvider,
-      EMPTY_SCHEMAS,
       makeSagaConfig(),
       { clearCooldownAndEnqueue: async () => {} },
       SILENT,

@@ -54,7 +54,20 @@ teardown() {
 }
 
 free_port() {
-  python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()'
+  python3 -c '
+import random, socket
+while True:
+    port = random.randrange(10000, 20000)
+    s = socket.socket()
+    try:
+        s.bind(("0.0.0.0", port))
+    except OSError:
+        continue
+    finally:
+        s.close()
+    print(port)
+    break
+'
 }
 
 port_is_free() { # <port>
@@ -70,15 +83,21 @@ finally:
 ' "$1"
 }
 
-hold_port() { # <port> [address]
+hold_port() { # [address] → HELD_PORT, HELD_PID
+  local out
+  out=$(mktemp "$TMP/held.XXXXXX")
   python3 -c '
 import socket, sys, time
-s = socket.socket(); s.bind((sys.argv[2], int(sys.argv[1]))); s.listen(1)
-sys.stderr.write("up\n"); sys.stderr.flush()
+s = socket.socket(); s.bind((sys.argv[1], 0)); s.listen(1)
+print(s.getsockname()[1], flush=True)
 time.sleep(120)
-' "$1" "${2:-0.0.0.0}" 2>"$TMP/held.$1" &
+' "${1:-0.0.0.0}" >"$out" 2>"$out.err" &
   HELD_PID=$!
-  await 10 test -s "$TMP/held.$1"
+  if ! await 10 test -s "$out"; then
+    cat "$out.err" >&2
+    return 1
+  fi
+  HELD_PORT=$(cat "$out")
 }
 
 time_wait() { # <port>
@@ -104,8 +123,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "a foreign holder blocks and names the port, role, slot, pid and command" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999105"
   guard 7 "postgres:$port"
   [ "$status" -eq 1 ]
@@ -119,8 +138,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "a foreign holder on the redis port offers the redis pin and knob" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999105"
   guard 0 "redis:$port"
   [ "$status" -eq 1 ]
@@ -130,8 +149,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "this stack's own supervised datastore is not a conflict" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999101"
   guard 0 "postgres:$port"
   [ "$status" -eq 0 ]
@@ -140,8 +159,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "an unsupervised datastore of this checkout is reaped, not reported as foreign" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999102"
   guard 0 "postgres:$port"
   [ "$status" -eq 1 ]
@@ -151,8 +170,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "a sibling checkout's supervised datastore is foreign" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999103"
   guard 0 "postgres:$port"
   [ "$status" -eq 1 ]
@@ -161,8 +180,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "an occupied port with no visible owner still blocks" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP=""
   guard 0 "postgres:$port"
   [ "$status" -eq 1 ]
@@ -181,8 +200,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "a holder bound to loopback only still blocks" {
-  port=$(free_port)
-  hold_port "$port" 127.0.0.1
+  hold_port 127.0.0.1
+  port=$HELD_PORT
   export PORTMAP="$port=999105"
   guard 0 "postgres:$port"
   [ "$status" -eq 1 ]
@@ -190,8 +209,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "a port with no visible holder that frees within the retries passes" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORT_GUARD_RETRY_DELAY=1
   (
     sleep 1
@@ -205,8 +224,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "the same port passes once the holder releases it" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   guard 0 "postgres:$port"
   [ "$status" -eq 1 ]
   kill "$HELD_PID" 2>/dev/null || true
@@ -218,11 +237,11 @@ guard() { # <slot> <spec>...
 }
 
 @test "two conflicting datastores are offered different replacement ports" {
-  pg=$(free_port)
-  hold_port "$pg"
+  hold_port
+  pg=$HELD_PORT
   pgpid=$HELD_PID
-  rd=$(free_port)
-  hold_port "$rd"
+  hold_port
+  rd=$HELD_PORT
   export PORTMAP="$pg=999105 $rd=999105"
   guard 0 "postgres:$pg" "redis:$rd"
   kill "$pgpid" 2>/dev/null || true
@@ -232,8 +251,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "a replacement port is never suggested from a stack slot's own block" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999105"
   guard 0 "postgres:$port"
   [ "$status" -eq 1 ]
@@ -243,8 +262,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "the slot remedy migrates when this checkout already came up" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999105"
   printf '0' >"$DEVENV_STATE/stack-slot-applied"
   guard 0 "postgres:$port"
@@ -253,8 +272,8 @@ guard() { # <slot> <spec>...
 }
 
 @test "the slot remedy is a plain pin when no bring-up ever completed" {
-  port=$(free_port)
-  hold_port "$port"
+  hold_port
+  port=$HELD_PORT
   export PORTMAP="$port=999105"
   guard 2 "postgres:$port"
   [ "$status" -eq 1 ]

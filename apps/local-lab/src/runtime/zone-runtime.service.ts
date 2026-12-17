@@ -116,12 +116,10 @@ export class ZoneRuntimeService {
 
   private async bridgeHttp(configured: ConfiguredBridge[]): Promise<Map<string, BridgeHttpStatus | null>> {
     const entries = await Promise.all(
-      configured.map(
-        async (bridge): Promise<[string, BridgeHttpStatus | null]> => [
-          bridge.instanceId,
-          await this.bridgeStatusReader.read(bridge.port),
-        ],
-      ),
+      configured.map(async (bridge): Promise<[string, BridgeHttpStatus | null]> => [
+        bridge.instanceId,
+        await this.bridgeStatusReader.read(bridge.port),
+      ]),
     );
     return new Map(entries);
   }

@@ -47,7 +47,7 @@ describe('ThemeSettingsPanel', () => {
     click('Mode', 0);
     expect(pressed('Mode')).toEqual([0]);
     expect(html.getAttribute('data-mode')).toBe('light');
-    expect(localStorage.getItem('brokkr-mode')).toBe('light');
+    expect(localStorage.getItem('hydraos-mode')).toBe('light');
   });
 
   it('switches style', () => {

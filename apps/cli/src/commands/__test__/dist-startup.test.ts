@@ -1,6 +1,9 @@
 // Proves the package.json `bin` targets start under plain Node (no tsx), where a workspace import resolving to raw
 // .ts (@repo/utils' enums) crashes at load. Rebuilds the bins as `build` does; admin commands are a separate package.
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -32,14 +35,25 @@ describe('built cli bins under plain node', () => {
     const result = runNode(['dist/index.js', '--help']);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Usage: brokkr [options] [command]');
+    expect(result.stdout).toContain('Usage: hydraos [options] [command]');
+  });
+
+  it.each(['hydraos', 'brokkr'])('names the program after the %s bin it was started from', (bin) => {
+    const dir = mkdtempSync(join(tmpdir(), 'cli-bin-'));
+    const link = join(dir, bin);
+    symlinkSync(join(cliRoot, 'dist/index.js'), link);
+    const result = runNode([link, '--help']);
+    rmSync(dir, { recursive: true });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(`Usage: ${bin} [options] [command]`);
+    expect(result.stdout).toContain(`  ${bin} deployments --json`);
   });
 
   it('dist/index.js prints help for a command module that imports @repo/utils', () => {
     const result = runNode(['dist/index.js', 'dcim', 'servers:settings', '--help']);
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Usage: brokkr dcim servers:settings');
+    expect(result.stdout).toContain('Usage: hydraos dcim servers:settings');
   });
 
   it('dist/mcp/index.js links its tool modules and exits cleanly when stdin closes', () => {

@@ -1,5 +1,5 @@
 {
-  "current_cmdline": "vmlinuz health_check=http://brokkr.lan/api/health initrd=initrd.img initrd=mtls.img initrd=brokkr-discovery-1619.img##params initrd=brokkr-live.img boot=casper netboot=url nfsboot=auto ro network systemd.unit=multi-user.target ifname=eno12399np0:6c:92:cf:ef:59:80 ifname=eno12409np1:6c:92:cf:ef:59:81 ifname=eno8303:aa:bb:cc:dd:ee:01 ifname=eno8403:aa:bb:cc:dd:ee:02 ip=10.0.99.1::10.0.99.254:255.255.252.0:host-1-76-14-1619:eno8303:none:172.16.12.7: url=https://brokkr.lan/api/download/discovery/amd64/brokkr-discovery.iso bdi.station_mac=aa:bb:cc:dd:ee:01 bdi.station_arch=amd64 bdi.station_mode=efi bdi.station_ip=10.0.99.1 bdi.station_netmask=255.255.252.0 bdi.station_gateway=10.0.99.254 bdi.station_serial=TESTSERIAL01 bdi.bridge_type=full console=tty0 nomodeset",
+  "current_cmdline": "vmlinuz health_check=http://brokkr.lan/api/health initrd=initrd.img initrd=mtls.img initrd=brokkr-discovery-1619.img##params initrd=brokkr-live.img boot=casper netboot=url nfsboot=auto ro network systemd.unit=multi-user.target ifname=eno12399np0:6c:92:cf:ef:59:80 ifname=eno12409np1:6c:92:cf:ef:59:81 ifname=eno8303:aa:bb:cc:dd:ee:01 ifname=eno8403:aa:bb:cc:dd:ee:02 ip=10.0.99.1::10.0.99.254:255.255.252.0:host-0-0-2-1619:eno8303:none:172.16.12.7: url=https://brokkr.lan/api/download/discovery/amd64/brokkr-discovery.iso bdi.station_mac=aa:bb:cc:dd:ee:01 bdi.station_arch=amd64 bdi.station_mode=efi bdi.station_ip=10.0.99.1 bdi.station_netmask=255.255.252.0 bdi.station_gateway=10.0.99.254 bdi.station_serial=TESTSERIAL01 bdi.bridge_type=full console=tty0 nomodeset",
   "parsed_parameters": {
     "console": ["console=tty0"],
     "display": ["nomodeset"],
@@ -25,7 +25,7 @@
       "ifname=eno12409np1:6c:92:cf:ef:59:81",
       "ifname=eno8303:aa:bb:cc:dd:ee:01",
       "ifname=eno8403:aa:bb:cc:dd:ee:02",
-      "ip=10.0.99.1::10.0.99.254:255.255.252.0:host-1-76-14-1619:eno8303:none:172.16.12.7:",
+      "ip=10.0.99.1::10.0.99.254:255.255.252.0:host-0-0-2-1619:eno8303:none:172.16.12.7:",
       "url=https://brokkr.lan/api/download/discovery/amd64/brokkr-discovery.iso",
       "bdi.station_mac=aa:bb:cc:dd:ee:01",
       "bdi.station_arch=amd64",

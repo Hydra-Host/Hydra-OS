@@ -49,7 +49,7 @@ function operatorGateSuite(name: string, model: string, build: (ctx: ContextServ
       const writes = build(mockContext(vi.fn()));
 
       await expect(writes.delete()).rejects.toThrow(NotFoundException);
-      expect(findUnique).toHaveBeenCalledWith({ where: { id: 'missing' } });
+      expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'missing' } }));
     });
   });
 }

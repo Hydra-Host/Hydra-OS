@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
+import { isRecord } from '@repo/utils';
+
 import { NonRetryableSagaError } from '../../saga-framework/saga-runner.service';
 import type { SagaContext } from '../../saga-framework/saga.types';
 
@@ -21,10 +23,7 @@ interface LoggerLike {
 }
 
 function asMapping(value: unknown): Record<string, unknown> {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-  return {};
+  return isRecord(value) ? value : {};
 }
 
 @Injectable()

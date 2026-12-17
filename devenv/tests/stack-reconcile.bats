@@ -301,18 +301,22 @@ skipped_chain_link() { # <name> <dependency>
   [ "$(tail -n 1 "$PC_TRACE")" = "start postgres" ]
 }
 
-wedged_chain_state() {
+run_wedged_chain() {
   local api admin web_admin
   api='{"name":"hub-api","namespace":"hub","status":"Skipped","is_ready":"-","depends_on":["redis"],"cleared_by":"redis","wedges_on_start":true,"on_start":{"status":"Skipped","is_ready":"-"},"on_stop":{"status":"Skipped","is_ready":"-"}}'
   admin='{"name":"hub-admin","namespace":"hub","status":"Running","is_ready":"Ready","depends_on":["hub-api"],"skip_starts":5}'
   web_admin='{"name":"hub-web-admin","namespace":"hub","status":"Skipped","is_ready":"-","depends_on":["hub-admin"],"cleared_by":"hub-admin","on_start":{"status":"Skipped","is_ready":"-"},"on_stop":{"status":"Skipped","is_ready":"-"}}'
   write_state "[$(healthy redis datastore),$api,$admin,$web_admin]"
+  run bash -c '
+    unset SECONDS
+    SECONDS=0
+    sleep() { SECONDS=$((SECONDS + $1)); }
+    source "$1"
+  ' _ "$SCRIPT"
 }
 
 @test "a process knocked out mid-pass earns a second pass that clears it and the chain behind it" {
-  wedged_chain_state
-
-  run bash "$SCRIPT"
+  run_wedged_chain
 
   [ "$status" -eq 0 ]
   [[ "$output" == *"hub-web-admin — stuck in Skipped after 3 heal attempts"* ]]
@@ -336,9 +340,7 @@ wedged_chain_state() {
 }
 
 @test "the pass cap stops the re-passes and names what is still wedged" {
-  wedged_chain_state
-
-  RECONCILE_TIER_PASSES=1 run bash "$SCRIPT"
+  RECONCILE_TIER_PASSES=1 run_wedged_chain
 
   [ "$status" -eq 1 ]
   [[ "$output" == *"no more heal passes (limit 1) — healing it is still knocking out hub-admin"* ]]

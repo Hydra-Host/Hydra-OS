@@ -620,7 +620,7 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     session?: ReturnType<typeof makeSession>;
     apiKey?: boolean;
     keyPermissions?: string;
-    keyGrant?: boolean | null;
+    keyGrant?: boolean;
     ownerLeft?: boolean;
   }
 
@@ -784,17 +784,6 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     expect(outcome).toEqual(REFUSED);
   });
 
-  it('passes for an API key of the staff organization from before the marker', async () => {
-    const outcome = await requireProbeAfterGuard({
-      member: memberOf(STAFF_ORG_ID, 'role-owner'),
-      staffPolicy: staffRule,
-      apiKey: true,
-      keyGrant: null,
-    });
-
-    expect(outcome).toEqual(PASSED);
-  });
-
   it('refuses an API key of the staff organization whose owner does not hold the operator-scope key', async () => {
     const outcome = await requireProbeAfterGuard({
       member: memberOf(STAFF_ORG_ID, 'role-reader'),
@@ -813,6 +802,82 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     );
 
     expect(inAudience).toBe(false);
+  });
+
+  const audienceOf = (contextService: ContextService) => ({
+    resolvesOperatorScope: contextService.resolvesOperatorScope,
+    isStaff: contextService.isStaff,
+    isOperatorAudience: contextService.isOperatorAudience,
+  });
+  const KEY_WITH_SCOPE = { resolvesOperatorScope: true, isStaff: false, isOperatorAudience: false };
+  const NO_SCOPE = { resolvesOperatorScope: false, isStaff: false, isOperatorAudience: false };
+
+  it('resolves the operator scope for a granted API key of the staff organization, outside staff and the operator audience', async () => {
+    const key = { member: memberOf(STAFF_ORG_ID, 'role-owner'), staffPolicy: staffRule, apiKey: true, keyGrant: true };
+
+    expect(await afterGuard({ ...key, onStaffHost: true }, audienceOf)).toEqual(KEY_WITH_SCOPE);
+    expect(await afterGuard(key, audienceOf)).toEqual(KEY_WITH_SCOPE);
+  });
+
+  it('resolves no operator scope for an API key of the staff organization whose grant was removed', async () => {
+    const outcome = await afterGuard(
+      { member: memberOf(STAFF_ORG_ID, 'role-owner'), staffPolicy: staffRule, apiKey: true, keyGrant: false },
+      audienceOf,
+    );
+
+    expect(outcome).toEqual(NO_SCOPE);
+  });
+
+  it.each([true, false])('resolves no operator scope for a key of a customer organization with the grant %s', async (keyGrant) => {
+    const outcome = await afterGuard(
+      { member: memberOf(ORG_ID, 'role-owner'), staffPolicy: staffRule, apiKey: true, keyGrant },
+      audienceOf,
+    );
+
+    expect(outcome).toEqual(NO_SCOPE);
+  });
+
+  it('resolves no operator scope for a granted key when no staff policy is bound', async () => {
+    const outcome = await afterGuard(
+      { member: memberOf(STAFF_ORG_ID, 'role-owner'), apiKey: true, keyGrant: true },
+      audienceOf,
+    );
+
+    expect(outcome).toEqual(NO_SCOPE);
+  });
+
+  it('resolves no operator scope for a customer session or a session of the staff organization that is not staff', async () => {
+    const customer = await afterGuard({ member: memberOf(ORG_ID, 'role-owner'), session: makeSession() }, audienceOf);
+    const passwordSession = await afterGuard(
+      {
+        member: memberOf(STAFF_ORG_ID, 'role-owner'),
+        staffPolicy: staffRule,
+        onStaffHost: true,
+        session: makeSession({ activeOrganizationId: STAFF_ORG_ID, staffHost: true }),
+      },
+      audienceOf,
+    );
+
+    expect(customer).toEqual(NO_SCOPE);
+    expect(passwordSession).toEqual(NO_SCOPE);
+  });
+
+  it('resolves the operator scope for a staff session from the operator audience', async () => {
+    const outcome = await afterGuard(
+      {
+        member: memberOf(STAFF_ORG_ID, 'role-owner'),
+        staffPolicy: staffRule,
+        onStaffHost: true,
+        session: makeSession({
+          activeOrganizationId: STAFF_ORG_ID,
+          ssoProviderId: organizationSsoProviderId(STAFF_ORG_ID),
+          staffHost: true,
+        }),
+      },
+      audienceOf,
+    );
+
+    expect(outcome).toEqual({ resolvesOperatorScope: true, isStaff: true, isOperatorAudience: true });
   });
 
   it('caps an API key of the staff organization at its explicit scope', async () => {
@@ -871,7 +936,7 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     await expect(run).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it.each([true, false, null])(
+  it.each([true, false])(
     'passes for an API key with an inherited scope of an owner-capable member of the instance operator organization, with the grant %s',
     async (keyGrant) => {
       const outcome = await requireProbeAfterGuard({

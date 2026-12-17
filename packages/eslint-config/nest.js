@@ -1,7 +1,8 @@
 import globals from 'globals';
 import { config as baseConfig } from './base.js';
 
-export const nestJsConfig = [
+// Workspaces that run the typed rules in Oxlint need no second TypeScript service in ESLint.
+export const nestSyntaxConfig = [
   ...baseConfig,
   {
     languageOptions: {
@@ -10,15 +11,23 @@ export const nestJsConfig = [
         ...globals.jest,
       },
       sourceType: 'commonjs',
+    },
+    rules: {
+      '@typescript-eslint/no-explicit-any': 'off',
+    },
+  },
+];
+
+export const nestJsConfig = [
+  ...nestSyntaxConfig,
+  {
+    languageOptions: {
       parserOptions: {
         projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
     },
-  },
-  {
     rules: {
-      '@typescript-eslint/no-explicit-any': 'off',
       '@typescript-eslint/no-floating-promises': 'warn',
       '@typescript-eslint/no-unsafe-argument': 'warn',
     },

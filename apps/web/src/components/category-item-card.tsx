@@ -84,12 +84,12 @@ export function PrivateCategoryItemCard({
   // Reserved Rolling is the only offered term; hide the Rent CTA for interruptible hosts.
   const provisionable = Boolean(
     !interruptibleOnly &&
-      !isInterruptibleDeployment &&
-      status === 'on demand' &&
-      inInventory &&
-      priceAmount &&
-      priceAmount !== 0 &&
-      (primaryIP4 || primaryIP6),
+    !isInterruptibleDeployment &&
+    status === 'on demand' &&
+    inInventory &&
+    priceAmount &&
+    priceAmount !== 0 &&
+    (primaryIP4 || primaryIP6),
   );
 
   return (

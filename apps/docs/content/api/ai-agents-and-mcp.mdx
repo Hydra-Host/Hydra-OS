@@ -8,21 +8,21 @@ slug: api/ai-agents-and-mcp
 
 import { BRAND_NAME } from '~/lib/branding';
 
-{BRAND_NAME} ships an [MCP](https://modelcontextprotocol.io) server that exposes 58 infrastructure tools to Claude or any Model Context Protocol client, and a browser terminal that boots a full Debian VM with a `brokkr` CLI already authenticated as you. An AI agent can rent a real server, install an operating system on it, reboot it, and put it into rescue mode. Every call goes through the same authenticated, permission-checked API a human uses.
+{BRAND_NAME} ships an [MCP](https://modelcontextprotocol.io) server that exposes 58 infrastructure tools to Claude or any Model Context Protocol client, and a browser terminal that boots a full Debian VM with a `hydraos` CLI already authenticated as you. An AI agent can rent a real server, install an operating system on it, reboot it, and put it into rescue mode. Every call goes through the same authenticated, permission-checked API a human uses.
 
 ## The MCP server
 
-The MCP server is part of the [CLI](/api/cli) package. It uses the standard MCP stdio transport and opens no network port. It shares authentication state with the CLI, so a machine that is logged in to `brokkr` is logged in to the MCP server.
+The MCP server is part of the [CLI](/api/cli) package. It uses the standard MCP stdio transport and opens no network port. It shares authentication state with the CLI, so a machine that is logged in to `hydraos` is logged in to the MCP server.
 
 ### Register with Claude Code
 
 Register the server once, globally:
 
 ```bash
-claude mcp add --scope user brokkr -- brokkr-mcp
+claude mcp add --scope user hydraos -- hydraos-mcp
 ```
 
-The `brokkr-mcp` binary ships with the CLI package (`npm install -g @hydrahost/brokkr-cli`). If you run from a source checkout, register the entry point directly: `claude mcp add --scope user brokkr -- npx tsx /path/to/boss/apps/cli/src/mcp/index.ts`. Use an absolute path. MCP clients do not resolve relative paths. Verify the registration:
+The `hydraos-mcp` binary ships with the CLI package (`npm install -g @hydrahost/brokkr-cli`). If you run from a source checkout, register the entry point directly: `claude mcp add --scope user hydraos -- npx tsx /path/to/boss/apps/cli/src/mcp/index.ts`. Use an absolute path. MCP clients do not resolve relative paths. Verify the registration:
 
 ```bash
 claude mcp list
@@ -32,14 +32,14 @@ claude mcp list
 
 Credentials resolve in this order:
 
-| Priority | Source                    | How to set                                                                                                                                          |
-| -------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1        | `HYDRAOS_API_KEY` env var | Set in your shell or the MCP client config                                                                                                          |
-| 2        | Session file API key      | `brokkr login -k`                                                                                                                                   |
-| 3        | Session file cookie       | `brokkr login` (email/password)                                                                                                                     |
-| 4        | Config file API key       | Add `"apiKey"` to the active environment's entry (for example `environments.brokkr`) in `~/.config/brokkr/config.json`. A top-level key is ignored. |
+| Priority | Source                    | How to set                                                                                                                                           |
+| -------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1        | `HYDRAOS_API_KEY` env var | Set in your shell or the MCP client config                                                                                                           |
+| 2        | Session file API key      | `hydraos login -k`                                                                                                                                   |
+| 3        | Session file cookie       | `hydraos login` (email/password)                                                                                                                     |
+| 4        | Config file API key       | Add `"apiKey"` to the active environment's entry (for example `environments.brokkr`) in `~/.config/hydraos/config.json`. A top-level key is ignored. |
 
-For MCP use, set `HYDRAOS_API_KEY`. It requires no login flow and survives server restarts. API keys are org-scoped, so they carry organization context and `brokkr org select` is not needed. Create keys in the dashboard or with the `create_api_key` tool itself. See [API authentication](/api-authentication).
+For MCP use, set `HYDRAOS_API_KEY`. It requires no login flow and survives server restarts. API keys are org-scoped, so they carry organization context and `hydraos org select` is not needed. Create keys in the dashboard or with the `create_api_key` tool itself. See [API authentication](/api-authentication).
 
 ### Tool coverage
 
@@ -69,11 +69,11 @@ The following workflow shows how an MCP client chains the tools end to end:
 4. `provision_inventory_device`: rent the device. Pass the device ID, a deployment name, the OS slug, the SSH key IDs, and the disk layouts from step 3. Optional inputs are cloud-init user data, OS customization layers, and interruptible pricing.
 5. `get_deployment`: watch the [deployment lifecycle](/deployments/lifecycle). Once the deployment is provisioned, the agent has networking details and can call `power_cycle_deployment` or `activate_rescue_mode`.
 
-Agents that drive the CLI instead of MCP have their own reference. `brokkr docs` prints the full command reference to stdout, written for LLM consumption with the JSON output shape of every command. Pass `--json` to any list or detail command for machine-readable output.
+Agents that drive the CLI instead of MCP have their own reference. `hydraos docs` prints the full command reference to stdout, written for LLM consumption with the JSON output shape of every command. Pass `--json` to any list or detail command for machine-readable output.
 
 ## The browser terminal (WebVM)
 
-The **Linux Terminal** sidebar entry opens a popup window that boots a full Debian VM entirely in your browser, powered by [WebVM](https://webvm.io)/CheerpX. There is nothing to download or install locally, and no SSH target is involved. Inside the VM, the `brokkr` shell command runs the {BRAND_NAME} CLI and relays its API calls to the host using your logged-in session. You are authenticated when the prompt appears, and tab completion for `brokkr` is already configured.
+The **Linux Terminal** sidebar entry opens a popup window that boots a full Debian VM entirely in your browser, powered by [WebVM](https://webvm.io)/CheerpX. There is nothing to download or install locally, and no SSH target is involved. Inside the VM, the `hydraos` shell command runs the {BRAND_NAME} CLI and relays its API calls to the host using your logged-in session. You are authenticated when the prompt appears, and tab completion for `hydraos` is already configured.
 
 The popup is required for cross-origin isolation. CheerpX needs `SharedArrayBuffer`, which browsers grant only to cross-origin-isolated documents. The host sets the COOP half of that isolation on every response. It serves the COEP header only on the dedicated `/webvm-terminal` path. COEP breaks third-party iframes, so this scoping keeps the main app and its payment iframes unaffected.
 
@@ -82,6 +82,6 @@ The popup is required for cross-origin isolation. CheerpX needs `SharedArrayBuff
   Opening the terminal again focuses the running window instead of booting a second VM.
 </Note>
 
-At boot, the page loads the CheerpX runtime from Leaning Technologies' CDN and streams the Debian disk image from `disks.webvm.io`. Nothing else leaves the browser. `brokkr` API calls go to the host's own API with your session.
+At boot, the page loads the CheerpX runtime from Leaning Technologies' CDN and streams the Debian disk image from `disks.webvm.io`. Nothing else leaves the browser. `hydraos` API calls go to the host's own API with your session.
 
 The terminal ships as a frontend-only [plugin](/extend/plugins-overview) and is enabled by default. Set `HYDRAOS_PLUGIN_WEBVM_TERMINAL_ENABLED=false` on the hub to disable it and hide the sidebar entry.

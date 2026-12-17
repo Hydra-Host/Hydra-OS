@@ -1,10 +1,17 @@
 import chalk, { chalkStderr } from 'chalk';
 
-import { generateStaticBashCompletion } from './completion/static-bash.js';
-import { createProgram } from './program.js';
+import { cliName, setCliName } from '@repo/cli-core/cli-name';
 
-export function getBashCompletionScript(): string {
-  return generateStaticBashCompletion(createProgram());
+import { generateStaticBashCompletion } from './completion/static-bash.js';
+
+// Ink's top-level await disables Rolldown's chunk merging for the entire web app if imported eagerly.
+async function createBrowserProgram() {
+  const { createProgram } = await import('./program.js');
+  return createProgram();
+}
+
+export async function getBashCompletionScript(): Promise<string> {
+  return generateStaticBashCompletion(await createBrowserProgram());
 }
 
 export interface HydraOsCommandIO {
@@ -18,6 +25,8 @@ export interface HydraOsCommandOptions {
   /** False when the guest shell redirects or pipes the stream; defaults to true. */
   stdoutIsTTY?: boolean;
   stderrIsTTY?: boolean;
+  /** The command the guest typed, which help and hints repeat. */
+  commandName?: string;
 }
 
 export interface HydraOsCommandHandle {
@@ -37,6 +46,7 @@ export function runHydraOsCommand(
   io: HydraOsCommandIO,
   options?: HydraOsCommandOptions,
 ): HydraOsCommandHandle {
+  setCliName(options?.commandName);
   const proc = globalThis.process as unknown as Record<string, unknown>;
   const { stdout, stderr, stdin } = globalThis.process;
   const stdoutIsTTY = options?.stdoutIsTTY ?? true;
@@ -190,13 +200,13 @@ export function runHydraOsCommand(
           resolveKilled = resolve;
         });
       } else {
-        const program = createProgram();
+        const program = await createBrowserProgram();
         program.configureOutput({
           writeOut: (str: string) => io.stdout(str),
           writeErr: (str: string) => io.stderr(str),
         });
         program.exitOverride();
-        await program.parseAsync(['node', 'brokkr', ...args], { from: 'node' });
+        await program.parseAsync(['node', cliName(), ...args], { from: 'node' });
       }
       return 0;
     } catch (err: unknown) {

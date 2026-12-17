@@ -14,9 +14,9 @@ describe('authedFetch credential resolution', () => {
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'hydraos-cli-'));
-    mkdirSync(join(home, '.config', 'brokkr'), { recursive: true });
+    mkdirSync(join(home, '.config', 'hydraos'), { recursive: true });
     writeFileSync(
-      join(home, '.config', 'brokkr', 'config.json'),
+      join(home, '.config', 'hydraos', 'config.json'),
       JSON.stringify({ activeEnv: 'spec', environments: { spec: { apiUrl: API_URL } } }),
     );
     vi.stubEnv('HOME', home);
@@ -35,7 +35,7 @@ describe('authedFetch credential resolution', () => {
 
   function writeCookieSession(): void {
     writeFileSync(
-      join(home, '.config', 'brokkr', 'session-spec.json'),
+      join(home, '.config', 'hydraos', 'session-spec.json'),
       JSON.stringify({
         cookie: 'better-auth.session_token=stored',
         email: 'user@example.com',
@@ -73,14 +73,14 @@ describe('authedFetch credential resolution', () => {
 
   function writeConfigApiKey(): void {
     writeFileSync(
-      join(home, '.config', 'brokkr', 'config.json'),
+      join(home, '.config', 'hydraos', 'config.json'),
       JSON.stringify({ activeEnv: 'spec', environments: { spec: { apiUrl: API_URL, apiKey: CONFIG_KEY } } }),
     );
   }
 
   it('prefers a session API key over the session cookie', async () => {
     writeFileSync(
-      join(home, '.config', 'brokkr', 'session-spec.json'),
+      join(home, '.config', 'hydraos', 'session-spec.json'),
       JSON.stringify({
         cookie: 'better-auth.session_token=stored',
         apiKey: SESSION_KEY,
@@ -121,7 +121,7 @@ describe('authedFetch credential resolution', () => {
     const { authedFetch, findCredential } = await import('../fetch.js');
 
     expect(findCredential()).toBeNull();
-    expect(() => authedFetch('/api/v1/organizations')).toThrow('Not logged in. Run: brokkr login');
+    expect(() => authedFetch('/api/v1/organizations')).toThrow('Not logged in. Run: hydraos login');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

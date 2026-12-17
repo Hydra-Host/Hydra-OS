@@ -43,9 +43,9 @@ describe('MCP whoami', () => {
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'hydraos-mcp-'));
-    mkdirSync(join(home, '.config', 'brokkr'), { recursive: true });
+    mkdirSync(join(home, '.config', 'hydraos'), { recursive: true });
     writeFileSync(
-      join(home, '.config', 'brokkr', 'config.json'),
+      join(home, '.config', 'hydraos', 'config.json'),
       JSON.stringify({ activeEnv: 'spec', environments: { spec: { apiUrl: API_URL } } }),
     );
     vi.stubEnv('HOME', home);
@@ -64,7 +64,7 @@ describe('MCP whoami', () => {
 
   async function callWhoami() {
     const { registerOrgTools } = await import('../org.js');
-    const server = new McpServer({ name: 'brokkr', version: '0.0.0' });
+    const server = new McpServer({ name: 'hydraos', version: '0.0.0' });
     registerOrgTools(server);
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const client = new Client({ name: 'spec', version: '0.0.0' });
@@ -118,7 +118,7 @@ describe('MCP whoami', () => {
     return JSON.parse(lines.join('\n'));
   }
 
-  it('returns the same API-key response as `brokkr whoami --json`, both built by formatApiKeyWhoami', async () => {
+  it('returns the same API-key response as `hydraos whoami --json`, both built by formatApiKeyWhoami', async () => {
     vi.stubEnv('HYDRAOS_API_KEY', ENV_KEY);
     // A spy around the real builder proves both paths go through it.
     vi.doMock('../../../core/auth.js', async (importOriginal) => {
@@ -143,13 +143,13 @@ describe('MCP whoami', () => {
     expect(cli).toEqual(JSON.parse(textOf(mcp)));
   });
 
-  it('acts on the session cookie over a config apiKey, as `brokkr whoami --json` does', async () => {
+  it('acts on the session cookie over a config apiKey, as `hydraos whoami --json` does', async () => {
     writeFileSync(
-      join(home, '.config', 'brokkr', 'config.json'),
+      join(home, '.config', 'hydraos', 'config.json'),
       JSON.stringify({ activeEnv: 'spec', environments: { spec: { apiUrl: API_URL, apiKey: 'brk_config_key' } } }),
     );
     writeFileSync(
-      join(home, '.config', 'brokkr', 'session-spec.json'),
+      join(home, '.config', 'hydraos', 'session-spec.json'),
       JSON.stringify({ cookie: STORED_COOKIE, email: 'user@example.com', userId: 'user-1', environment: 'spec' }),
     );
 
@@ -163,7 +163,7 @@ describe('MCP whoami', () => {
 
   it('still reports the session user for a stored cookie login', async () => {
     writeFileSync(
-      join(home, '.config', 'brokkr', 'session-spec.json'),
+      join(home, '.config', 'hydraos', 'session-spec.json'),
       JSON.stringify({
         cookie: STORED_COOKIE,
         email: 'user@example.com',

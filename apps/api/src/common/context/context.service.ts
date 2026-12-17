@@ -395,6 +395,11 @@ export class ContextService {
     return isOperatorAudienceFor(this.operatorPolicy, this.staffPolicy, this.audienceFacts());
   }
 
+  /** Read only by the `operator` route audience. A granted key of the staff organization resolves it outside the operator audience. */
+  get resolvesOperatorScope(): boolean {
+    return this.requireIdentity.resolvesOperatorScope;
+  }
+
   requireOperatorAudience(): void {
     if (!this.isOperatorAudience) {
       throw new ForbiddenException('This action is restricted to the instance operator and staff');

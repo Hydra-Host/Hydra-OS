@@ -1,7 +1,7 @@
 {
   "name": "@repo/vite-config",
   "version": "0.0.0",
-  "description": "Shared Vite dev-server settings for the SPA workspaces.",
+  "description": "Shared Vite dev-server settings for the SPA workspaces and shared Vitest report settings.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -10,12 +10,13 @@
     "./dev-server": "./src/dev-server.ts",
     "./entry-size-budget": "./src/entry-size-budget.ts",
     "./plugin-import-guard": "./src/plugin-import-guard.ts",
-    "./shared-package-guard": "./src/shared-package-guard.ts"
+    "./shared-package-guard": "./src/shared-package-guard.ts",
+    "./vitest": "./src/vitest.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
@@ -23,7 +24,7 @@
     "@types/node": "^22.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^7.3.1",
+    "vite": "^8.4.3",
     "vitest": "^4.0.17"
   }
 }

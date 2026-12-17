@@ -55,13 +55,11 @@ export function configLayers(
 ): PluginConfigLayer[] {
   const basePreset = env.HYDRAOS_BASE_PRESET?.trim() ?? '';
   return [
-    ...config.layers.map(
-      (layer): PluginConfigLayer => ({
-        kind: layer.spec === config.file ? 'operator-file' : layer.spec === basePreset ? 'base-preset' : 'preset',
-        spec: layer.spec,
-        ...(layer.version === undefined ? {} : { version: layer.version }),
-      }),
-    ),
+    ...config.layers.map((layer): PluginConfigLayer => ({
+      kind: layer.spec === config.file ? 'operator-file' : layer.spec === basePreset ? 'base-preset' : 'preset',
+      spec: layer.spec,
+      ...(layer.version === undefined ? {} : { version: layer.version }),
+    })),
     ...overlayLabels.map((label): PluginConfigLayer => ({ kind: 'overlay', spec: label })),
   ];
 }

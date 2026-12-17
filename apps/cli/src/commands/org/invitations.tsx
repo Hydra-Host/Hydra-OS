@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -39,11 +40,11 @@ Searchable fields (--search matches any of):
   email
 
 Examples:
-  brokkr org invitations --json                           List all invitations as JSON
-  brokkr org invitations --sort status:asc --json         Sort by status
-  brokkr org invitations --sort expiresAt:asc --json      Sort by expiration
-  brokkr org invitations --search "alice@" --json         Search by email
-  brokkr org invitations <id> --json                      Get invitation details`,
+  ${cliName()} org invitations --json                           List all invitations as JSON
+  ${cliName()} org invitations --sort status:asc --json         Sort by status
+  ${cliName()} org invitations --sort expiresAt:asc --json      Sort by expiration
+  ${cliName()} org invitations --search "alice@" --json         Search by email
+  ${cliName()} org invitations <id> --json                      Get invitation details`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -74,7 +75,7 @@ async function listInvitationsAction(flags: PaginationFlags): Promise<void> {
       title="Invitations"
       columns={invitationListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr org invitations')}
+      footer={paginationFooter(result.meta, 'org invitations')}
     />,
   );
 }

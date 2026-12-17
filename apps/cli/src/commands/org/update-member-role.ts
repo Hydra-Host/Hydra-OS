@@ -1,5 +1,6 @@
 import * as p from '@clack/prompts';
 import { OrganizationMembershipRoleSchema } from '@repo/api-client';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -27,9 +28,9 @@ Roles:
   Owner        Full access including billing and destructive actions
 
 Examples:
-  brokkr org update-member-role                              Interactive mode
-  brokkr org update-member-role <id> --role Admin            One-shot mode
-  brokkr org update-member-role <id> --role Admin --json`,
+  ${cliName()} org update-member-role                              Interactive mode
+  ${cliName()} org update-member-role <id> --role Admin            One-shot mode
+  ${cliName()} org update-member-role <id> --role Admin --json`,
     )
     .action(async (idArg: string | undefined, flags: { role?: string; json: boolean }) => {
       requireManagePermission('member:change-role');

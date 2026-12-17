@@ -1,15 +1,43 @@
 import { Logger } from '@nestjs/common';
-import { Prisma, TenantType } from '@repo/database';
+import { OrganizationMembershipRole, Prisma, TenantType } from '@repo/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { composeEdition, STAND_IN_ID, StandInPolicyModule } from '../../../edition/__test__/policy-bindings.fixture';
 import { PrismaClient } from '../../../prisma/prisma.client';
 import { bootstrapInstanceOperator } from '../operator-bootstrap';
+import { seedAccount } from '../seed-account';
+
+vi.mock('../seed-account', () => ({ seedAccount: vi.fn() }));
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
 
 function recordingPrisma() {
-  return { $transaction: vi.fn().mockRejectedValue(new Error('operator upsert reached')) };
+  return {
+    member: { findFirst: vi.fn().mockResolvedValue(null) },
+    $transaction: vi.fn().mockRejectedValue(new Error('operator upsert reached')),
+  };
+}
+
+function designationPrisma(member: { organizationId: string } | null) {
+  const tx = {
+    organization: {
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      upsert: vi.fn().mockResolvedValue({ id: ORG_ID }),
+    },
+  };
+  return {
+    tx,
+    member: { findFirst: vi.fn().mockResolvedValue(member) },
+    $transaction: vi.fn((run: (client: typeof tx) => Promise<unknown>) => run(tx)),
+  };
+}
+
+async function designate(prisma: ReturnType<typeof designationPrisma>) {
+  const moduleRef = await composeEdition({
+    provider: null,
+    providers: [{ provide: PrismaClient, useValue: prisma }],
+  });
+  await bootstrapInstanceOperator(moduleRef);
 }
 
 function organizationPrisma(existing: { deletedAt: Date | null } | null) {
@@ -182,5 +210,84 @@ describe('bootstrapInstanceOperator under contract bindings', () => {
 
     await expect(bootstrapInstanceOperator(moduleRef)).rejects.toThrow('operator upsert reached');
     expect(prisma.$transaction).toHaveBeenCalledOnce();
+  });
+});
+
+describe('bootstrapInstanceOperator default operator login', () => {
+  beforeEach(() => {
+    vi.stubEnv('HYDRAOS_OPERATOR_ORG_ID', ORG_ID);
+    vi.stubEnv('HYDRAOS_OPERATOR_EMAIL', '');
+    vi.stubEnv('HYDRAOS_OPERATOR_PASSWORD', '');
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.mocked(seedAccount).mockReset();
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('creates the hydraos default Owner on an empty operator organization', async () => {
+    const prisma = designationPrisma(null);
+
+    await designate(prisma);
+
+    expect(seedAccount).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({
+        email: 'admin@hydraos.local',
+        password: 'hydraos',
+        organizationId: ORG_ID,
+        role: OrganizationMembershipRole.Owner,
+      }),
+    );
+  });
+
+  it('looks for a live member of the current or the previous operator organization before designating', async () => {
+    const prisma = designationPrisma(null);
+
+    await designate(prisma);
+
+    expect(prisma.member.findFirst).toHaveBeenCalledWith({
+      where: { deletedAt: null, organization: { OR: [{ isInstanceOperator: true }, { id: ORG_ID }] } },
+      select: { organizationId: true },
+    });
+    expect(prisma.member.findFirst.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.$transaction.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('creates no default Owner when an operator organization already has a member', async () => {
+    const prisma = designationPrisma({ organizationId: ORG_ID });
+
+    await designate(prisma);
+
+    expect(seedAccount).not.toHaveBeenCalled();
+    expect(prisma.tx.organization.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: ORG_ID }, update: { isInstanceOperator: true } }),
+    );
+  });
+
+  it('creates no default Owner and names the previous operator organization when only it has a member', async () => {
+    const logs = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const prisma = designationPrisma({ organizationId: 'previous-operator-org' });
+
+    await designate(prisma);
+
+    expect(seedAccount).not.toHaveBeenCalled();
+    expect(logs).toHaveBeenCalledWith(expect.stringContaining('operator org previous-operator-org has a member'));
+  });
+
+  it('still ensures the configured operator when HYDRAOS_OPERATOR_EMAIL is set', async () => {
+    vi.stubEnv('HYDRAOS_OPERATOR_EMAIL', 'ops@acme.example');
+    vi.stubEnv('HYDRAOS_OPERATOR_PASSWORD', 'a-strong-secret');
+    const prisma = designationPrisma({ organizationId: ORG_ID });
+
+    await designate(prisma);
+
+    expect(seedAccount).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ email: 'ops@acme.example', password: 'a-strong-secret' }),
+    );
   });
 });

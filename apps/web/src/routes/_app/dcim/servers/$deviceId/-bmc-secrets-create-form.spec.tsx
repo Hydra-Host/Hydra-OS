@@ -88,7 +88,7 @@ describe('CreateVersionForm', () => {
           purpose: 'BMC',
           kind: 'USER',
           createdAt: '2026-11-03T18:16:24.690Z',
-          createdBy: 'brokkr@brokkr.local',
+          createdBy: 'hydraos@hydraos.local',
           invalidatedAt: null,
         }),
       ),

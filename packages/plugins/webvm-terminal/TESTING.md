@@ -18,7 +18,7 @@
 - **Popup, not a tab**: the window opens as a separate browser window without the address-bar chrome of a normal tab.
 - **Loading overlay**: staged progress (script → devices → VM) with no errors; the overlay gives way to a shell prompt and banner.
 - **Plain Linux works**: `ls /`, `uname -a`, `python3 --version`.
-- **Hydra OS CLI transport**: run `brokkr --help`, then something session-backed like `brokkr servers list` — API calls run in the browser with the logged-in user's session (check the Network tab of the popup: requests go to the host's own `/api/v1/...`).
+- **Hydra OS CLI transport**: run `hydraos --help`, then something session-backed like `hydraos servers list` — API calls run in the browser with the logged-in user's session (check the Network tab of the popup: requests go to the host's own `/api/v1/...`).
 - **Re-click focuses the running window**: with the VM running, click the **Linux Terminal** rail icon again — the running window is asked to come to the front (BroadcastChannel focus protocol) and a toast notes it is already open; no new window flashes. If the browser declines the programmatic raise, find the window via the taskbar. The running VM must never reload.
 - **Popup blocked path**: block popups for the site and click the entry — a toast reports the popup was blocked; nothing else breaks.
 - **Isolation headers** (the thing that makes it all work):
@@ -38,7 +38,7 @@
   curl -sI http://localhost:3000/ | grep -i content-security-policy | grep -c -e cxrtnc -e wasm-unsafe-eval
   # expect: 0
   ```
-  Then open the terminal from that hub and run `brokkr --help`. The CLI's layout engine loads its WebAssembly through `connect-src data:`, so a missing source shows as a CSP violation in the popup's console.
+  Then open the terminal from that hub and run `hydraos --help`. The CLI's layout engine loads its WebAssembly through `connect-src data:`, so a missing source shows as a CSP violation in the popup's console.
 - **Opt-out**: restart the API with `HYDRAOS_PLUGIN_WEBVM_TERMINAL_ENABLED=false` — the sidebar entry disappears and `GET /api/v1/plugins/enabled` no longer lists `webvm-terminal`.
 
 ## Automated tests
@@ -47,4 +47,4 @@
 pnpm --filter @hydrahost/plugin-webvm-terminal test
 ```
 
-Covers the `brokkr` API transport's path normalization (including `/api/v1` escape attempts), request envelope, and output formatting.
+Covers the `hydraos` API transport's path normalization (including `/api/v1` escape attempts), request envelope, and output formatting.

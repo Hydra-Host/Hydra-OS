@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import { SELECTABLE_CONTRACT_TYPES, newContractTypeRejectionMessage } from '@repo/utils/contract-type';
 import { ContractType } from '@repo/utils/enums';
 import chalk from 'chalk';
@@ -86,10 +87,10 @@ Billing:
   Only Reserved Rolling is accepted until commerce billing can price other terms.
 
 Examples:
-  brokkr inventory:rent                                              Interactive mode (pick server + configure)
-  brokkr inventory:rent <id>                                        Interactive mode for a specific server
-  brokkr inventory:rent <id> --name "my-server" --os ubuntu-plucky-vanilla --ssh-keys "uuid1,uuid2" --contract-type RESERVED_ROLLING --force
-  brokkr inventory:rent <id> --name "srv" --os ubuntu-plucky-vanilla --ssh-keys "uuid" --contract-type RESERVED_ROLLING --project-id "proj-uuid" --force --json`,
+  ${cliName()} inventory:rent                                              Interactive mode (pick server + configure)
+  ${cliName()} inventory:rent <id>                                        Interactive mode for a specific server
+  ${cliName()} inventory:rent <id> --name "my-server" --os ubuntu-plucky-vanilla --ssh-keys "uuid1,uuid2" --contract-type RESERVED_ROLLING --force
+  ${cliName()} inventory:rent <id> --name "srv" --os ubuntu-plucky-vanilla --ssh-keys "uuid" --contract-type RESERVED_ROLLING --project-id "proj-uuid" --force --json`,
     )
     .action(
       async (

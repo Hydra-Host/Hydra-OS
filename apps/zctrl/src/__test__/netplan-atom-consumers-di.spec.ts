@@ -1,11 +1,10 @@
-// Pins which NetplanAtomService singleton the AppModule graph hands the agent upgrade, the provision steps and InitrdNetplanService.
+// Pins which NetplanAtomService singleton the AppModule graph hands the agent upgrade and the provision steps.
 // Boots AppModule like composition-root-integration; createDeviceService is replaced by a probe that calls getLiveNetplan.
 import { Global, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 
 import { AppModule } from '../app.module.js';
-import { InitrdNetplanService } from '../device-record/netplan/initrd-netplan.service.js';
 import { DeployOsStep } from '../provision/steps/deploy-os.step.js';
 import { PrepareStorageStep } from '../provision/steps/prepare-storage.step.js';
 import { ResolveDeployTargetStep } from '../provision/steps/resolve-deploy-target.step.js';
@@ -154,21 +153,13 @@ describe('NetplanAtomService consumers in the AppModule graph', () => {
     expect(reached()).toEqual([{ holder: EXPECTED_HOLDER, args: [probe.deviceId, { jobId: JOB_ID }] }]);
   });
 
-  it('InitrdNetplanService reaches the expected copy with its 30 s budget', async () => {
-    await expect(
-      resolve(InitrdNetplanService).fetchLiveNetplanForInitrd(probe.deviceId, { jobId: JOB_ID }),
-    ).resolves.toBe('');
-    expect(reached()).toEqual([{ holder: EXPECTED_HOLDER, args: [probe.deviceId, { jobId: JOB_ID, timeoutS: 30 }] }]);
-  });
-
   it('every consumer reaches one shared singleton', async () => {
     const getDeviceById = probe.getDeviceById;
     if (getDeviceById === null) throw new Error('agent upgrade service was not built');
     await expect(getDeviceById(probe.deviceId)).rejects.toBeInstanceOf(probe.ProbeReached);
     await expect(resolve(ResolveDeployTargetStep).execute(sagaContext({}))).rejects.toBeInstanceOf(probe.ProbeReached);
     await expect(resolve(PrepareStorageStep).execute(sagaContext({}))).rejects.toBeInstanceOf(probe.ProbeReached);
-    await resolve(InitrdNetplanService).fetchLiveNetplanForInitrd(probe.deviceId, { jobId: JOB_ID });
-    expect(receivers()).toHaveLength(4);
+    expect(receivers()).toHaveLength(3);
     expect(new Set(receivers()).size).toBe(1);
   });
 });

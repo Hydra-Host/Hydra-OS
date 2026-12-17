@@ -67,11 +67,15 @@ export {
   ListRegistrationTokensParamsSchema,
   ListRegistrationTokensResponseSchema,
   RegistrationTokenStatusSchema,
+  ZoneEnrollmentResponseSchema,
+  ZoneEnrollmentSchema,
   ZoneRegistrationTokenMetadataSchema,
   type ListRegistrationTokensResponse,
   type MintRegistrationTokenConflict,
   type MintRegistrationTokenResponse,
   type RegistrationTokenStatus,
+  type ZoneEnrollment,
+  type ZoneEnrollmentResponse,
   type ZoneRegistrationTokenMetadata,
 } from './schemas/zone-crypto';
 
@@ -1952,3 +1956,22 @@ export {
   type PluginDetail,
   type StatusSummary,
 } from './plugin-status-view';
+
+export {
+  OperatorEnableMaintenanceRequestSchema,
+  OperatorServerMaintenanceHistoryResponseSchema,
+  OperatorServerMaintenanceRecordSchema,
+  OperatorServerMaintenanceStatusResponseSchema,
+  OperatorUpdateMaintenanceRequestSchema,
+  OperatorZoneMaintenanceHistoryResponseSchema,
+  OperatorZoneMaintenanceRecordSchema,
+  OperatorZoneMaintenanceStatusResponseSchema,
+  type OperatorEnableMaintenanceRequest,
+  type OperatorServerMaintenanceHistoryResponse,
+  type OperatorServerMaintenanceRecord,
+  type OperatorServerMaintenanceStatusResponse,
+  type OperatorUpdateMaintenanceRequest,
+  type OperatorZoneMaintenanceHistoryResponse,
+  type OperatorZoneMaintenanceRecord,
+  type OperatorZoneMaintenanceStatusResponse,
+} from './schemas/operator-maintenance';

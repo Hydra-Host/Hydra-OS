@@ -1170,7 +1170,7 @@ describe('buildOwnedNames', () => {
   });
 
   it('includes the sanitized hostname label', () => {
-    expect(buildOwnedNames('zctrl-zone-9-57-16').has('zctrl-zone-9-57-16.lan')).toBe(true);
+    expect(buildOwnedNames('zctrl-zone-0-0-1').has('zctrl-zone-0-0-1.lan')).toBe(true);
   });
 
   it('skips the hostname when it would collide with the boot host label', () => {

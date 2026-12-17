@@ -27,6 +27,6 @@ export function provisionJob(id: string, deviceId: string): LifecycleJobRecord {
 export function zctrlQueueServiceProvider() {
   return {
     provide: ZctrlQueueService,
-    useValue: { addQueueJobsCallback: vi.fn(), removeQueueJobsCallback: vi.fn() },
+    useValue: { trackQueueJobsSource: vi.fn(), untrackQueueJobsSource: vi.fn() },
   };
 }

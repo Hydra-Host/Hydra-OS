@@ -25,11 +25,11 @@ function tableOfManifestValue(value: string): PluginRouteLookup {
   return tableOf(audience);
 }
 
-function caller(facts: { isOperatorAudience: boolean; isStaff: boolean }) {
+function caller(facts: { resolvesOperatorScope: boolean; isStaff: boolean }) {
   return { identity: {}, ...facts };
 }
 
-const NOBODY = caller({ isOperatorAudience: false, isStaff: false });
+const NOBODY = caller({ resolvesOperatorScope: false, isStaff: false });
 
 describe('PluginRouteAudienceGuard', () => {
   it('passes a handler that the table does not know', () => {
@@ -44,28 +44,41 @@ describe('PluginRouteAudienceGuard', () => {
     expect(guard.canActivate(executionContext)).toBe(true);
   });
 
-  it('operator: passes the operator audience and refuses each other caller', () => {
+  it('operator: passes a caller that resolves the operator scope and refuses each other caller', () => {
     const passing = new PluginRouteAudienceGuard(
       tableOf('operator'),
-      caller({ isOperatorAudience: true, isStaff: false }),
+      caller({ resolvesOperatorScope: true, isStaff: false }),
     );
     const refusing = new PluginRouteAudienceGuard(
       tableOf('operator'),
-      caller({ isOperatorAudience: false, isStaff: true }),
+      caller({ resolvesOperatorScope: false, isStaff: true }),
     );
 
     expect(passing.canActivate(executionContext)).toBe(true);
     expect(() => refusing.canActivate(executionContext)).toThrow(new ForbiddenException('Operator access required'));
   });
 
-  it('staff: refuses an instance operator that is not staff', () => {
-    const guard = new PluginRouteAudienceGuard(tableOf('staff'), caller({ isOperatorAudience: true, isStaff: false }));
+  it('operator: refuses a request with no identity even when the caller reports the operator scope', () => {
+    const guard = new PluginRouteAudienceGuard(tableOf('operator'), {
+      identity: undefined,
+      resolvesOperatorScope: true,
+      isStaff: true,
+    });
+
+    expect(() => guard.canActivate(executionContext)).toThrow(new ForbiddenException('Operator access required'));
+  });
+
+  it('staff: refuses a caller that resolves the operator scope but is not staff', () => {
+    const guard = new PluginRouteAudienceGuard(
+      tableOf('staff'),
+      caller({ resolvesOperatorScope: true, isStaff: false }),
+    );
 
     expect(() => guard.canActivate(executionContext)).toThrow(new ForbiddenException('Staff access required'));
   });
 
   it('staff: passes staff', () => {
-    const guard = new PluginRouteAudienceGuard(tableOf('staff'), caller({ isOperatorAudience: true, isStaff: true }));
+    const guard = new PluginRouteAudienceGuard(tableOf('staff'), caller({ resolvesOperatorScope: true, isStaff: true }));
 
     expect(guard.canActivate(executionContext)).toBe(true);
   });
@@ -73,7 +86,7 @@ describe('PluginRouteAudienceGuard', () => {
   it.each(['admin', 'constructor'])('refuses a route whose audience the guard does not know: %s', (value) => {
     const guard = new PluginRouteAudienceGuard(
       tableOfManifestValue(value),
-      caller({ isOperatorAudience: true, isStaff: true }),
+      caller({ resolvesOperatorScope: true, isStaff: true }),
     );
 
     expect(() => guard.canActivate(executionContext)).toThrow(new ForbiddenException('Unknown route audience'));

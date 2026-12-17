@@ -24,6 +24,7 @@ import { JobHistoryTable, useCanViewJobHistory } from '~/components/job-history-
 import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
 import { tsr } from '~/lib/api';
 import { COMPANY_NAME } from '~/lib/branding';
+import { activeLifecycleCopyForStatus } from '~/lib/deployment-provision';
 import { HubDeploymentDiagnosticsProvider } from '~/lib/diagnostics-api';
 import { formatLegacyOsSlug } from '~/lib/format-os';
 import { LIFECYCLE_JOBS_KEY, deploymentQueryKey } from '~/lib/query-keys';
@@ -141,6 +142,8 @@ function DeploymentOverview() {
       </div>
 
       <PendingLifecycleRequests deployment={deployment} />
+
+      <ActiveLifecycleProgress deployment={deployment} />
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
@@ -331,11 +334,30 @@ function DeploymentOverview() {
   );
 }
 
-// the operator's Job History card below shows the same jobs in full, so the card is for viewers without it
+// mid-lifecycle the steps lead the page for everyone; operators see them unredacted, renters redacted
+function ActiveLifecycleProgress({ deployment }: { deployment: Deployment }) {
+  const { canView, isPending } = useCanViewJobHistory();
+  const copy = activeLifecycleCopyForStatus(deployment.status?.value);
+
+  if (isPending || copy === undefined) return null;
+
+  return (
+    <LifecycleProgressCard
+      scope={{ deploymentId: deployment.id }}
+      title={copy.title}
+      description={copy.description}
+      emptyText="Waiting for the zone controller to start the job."
+      redact={!canView}
+    />
+  );
+}
+
+// the operator's Job History card below shows the same jobs in full, so the card is for viewers without it;
+// mid-lifecycle ActiveLifecycleProgress already leads the page
 function CustomerProvisioningProgress({ deployment }: { deployment: Deployment }) {
   const { canView, isPending } = useCanViewJobHistory();
 
-  if (isPending || canView) return null;
+  if (isPending || canView || activeLifecycleCopyForStatus(deployment.status?.value) !== undefined) return null;
 
   return (
     <LifecycleProgressCard

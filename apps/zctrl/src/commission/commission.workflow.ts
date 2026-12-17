@@ -3,7 +3,10 @@ import { WAIT_FOR_DHCP_OFFER_OPERATION } from '../boot-watch/steps/wait-for-dhcp
 import { WAIT_FOR_IPXE_CHAIN_OPERATION } from '../boot-watch/steps/wait-for-ipxe-chain.step';
 import { HYDRAOS_LIVE_WAIT_OPERATION, HYDRAOS_LIVE_WAIT_STEP } from '../collection/steps/wait-for-hydraos-live.step';
 import { HYDRAOS_LIVE_CHECK_OPERATION, HYDRAOS_LIVE_CHECK_STEP } from '../hydraos-live/steps/hydraos-live-check.step';
+import { defineSaga } from '../saga-framework/define-saga';
+import type { ManifestSagaSteps } from '../saga-framework/saga-step-manifest.types';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { commissionSagaPayloadSchema } from './commission.schema';
 
 export interface CommissionSagaStepServices {
   validateIpmi: SagaStepExecutor;
@@ -26,8 +29,9 @@ export interface CommissionSagaStepServices {
 }
 
 export function buildCommissionSaga(steps: CommissionSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'commission',
+    payloadSchema: commissionSagaPayloadSchema,
     steps: [
       {
         name: 'ipmi_validation',
@@ -47,6 +51,7 @@ export function buildCommissionSaga(steps: CommissionSagaStepServices): SagaDef 
       {
         name: 'disable_os_boot',
         operation: 'Disable OS boot options',
+        effect: 'mutating',
         execute: (ctx: SagaContext) => steps.disableOsBoot.execute(ctx),
       },
       {
@@ -82,18 +87,21 @@ export function buildCommissionSaga(steps: CommissionSagaStepServices): SagaDef 
       {
         name: 'wait_for_dhcp_offer',
         operation: WAIT_FOR_DHCP_OFFER_OPERATION,
+        effect: 'read',
         execute: (ctx: SagaContext) => steps.waitForDhcpOffer.advise(ctx),
         maxAttempts: 1,
       },
       {
         name: 'wait_for_ipxe_chain',
         operation: WAIT_FOR_IPXE_CHAIN_OPERATION,
+        effect: 'read',
         execute: (ctx: SagaContext) => steps.waitForIpxeChain.advise(ctx),
         maxAttempts: 1,
       },
       {
         name: HYDRAOS_LIVE_WAIT_STEP,
         operation: HYDRAOS_LIVE_WAIT_OPERATION,
+        effect: 'read',
         execute: (ctx: SagaContext) => steps.waitForHydraOsLive.execute(ctx),
       },
       {
@@ -119,6 +127,6 @@ export function buildCommissionSaga(steps: CommissionSagaStepServices): SagaDef 
         operation: 'Probe BMC serial console via SOL',
         execute: (ctx: SagaContext) => steps.probeSerialPort.execute(ctx),
       },
-    ],
-  };
+    ] satisfies ManifestSagaSteps<'commission'>,
+  });
 }

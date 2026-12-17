@@ -1,4 +1,4 @@
-# Brokkr hub - the control plane. Runs on ONE machine (cloud or a central box).
+# Hydra OS hub - the control plane. Runs on ONE machine (cloud or a central box).
 #
 # Postgres + Redis + Thanos (device metrics) + a one-shot DB migration + the
 # customer/operator app (:3000), in LOCAL_SIMULATION_ENABLED mode. Bridges run
@@ -99,7 +99,7 @@ services:
 
   # One-shot Prisma migration from the repo checkout's migrations directory,
   # bind-mounted from three levels up (hub -> docker-compose -> fixtures -> repo root).
-  # The app image also ships the migrations, and the brokkr-hub entrypoint runs
+  # The app image also ships the migrations, and the hub image entrypoint runs
   # `prisma migrate deploy` from that copy at start.
   migrate:
     image: ${HYDRAOS_HUB_IMAGE}
@@ -116,7 +116,7 @@ services:
       postgres:
         condition: service_healthy
 
-  brokkr-hub:
+  hydraos-hub:
     image: ${HYDRAOS_HUB_IMAGE}
     env_file: .env
     ports:

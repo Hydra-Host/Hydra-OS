@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import { Box, Text } from 'ink';
 import React from 'react';
@@ -60,14 +61,14 @@ Filterable fields (--filters "field:eq:value|..."):
 Default page size: 12.
 
 Examples:
-  brokkr inventory --json                                              List all available servers as JSON
-  brokkr inventory --page 2 --page-size 5                              Page through listings
-  brokkr inventory --filters "category:eq:h100" --json                 Only H100 listings
-  brokkr inventory --filters "category:eq:h100|category:eq:h200"       H100 OR H200 (OR on same field)
-  brokkr inventory --filters "status:eq:on demand" --json              Only on-demand listings
-  brokkr inventory --filters "interruptibleReady:eq:true" --json       Only interruptible-ready
-  brokkr inventory <id>                                                Show device specs and pricing
-  brokkr inventory <id> --json                                         Full device details as JSON`,
+  ${cliName()} inventory --json                                              List all available servers as JSON
+  ${cliName()} inventory --page 2 --page-size 5                              Page through listings
+  ${cliName()} inventory --filters "category:eq:h100" --json                 Only H100 listings
+  ${cliName()} inventory --filters "category:eq:h100|category:eq:h200"       H100 OR H200 (OR on same field)
+  ${cliName()} inventory --filters "status:eq:on demand" --json              Only on-demand listings
+  ${cliName()} inventory --filters "interruptibleReady:eq:true" --json       Only interruptible-ready
+  ${cliName()} inventory <id>                                                Show device specs and pricing
+  ${cliName()} inventory <id> --json                                         Full device details as JSON`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -98,7 +99,7 @@ async function listInventoryAction(flags: PaginationFlags): Promise<void> {
       title="Available Servers"
       columns={inventoryListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr inventory')}
+      footer={paginationFooter(result.meta, 'inventory')}
     />,
   );
 }

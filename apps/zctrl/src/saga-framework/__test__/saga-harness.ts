@@ -123,6 +123,7 @@ export function makeInMemoryPlanManager(
       rewindLog.push([args.failedStep, args.rewindTo]);
       return rewound;
     }),
+    recordHostReset: vi.fn(async () => undefined),
   } as unknown as PlanManagerService;
 
   return { manager, plans, rewindLog };

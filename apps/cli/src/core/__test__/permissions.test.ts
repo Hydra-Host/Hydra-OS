@@ -75,6 +75,6 @@ describe('requireManagePermission', () => {
     saveActiveOrg({ id: 'org-1', name: 'Acme', tenantType: 'DemandCustomer', role: 'Owner' });
 
     expect(() => requireManagePermission('organization:update')).toThrow(ExitError);
-    expect(stderr.join('\n')).toContain('No active organization. Run: brokkr org select');
+    expect(stderr.join('\n')).toContain('No active organization. Run: hydraos org select');
   });
 });

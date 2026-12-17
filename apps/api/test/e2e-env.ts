@@ -6,7 +6,6 @@ const defaults: Record<string, string> = {
   HYDRAOS_OPERATOR_ORG_ID: 'org_test',
   BASE_URL: 'http://localhost',
   DATABASE_URL: 'postgresql://stub:stub@localhost:5432/stub',
-  REDIS_URL: 'redis://localhost:6379',
   HYDRAOS_HUB_PRIVATE_KEY: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
   S3_ACCESS_KEY_ID: 'test',
   S3_BUCKET: 'test',
@@ -20,4 +19,5 @@ for (const [key, value] of Object.entries(defaults)) {
   process.env[key] ??= value;
 }
 
+process.env.REDIS_URL = process.env.E2E_REDIS_URL ?? process.env.REDIS_URL ?? 'redis://localhost:6379';
 process.env.HYDRAOS_CONFIG = testOperatorFile();

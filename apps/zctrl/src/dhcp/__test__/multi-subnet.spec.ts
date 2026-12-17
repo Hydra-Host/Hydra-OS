@@ -162,6 +162,22 @@ describe('Multi-subnet selectSubnet', () => {
     expect(subB!.containsIp('10.0.1.10')).toBe(true);
   });
 
+  it('group-allocates by ingress interface for a DISCOVER whose requested IP is off all subnets', () => {
+    const engine = DhcpEngine.fromSubnets({
+      mode: 'AUTHORITATIVE',
+      networks: [
+        { interfaceKey: 'eth0', subnets: [SUBNET_A] },
+        { interfaceKey: 'eth1', subnets: [SUBNET_B] },
+      ],
+    });
+    const subnet = engine.selectSubnet(
+      request(DHCPDISCOVER, { options: new Map([[OPT_REQUESTED_IP, encodeIp('192.168.99.99')]]) }),
+      ETH1_INGRESS,
+    );
+    expect(subnet).not.toBeNull();
+    expect(subnet!.containsIp('10.0.1.10')).toBe(true);
+  });
+
   it('dispatches a DISCOVER by the selected subnet mode, not the engine fallback', () => {
     const proxySubnet = makeSubnetConfig({
       rangeStart: '10.0.0.10',

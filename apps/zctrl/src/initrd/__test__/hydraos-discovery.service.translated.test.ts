@@ -2,13 +2,16 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 
+import { load } from 'js-yaml';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+
+import { AgentConfig } from '@repo/zctrl-agent-protocol';
 
 import { NIL_DEVICE_ID } from '../../common/redis/redis-keys.js';
 import { getLogger } from '../../logger/logger.service.js';
 import type { ZctrlRegistrySnapshot } from '../../zctrl-network/zctrl-registry-reader.js';
-import { HydraOsDiscoveryInitrdService } from '../hydraos-discovery-initrd.service.js';
 import { CommonInitrdUtils, InitrdBuildError } from '../common-utils.js';
+import { HydraOsDiscoveryInitrdService } from '../hydraos-discovery-initrd.service.js';
 import { resetInitrdConfigForTests } from '../initrd.config.js';
 
 vi.mock('../ssh-key.service.js', () => ({
@@ -64,10 +67,10 @@ function makeDeps(overrides: Partial<FakeDeps> = {}): FakeDeps {
     getZctrlHostsEntriesForClient:
       overrides.getZctrlHostsEntriesForClient ??
       vi.fn(async () => [
-        ['10.0.0.231', 'zctrl-9-57-16-231'],
-        ['10.0.0.232', 'zctrl-9-57-16-232'],
+        ['10.0.0.231', 'zctrl-0-0-1-231'],
+        ['10.0.0.232', 'zctrl-0-0-1-232'],
       ]),
-    getAllZctrlHostnames: overrides.getAllZctrlHostnames ?? vi.fn(async () => []),
+    getAllZctrlHostnames: overrides.getAllZctrlHostnames ?? vi.fn(async () => ['zctrl-zone-0']),
     getZctrlRegistrySnapshot: overrides.getZctrlRegistrySnapshot ?? vi.fn(async () => []),
     agentTokens: overrides.agentTokens ?? {
       mintOrReuseDevice: vi.fn(async () => 'test-agent-token'),
@@ -95,8 +98,8 @@ describe('HydraOsDiscoveryInitrdService.collectTemplateVariables — phone-home 
     const getZctrlHostsEntriesForClient = vi.fn(async (clientIp: string) =>
       clientIp === '172.16.8.11'
         ? [
-            ['10.0.0.231', 'zctrl-9-57-16-231'],
-            ['10.0.0.232', 'zctrl-9-57-16-232'],
+            ['10.0.0.231', 'zctrl-0-0-1-231'],
+            ['10.0.0.232', 'zctrl-0-0-1-232'],
           ]
         : [],
     );
@@ -136,8 +139,8 @@ describe('HydraOsDiscoveryInitrdService.collectTemplateVariables — phone-home 
     expect(templateVars.agent_token).toBe('test-agent-token');
     expect(templateVars.zone_id).toBe('00000000-0000-4000-8000-000000000001');
     expect(templateVars.bridge_hosts).toEqual([
-      { ip: '10.0.0.231', hostname: 'zctrl-9-57-16-231' },
-      { ip: '10.0.0.232', hostname: 'zctrl-9-57-16-232' },
+      { ip: '10.0.0.231', hostname: 'zctrl-0-0-1-231' },
+      { ip: '10.0.0.232', hostname: 'zctrl-0-0-1-232' },
     ]);
     expect(getZctrlHostsEntriesForClient).toHaveBeenCalledTimes(2);
     expect(getZctrlHostsEntriesForClient).toHaveBeenNthCalledWith(1, '172.16.8.10', 'test-job', '10.0.0.1');
@@ -148,7 +151,7 @@ describe('HydraOsDiscoveryInitrdService.collectTemplateVariables — phone-home 
   it('queries every valid static address before it uses the client address', async () => {
     const getZctrlHostsEntriesForClient = vi.fn(
       async (clientIp: string): Promise<ReadonlyArray<readonly [string, string]>> =>
-        clientIp === '192.0.2.50' ? [['10.0.0.231', 'zctrl-9-57-16-231']] : [],
+        clientIp === '192.0.2.50' ? [['10.0.0.231', 'zctrl-0-0-1-231']] : [],
     );
     const deps = makeDeps({
       fetchLiveNetplanForInitrd: vi.fn(
@@ -171,7 +174,7 @@ describe('HydraOsDiscoveryInitrdService.collectTemplateVariables — phone-home 
 
     const templateVars = await asMutable(service).collectTemplateVariables(null, '42', 'test-job', '192.0.2.50');
 
-    expect(templateVars.bridge_hosts).toEqual([{ ip: '10.0.0.231', hostname: 'zctrl-9-57-16-231' }]);
+    expect(templateVars.bridge_hosts).toEqual([{ ip: '10.0.0.231', hostname: 'zctrl-0-0-1-231' }]);
     expect(getZctrlHostsEntriesForClient.mock.calls.map(([address]) => address)).toEqual([
       '192.0.2.10',
       '198.51.100.20',
@@ -209,8 +212,8 @@ describe('HydraOsDiscoveryInitrdService.collectTemplateVariables — phone-home 
     );
 
     expect(templateVars.bridge_hosts).toEqual([
-      { ip: '10.0.0.231', hostname: 'zctrl-9-57-16-231' },
-      { ip: '10.0.0.232', hostname: 'zctrl-9-57-16-232' },
+      { ip: '10.0.0.231', hostname: 'zctrl-0-0-1-231' },
+      { ip: '10.0.0.232', hostname: 'zctrl-0-0-1-232' },
     ]);
     expect(deps.getZctrlHostsEntriesForClient).toHaveBeenCalledWith('192.0.2.50', 'test-job', '10.0.0.1');
   });
@@ -700,6 +703,100 @@ describe('HydraOsDiscoveryInitrdService.buildHydraOsDiscoveryInitrd — agent lo
     const { build, files } = setUp('verbose');
 
     await build('ssh-ed25519 AAAADEPLOY renter@host');
+    expect([...files.keys()].filter((path) => path.includes('agent.yaml'))).toEqual([]);
+  });
+});
+
+describe('HydraOsDiscoveryInitrdService.buildHydraOsDiscoveryInitrd — zone controllers in agent.yaml', () => {
+  let tmpRoot: string;
+
+  beforeAll(async () => {
+    tmpRoot = await mkdtemp(join(tmpdir(), 'agent-zctrls-'));
+  });
+
+  afterAll(async () => {
+    vi.unstubAllEnvs();
+    resetInitrdConfigForTests();
+    await rm(tmpRoot, { recursive: true, force: true });
+  });
+
+  function setUp(getAllZctrlHostnames: Mock<(...args: any[]) => any>, agentBootstrap = false) {
+    vi.stubEnv('PERSISTENT_STORAGE_PATH', tmpRoot);
+    resetInitrdConfigForTests();
+    const utils = new CommonInitrdUtils('test-job');
+    const files = new Map<string, string>();
+    const execute = vi
+      .spyOn(utils, 'executeInitrdBuild')
+      .mockImplementation(async (initrdDir: string, outputFile: string) => {
+        for (const entry of await readdir(initrdDir, { recursive: true, withFileTypes: true })) {
+          if (!entry.isFile()) continue;
+          const path = join(entry.parentPath, entry.name);
+          files.set(relative(initrdDir, path), await readFile(path, 'utf8'));
+        }
+        await writeFile(outputFile, Buffer.from('img'));
+      });
+    const service = new HydraOsDiscoveryInitrdService(
+      'test-job',
+      makeDeps({ getAllZctrlHostnames, agentBootstrap }),
+      utils,
+    );
+    const build = (rescueKeys: string | null = null) =>
+      service.buildHydraOsDiscoveryInitrd('test-job', 'dev-1', { id: 'dev-1' }, null, '192.0.2.50', rescueKeys);
+    return { build, execute, files };
+  }
+
+  it.each([false, true])('builds an agent.yaml the agent schema accepts (bootstrap images %s)', async (bootstrap) => {
+    const { build, files } = setUp(
+      vi.fn(async () => ['zctrl-zone-0', 'zctrl-zone-1']),
+      bootstrap,
+    );
+
+    await build();
+    const config = AgentConfig.parse(load(files.get('brokkr/opt/brokkr/agent.yaml') ?? ''));
+
+    expect(config.bridges.map((b) => b.address)).toEqual(['zctrl-zone-0:443', 'zctrl-zone-1:443']);
+  });
+
+  it.each([
+    ['empty', vi.fn(async () => [])],
+    [
+      'unreadable',
+      vi.fn(async () => {
+        throw new Error('registry down');
+      }),
+    ],
+  ])('fails the build before packing the image when the registry is %s', async (_case, getAllZctrlHostnames) => {
+    const { build, execute } = setUp(getAllZctrlHostnames);
+
+    const error = await build().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(InitrdBuildError);
+    expect(error).toHaveProperty(
+      'message',
+      'Could not build brokkr-discovery initrd for device dev-1: no zone controller for agent.yaml: the zone controller registry is empty or unreadable',
+    );
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('fails the token-less bootstrap image build when the registry is empty', async () => {
+    const { build, execute } = setUp(
+      vi.fn(async () => []),
+      true,
+    );
+
+    await expect(build()).rejects.toBeInstanceOf(InitrdBuildError);
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['deployment-key', 'ssh-ed25519 AAAADEPLOY renter@host'],
+    ['rescue', ''],
+  ])('still builds a %s image, which carries no agent.yaml, when the registry is empty', async (_case, rescueKeys) => {
+    const { build, execute, files } = setUp(vi.fn(async () => []));
+
+    await build(rescueKeys);
+
+    expect(execute).toHaveBeenCalledOnce();
     expect([...files.keys()].filter((path) => path.includes('agent.yaml'))).toEqual([]);
   });
 });

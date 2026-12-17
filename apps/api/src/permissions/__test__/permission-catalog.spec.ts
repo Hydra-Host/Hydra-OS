@@ -68,7 +68,7 @@ describe('permission catalog', () => {
   });
 
   it('keeps operator-scope plugin keys out of MAIN_APP_PERMISSIONS', () => {
-    expect(OPERATOR_APP_PERMISSIONS.length).toBeGreaterThan(0);
+    expect(OPERATOR_APP_PERMISSIONS.length > 0).toBe(operatorHubInstalled);
     const mainKeys = new Set(MAIN_APP_PERMISSIONS.map((p) => key(p.resource, p.action)));
     for (const permission of OPERATOR_APP_PERMISSIONS) {
       expect(permission.scope).toBe('operator');
@@ -119,13 +119,17 @@ describe('permission catalog', () => {
     }
   });
 
-  it('marks exactly the cross-tenant reads and the instance-wide catalog writes of the core catalog as operator-scope', () => {
+  it('marks exactly the cross-tenant keys and the instance-wide catalog writes of the core catalog as operator-scope', () => {
     const operatorScopeKeys = CORE_APP_PERMISSIONS.filter((p) => p.scope === 'operator').map((p) =>
       key(p.resource, p.action),
     );
     expect(operatorScopeKeys.sort()).toEqual([
       'admin.organizations:read',
+      'admin.servers:create',
+      'admin.servers:maintenance',
       'admin.servers:read',
+      'admin.zones:maintenance',
+      'admin.zones:read',
       'device-model:create',
       'device-model:delete',
       'device-model:update',
@@ -147,6 +151,19 @@ describe('permission catalog', () => {
     expect(catalogKeys.has(k)).toBe(true);
     expect(tenantCatalogKeys.has(k)).toBe(false);
     expect(auditOf(k)).toBe('mutating');
+    for (const role of MAIN_APP_SYSTEM_ROLES) {
+      expect(role.permissions, role.slug).not.toContain(k);
+    }
+  });
+
+  it.each([
+    ['admin.servers:maintenance', 'mutating'],
+    ['admin.zones:maintenance', 'mutating'],
+    ['admin.zones:read', 'read-only'],
+  ])('owns the maintenance window key %s in the core catalog as operator-scope, classified %s', (k, audit) => {
+    expect(coreKeySet.has(k)).toBe(true);
+    expect(tenantCatalogKeys.has(k)).toBe(false);
+    expect(auditOf(k)).toBe(audit);
     for (const role of MAIN_APP_SYSTEM_ROLES) {
       expect(role.permissions, role.slug).not.toContain(k);
     }
@@ -179,6 +196,7 @@ const auditOf = (k: string) => HUB_APP_PERMISSIONS.find((p) => key(p.resource, p
 
 const pluginGrants = collectPluginRoleGrants(pluginsConfig);
 const commerceInstalled = pluginsConfig.some((entry) => entry.plugin.id === 'commerce');
+const operatorHubInstalled = pluginsConfig.some((entry) => entry.plugin.id === 'operator-hub');
 const operatorGranted = pluginGrants.get('operator') ?? [];
 const EXPECTED_PLUGIN_GRANTS: Record<string, string[]> = {
   operator: [

@@ -10,8 +10,8 @@ import type {
 } from '@repo/api-client';
 import { RackFace, TagObjectType } from '@repo/database';
 import { rackOccupancy } from '@repo/device-domain';
+import { RackRoleRecord } from '@repo/global-catalogs';
 import { TagAssignmentRepository } from '@repo/tags';
-import { RackRoleRecord } from '../rack-role/rack-role.record';
 import { RackPresenter } from './rack.presenter';
 import { CreateRackInput, RackRecord, UpdateRackInput } from './rack.record';
 
@@ -76,10 +76,9 @@ export class RackService {
   }
 }
 
-// Lives here, not on RackRecord: RackRoleRecord counts racks through RackRecord.scopedWhere(),
-// so a record-level import would close a module cycle.
 async function assertRackRoleExists(roleId: string | null | undefined): Promise<void> {
   if (roleId) {
+    RackRecord.requireAction('read');
     await RackRoleRecord.findByIdOrThrow(roleId);
   }
 }

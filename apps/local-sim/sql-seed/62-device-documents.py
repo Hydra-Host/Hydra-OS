@@ -6,7 +6,7 @@ from __future__ import annotations
 from local.derived import sim_device_uuid
 from local.sqlemit import header, logs_to_stderr, q
 
-OWNER_EMAIL = "brokkr@brokkr.local"
+OWNER_EMAIL = "hydraos@hydraos.local"
 
 # (id, device_index, name, file_url, file_type, description)
 DOCUMENTS = (

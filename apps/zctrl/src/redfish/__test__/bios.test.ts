@@ -289,11 +289,23 @@ describe('boolean coercion', () => {
     expect(h.calls[0]?.payload).toEqual({ Attributes: { Hyperthreading: true } });
   });
 
-  it('int 0 also coerces to true', async () => {
+  it.each<[number | boolean, boolean]>([
+    [0, false],
+    [false, false],
+    [true, true],
+  ])('writes %s as %s', async (raw, expected) => {
     const h = buildHarness();
     h.queue(successResponse());
-    await h.handler.setBiosParam('Hyperthreading', 0);
-    expect(h.calls[0]?.payload).toEqual({ Attributes: { Hyperthreading: true } });
+    const result = await h.handler.setBiosParam('Hyperthreading', raw);
+    expect(result).toBe(true);
+    expect(h.calls[0]?.payload).toEqual({ Attributes: { Hyperthreading: expected } });
+  });
+
+  it.each<[number | string]>([[2], [-1], [0.5], ['maybe'], ['enabled']])('rejects %s without patching', async (raw) => {
+    const h = buildHarness();
+    const result = await h.handler.setBiosParam('Hyperthreading', raw);
+    expect(result).toBeNull();
+    expect(h.calls).toEqual([]);
   });
 });
 
@@ -347,6 +359,26 @@ describe('integer validation', () => {
     const result = await h.handler.setBiosParam('MemTestLoops', 3);
     expect(result).toBeNull();
     expect(h.calls).toEqual([]);
+  });
+
+  it.each<[string, JsonRecord]>([
+    ['omitted', { AttributeName: 'MemTestLoops', Type: 'Integer', ReadOnly: false, ResetRequired: false }],
+    ['null', { ...INTEGER_ATTR, LowerBound: null, UpperBound: null, ScalarIncrement: null }],
+  ])('in-range int accepted when the registry bounds are %s', async (_label, attr) => {
+    const registry = fullRegistry();
+    registry['MemTestLoops'] = attr;
+    const h = buildHarness({ registry });
+    h.queue(successResponse());
+    const result = await h.handler.setBiosParam('MemTestLoops', 7);
+    expect(result).toBe(true);
+    expect(h.calls).toEqual([
+      {
+        method: 'PATCH',
+        endpoint: '/redfish/v1/Systems/System.Embedded.1/Bios/Settings',
+        payload: { Attributes: { MemTestLoops: 7 } },
+        headers: {},
+      },
+    ]);
   });
 });
 
@@ -407,6 +439,16 @@ describe('string validation', () => {
     const h = buildHarness({ registry });
     const result = await h.handler.setBiosParam('AssetTag', 'x');
     expect(result).toBeNull();
+  });
+
+  it('string accepted when MinLength and MaxLength are null', async () => {
+    const registry = fullRegistry();
+    registry['AssetTag'] = { ...STRING_ATTR, MinLength: null, MaxLength: null };
+    const h = buildHarness({ registry });
+    h.queue(successResponse());
+    const result = await h.handler.setBiosParam('AssetTag', 'RACK-12');
+    expect(result).toBe(true);
+    expect(h.calls[0]?.payload).toEqual({ Attributes: { AssetTag: 'RACK-12' } });
   });
 
   it('string failing value expression rejected', async () => {

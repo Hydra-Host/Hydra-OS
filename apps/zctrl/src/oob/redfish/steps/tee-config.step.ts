@@ -41,8 +41,7 @@ export class TeeConfigStep {
   async execute(ctx: SagaContext): Promise<TeeConfigResult> {
     const payload = ctx.payload;
     const platform = getWithDefault(payload, 'platform', {});
-    const variantIsTee = isRecord(platform) && getWithDefault(platform, 'variant', '') === 'tee';
-    const teeRequested = jsonFlag(getWithDefault(payload, 'tee_requested', variantIsTee));
+    const teeRequested = jsonFlag(getWithDefault(payload, 'tee_requested', false));
     const teeEnabled = jsonFlag(getWithDefault(payload, 'tee_enabled', false));
     const action = decideTeeAction({ teeRequested, teeEnabled });
 

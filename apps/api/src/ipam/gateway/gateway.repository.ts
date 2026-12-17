@@ -1,8 +1,8 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { conflictOnUniqueViolation } from '@repo/active-record';
 import { GatewayListQuery } from '@repo/api-client';
 import { Prisma } from '@repo/database';
 import { paginateQuery } from '@repo/database/pagination';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { gatewayPaginationConfig } from './gateway.pagination';
 

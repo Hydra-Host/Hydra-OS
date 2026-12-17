@@ -32,6 +32,12 @@ const RETRY_RESOLUTIONS: ReadonlySet<string> = new Set([
 const TRUE_STRINGS = ['t', 'true', '1', 'y', 'yes', 'on'];
 const FALSE_STRINGS = ['f', 'false', '0', 'n', 'no', 'off'];
 
+// registry bounds are optional and nullable, so an absent bound constrains nothing
+function registryBound(attr: JsonRecord, name: string): number | null {
+  const bound = attr[name];
+  return typeof bound === 'number' ? bound : null;
+}
+
 export class RedfishBiosHandler extends RedfishDiscoveryHandler {
   async setBiosParam(key: string, value: BiosParamValue, parentKey: string | null = null): Promise<boolean | null> {
     let newValue: BiosParamValue | null = null;
@@ -83,12 +89,17 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
           } else if (FALSE_STRINGS.includes(value.toLowerCase())) {
             newValue = false;
           }
-        } else if (typeof value === 'boolean' || (typeof value === 'number' && Number.isInteger(value))) {
-          const numeric = typeof value === 'boolean' ? (value ? 1 : 0) : value;
-          newValue = numeric === 1;
-          if (!newValue) {
-            newValue = numeric === 0;
-          }
+        } else if (typeof value === 'boolean') {
+          newValue = value;
+        } else if (value === 1 || value === 0) {
+          newValue = value === 1;
+        }
+        if (newValue === null) {
+          logger.error(`${String(value)} is not a valid boolean for "${key}"`, {
+            jobId: this.jobId,
+            appClassName: APP_CLASS,
+          });
+          return null;
         }
       } else if (attrType === 'Integer') {
         if (typeof value === 'number' || typeof value === 'boolean') {
@@ -106,24 +117,24 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
             logger.error(`${value} is not a valid integer`, { jobId: this.jobId, appClassName: APP_CLASS });
             return null;
           }
-          const lowerBound = biosAttr['LowerBound'] as number;
-          if (numericValue < lowerBound) {
+          const lowerBound = registryBound(biosAttr, 'LowerBound');
+          if (lowerBound !== null && numericValue < lowerBound) {
             logger.error(`${value} is less than the minimum value of ${lowerBound}`, {
               jobId: this.jobId,
               appClassName: APP_CLASS,
             });
             return null;
           }
-          const upperBound = biosAttr['UpperBound'] as number;
-          if (numericValue > upperBound) {
+          const upperBound = registryBound(biosAttr, 'UpperBound');
+          if (upperBound !== null && numericValue > upperBound) {
             logger.error(`${value} is greater than the maximum value of ${upperBound}`, {
               jobId: this.jobId,
               appClassName: APP_CLASS,
             });
             return null;
           }
-          const scalarIncrement = biosAttr['ScalarIncrement'] as number;
-          if (scalarIncrement !== 0 && numericValue % scalarIncrement !== 0) {
+          const scalarIncrement = registryBound(biosAttr, 'ScalarIncrement');
+          if (scalarIncrement !== null && scalarIncrement !== 0 && numericValue % scalarIncrement !== 0) {
             logger.error(`${value} is not a multiple of ${scalarIncrement}`, {
               jobId: this.jobId,
               appClassName: APP_CLASS,
@@ -174,16 +185,16 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         }
 
         const length = String(value).length;
-        const maxLength = biosAttr['MaxLength'] as number;
-        if (length > maxLength) {
+        const maxLength = registryBound(biosAttr, 'MaxLength');
+        if (maxLength !== null && length > maxLength) {
           logger.error(`${value} is too long for "${key}", maximum length is ${maxLength}`, {
             jobId: this.jobId,
             appClassName: APP_CLASS,
           });
           return null;
         }
-        const minLength = biosAttr['MinLength'] as number;
-        if (length < minLength) {
+        const minLength = registryBound(biosAttr, 'MinLength');
+        if (minLength !== null && length < minLength) {
           logger.error(`${value} is too short for "${key}", minimum length is ${minLength}`, {
             jobId: this.jobId,
             appClassName: APP_CLASS,

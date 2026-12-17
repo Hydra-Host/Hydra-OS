@@ -55,7 +55,7 @@
 
           # config-baked treefmt from the SAME module devenv uses (../devenv/treefmt-module.nix,
           # sibling of this flake) — bundles nixfmt/statix/deadnix/shfmt/shellcheck/taplo/ruff. The
-          # project prettier it execs comes from node_modules (CI `pnpm install`s before check).
+          # project Oxfmt binary comes from node_modules (CI `pnpm install`s before check).
           treefmtWrapper = (treefmt-nix.lib.evalModule pkgs ./treefmt-module.nix).config.build.wrapper;
 
           # Minimal NSS so user/home lookups resolve in the bare image (python's pwd.getpwuid,

@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { cliName } from './cli-name.js';
 import { fail } from './output.js';
 
 const MAX_PAGE_SIZE = 100;
@@ -89,5 +90,5 @@ export function paginationFooter(meta: PaginationMeta | undefined, nextCommand: 
   if (!meta) return undefined;
   if (meta.totalPages <= 1) return `${meta.totalItems} total`;
   if (meta.page >= meta.totalPages) return `Page ${meta.page}/${meta.totalPages} (${meta.totalItems} total)`;
-  return `Page ${meta.page}/${meta.totalPages} (${meta.totalItems} total) — next: ${nextCommand} --page ${meta.page + 1}`;
+  return `Page ${meta.page}/${meta.totalPages} (${meta.totalItems} total) — next: ${cliName()} ${nextCommand} --page ${meta.page + 1}`;
 }

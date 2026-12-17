@@ -52,6 +52,17 @@ import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 useDocumentTitle('Devices'); // "Devices | Hydra UI"
 ```
 
+### `useDocumentTitlePrefix(prefix: string): void`
+
+Prepends `prefix` verbatim to every title that `useDocumentTitle` sets while the calling component
+is mounted, and removes it on unmount. An empty string sets no prefix.
+
+```tsx
+import { useDocumentTitlePrefix } from '@repo/ui/hooks/use-document-title';
+
+useDocumentTitlePrefix('Staff · '); // "Staff · Devices | Hydra UI"
+```
+
 ## `@repo/ui/lib/brand`
 
 Module-level brand registry so shared components can render app-specific names without a

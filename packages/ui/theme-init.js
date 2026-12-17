@@ -29,9 +29,9 @@
     var COLORS = ['violet', 'blue', 'green', 'pink', 'gold', 'solarized'];
     var MODES = ['dark', 'light', 'system'];
 
-    var style = valid(localStorage.getItem('brokkr-style'), STYLES);
-    var color = valid(localStorage.getItem('brokkr-color'), COLORS);
-    var mode = valid(localStorage.getItem('brokkr-mode'), MODES);
+    var style = valid(localStorage.getItem('hydraos-style') || localStorage.getItem('brokkr-style'), STYLES);
+    var color = valid(localStorage.getItem('hydraos-color') || localStorage.getItem('brokkr-color'), COLORS);
+    var mode = valid(localStorage.getItem('hydraos-mode') || localStorage.getItem('brokkr-mode'), MODES);
 
     if (!style && !color && !mode) {
       /* Translate pre-axis storage; the ThemeProvider owns the actual

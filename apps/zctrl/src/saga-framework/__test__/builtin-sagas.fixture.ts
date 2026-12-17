@@ -12,6 +12,7 @@ import { buildPowerStatusSaga } from '../../power-ops/power-status.workflow';
 import { buildRebootSaga } from '../../power-ops/reboot.workflow';
 import { buildProvisionSaga } from '../../provision/provision.workflow';
 import { buildRedfishSaga } from '../../redfish-workflow/redfish.workflow';
+import { buildSecretRevealSaga } from '../../secret-reveal/secret-reveal.workflow';
 import { buildSolSaga } from '../../sol-workflow/sol.workflow';
 import { buildSyncSaga } from '../../sync/sync.workflow';
 import type { SagaDef } from '../saga.types';
@@ -158,6 +159,8 @@ export const ENRICH_VIA_PXE_SAGA = buildEnrichViaPxeSaga({
   waitForLiveContact: stubSagaStep,
 });
 
+export const SECRET_REVEAL_SAGA = buildSecretRevealSaga(stubSagaStep);
+
 export const BUILTIN_SAGAS: ReadonlyArray<SagaDef> = [
   GPU_VALIDATION_SAGA,
   BMC_RESET_SAGA,
@@ -175,4 +178,5 @@ export const BUILTIN_SAGAS: ReadonlyArray<SagaDef> = [
   POWER_STATUS_SAGA,
   DEVICE_HEALTH_CHECK_SAGA,
   ENRICH_VIA_PXE_SAGA,
+  SECRET_REVEAL_SAGA,
 ];

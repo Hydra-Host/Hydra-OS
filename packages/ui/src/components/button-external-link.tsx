@@ -3,8 +3,7 @@ import * as React from 'react';
 import { Button, buttonVariants } from './button';
 
 export interface ButtonExternalLinkProps
-  extends React.AnchorHTMLAttributes<HTMLAnchorElement>,
-    VariantProps<typeof buttonVariants> {
+  extends React.AnchorHTMLAttributes<HTMLAnchorElement>, VariantProps<typeof buttonVariants> {
   disabled?: boolean;
 }
 

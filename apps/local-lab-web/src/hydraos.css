@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '@repo/ui/styles/brokkr.css';
+@import '@repo/ui/styles/hydraos.css';
 
 /* Vendored "Hydra Dark" design system (theme tokens + terminal styling),
    ported from the standalone sandbox. Imported after @repo/ui so its rules win the ties. */

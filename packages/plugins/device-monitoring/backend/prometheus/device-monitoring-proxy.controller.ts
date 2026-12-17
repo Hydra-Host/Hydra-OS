@@ -28,12 +28,31 @@ export class DeviceMonitoringProxyController {
   }
 }
 
+// Only these keys reach Thanos, so no other key can skip the tenant filter or the rental clamp.
+const FORWARDED_PARAMS: ReadonlySet<string> = new Set([
+  'query',
+  'time',
+  'timeout',
+  'start',
+  'end',
+  'step',
+  'match[]',
+  'limit',
+  'limit_per_metric',
+  'metric',
+  'stats',
+]);
+
 // The hub's extended parsers (qs) turn `match[]=` into the key `match`; Prometheus only reads `match[]`.
 function paramKey(key: string): string {
   return key === 'match' ? 'match[]' : key;
 }
 
 function collectPrometheusParams(req: Request): PrometheusQueryParams {
+  return Object.fromEntries(Object.entries(collectAllParams(req)).filter(([key]) => FORWARDED_PARAMS.has(key)));
+}
+
+function collectAllParams(req: Request): PrometheusQueryParams {
   const finalParams: PrometheusQueryParams = {};
   for (const [key, value] of Object.entries(req.query || {})) {
     if (typeof value === 'string' || isStringArray(value)) {

@@ -8,10 +8,10 @@ import { PrismaClient } from '../../prisma/prisma.client';
 import { OPERATOR_POLICY, type OperatorPolicy } from '../authz/operator-policy';
 import { resolveAuthBypassPolicy } from '../local-simulation';
 
-const SIM_USER_EMAIL = 'brokkr@brokkr.local';
-const SIM_USER_PASSWORD = 'brokkr';
-const SIM_USER_NAME = 'brokkr';
-const SIM_USER_FIRST_NAME = 'Brokkr';
+const SIM_USER_EMAIL = 'hydraos@hydraos.local';
+const SIM_USER_PASSWORD = 'hydraos';
+const SIM_USER_NAME = 'hydraos';
+const SIM_USER_FIRST_NAME = 'Hydra OS';
 const SIM_USER_LAST_NAME = 'Local';
 const SIM_ORG_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -20,7 +20,7 @@ const EXTRA_ORG_SPECS: OrgOwnerSpec[] = [
     orgId: '00000000-0000-0000-0000-000000000001',
     orgName: 'Demand Org',
     tenantType: 'DemandCustomer',
-    email: 'demand@brokkr.local',
+    email: 'demand@hydraos.local',
     name: 'demand',
     firstName: 'Demand',
     lastName: 'Local',
@@ -29,7 +29,7 @@ const EXTRA_ORG_SPECS: OrgOwnerSpec[] = [
     orgId: '00000000-0000-0000-0000-000000000002',
     orgName: 'Supply Org',
     tenantType: 'SupplyCustomer',
-    email: 'supply@brokkr.local',
+    email: 'supply@hydraos.local',
     name: 'supply',
     firstName: 'Supply',
     lastName: 'Local',
@@ -38,13 +38,13 @@ const EXTRA_ORG_SPECS: OrgOwnerSpec[] = [
     orgId: '00000000-0000-0000-0000-000000000003',
     orgName: 'SSO Org',
     tenantType: 'DemandCustomer',
-    email: 'sso-owner@brokkr.local',
+    email: 'sso-owner@hydraos.local',
     name: 'sso-owner',
     firstName: 'Sso',
     lastName: 'Owner',
     members: [
       {
-        email: 'sso-member@sso.brokkr.local',
+        email: 'sso-member@sso.hydraos.local',
         name: 'sso-member',
         firstName: 'Sso',
         lastName: 'Member',
@@ -56,13 +56,13 @@ const EXTRA_ORG_SPECS: OrgOwnerSpec[] = [
     orgId: '00000000-0000-0000-0000-000000000004',
     orgName: 'SSO Required Org',
     tenantType: 'DemandCustomer',
-    email: 'sso-required-owner@brokkr.local',
+    email: 'sso-required-owner@hydraos.local',
     name: 'sso-required-owner',
     firstName: 'Sso',
     lastName: 'RequiredOwner',
     members: [
       {
-        email: 'sso-required-member@sso-required.brokkr.local',
+        email: 'sso-required-member@sso-required.hydraos.local',
         name: 'sso-required-member',
         firstName: 'Sso',
         lastName: 'RequiredMember',
@@ -74,16 +74,16 @@ const EXTRA_ORG_SPECS: OrgOwnerSpec[] = [
 
 const SIM_ORG_USER_SPECS: LocalUserSpec[] = [
   {
-    email: 'brokkr-1@brokkr.local',
-    name: 'brokkr-1',
-    firstName: 'Brokkr',
+    email: 'hydraos-1@hydraos.local',
+    name: 'hydraos-1',
+    firstName: 'Hydra OS',
     lastName: 'One',
     role: OrganizationMembershipRole.Member,
   },
   {
-    email: 'brokkr-2@brokkr.local',
-    name: 'brokkr-2',
-    firstName: 'Brokkr',
+    email: 'hydraos-2@hydraos.local',
+    name: 'hydraos-2',
+    firstName: 'Hydra OS',
     lastName: 'Two',
     role: OrganizationMembershipRole.Admin,
   },

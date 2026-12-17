@@ -7,8 +7,10 @@ import { Label } from './label';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './tooltip';
 import { cn } from './utils';
 
-interface CheckboxProps
-  extends Omit<React.ComponentPropsWithoutRef<typeof BaseCheckbox.Root>, 'checked' | 'onCheckedChange'> {
+interface CheckboxProps extends Omit<
+  React.ComponentPropsWithoutRef<typeof BaseCheckbox.Root>,
+  'checked' | 'onCheckedChange'
+> {
   label?: string;
   tooltip?: string;
   tooltipDelay?: number;

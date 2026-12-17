@@ -7,6 +7,7 @@ import type {
   RegionListResponse,
   UpdateRegionRequest,
 } from '@repo/api-client';
+import { RegionRecord } from '@repo/global-catalogs';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { LoggerService } from 'src/logger/logger.service';
@@ -15,7 +16,6 @@ import { ZoneRecord } from 'src/zones/zone.record';
 import { RegionAssignmentService } from './region-assignment.service';
 import { loadRegionSeeds } from './region-seed';
 import { RegionPresenter } from './region.presenter';
-import { RegionRecord } from './region.record';
 
 function changesAssignment(input: UpdateRegionRequest): boolean {
   return (

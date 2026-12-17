@@ -1,5 +1,5 @@
 // Proves: Racks lists the supplier's racks, and opening a row shows that rack's details in a side panel.
-// Setup: seeded owner brokkr@brokkr.local with the seeded SIM-R1, plus a fresh 24U rack with a facility ID in sim-zone.
+// Setup: seeded owner hydraos@hydraos.local with the seeded SIM-R1, plus a fresh 24U rack with a facility ID in sim-zone.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

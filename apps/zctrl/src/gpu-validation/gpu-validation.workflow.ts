@@ -1,4 +1,6 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { gpuValidationSagaPayloadSchema } from './gpu-validation.schema';
 
 export interface GpuValidationSagaStepServices {
   checkGpus: SagaStepExecutor;
@@ -9,8 +11,9 @@ export interface GpuValidationSagaStepServices {
 }
 
 export function buildGpuValidationSaga(steps: GpuValidationSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'gpu_validation',
+    payloadSchema: gpuValidationSagaPayloadSchema,
     steps: [
       {
         name: 'check_gpus',
@@ -38,5 +41,5 @@ export function buildGpuValidationSaga(steps: GpuValidationSagaStepServices): Sa
         execute: (ctx: SagaContext) => steps.reportGpuval.execute(ctx),
       },
     ],
-  };
+  });
 }

@@ -1,9 +1,8 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import { PrefixListRuleActionSchema } from '@repo/api-client';
 import { Prisma } from '@repo/database';
 import { prefixListRuleViolation } from '@repo/utils';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { z } from 'zod';
 
 const SEQUENCE_TAKEN = 'Rule sequence must be unique within the prefix list';

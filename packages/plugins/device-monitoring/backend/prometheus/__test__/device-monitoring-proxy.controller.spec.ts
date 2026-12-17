@@ -103,6 +103,15 @@ describe('DeviceMonitoringProxyController match[] selectors through the hub pars
     expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
   });
 
+  it('drops a key with a leading space so it cannot carry a selector past the tenant filter', async () => {
+    const res = await fetch(
+      `${baseUrl}${SERIES_PATH}?%20match[]=${encodeURIComponent(OTHER_SELECTOR)}&match[]=${encodeURIComponent(OWN_SELECTOR)}`,
+    );
+
+    expect(res.status).toBe(200);
+    expect(adapter.proxyPrometheusQuery).toHaveBeenCalledWith('/series', { 'match[]': [OWN_SELECTOR] });
+  });
+
   it('forwards accessible repeated match[] selectors upstream under the match[] key', async () => {
     const res = await fetch(`${baseUrl}${SERIES_PATH}?${matchParams([OWN_SELECTOR, OWN_SELECTOR])}&start=1&end=2`);
 

@@ -18,7 +18,7 @@ export const AgentConfig = z.object({
   bridges: z
     .array(
       z.object({
-        address: z.string().describe("Zone controller host:port, e.g. 'bridge-1-76-14-956:9082'."),
+        address: z.string().describe("Zone controller host:port, e.g. 'bridge-0-0-2-956:9082'."),
         grpc_address: z
           .string()
           .optional()

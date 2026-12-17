@@ -102,7 +102,7 @@ Read [Security](/security) and [Secrets and device tokens](/security/secrets-and
 
 | Term                   | Meaning                                                                                                                             |
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **Sealed envelope**    | The authenticated-encryption wire format (X25519 → HKDF-SHA256 → AES-256-GCM) for hub↔zone controller payloads and device secrets. |
+| **Sealed envelope**    | The authenticated-encryption wire format (X25519 → HKDF-SHA256 → AES-256-GCM) for hub↔zone controller payloads and device secrets.  |
 | **Hub key**            | Hydra OS's single X25519 private key (`HYDRAOS_HUB_PRIVATE_KEY`). It roots all zone crypto.                                         |
 | **Zone enrollment**    | The one-time handshake that registers a zone's public key. Re-enrollment increments the key generation and invalidates old secrets. |
 | **Registration token** | A single-use, 24-hour enrollment credential, shown exactly once and hashed at rest.                                                 |
@@ -126,10 +126,10 @@ Read [Orgs and tenancy](/organizations/orgs-and-tenancy) and [Editions](/about/e
 
 Read [CLI](/api/cli), [AI agents and MCP](/api/ai-agents-and-mcp), and [Plugins](/extend/plugins-overview).
 
-| Term             | Meaning                                                                                                                                |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **`brokkr`**     | The CLI binary. With no arguments it opens a TUI; otherwise it runs one-shot commands. Every command supports `--json`.                |
-| **`brokkr-mcp`** | The bundled MCP stdio server that exposes platform tools to AI agents.                                                                 |
-| **Contract**     | The single typed definition of every [hub API](/api-overview) route, from which the server, clients, and OpenAPI docs derive.          |
-| **Plugin**       | One npm package that extends any combination of the hub, the zone controller, and the host agent.                                      |
-| **Sim lab**      | The [zero-hardware evaluation environment](/get-started/sim-lab): simulated servers with emulated BMCs speaking real IPMI and Redfish. |
+| Term              | Meaning                                                                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **`hydraos`**     | The CLI binary. With no arguments it opens a TUI; otherwise it runs one-shot commands. Every command supports `--json`.                |
+| **`hydraos-mcp`** | The bundled MCP stdio server that exposes platform tools to AI agents.                                                                 |
+| **Contract**      | The single typed definition of every [hub API](/api-overview) route, from which the server, clients, and OpenAPI docs derive.          |
+| **Plugin**        | One npm package that extends any combination of the hub, the zone controller, and the host agent.                                      |
+| **Sim lab**       | The [zero-hardware evaluation environment](/get-started/sim-lab): simulated servers with emulated BMCs speaking real IPMI and Redfish. |

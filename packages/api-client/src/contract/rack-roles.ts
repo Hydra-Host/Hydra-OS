@@ -57,9 +57,9 @@ export const rackRolesRoutes = c.router({
     path: '/dcim/rack-roles/:id',
     pathParams: IdParamSchema,
     body: z.object({}).optional(),
-    responses: { ...authedErrorResponses, 204: z.void(), 404: ErrorResponseSchema },
+    responses: { ...authedErrorResponses, 204: z.void(), 404: ErrorResponseSchema, 409: ErrorResponseSchema },
     summary: 'Delete rack role',
-    description: 'Deletes a rack role by its UUID.',
+    description: 'Deletes a rack role by its UUID. Refused with 409 while any rack, of any tenant, still has the role.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

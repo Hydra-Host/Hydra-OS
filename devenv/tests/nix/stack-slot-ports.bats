@@ -12,7 +12,6 @@ setup() {
   [[ "$output" == *'"redfish":8443'* ]]
   [[ "$output" == *'"lab":3002'* ]]
   [[ "$output" == *'"docs":5200'* ]]
-  [[ "$output" == *'"private0":3005'* ]]
 }
 
 @test "slot 1 lands in its 20500 block with reserved bands" {
@@ -20,10 +19,10 @@ setup() {
     let p = import ./devenv/modules/ports.nix; s1 = p.forSlot 1;
     in builtins.toJSON { hubBase = s1.hubApi.base; adminBase = s1.hubAdmin.base;
                          pg = s1.postgres; redis = s1.redis; spoke = s1.spoke.base;
-                         lab = s1.lab; nginx = s1.nginx; docs = s1.docs; private0 = s1.private0;
+                         lab = s1.lab; nginx = s1.nginx; docs = s1.docs;
                          dex = s1.dex; ufmSim = s1.ufmSim; }'
   [ "$status" -eq 0 ]
-  [ "$output" = '{"adminBase":20620,"dex":20518,"docs":20517,"hubBase":20600,"lab":20502,"nginx":20506,"pg":20514,"private0":20519,"redis":20515,"spoke":20520,"ufmSim":20501}' ]
+  [ "$output" = '{"adminBase":20620,"dex":20518,"docs":20517,"hubBase":20600,"lab":20502,"nginx":20506,"pg":20514,"redis":20515,"spoke":20520,"ufmSim":20501}' ]
 }
 
 @test "ports are unique across slots with replica expansion and below the ephemeral floor" {
@@ -45,6 +44,45 @@ setup() {
         all = scalars s0 ++ slotted;
         uniq = builtins.foldl'"'"' (acc: x: if builtins.elem x acc then acc else acc ++ [x]) [] all;
     in (builtins.length all == builtins.length uniq) && (builtins.all (x: x < 49152) all)'
+  [ "$status" -eq 0 ]
+  [ "$output" = true ]
+}
+
+@test "a port declared outside ports.nix on a taken socket stops the eval and names both" {
+  run nix eval --impure --raw --expr '
+    let p = import ./devenv/modules/ports.nix; s1 = p.forSlot 1;
+        v = p.fromConfig { stack.slot = 1; ports = s1 // { extra = s1.lab; }; };
+    in toString v.ports.extra'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"config.ports: extra (20502), lab (20502) share a port"* ]]
+  run nix eval --impure --raw --expr '
+    let p = import ./devenv/modules/ports.nix; s1 = p.forSlot 1;
+        v = p.fromConfig { stack.slot = 1; ports = s1 // { extra = s1.hubApi.base + 1; }; };
+    in toString v.ports.extra'
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"config.ports: extra (20601) inside hubApi"* ]]
+  run nix eval --impure --raw --expr '
+    let p = import ./devenv/modules/ports.nix; s1 = p.forSlot 1;
+        v = p.fromConfig { stack.slot = 1; ports = s1 // { extra = s1.dex + 1; }; };
+    in toString v.ports.extra'
+  [ "$status" -eq 0 ]
+  [ "$output" = 20519 ]
+  run nix eval --impure --raw --expr '
+    let p = import ./devenv/modules/ports.nix;
+        v = p.fromConfig { stack.slot = 0; ports = p.forSlot 0 // { extra = 3006; }; };
+    in toString v.ports.extra'
+  [ "$status" -eq 0 ]
+  [ "$output" = 3006 ]
+}
+
+@test "every port is either editable or read-only, never both and never neither" {
+  run env SECRETSPEC_REASON="pin the port group partition" devenv -q eval ports portGroups
+  [ "$status" -eq 0 ]
+  PORT_GROUPS_JSON="$output" run nix eval --impure --expr '
+    let j = builtins.fromJSON (builtins.getEnv "PORT_GROUPS_JSON");
+        g = j.portGroups; all = builtins.attrNames j.ports;
+    in builtins.sort builtins.lessThan (g.editable ++ g.readOnly) == all
+       && builtins.all (k: !(builtins.elem k g.readOnly)) g.editable'
   [ "$status" -eq 0 ]
   [ "$output" = true ]
 }

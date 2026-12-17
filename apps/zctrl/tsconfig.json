@@ -5,5 +5,5 @@
     "declarationMap": false,
     "types": ["vitest/globals"]
   },
-  "exclude": ["node_modules", "dist", "test/corpus-generators", "src/_example"]
+  "exclude": ["node_modules", "dist"]
 }

@@ -8,7 +8,12 @@ tagged `@experimental` are the exception: a minor release can change or remove
 them, and lists each such change under **Experimental**.
 A minor release can raise the floor of an optional peer to the version that the hub ships.
 
-## Unreleased
+The first version heading in this file is the version in `package.json`. After that version is on npm, a change
+to the source, to this file, to a runtime field of the manifest or to the list of shipped files needs a new
+version and a new heading: `check:pack` fails without them. It does not compare the content of `dist`, so a
+change to the build alone needs the new version too, and no check asks for it.
+
+## 1.1.0
 
 ### Added
 
@@ -19,13 +24,7 @@ A minor release can raise the floor of an optional peer to the version that the 
   in-app row is newly created, and sets the outbound email accent. A plugin that omits it is unaffected.
 - `formatAuditActor(audit)` (`@experimental`): the actor text of a log line, `actor=<email> (<user id>)`, from a
   `PluginAuditPayload`.
-- Optional `text` on `EmailMessage`: the plain-text part of an outbound email. A transport or caller that omits it is
-  unaffected.
-- Optional `threadKey` on `PluginNotificationPublishInput`: a later notification with the same key for the same
-  user replaces the earlier one in the inbox, and an unread earlier one is marked read. A plugin that omits it is
-  unaffected.
-- `provisionThreadKey(deploymentId)`: the thread key of a deployment's provisioning notifications, so a plugin's
-  notification about that deployment lands in the same inbox row as the hub's.
+- `logPluginMutation(logger, ctx, message)` from `@hydrahost/plugin-sdk/nest`: one audit line per mutation, `<message> | actor=<email> (<user id>)`.
 - `requireOperatorPermission(ctx, resource, action, adminOrganizationId?)` from `@hydrahost/plugin-sdk/nest`:
   `requireOperator`, then `requirePermission`, for a session and for an API key. An API key of the staff
   organization now holds the operator-scope keys that its owner holds, so the permission limits a key of
@@ -35,45 +34,16 @@ A minor release can raise the floor of an optional peer to the version that the 
   `requirePermission`. It refuses a session outside the operator audience, an API key of another organization and a
   caller without the permission, each with the `ForbiddenException` of the hub. It is in the `nest` entry because
   the `testing` entry loads without the optional peers.
-- `PLUGIN_COMMISSIONING_REQUESTS`: a host token that runs a route of the hub's commissioning
-  contract in any zone, as that zone's org. The plugin gates its own callers.
-- Optional `roleGrants` on the plugin manifest: system role slug (`member`, `reader`, `operator`,
-  `billing`) to the keys of the plugin's own `permissions` that role receives. Owner and Admin
-  always receive every key. A grant of a key the plugin does not declare, or to another slug,
-  fails boot. `collectPluginRoleGrants` is the exported collector the host uses.
-- Optional `view` (`NavView`: `'tenant'` or `'operator'`, default `'tenant'`) on `SidebarNavContribution`.
-  The shell shows one view at a time, and an instance operator who has an operator item gets a switch
-  in the header. The tenant view is the nav of earlier releases.
-- Core slot `app-header-actions` (kind `action`): a component in the app header actions group, before the
-  notifications bell. It gets `view` (`NavView`) and `organizationId`.
-- Core slot `entity-detail-tabs` (kind `page`): a tab on the server page (`entity: 'device'`) or the zone
-  page (`entity: 'zone'`), with an optional `requiredPermission`. The tab opens at
-  `<page>/plugin/<pluginId>/<segment>`, after the host tabs.
-- Core slot `app-search` (kind `source`): a plugin gives a `load(query, { signal })` function that returns
-  `AppSearchResult` rows (`label`, `group`, `to`, optional `description`). The header search calls it for a
-  query of two characters or more and shows the results in groups after the pages. A result with an
-  external `to` is dropped, and a provider that rejects shows one disabled row.
-- Zone controller names for the exports that carried the earlier names. Tokens: `ZONE_CONTROLLER_AGENT_DISPATCH`,
-  `ZONE_CONTROLLER_PLUGIN_KV`, `ZONE_CONTROLLER_PLUGIN_SAGAS`, `PLUGIN_ZONE_CONTROLLER_SAGAS`,
-  `PLUGIN_ZONE_CONTROLLER_RESULTS`. Types: `ZoneControllerAgentDispatch`, `ZoneControllerAgentDispatchOptions`,
-  `ZoneControllerPluginKv`, `ZoneControllerPluginSagaContext`, `ZoneControllerPluginSagaDef`,
-  `ZoneControllerPluginSagaStep`, `ZoneControllerPluginSagas`, `PluginZoneControllerSagas`,
-  `PluginZoneControllerSagaEnqueueRequest`, `PluginZoneControllerSagaEnqueueResult`,
-  `PluginZoneControllerSagaStepResult`, `PluginZoneControllerSagaCompletedResult`, `PluginZoneControllerSagaResult`,
-  `PluginZoneControllerResultHandler`, `PluginZoneControllerResults`. Class: `ZoneControllerPluginSagaStepError`.
-  The five `Symbol.for('@hydrahost/plugin-sdk/<deprecated token name>')` registry keys
-  and the `bridge.*` event names do not change, so a plugin built on the earlier SDK
-  resolves the same providers.
-- Hydra OS names for the event and gate types: `HydraOsEventMap`, `HydraOsEventName`, `HydraOsEventHandler`,
-  `HydraOsGateMap`, `HydraOsGateName`, `HydraOsGateHandler`. Augment `HydraOsEventMap` and `HydraOsGateMap`
-  to declare events and gates. The event names and gate names do not change.
-- `setPrefixVrrpVip` (`PluginSetPrefixVrrpVipInput`, with `PluginVrrpBinding`) and `clearPrefixVrrpVip`
-  (`PluginClearPrefixVrrpVipInput`) on `PluginIpamProvisioning`: assign or clear a prefix's VRRP VIP
-  and its zone controller bindings. The host implements `PLUGIN_IPAM_PROVISIONING`, so a plugin that calls the
-  token is unaffected; only code that implements the interface must add the two methods.
 - `PluginRenderNetplanResult.noPlan`, an optional flag. The renderer sets it to `true` when the device is a
   zone controller with no enabled interface with a MAC address and no operator override. `yaml` is then only the catch-all
   fallback, not a plan to deliver.
+- `EMAIL_SEND_TIMEOUT_MS` (15000): the time limit of one send, for an email transport to give its client.
+- `PermanentEmailSendError`: an email transport throws it for a send that a retry cannot fix. The hub then fails
+  the queued email without another try.
+- Optional `applies` on an `entity-detail-tabs` contribution, with `EntityDetailTabAppliesInput`: whether the tab
+  belongs on the page of this entity. The host lists the tab only after a `true`. A contribution that omits it gets
+  the tab on each entity. `ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY` is the query key prefix of the cached answers, for a
+  plugin to invalidate when its answer changes.
 
 ### Changed
 
@@ -99,22 +69,17 @@ A minor release can raise the floor of an optional peer to the version that the 
   `@hydrahost/plugin-sdk/react`: a plugin page reads the permissions of the caller, in the organization
   that gates the plugin routes, to hide a control the caller cannot use. Outside a host provider the
   hook denies each permission. The hub still checks each request.
-- `PLUGIN_DEVICE_FACTS`, `PluginDeviceFacts` and `DeviceFacts`: the hub reads the device an event
-  names for a plugin with no database access. `read` gives null for a missing device and throws
-  when the read fails. `DeviceFacts` is empty, like `HydraOsEventMap`: the hub declares its fields,
-  and a plugin declares the fields it reads.
+- `PLUGIN_DEVICE_TELEMETRY`, `PluginDeviceTelemetry` and `PluginDeviceTelemetryMarkOptions`: `markDirty` and
+  `markManufacturerDirty` rebuild the `device:{id}:telemetry` atoms of the devices that a plugin changed, so the
+  zone controllers monitor them. `markDirty` takes the device ids and the zone the devices left. The host
+  provides the token per plugin, and only when that plugin holds `db:full`. A hub that predates `markDirty`
+  lacks the member, so a plugin that calls it needs a hub whose SDK has it. An implementer or typed test
+  double of `PluginDeviceTelemetry` must add the member.
 - `PLUGIN_ZONE_REDIS_CREDENTIAL_RECORD`: a host token for the zone's Redis credential record. A plugin that mints a
   zone's Redis credential calls `writeIfEmpty` before it uses the credential, and `read` to resume after a crash. The
   host encrypts and stores it; the key never reaches the plugin.
   `writeIfEmpty` answers `not_configured` when the host has no key to encrypt with (the feature is off or the key is
   not set); the plugin then keeps its own behaviour without the record.
-- Optional `pathAliases` on the plugin manifest (`PluginPathAlias`, `PATH_ALIAS_METHODS`): old paths
-  below `/api/v1/admin/` or at or below `/api/v1/<domain>` that the host rewrites to a route of the plugin until `endsOn`, with
-  `Deprecation` and `Sunset` headers before that day and a 410 answer from it. A wrong entry stops
-  the boot with a `PA` rule.
-- Optional `audience` (`'tenant'`, `'operator'` or `'staff'`, default `'tenant'`) on `PluginFrontendManifest`.
-  The web host checks it before it loads the frontend module, so a viewer outside the audience downloads
-  no code of the plugin. It is UI-only, and the backend must still gate each route.
 - `PluginFirewallRenderer.renderApplyPayloadForDevice`, with `PluginRenderFirewallApplyPayloadRequest`,
   `PluginRenderFirewallApplyPayloadResult`, `PluginFirewallApplyPayload`, `PluginFirewallApplyRule`,
   `PluginFirewallApplyMissingInput` and `PluginFirewallApplyMissingCode`. It returns the typed firewall
@@ -122,106 +87,13 @@ A minor release can raise the floor of an optional peer to the version that the 
   device is incomplete. It rejects with a 400 `HttpException` for a device that is not a zone controller or has no
   zone, and with a 404 for an unknown device. The host checks no permission, so the plugin must gate its callers. An implementer or test
   double of `PluginFirewallRenderer` must add the method, and a caller needs a hub whose SDK has it.
-- Removed `contract` from `PluginFrontendManifest`. The web host never read it. A frontend
-  manifest that sets it fails to compile, and the fix is to delete the `contract` line. The
-  backend `PluginManifest` keeps its `contract`.
-- `SourceSlotContribution` and the slot kind `source`, for slots whose contribution is a function that the
-  host calls instead of a component that it mounts.
-- `createTestRequestContext` from `@hydrahost/plugin-sdk/testing` returns a complete
-  `PluginRequestContext` for plugin specs. Pass overrides to change any field.
-- Optional `scope` (`PluginPermissionScope`: `'tenant'` or `'operator'`, default `'tenant'`) on
-  `PluginPermissionDefinition`. Another value fails boot, and so does a `roleGrants` entry that gives an
-  operator-scope key to a system role.
-- The core contract `hydraos/staff-policy/v1` (`StaffPolicy`, with `StaffCandidate`), bound only
-  through `bind`, with the core fallback `core-no-staff` (no user is staff).
-- `organizationSsoProviderId(organizationId)`: the id of the SSO provider that the hub creates for an
-  organization. A staff policy compares it with `StaffCandidate.sessionProviderId`.
-- `requestId`, `isStaff`, `isOperatorAudience`, `permissions`, `hasPermission`, `requireStaff` and
-  `buildAuditPayload` (`PluginAuditPayload`) on `PluginRequestContext`. `buildAuditPayload` puts caller
-  data under `extra`. `requireOperator` passes the operator audience: an instance operator, or staff.
-  `PluginRequestContext` stays stable, but the seven members are required, so code that implements the
-  interface, such as a test double, must add them. `createTestRequestContext` has them.
-- `PLUGIN_AUDIT` (`PluginAudit`, with `PluginAuditEntry` and `PluginAuditJsonValue`): `record(entry)` writes one
-  row to the hub event log under `plugin.<pluginId>.<action>`, with the plugin id that the hub binds. The
-  `action` is dot-separated lower-case words. A failed write rejects.
-- The core contract `hydraos/zone-telemetry-policy/v1` (`ZoneTelemetryPolicy`), bound only
-  through `bind`, with the core fallback `core-hub-telemetry` (hub zone Telemetry tab on).
-- Three `ZoneSecretPurpose` literals on `PluginWriteZoneSecretRequest` and the zone-secret
-  reveal routes were renamed to `SNMP_DEFAULT`, `NETRIS_CREDENTIALS` and `THANOS_CREDENTIALS`.
-  The hub API now rejects their old literals with 400; plugins sending them must switch to
-  the new names.
-- `SecretResponse()` and `SECRET_RESPONSE` in `@hydrahost/plugin-sdk/nest`. The decorator marks a
-  handler whose body is a secret and sets
-  `Cache-Control: private, no-store, no-cache, must-revalidate`. The hub honors the `SECRET_RESPONSE`
-  marker: it sends no `ETag` and never answers 304.
-- `dataAccess` on `PluginManifest`. `'full'` asks for the unrestricted host client. A plugin
-  without it gets `PLUGIN_SCHEMA_DB` only. The hub does not boot when the backend of such a plugin injects the
-  host `PrismaClient` class, and the error names the plugin and the provider.
-- `CAPABILITY_KINDS`, `CAPABILITY_ITEM_PATTERN`, `CapabilityKind`, `CapabilityItem`, `CapabilitySource`,
-  `isCapabilityItem` and `declaredCapabilities`: the capability grammar (`gate:`, `csp:` and `db:` items) and the flat
-  list of what a manifest asks for.
-- `routePolicy` on `PluginManifest` gives each backend route an audience. Each entry of its `public` list is
-  the capability item `route:public:<route id>`, and the hub does not boot until a config layer grants it.
-  `CAPABILITY_KINDS` gains `route`.
-- The hub enforces the `operator` and `staff` audiences of `routePolicy`. `default` and `overrides` take
-  them, and each other caller gets a 403 before the handler runs. `operator` passes the operator audience:
-  an instance operator, or staff. `staff` passes staff only. On an instance with no instance operator
-  organization and no bound staff policy, each `operator` route answers 403. A plugin that declares an
-  operator-scope permission and no `routePolicy` does not boot. A `default` or an `overrides` value that is
-  not `tenant`, `operator` or `staff` does not boot either: a route is public only through the `public` list
-  and its grant.
-- `staffCsp` on `PluginManifest` lists the CSP sources that the plugin needs on the staff hostname of a hub.
-  Each source is the capability item `csp-staff:<source>`, and the hub does not boot until a config layer
-  grants it. A `csp:` grant does not cover it. `CAPABILITY_KINDS` gains `csp-staff`, and `CapabilitySource`
-  gains `staffCsp`.
-- `PLUGIN_SCHEMA_DB`, `PluginSchemaDb`, `PluginSchemaTransactionalDb` and
-  `PluginTransactionOptions`: a client pinned to the plugin's own schema, with tagged `$queryRaw`,
-  `$executeRaw` and `$transaction` only.
-- `extendIfValue`, `deleteIfValue` and `expire` on `PluginRedisClient`: extend or delete a key only
-  while it still holds the caller's token, and set the TTL of a key. `PluginRedisClient` stays stable,
-  but the three members are required, so code that implements the interface, such as a test double,
-  must add them.
-- Changed `routes` on `PluginFrontendModule` from a flat table to nested routes. `PluginRouteDef`,
-  `PluginRouteTable` and `defineRoutes` keep their names and get the new shape: an entry has a path below
-  `/plugins/<id>`, and its options are `staticData`, `validateSearch`, `beforeLoad`, `loader`, the four
-  components and `requiredPermission`. `/users/$userId` is the layout of `/users/$userId/keys`, and a
-  trailing `/` is the index. `PluginLazyRoute` is an entry whose page module loads on the first match.
-  The new entry point `@hydrahost/plugin-sdk/router` has `createPluginRoutes`, which builds the entries
-  and gives each one `useParams`, `useSearch`, `useLoaderData` and `useNavigate`, and
-  `createPluginLinks`, which gives `Link`, `useNavigate` and `redirect` with a `to` that is checked
-  against the table. `@tanstack/react-query` (`^5.90.20`) is a new optional peer, for the type of the
-  query client that a loader gets. A table of the old shape fails to compile. Two checks carry over or
-  are new: a search type that names a key still needs `validateSearch`, and a path with no leading `/`
-  is a type error. `pluginHref` takes only an href below a declared path, typed by `PluginHrefPath`.
-- Removed `PluginDeclaredRouteProps`. A page reads its params, search and loader data from the hooks
-  of its route, not from props.
+- `DeviceFacts` is an empty interface, like `HydraOsEventMap`: the hub declares its fields, and a plugin declares
+  the fields it reads. The fields that 1.0.0 declared on the SDK type are gone from it.
+- The hub does not boot when the backend of a plugin without `dataAccess: 'full'` injects the host `PrismaClient`
+  class. The error names the plugin and the provider.
 
 ### Deprecated
 
-- The earlier names of the zone controller exports. Use the new name in each pair; the old name stays and is
-  the same value, so nothing breaks until a later major release removes it.
-  - Tokens: `BRIDGE_AGENT_DISPATCH` (use `ZONE_CONTROLLER_AGENT_DISPATCH`), `BRIDGE_PLUGIN_KV`
-    (use `ZONE_CONTROLLER_PLUGIN_KV`), `BRIDGE_PLUGIN_SAGAS` (use `ZONE_CONTROLLER_PLUGIN_SAGAS`),
-    `PLUGIN_BRIDGE_SAGAS` (use `PLUGIN_ZONE_CONTROLLER_SAGAS`), `PLUGIN_BRIDGE_RESULTS`
-    (use `PLUGIN_ZONE_CONTROLLER_RESULTS`).
-  - Types: `BridgeAgentDispatch` (use `ZoneControllerAgentDispatch`), `BridgeAgentDispatchOptions`
-    (use `ZoneControllerAgentDispatchOptions`), `BridgePluginKv` (use `ZoneControllerPluginKv`),
-    `BridgePluginSagaContext` (use `ZoneControllerPluginSagaContext`), `BridgePluginSagaDef`
-    (use `ZoneControllerPluginSagaDef`), `BridgePluginSagaStep` (use `ZoneControllerPluginSagaStep`),
-    `BridgePluginSagas` (use `ZoneControllerPluginSagas`), `PluginBridgeSagas` (use `PluginZoneControllerSagas`),
-    `PluginBridgeSagaEnqueueRequest` (use `PluginZoneControllerSagaEnqueueRequest`),
-    `PluginBridgeSagaEnqueueResult` (use `PluginZoneControllerSagaEnqueueResult`),
-    `PluginBridgeSagaStepResult` (use `PluginZoneControllerSagaStepResult`), `PluginBridgeSagaCompletedResult`
-    (use `PluginZoneControllerSagaCompletedResult`), `PluginBridgeSagaResult` (use `PluginZoneControllerSagaResult`),
-    `PluginBridgeResultHandler` (use `PluginZoneControllerResultHandler`), `PluginBridgeResults`
-    (use `PluginZoneControllerResults`).
-  - Class: `BridgePluginSagaStepError` (use `ZoneControllerPluginSagaStepError`). The step error keeps the
-    runtime name `BridgePluginSagaStepError`, so a plugin that compares `error.name` still matches.
-- `adminOrganizationId` on `PluginOperatorPolicy` and the `PLUGIN_OPERATOR_ADMIN_ORG` token. The hub
-  ignores them for a session when a staff policy is bound, and the operator audience applies. An API
-  key of the admin organization keeps the grant.
-- `operatorOnly` on `PluginFrontendManifest` and on `PluginManifestBase`, where `defineManifest` takes it.
-  It is the same as `audience: 'operator'` on the frontend manifest.
 - The hub's copy of `@nestjs/axios`, `@nestjs/microservices`, `@nestjs/serve-static`, `@nestjs/swagger` and
   `@nestjs/throttler`. The hub no longer uses these five packages and ships them only for the plugins of an
   operator root, until a later major release takes them off the shared packages. Call `fetch` in place of
@@ -375,6 +247,49 @@ A minor release can raise the floor of an optional peer to the version that the 
   gate its callers.
 - `PluginRenderNetplanRequest.ignoreOverride`, which renders the generated config
   even when an operator override is stored.
+- Optional `text` on `EmailMessage`: the plain-text part of an outbound email. A transport or caller that omits it is
+  unaffected.
+- Optional `threadKey` on `PluginNotificationPublishInput`: a later notification with the same key for the same
+  user replaces the earlier one in the inbox, and an unread earlier one is marked read. A plugin that omits it is
+  unaffected.
+- `provisionThreadKey(deploymentId)`: the thread key of a deployment's provisioning notifications, so a plugin's
+  notification about that deployment lands in the same inbox row as the hub's.
+- `PLUGIN_COMMISSIONING_REQUESTS`: a host token that runs a route of the hub's commissioning
+  contract in any zone, as that zone's org. The plugin gates its own callers.
+- Optional `roleGrants` on the plugin manifest: system role slug (`member`, `reader`, `operator`,
+  `billing`) to the keys of the plugin's own `permissions` that role receives. Owner and Admin
+  always receive every key. A grant of a key the plugin does not declare, or to another slug,
+  fails boot. `collectPluginRoleGrants` is the exported collector the host uses.
+- Optional `view` (`NavView`: `'tenant'` or `'operator'`, default `'tenant'`) on `SidebarNavContribution`.
+  The shell shows one view at a time, and an instance operator who has an operator item gets a switch
+  in the header. The tenant view is the nav of earlier releases.
+- Core slot `app-header-actions` (kind `action`): a component in the app header actions group, before the
+  notifications bell. It gets `view` (`NavView`) and `organizationId`.
+- Core slot `entity-detail-tabs` (kind `page`): a tab on the server page (`entity: 'device'`) or the zone
+  page (`entity: 'zone'`), with an optional `requiredPermission`. The tab opens at
+  `<page>/plugin/<pluginId>/<segment>`, after the host tabs.
+- Core slot `app-search` (kind `source`): a plugin gives a `load(query, { signal })` function that returns
+  `AppSearchResult` rows (`label`, `group`, `to`, optional `description`). The header search calls it for a
+  query of two characters or more and shows the results in groups after the pages. A result with an
+  external `to` is dropped, and a provider that rejects shows one disabled row.
+- Zone controller names for the exports that carried the earlier names. Tokens: `ZONE_CONTROLLER_AGENT_DISPATCH`,
+  `ZONE_CONTROLLER_PLUGIN_KV`, `ZONE_CONTROLLER_PLUGIN_SAGAS`, `PLUGIN_ZONE_CONTROLLER_SAGAS`,
+  `PLUGIN_ZONE_CONTROLLER_RESULTS`. Types: `ZoneControllerAgentDispatch`, `ZoneControllerAgentDispatchOptions`,
+  `ZoneControllerPluginKv`, `ZoneControllerPluginSagaContext`, `ZoneControllerPluginSagaDef`,
+  `ZoneControllerPluginSagaStep`, `ZoneControllerPluginSagas`, `PluginZoneControllerSagas`,
+  `PluginZoneControllerSagaEnqueueRequest`, `PluginZoneControllerSagaEnqueueResult`,
+  `PluginZoneControllerSagaStepResult`, `PluginZoneControllerSagaCompletedResult`, `PluginZoneControllerSagaResult`,
+  `PluginZoneControllerResultHandler`, `PluginZoneControllerResults`. Class: `ZoneControllerPluginSagaStepError`.
+  The five `Symbol.for('@hydrahost/plugin-sdk/<deprecated token name>')` registry keys
+  and the `bridge.*` event names do not change, so a plugin built on the earlier SDK
+  resolves the same providers.
+- Hydra OS names for the event and gate types: `HydraOsEventMap`, `HydraOsEventName`, `HydraOsEventHandler`,
+  `HydraOsGateMap`, `HydraOsGateName`, `HydraOsGateHandler`. Augment `HydraOsEventMap` and `HydraOsGateMap`
+  to declare events and gates. The event names and gate names do not change.
+- `setPrefixVrrpVip` (`PluginSetPrefixVrrpVipInput`, with `PluginVrrpBinding`) and `clearPrefixVrrpVip`
+  (`PluginClearPrefixVrrpVipInput`) on `PluginIpamProvisioning`: assign or clear a prefix's VRRP VIP
+  and its zone controller bindings. The host implements `PLUGIN_IPAM_PROVISIONING`, so a plugin that calls the
+  token is unaffected; only code that implements the interface must add the two methods.
 
 ### Experimental
 
@@ -396,6 +311,88 @@ A minor release can raise the floor of an optional peer to the version that the 
 - `PluginDeviceOpsRequests.requestRunGpuValidation` enqueues the `gpu_validation`
   saga, which runs the gpuval suite on a device in inventory and stores one report.
   `GPU_VALIDATION_PROFILES` and `GPU_VALIDATION_TIERS` list the accepted values.
+- `PLUGIN_DEVICE_FACTS`, `PluginDeviceFacts` and `DeviceFacts`: the hub reads the device an event
+  names for a plugin with no database access. `read` gives null for a missing device and throws
+  when the read fails.
+- Optional `pathAliases` on the plugin manifest (`PluginPathAlias`, `PATH_ALIAS_METHODS`): old paths
+  below `/api/v1/admin/` or at or below `/api/v1/<domain>` that the host rewrites to a route of the plugin until `endsOn`, with
+  `Deprecation` and `Sunset` headers before that day and a 410 answer from it. A wrong entry stops
+  the boot with a `PA` rule.
+- Optional `audience` (`'tenant'`, `'operator'` or `'staff'`, default `'tenant'`) on `PluginFrontendManifest`.
+  The web host checks it before it loads the frontend module, so a viewer outside the audience downloads
+  no code of the plugin. It is UI-only, and the backend must still gate each route.
+- Removed `contract` from `PluginFrontendManifest`. The web host never read it. A frontend
+  manifest that sets it fails to compile, and the fix is to delete the `contract` line. The
+  backend `PluginManifest` keeps its `contract`.
+- `SourceSlotContribution` and the slot kind `source`, for slots whose contribution is a function that the
+  host calls instead of a component that it mounts.
+- `createTestRequestContext` from `@hydrahost/plugin-sdk/testing` returns a complete
+  `PluginRequestContext` for plugin specs. Pass overrides to change any field.
+- Optional `scope` (`PluginPermissionScope`: `'tenant'` or `'operator'`, default `'tenant'`) on
+  `PluginPermissionDefinition`. Another value fails boot, and so does a `roleGrants` entry that gives an
+  operator-scope key to a system role.
+- The core contract `hydraos/staff-policy/v1` (`StaffPolicy`, with `StaffCandidate`), bound only
+  through `bind`, with the core fallback `core-no-staff` (no user is staff).
+- `organizationSsoProviderId(organizationId)`: the id of the SSO provider that the hub creates for an
+  organization. A staff policy compares it with `StaffCandidate.sessionProviderId`.
+- `requestId`, `isStaff`, `isOperatorAudience`, `permissions`, `hasPermission`, `requireStaff` and
+  `buildAuditPayload` (`PluginAuditPayload`) on `PluginRequestContext`. `buildAuditPayload` puts caller
+  data under `extra`. `requireOperator` passes the operator audience: an instance operator, or staff.
+  `PluginRequestContext` stays stable, but the seven members are required, so code that implements the
+  interface, such as a test double, must add them. `createTestRequestContext` has them.
+- `PLUGIN_AUDIT` (`PluginAudit`, with `PluginAuditEntry` and `PluginAuditJsonValue`): `record(entry)` writes one
+  row to the hub event log under `plugin.<pluginId>.<action>`, with the plugin id that the hub binds. The
+  `action` is dot-separated lower-case words. A failed write rejects.
+- The core contract `hydraos/zone-telemetry-policy/v1` (`ZoneTelemetryPolicy`), bound only
+  through `bind`, with the core fallback `core-hub-telemetry` (hub zone Telemetry tab on).
+- Three `ZoneSecretPurpose` literals on `PluginWriteZoneSecretRequest` and the zone-secret
+  reveal routes were renamed to `SNMP_DEFAULT`, `NETRIS_CREDENTIALS` and `THANOS_CREDENTIALS`.
+  The hub API now rejects their old literals with 400; plugins sending them must switch to
+  the new names.
+- `SecretResponse()` and `SECRET_RESPONSE` in `@hydrahost/plugin-sdk/nest`. The decorator marks a
+  handler whose body is a secret and sets
+  `Cache-Control: private, no-store, no-cache, must-revalidate`. The hub honors the `SECRET_RESPONSE`
+  marker: it sends no `ETag` and never answers 304.
+- `dataAccess` on `PluginManifest`. `'full'` asks for the unrestricted host client. A plugin
+  without it gets `PLUGIN_SCHEMA_DB` only.
+- `CAPABILITY_KINDS`, `CAPABILITY_ITEM_PATTERN`, `CapabilityKind`, `CapabilityItem`, `CapabilitySource`,
+  `isCapabilityItem` and `declaredCapabilities`: the capability grammar (`gate:`, `csp:` and `db:` items) and the flat
+  list of what a manifest asks for.
+- `routePolicy` on `PluginManifest` gives each backend route an audience. Each entry of its `public` list is
+  the capability item `route:public:<route id>`, and the hub does not boot until a config layer grants it.
+  `CAPABILITY_KINDS` gains `route`.
+- The hub enforces the `operator` and `staff` audiences of `routePolicy`. `default` and `overrides` take
+  them, and each other caller gets a 403 before the handler runs. `operator` passes the operator audience:
+  an instance operator, or staff. `staff` passes staff only. On an instance with no instance operator
+  organization and no bound staff policy, each `operator` route answers 403. A plugin that declares an
+  operator-scope permission and no `routePolicy` does not boot. A `default` or an `overrides` value that is
+  not `tenant`, `operator` or `staff` does not boot either: a route is public only through the `public` list
+  and its grant.
+- `staffCsp` on `PluginManifest` lists the CSP sources that the plugin needs on the staff hostname of a hub.
+  Each source is the capability item `csp-staff:<source>`, and the hub does not boot until a config layer
+  grants it. A `csp:` grant does not cover it. `CAPABILITY_KINDS` gains `csp-staff`, and `CapabilitySource`
+  gains `staffCsp`.
+- `PLUGIN_SCHEMA_DB`, `PluginSchemaDb`, `PluginSchemaTransactionalDb` and
+  `PluginTransactionOptions`: a client pinned to the plugin's own schema, with tagged `$queryRaw`,
+  `$executeRaw` and `$transaction` only.
+- `extendIfValue`, `deleteIfValue` and `expire` on `PluginRedisClient`: extend or delete a key only
+  while it still holds the caller's token, and set the TTL of a key. `PluginRedisClient` stays stable,
+  but the three members are required, so code that implements the interface, such as a test double,
+  must add them.
+- Changed `routes` on `PluginFrontendModule` from a flat table to nested routes. `PluginRouteDef`,
+  `PluginRouteTable` and `defineRoutes` keep their names and get the new shape: an entry has a path below
+  `/plugins/<id>`, and its options are `staticData`, `validateSearch`, `beforeLoad`, `loader`, the four
+  components and `requiredPermission`. `/users/$userId` is the layout of `/users/$userId/keys`, and a
+  trailing `/` is the index. `PluginLazyRoute` is an entry whose page module loads on the first match.
+  The new entry point `@hydrahost/plugin-sdk/router` has `createPluginRoutes`, which builds the entries
+  and gives each one `useParams`, `useSearch`, `useLoaderData` and `useNavigate`, and
+  `createPluginLinks`, which gives `Link`, `useNavigate` and `redirect` with a `to` that is checked
+  against the table. `@tanstack/react-query` (`^5.90.20`) is a new optional peer, for the type of the
+  query client that a loader gets. A table of the old shape fails to compile. Two checks carry over or
+  are new: a search type that names a key still needs `validateSearch`, and a path with no leading `/`
+  is a type error. `pluginHref` takes only an href below a declared path, typed by `PluginHrefPath`.
+- Removed `PluginDeclaredRouteProps`. A page reads its params, search and loader data from the hooks
+  of its route, not from props.
 
 ### Removed
 
@@ -436,6 +433,33 @@ A minor release can raise the floor of an optional peer to the version that the 
 - The peer dependencies are bounded to their current majors: `@nestjs/common`
   `^11`, `@ts-rest/core` `^3.51`, `react` `^19` and `zod` `^3.24`. An install
   that resolves a newer major of a peer now fails peer resolution.
+
+### Deprecated
+
+- The earlier names of the zone controller exports. Use the new name in each pair; the old name stays and is
+  the same value, so nothing breaks until a later major release removes it.
+  - Tokens: `BRIDGE_AGENT_DISPATCH` (use `ZONE_CONTROLLER_AGENT_DISPATCH`), `BRIDGE_PLUGIN_KV`
+    (use `ZONE_CONTROLLER_PLUGIN_KV`), `BRIDGE_PLUGIN_SAGAS` (use `ZONE_CONTROLLER_PLUGIN_SAGAS`),
+    `PLUGIN_BRIDGE_SAGAS` (use `PLUGIN_ZONE_CONTROLLER_SAGAS`), `PLUGIN_BRIDGE_RESULTS`
+    (use `PLUGIN_ZONE_CONTROLLER_RESULTS`).
+  - Types: `BridgeAgentDispatch` (use `ZoneControllerAgentDispatch`), `BridgeAgentDispatchOptions`
+    (use `ZoneControllerAgentDispatchOptions`), `BridgePluginKv` (use `ZoneControllerPluginKv`),
+    `BridgePluginSagaContext` (use `ZoneControllerPluginSagaContext`), `BridgePluginSagaDef`
+    (use `ZoneControllerPluginSagaDef`), `BridgePluginSagaStep` (use `ZoneControllerPluginSagaStep`),
+    `BridgePluginSagas` (use `ZoneControllerPluginSagas`), `PluginBridgeSagas` (use `PluginZoneControllerSagas`),
+    `PluginBridgeSagaEnqueueRequest` (use `PluginZoneControllerSagaEnqueueRequest`),
+    `PluginBridgeSagaEnqueueResult` (use `PluginZoneControllerSagaEnqueueResult`),
+    `PluginBridgeSagaStepResult` (use `PluginZoneControllerSagaStepResult`), `PluginBridgeSagaCompletedResult`
+    (use `PluginZoneControllerSagaCompletedResult`), `PluginBridgeSagaResult` (use `PluginZoneControllerSagaResult`),
+    `PluginBridgeResultHandler` (use `PluginZoneControllerResultHandler`), `PluginBridgeResults`
+    (use `PluginZoneControllerResults`).
+  - Class: `BridgePluginSagaStepError` (use `ZoneControllerPluginSagaStepError`). The step error keeps the
+    runtime name `BridgePluginSagaStepError`, so a plugin that compares `error.name` still matches.
+- `adminOrganizationId` on `PluginOperatorPolicy` and the `PLUGIN_OPERATOR_ADMIN_ORG` token. The hub
+  ignores them for a session when a staff policy is bound, and the operator audience applies. An API
+  key of the admin organization keeps the grant.
+- `operatorOnly` on `PluginFrontendManifest` and on `PluginManifestBase`, where `defineManifest` takes it.
+  It is the same as `audience: 'operator'` on the frontend manifest.
 
 ## 0.2.0
 

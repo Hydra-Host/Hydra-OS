@@ -1,6 +1,9 @@
 import { HYDRAOS_LIVE_WAIT_OPERATION, HYDRAOS_LIVE_WAIT_STEP } from '../collection/steps/wait-for-hydraos-live.step';
 import { HYDRAOS_LIVE_CHECK_OPERATION, HYDRAOS_LIVE_CHECK_STEP } from '../hydraos-live/steps/hydraos-live-check.step';
+import { defineSaga } from '../saga-framework/define-saga';
+import type { ManifestSagaSteps } from '../saga-framework/saga-step-manifest.types';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { deprovisionSagaPayloadSchema } from './deprovision.schema';
 
 export interface DeprovisionSagaStepServices {
   hydraOsLiveCheck: SagaStepExecutor;
@@ -20,8 +23,9 @@ export interface DeprovisionSagaStepServices {
 }
 
 export function buildDeprovisionSaga(steps: DeprovisionSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'deprovision',
+    payloadSchema: deprovisionSagaPayloadSchema,
     steps: [
       {
         name: HYDRAOS_LIVE_CHECK_STEP,
@@ -31,6 +35,7 @@ export function buildDeprovisionSaga(steps: DeprovisionSagaStepServices): SagaDe
       {
         name: 'disable_os_boot',
         operation: 'Disable OS boot options',
+        effect: 'mutating',
         execute: (ctx: SagaContext) => steps.disableOsBoot.execute(ctx),
       },
       {
@@ -76,6 +81,7 @@ export function buildDeprovisionSaga(steps: DeprovisionSagaStepServices): SagaDe
       {
         name: HYDRAOS_LIVE_WAIT_STEP,
         operation: HYDRAOS_LIVE_WAIT_OPERATION,
+        effect: 'read',
         execute: (ctx: SagaContext) => steps.waitForHydraOsLive.execute(ctx),
       },
       {
@@ -98,6 +104,6 @@ export function buildDeprovisionSaga(steps: DeprovisionSagaStepServices): SagaDe
         operation: 'Collect hardware facts',
         execute: (ctx: SagaContext) => steps.collectHardware.execute(ctx),
       },
-    ],
-  };
+    ] satisfies ManifestSagaSteps<'deprovision'>,
+  });
 }

@@ -61,18 +61,18 @@ describe('buildQuery', () => {
 
 describe('paginationFooter', () => {
   it('returns total-only for single page and a next hint otherwise', () => {
-    expect(paginationFooter({ page: 1, pageSize: 20, totalItems: 5, totalPages: 1 }, 'brokkr admin servers list')).toBe(
+    expect(paginationFooter({ page: 1, pageSize: 20, totalItems: 5, totalPages: 1 }, 'admin servers list')).toBe(
       '5 total',
     );
     expect(
-      paginationFooter({ page: 1, pageSize: 20, totalItems: 40, totalPages: 2 }, 'brokkr admin servers list'),
+      paginationFooter({ page: 1, pageSize: 20, totalItems: 40, totalPages: 2 }, 'admin servers list'),
     ).toContain('--page 2');
   });
 
   it('omits the next hint on the last page', () => {
     const footer = paginationFooter(
       { page: 2, pageSize: 20, totalItems: 40, totalPages: 2 },
-      'brokkr admin servers list',
+      'admin servers list',
     );
     expect(footer).toBe('Page 2/2 (40 total)');
     expect(footer).not.toContain('--page 3');

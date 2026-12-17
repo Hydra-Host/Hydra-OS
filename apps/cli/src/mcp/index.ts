@@ -13,7 +13,7 @@ import { registerOrgTools } from './tools/org.js';
 declare const BROKKR_CLI_VERSION: string | undefined;
 
 const server = new McpServer({
-  name: 'brokkr',
+  name: 'hydraos',
   version: typeof BROKKR_CLI_VERSION !== 'undefined' ? BROKKR_CLI_VERSION : '0.0.0-dev',
 });
 

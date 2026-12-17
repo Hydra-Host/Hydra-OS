@@ -1,4 +1,6 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { powerOnSagaPayloadSchema } from './power-on.schema';
 
 export interface PowerOnSagaStepServices {
   pcValidateIpmi: SagaStepExecutor;
@@ -10,8 +12,9 @@ export interface PowerOnSagaStepServices {
 }
 
 export function buildPowerOnSaga(steps: PowerOnSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'power_on',
+    payloadSchema: powerOnSagaPayloadSchema,
     steps: [
       {
         name: 'validate_ipmi',
@@ -49,8 +52,9 @@ export function buildPowerOnSaga(steps: PowerOnSagaStepServices): SagaDef {
       {
         name: 'wait_for_os',
         operation: 'Wait for OS readiness',
+        effect: 'read',
         execute: (ctx: SagaContext) => steps.pcWaitForOs.execute(ctx),
       },
     ],
-  };
+  });
 }

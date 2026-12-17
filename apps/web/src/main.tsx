@@ -8,10 +8,10 @@ import { createRouter, RouterProvider } from '@tanstack/react-router';
 import { StrictMode } from 'react';
 import ReactDOM from 'react-dom/client';
 
-import './brokkr.css';
 import { BootScreen } from './components/boot-screen';
 import { NotFound } from './components/not-found';
 import { activeOrganizationIdOf } from './hooks/use-active-organization-id';
+import './hydraos.css';
 import { tsr } from './lib/api';
 import { BRAND, BRAND_ASCII, BRAND_NAME, HELPDESK_URL } from './lib/branding';
 import { createMutationCache } from './lib/mutation-cache';

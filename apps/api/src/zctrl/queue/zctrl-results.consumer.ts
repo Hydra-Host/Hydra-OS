@@ -30,7 +30,7 @@ import {
 import { powerWordToServerPowerStatus, statusSlugToServerLifecycle } from '@repo/device-domain';
 import { type JobResultEnvelope, jobResultEnvelopeSchema, teeConfigStepResultSchema } from '@repo/hub-zctrl-protocol';
 import { DeviceTelemetrySync, LifecycleJobRecord, SYSTEM_JOB_SAGAS } from '@repo/lifecycle';
-import { type ObservableGaugeCallback, getBullMqTelemetry, getTelemetryMeter } from '@repo/telemetry';
+import { getBullMqTelemetry, getTelemetryMeter } from '@repo/telemetry';
 import { isLiveOsSlug, isRecord, isSagaPlanManifestRow, SAGA_PLAN_STEP_NAME } from '@repo/utils';
 import { type Job, Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
@@ -57,7 +57,7 @@ import { type SettleCommissionJobExtras, settleCommissionJob } from 'src/utils/s
 import { ZoneCryptoConfig } from 'src/zone-crypto/zone-crypto.config';
 import { zoneIdFromAadDeviceId } from 'src/zone-secret/zone-secret-aad';
 import { z } from 'zod';
-import { QUEUE_JOB_STATES, RESULTS_PREFIX, RESULTS_QUEUE_NAME, resultsWorkDataKey } from '../constants/queue.constants';
+import { RESULTS_PREFIX, RESULTS_QUEUE_NAME, resultsWorkDataKey } from '../constants/queue.constants';
 import { DeviceRecordPublisher } from '../device-record/device-record-publisher.service';
 import { DiscoveryIngressService } from '../discovery/discovery-ingress.service';
 import { discoveryCompleteDataSchema } from '../discovery/discovery.types';
@@ -87,6 +87,8 @@ import {
 } from './zctrl-queue.types';
 
 export type ProcessableJob = Pick<Job, 'id' | 'name' | 'data'>;
+
+const RESULTS_QUEUE_JOBS_LABEL = `${RESULTS_PREFIX}:${RESULTS_QUEUE_NAME}`;
 
 const SYSTEM_SAGA_NAMES: ReadonlySet<string> = new Set(Object.values(SYSTEM_JOB_SAGAS));
 
@@ -133,10 +135,6 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
   private readonly resultsRejected = getTelemetryMeter('brokkr-hub').createCounter('brokkr.bridge_results.rejected', {
     description: 'Zone controller results rejected by inbound trust gates, by reason',
   });
-
-  // Set in onApplicationBootstrap, never an arrow field: forwardRef params make Nest Object.assign a fresh instance
-  // onto a placeholder, so a field arrow's `this` is the discarded copy whose resultsQueue is never set.
-  private observeResultsQueue: ObservableGaugeCallback | null = null;
 
   constructor(
     @Inject(REDIS_CONFIG) private readonly redisConfig: RedisTransportConnectionConfig,
@@ -196,18 +194,9 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       connection: { ...this.redisConfig },
     });
     this.resultsQueue = resultsQueue;
-    this.observeResultsQueue = async (observable) => {
-      try {
-        const counts = await resultsQueue.getJobCounts(...QUEUE_JOB_STATES);
-        for (const state of QUEUE_JOB_STATES) {
-          observable.observe(counts[state] ?? 0, { queue: `${RESULTS_PREFIX}:${RESULTS_QUEUE_NAME}`, state });
-        }
-      } catch (error) {
-        // Swallow: a dead Redis must not fail the metrics collection cycle.
-        this.logger.debug(`queue.jobs gauge: failed to read results inbox counts: ${getErrorMessage(error)}`);
-      }
-    };
-    this.zctrlQueue.addQueueJobsCallback(this.observeResultsQueue);
+    this.zctrlQueue.trackQueueJobsSource(RESULTS_QUEUE_JOBS_LABEL, resultsQueue, (error) => {
+      this.logger.debug(`queue.jobs gauge: failed to read results inbox counts: ${getErrorMessage(error)}`);
+    });
 
     this.logger.log(
       `Zone controller results consumer started (prefix=${RESULTS_PREFIX}, redis=${this.redisConfig.host}:${this.redisConfig.port})`,
@@ -215,10 +204,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
   }
 
   async onModuleDestroy() {
-    if (this.observeResultsQueue) {
-      this.zctrlQueue.removeQueueJobsCallback(this.observeResultsQueue);
-      this.observeResultsQueue = null;
-    }
+    this.zctrlQueue.untrackQueueJobsSource(RESULTS_QUEUE_JOBS_LABEL);
     if (this.resultsQueue) {
       await this.resultsQueue.close();
       this.resultsQueue = null;

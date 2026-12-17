@@ -6,7 +6,7 @@ High-level map of how the CLI works: where it runs, how it talks to the API, how
 
 One codebase, three runtimes:
 
-1. **Local Node** — you type `brokkr` in your terminal.
+1. **Local Node** — you type `hydraos` in your terminal.
 2. **Browser** — the same CLI, bundled as ESM, running in the web app's JS context and driven by an embedded CheerpX Linux terminal.
 3. **MCP server** — same tools, exposed to AI assistants (Claude, Cursor) over stdio.
 
@@ -66,8 +66,8 @@ The three entry points differ only in **what renders the output** (Commander + c
 
 | Mode            | File                              | Renderer                    | When                             |
 | --------------- | --------------------------------- | --------------------------- | -------------------------------- |
-| Interactive TUI | `src/index.ts` → `tui/launch.tsx` | Ink `render()` (persistent) | `brokkr` with no args            |
-| One-shot CLI    | `src/index.ts` → `program.ts`     | `renderOnce()` (static)     | `brokkr <command> [flags]`       |
+| Interactive TUI | `src/index.ts` → `tui/launch.tsx` | Ink `render()` (persistent) | `hydraos` with no args           |
+| One-shot CLI    | `src/index.ts` → `program.ts`     | `renderOnce()` (static)     | `hydraos <command> [flags]`      |
 | Browser         | `src/browser-entry.ts`            | Same as above, with shims   | Web app embedded terminal        |
 | MCP server      | `src/mcp/index.ts`                | None (returns JSON)         | Claude / Cursor / any MCP client |
 
@@ -96,8 +96,8 @@ apps/cli/src/
 │   └── <domain>/         Pure data fetchers (take CliApiClient)
 │
 ├── config/               Local state
-│   ├── env.ts            ~/.config/brokkr/config.json (environments, active env)
-│   └── store.ts          ~/.config/brokkr/session-{env}.json, org-{env}.json
+│   ├── env.ts            ~/.config/hydraos/config.json (environments, active env)
+│   └── store.ts          ~/.config/hydraos/session-{env}.json, org-{env}.json
 │
 ├── mcp/                  MCP server
 │   ├── index.ts          Stdio transport, registers tool groups
@@ -110,7 +110,7 @@ apps/cli/src/
 
 ### Command names and retired aliases
 
-A resource command is named the way the product names the resource: `brokkr dcim zctrls` lists zone controllers, and `core/dcim/zctrls.ts` fetches them. When a command is renamed, the old spelling is kept as a Commander alias and `ui/deprecation.ts` writes one deprecation line to stderr, naming the replacement. stdout is untouched, so `--json` bytes stay identical between the two spellings. MCP tool names work the same way: the new name registers, and the old one stays registered with a description that starts with "Deprecated".
+A resource command is named the way the product names the resource: `hydraos dcim zctrls` lists zone controllers, and `core/dcim/zctrls.ts` fetches them. When a command is renamed, the old spelling is kept as a Commander alias and `ui/deprecation.ts` writes one deprecation line to stderr, naming the replacement. stdout is untouched, so `--json` bytes stay identical between the two spellings. MCP tool names work the same way: the new name registers, and the old one stays registered with a description that starts with "Deprecated".
 
 ---
 
@@ -142,7 +142,7 @@ This is where **auth** and **bridge transport** plug in. Commands/TUI/MCP never 
           │     3. session-{env}.json .cookie         → cookie header      │
           │        (requireActiveOrg() — cookies need an active org)       │
           │     4. config.json env.apiKey             → x-api-key header   │
-          │     else: throw "Not logged in. Run: brokkr login"             │
+          │     else: throw "Not logged in. Run: hydraos login"             │
           │                                                                │
           │   → createCliClient(baseUrl, auth)                             │
           └──────────────────────────┬─────────────────────────────────────┘
@@ -214,7 +214,7 @@ Both implement the same `bridgeApiFetcher(args)` signature. The Node source file
 1. **`BROKKR_BRIDGE=1` environment variable wins** — set by `shims/globals.ts` in the browser bundle and by `.bashrc` inside the CheerpX VM, so bridge mode is auto-selected there regardless of config.
 2. Otherwise, read `config.json → environments[activeEnv].connectionMode`. The default `vm` environment has `connectionMode: 'bridge'`; `local` and `brokkr` default to HTTP.
 
-Switch with `brokkr env use <name>` — every subsequent `getAuthenticatedClient()` call picks up the new transport automatically.
+Switch with `hydraos env use <name>` — every subsequent `getAuthenticatedClient()` call picks up the new transport automatically.
 
 ---
 
@@ -230,7 +230,7 @@ Important: the CLI **does not run inside the CheerpX Linux VM**. The VM is only 
  │  │ CheerpX Linux VM            │        │ Web app JS context      │  │
  │  │ (xterm.js terminal UI)      │        │                         │  │
  │  │                             │        │  dist/brokkr-browser.mjs│  │
- │  │ $ brokkr deployments        │        │  (@repo/cli/browser)    │  │
+ │  │ $ hydraos deployments        │        │  (@repo/cli/browser)    │  │
  │  │     │                       │        │        ▲                │  │
  │  │     │ wrapper writes tty:   │        │        │ runHydraOsCommand│  │
  │  │     │ \x00BROKKR_CMD:       │   ①    │        │   (args, io)    │  │
@@ -253,7 +253,7 @@ Important: the CLI **does not run inside the CheerpX Linux VM**. The VM is only 
 Flow:
 
 1. **VM → browser (BROKKR_CMD).** The VM has a bash wrapper at `/brokkr/brokkr` that, when invoked, writes a null-delimited `BROKKR_CMD` marker to `/dev/tty` (never to stdout) holding a result id, the argv and whether its stdout and stderr are terminals. `useLinuxVM` in `packages/plugins/webvm-terminal/frontend/` intercepts it and calls `runHydraOsCommand(args, io, opts)` — which executes the ESM-bundled CLI directly in the web app's JS context.
-2. **Browser → VM (output).** A stream that is a terminal goes straight to the VM terminal as the CLI writes it; a redirected or piped stream is captured. When the command ends, the browser writes `<id>.out`, `<id>.err` and then `<id>.rc` to the `/brokkr` DataDevice; the wrapper, which waits for `<id>.rc`, copies them to its own stdout and stderr and exits with that status. So `brokkr docs > file`, `| grep` and `$?` behave as for any other command.
+2. **Browser → VM (output).** A stream that is a terminal goes straight to the VM terminal as the CLI writes it; a redirected or piped stream is captured. When the command ends, the browser writes `<id>.out`, `<id>.err` and then `<id>.rc` to the `/brokkr` DataDevice; the wrapper, which waits for `<id>.rc`, copies them to its own stdout and stderr and exits with that status. So `hydraos docs > file`, `| grep` and `$?` behave as for any other command.
 3. **CLI → API.** Because `BROKKR_BRIDGE=1` is baked into the bundle, `getConnectionMode()` returns `'bridge'`, and `createBridgeClient()` is used. The esbuild swap resolves `bridgeApiFetcher` to `bridge-transport.browser.ts`, which calls `fetch()` with `credentials: 'include'` — the browser's existing Better Auth session cookie authenticates the request.
 
 ### The browser bundle
@@ -263,7 +263,7 @@ Flow:
 - `platform: 'browser'`, ESM output → `dist/brokkr-browser.mjs`
 - Node builtins (`fs`, `os`, `tty`, `readline`, `child_process`, …) aliased to shims in `src/shims/`
 - `bridgeSwapPlugin` rewrites imports of `bridge-transport.js` to `bridge-transport.browser.ts`
-- `process.env.BROKKR_BRIDGE = '1'` and `BROWSER_DOCS_CONTENT` (inlined markdown for `brokkr docs`) defined at build time
+- `process.env.BROKKR_BRIDGE = '1'` and `BROWSER_DOCS_CONTENT` (inlined markdown for `hydraos docs`) defined at build time
 - `src/shims/globals.ts` injected to stub `globalThis.process`, `setImmediate`, `console.Console`, etc.
 
 Output is exported as `@repo/cli/browser` (`package.json` exports map → `dist/brokkr-browser.mjs`).
@@ -317,7 +317,7 @@ In addition to `BROKKR_CMD` (run the whole CLI), the VM→browser protocol also 
 
 The MCP server uses `getAuthenticatedMcpClient()` — same resolution order as the CLI, but:
 
-- Invalidates config/session caches on every call (external `brokkr login` / `org select` changes get picked up without restarting the MCP process).
+- Invalidates config/session caches on every call (external `hydraos login` / `org select` changes get picked up without restarting the MCP process).
 - Throws instead of calling `process.exit` on 401 (killing the MCP server on auth failure would be bad).
 
 MCP tools are **thin wrappers over `core/<domain>/*.ts` fetchers** — the same functions the CLI commands and TUI screens use. No duplicated logic.
@@ -326,7 +326,7 @@ MCP tools are **thin wrappers over `core/<domain>/*.ts` fetchers** — the same 
 
 ## 7. Local config files
 
-All state lives in `~/.config/brokkr/` (`0700` dir, `0600` files):
+All state lives in `~/.config/hydraos/` (`0700` dir, `0600` files). On first run the CLI copies the files of an older `~/.config/brokkr/` there once and leaves the old folder in place.
 
 | File                 | Scope           | Contents                                             |
 | -------------------- | --------------- | ---------------------------------------------------- |

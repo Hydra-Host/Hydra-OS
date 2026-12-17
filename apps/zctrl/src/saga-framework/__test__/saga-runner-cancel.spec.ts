@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PlanCancelled, SagaRunnerService } from '../saga-runner.service';
-import type { SagaContext, SagaDef } from '../saga.types';
+import type { SagaContext, SagaSteps } from '../saga.types';
 import { JobStatus } from '../state.types';
 import {
   makeInMemoryPlanManager,
@@ -18,11 +18,12 @@ describe('SagaRunnerService plan cancellation', () => {
     const initial = makePlan([makeStep('wait'), makeStep('after')], { plan_id: 'plan-1' });
     const { manager, plans } = makeInMemoryPlanManager(initial, []);
     const ran: string[] = [];
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'enrich_via_pxe',
       steps: [
         {
           name: 'wait',
+          effect: 'read',
           execute: async (ctx: SagaContext) => {
             ran.push(ctx.stepName);
             const current = plans.get('plan-1');

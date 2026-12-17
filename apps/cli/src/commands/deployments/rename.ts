@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -20,9 +21,9 @@ export function registerRenameCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr deployments:rename                                Interactive mode
-  brokkr deployments:rename <id> --name "my-server"        One-shot mode
-  brokkr deployments:rename <id> --name "my-server" --json`,
+  ${cliName()} deployments:rename                                Interactive mode
+  ${cliName()} deployments:rename <id> --name "my-server"        One-shot mode
+  ${cliName()} deployments:rename <id> --name "my-server" --json`,
     )
     .action(async (idArg: string | undefined, flags: { name?: string; json: boolean }) => {
       requireManagePermission('deployment:update');

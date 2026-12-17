@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -19,10 +20,10 @@ export function registerInviteCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr org invite                                    Interactive mode
-  brokkr org invite user@example.com                   Prompts for a role
-  brokkr org invite user@example.com --role-id <id>    One-shot mode
-  brokkr org invite user@example.com --role-id <id> --json`,
+  ${cliName()} org invite                                    Interactive mode
+  ${cliName()} org invite user@example.com                   Prompts for a role
+  ${cliName()} org invite user@example.com --role-id <id>    One-shot mode
+  ${cliName()} org invite user@example.com --role-id <id> --json`,
     )
     .action(async (emailArg: string | undefined, flags: { roleId?: string; json: boolean }) => {
       requireManagePermission('invitation:create');

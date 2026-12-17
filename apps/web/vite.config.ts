@@ -172,7 +172,7 @@ export default defineConfig(() => {
         '@hydrahost/plugin-sdk',
         // the slot context must be one instance for the host and every plugin chunk.
         '@hydrahost/plugin-sdk/react',
-        // CJS plugin manifests only expose named exports after esbuild interop.
+        // Prebundle the CommonJS plugin manifests so their named exports are available in dev.
         '@hydrahost/plugins-config/frontend',
         '@tanstack/react-router',
         // Lazily loaded by the webvm-terminal plugin; pre-bundled so the first VM boot doesn't
@@ -186,16 +186,7 @@ export default defineConfig(() => {
       exclude: ['@repo/api-client', '@repo/cli', ...optionalPluginPackageIds(pluginsConfigPkg)],
     },
     build: {
-      commonjsOptions: {
-        include: [
-          /node_modules/,
-          /packages[\\/]database/,
-          /packages[\\/]api-client/,
-          /packages[\\/]plugin-sdk/,
-          /packages[\\/]plugins-config/,
-        ],
-      },
-      rollupOptions: {
+      rolldownOptions: {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           // The cross-origin-isolated popup document (see webvmTerminalHeaders).

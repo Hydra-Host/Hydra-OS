@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-import { getBullMqTelemetry, getTelemetryMeter } from '@repo/telemetry';
+import { getBullMqTelemetry, getTelemetryMeter, registerQueueJobsGauge } from '@repo/telemetry';
 import {
   Queue as BullmqLibQueue,
   Worker as BullmqWorker,
@@ -31,8 +31,6 @@ import type { EnqueueRenderRequest } from '../device-record/atom/atom-fetcher.js
 import { logDebug } from '../logger/logger.service.js';
 import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service.js';
 
-const QUEUE_JOB_STATES = ['waiting', 'active', 'failed', 'delayed'] as const;
-
 // Register the queue-depth gauge once; its callback reads every tracked source per tick.
 // Sources keyed by name so a rebuilt handle replaces its predecessor (bounded: lifecycle/collection/results).
 export function createQueueJobsMetrics(): { track(queueName: string, queue: CountableQueue): void } {
@@ -43,24 +41,15 @@ export function createQueueJobsMetrics(): { track(queueName: string, queue: Coun
       sources.set(queueName, queue);
       if (gaugeRegistered) return;
       gaugeRegistered = true;
-      getTelemetryMeter('brokkr-bridge')
-        .createObservableGauge('brokkr.queue.jobs', {
-          description: 'BullMQ job counts seen by this zone controller, by queue and state',
-        })
-        .addCallback(async (result) => {
-          for (const [name, source] of sources) {
-            try {
-              const counts = await source.getJobCounts(...QUEUE_JOB_STATES);
-              for (const state of QUEUE_JOB_STATES) {
-                result.observe(counts[state] ?? 0, { queue: name, state });
-              }
-            } catch (error) {
-              // A closed/unreachable queue must not fail the whole collection; log at debug so a
-              // persistently broken queue still leaves a breadcrumb (matching the hub's gauges).
-              void logDebug(`brokkr.queue.jobs gauge: failed to read counts for '${name}': ${getErrorMessage(error)}`);
-            }
-          }
-        });
+      registerQueueJobsGauge({
+        meter: getTelemetryMeter('brokkr-bridge'),
+        description: 'BullMQ job counts seen by this zone controller, by queue and state',
+        sources: () => sources,
+        // A persistently broken queue still leaves a breadcrumb (matching the hub's gauges).
+        onReadError: (name, error) => {
+          void logDebug(`brokkr.queue.jobs gauge: failed to read counts for '${name}': ${getErrorMessage(error)}`);
+        },
+      });
     },
   };
 }

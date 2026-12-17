@@ -1,4 +1,6 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { bmcResetSagaPayloadSchema } from './bmc-reset.schema';
 
 export interface BmcResetSagaStepServices {
   pcValidateIpmi: SagaStepExecutor;
@@ -7,8 +9,9 @@ export interface BmcResetSagaStepServices {
 }
 
 export function buildBmcResetSaga(steps: BmcResetSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'bmc_reset',
+    payloadSchema: bmcResetSagaPayloadSchema,
     steps: [
       {
         name: 'validate_ipmi',
@@ -28,5 +31,5 @@ export function buildBmcResetSaga(steps: BmcResetSagaStepServices): SagaDef {
         execute: (ctx: SagaContext) => steps.pcVerifyBmcRecovery.execute(ctx),
       },
     ],
-  };
+  });
 }

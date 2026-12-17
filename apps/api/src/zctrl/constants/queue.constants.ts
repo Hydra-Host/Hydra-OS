@@ -6,9 +6,6 @@ export const COLLECTION_QUEUE_NAME = 'collection';
 export const RESULTS_PREFIX = 'results';
 export const RESULTS_QUEUE_NAME = 'inbox';
 
-// Job states the brokkr.queue.jobs gauge reports per queue.
-export const QUEUE_JOB_STATES = ['waiting', 'active', 'failed', 'delayed'] as const;
-
 // Offloaded job.result payload, written by the zone controller through its zone-prefixed client and
 // deleted by the hub after the job is consumed (24h TTL backstop on the zone controller side).
 export const resultsWorkDataKey = (zonePrefix: string, refId: string) => `${zonePrefix}:results:work:data:${refId}`;

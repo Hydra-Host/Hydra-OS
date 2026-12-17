@@ -49,7 +49,7 @@ export function registerOrgTools(server: McpServer) {
         const credential = resolveCredential();
         if ('cookie' in credential) return getAuthSession(baseUrl, credential.cookie);
 
-        // /auth/get-session returns null for an API key, so report the key's org as `brokkr whoami` does.
+        // /auth/get-session returns null for an API key, so report the key's org as `hydraos whoami` does.
         const org = await verifyApiKey(baseUrl, credential.apiKey);
         return formatApiKeyWhoami(org, getActiveEnv(), baseUrl);
       }),

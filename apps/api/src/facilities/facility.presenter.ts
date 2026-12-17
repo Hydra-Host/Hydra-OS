@@ -1,9 +1,8 @@
-import type { Facility, FacilityDetail } from '@repo/api-client';
-import { toSupportContact } from 'src/common/support-contact.select';
-import type { FacilityRecord } from './facility.record';
+import type { Facility, FacilityDetail, SupportContact } from '@repo/api-client';
+import type { FacilityChildCounts, FacilityRecord } from '@repo/global-catalogs';
 
 export class FacilityPresenter {
-  static toResponse(record: FacilityRecord): Facility {
+  static toResponse(record: FacilityRecord, counts: FacilityChildCounts): Facility {
     const data = record.data;
     return {
       id: data.id,
@@ -11,14 +10,18 @@ export class FacilityPresenter {
       operator: data.operator,
       website: data.website,
       notes: data.notes,
-      colocationCount: data._count?.colocations ?? 0,
-      contactCount: data._count?.contacts ?? 0,
+      colocationCount: counts.colocations,
+      contactCount: counts.contacts,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };
   }
 
-  static toDetailResponse(record: FacilityRecord): FacilityDetail {
-    return { ...this.toResponse(record), contacts: (record.data.contacts ?? []).map(toSupportContact) };
+  static toDetailResponse(
+    record: FacilityRecord,
+    counts: FacilityChildCounts,
+    contacts: SupportContact[],
+  ): FacilityDetail {
+    return { ...this.toResponse(record, counts), contacts };
   }
 }

@@ -1,4 +1,4 @@
-// Proves `brokkr login` never animates the spinner on a TTY reporting zero columns
+// Proves `hydraos login` never animates the spinner on a TTY reporting zero columns
 // (ora's clear() would loop forever there), while a sized TTY still animates.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -152,7 +152,7 @@ async function runLogin(): Promise<void> {
   await program.parseAsync(['login'], { from: 'user' });
 }
 
-describe('brokkr login', () => {
+describe('hydraos login', () => {
   let terminal: Terminal | undefined;
 
   beforeEach(() => {

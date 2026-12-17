@@ -1,13 +1,13 @@
 import { ForbiddenException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
 import type { GeoJsonMultiPolygon } from '@repo/api-client';
+import { RegionRecord } from '@repo/global-catalogs';
 import type { ContextService } from 'src/common/context/context.service';
 import type { LoggerService } from 'src/logger/logger.service';
 import type { PrismaClient } from 'src/prisma/prisma.client';
 import { ZoneRecord } from 'src/zones/zone.record';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RegionAssignmentService } from '../region-assignment.service';
-import { RegionRecord } from '../region.record';
 import { RegionsService } from '../regions.service';
 
 const boundary: GeoJsonMultiPolygon = {

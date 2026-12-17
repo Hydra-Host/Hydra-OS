@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -26,11 +27,11 @@ Eco Mode: When enabled, machines with unrented status (Inventory) will be
 automatically powered off to save energy.
 
 Examples:
-  brokkr dcim servers:settings                                       Interactive mode
-  brokkr dcim servers:settings <id> --nickname "my-gpu-server"       Set nickname
-  brokkr dcim servers:settings <id> --eco-mode on                    Enable eco mode
-  brokkr dcim servers:settings <id> --nickname "srv" --eco-mode off  Set both
-  brokkr dcim servers:settings <id> --nickname "srv" --json          JSON output`,
+  ${cliName()} dcim servers:settings                                       Interactive mode
+  ${cliName()} dcim servers:settings <id> --nickname "my-gpu-server"       Set nickname
+  ${cliName()} dcim servers:settings <id> --eco-mode on                    Enable eco mode
+  ${cliName()} dcim servers:settings <id> --nickname "srv" --eco-mode off  Set both
+  ${cliName()} dcim servers:settings <id> --nickname "srv" --json          JSON output`,
     )
     .action(async (idArg: string | undefined, flags: { nickname?: string; ecoMode?: string; json: boolean }) => {
       const client = getAuthenticatedClient();

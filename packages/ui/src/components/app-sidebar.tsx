@@ -51,6 +51,8 @@ export interface AppSidebarProps {
   LeafLink?: ComponentType<LeafLinkProps>;
   /** Pinned below the nav. */
   footer?: ReactNode;
+  /** Rendered in its own row under the logo block. Styling the logo block around it is the consumer's job. */
+  banner?: ReactNode;
 }
 
 export function AppSidebar({
@@ -60,6 +62,7 @@ export function AppSidebar({
   recentStorageKey,
   LeafLink = DefaultLeafLink,
   footer,
+  banner,
 }: AppSidebarProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const routeKeys = useMemo(() => {
@@ -98,12 +101,20 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="offcanvas">
-      <div className="bg-sidebar border-sidebar-border flex h-16 shrink-0 items-center justify-center overflow-hidden border-b px-2">
+      <div
+        data-slot="sidebar-logo"
+        className="bg-sidebar border-sidebar-border flex h-16 shrink-0 items-center justify-center overflow-hidden border-b px-2"
+      >
         <span data-slot="nav-logo-retro" className="contents">
           <AnimatedSidebarLogo />
         </span>
         <BrandLogo data-slot="nav-logo-modern" className="hidden h-12 w-auto" />
       </div>
+      {banner && (
+        <div data-slot="sidebar-banner" className="border-sidebar-border shrink-0 border-b px-3 py-2">
+          {banner}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {dashboard && (

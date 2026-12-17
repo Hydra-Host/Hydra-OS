@@ -142,10 +142,15 @@ describe('formatApiOutput', () => {
 });
 
 describe('CommandPayloadSchema', () => {
-  const valid = { id: 'c42r1234', args64: ['ZG9jcw=='], tty: { stdout: false, stderr: true } };
+  const valid = { id: 'c42r1234', name: 'hydraos', args64: ['ZG9jcw=='], tty: { stdout: false, stderr: true } };
 
   it('accepts the wrapper payload', () => {
     expect(CommandPayloadSchema.parse(valid)).toEqual(valid);
+  });
+
+  it('rejects a command name other than hydraos or brokkr', () => {
+    expect(CommandPayloadSchema.safeParse({ ...valid, name: 'brokkr' }).success).toBe(true);
+    expect(CommandPayloadSchema.safeParse({ ...valid, name: 'rm' }).success).toBe(false);
   });
 
   it('rejects an id that is not a bare file name, since it names files on the DataDevice', () => {

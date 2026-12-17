@@ -11,6 +11,8 @@ export interface BaseIdentityContext {
   role: OrganizationMembershipRole;
   assignedRoleId: string;
   permissions: ReadonlySet<string>;
+  /** Whether `permissions` resolved with operator-scope keys. The `operator` route audience reads it. */
+  resolvesOperatorScope: boolean;
   organizationId: string;
   organization: Organization & { members: Member[] };
 }

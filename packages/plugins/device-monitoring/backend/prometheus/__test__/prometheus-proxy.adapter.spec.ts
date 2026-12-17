@@ -175,7 +175,7 @@ describe('PrometheusProxyAdapter request', () => {
     ['a single quote, which fetch escapes', { query: "job='node'" }, '?query=job%3D%27node%27'],
     ['the query delimiters', { query: 'a&b=c#d?e/f@g;h' }, '?query=a%26b%3Dc%23d%3Fe%2Ff%40g%3Bh'],
     ['text that is not ASCII', { query: 'é😀' }, '?query=%C3%A9%F0%9F%98%80'],
-    ['a key with spaces around it', { ' spaced ': 'v' }, '?spaced=v'],
+    ['a key with spaces around it, sent as given', { ' spaced ': 'v' }, '?+spaced+=v'],
   ])('serializes %s', async (_name, params, expected) => {
     await adapterFor().proxyPrometheusQuery('/query', params);
 

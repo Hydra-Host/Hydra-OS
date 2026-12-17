@@ -10,8 +10,8 @@ const meta = {
         component:
           'Dropdown for picking the style, color, and mode axes, backed by the same `ThemeProvider` ' +
           'context the Storybook toolbar drives. The menu stays open while adjusting and closes on ' +
-          'click outside. Choices persist to localStorage (`brokkr-style`, `brokkr-color`, ' +
-          '`brokkr-mode`); System mode follows the OS light/dark preference.',
+          'click outside. Choices persist to localStorage (`hydraos-style`, `hydraos-color`, ' +
+          '`hydraos-mode`); System mode follows the OS light/dark preference.',
       },
     },
   },

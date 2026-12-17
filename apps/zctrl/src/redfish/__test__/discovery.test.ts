@@ -424,6 +424,103 @@ describe('unknown-vendor branch', () => {
     expect(handler.device.controller).toBe('unknown');
     expect(handler.device.vendor).toBe('genericinc');
   });
+
+  it('loads the registry named by the active bios resource when the settings resource omits it', async () => {
+    const { handler, queried } = makeHandler({
+      '/redfish': { v1: '/redfish/v1' },
+      '/redfish/v1': { Oem: {}, Systems: { '@odata.id': '/redfish/v1/Systems' } },
+      '/redfish/v1/Systems': { Members: [{ '@odata.id': '/redfish/v1/Systems/1' }] },
+      '/redfish/v1/Systems/1': {
+        Manufacturer: 'GenericInc',
+        Model: 'X',
+        Bios: { '@odata.id': '/redfish/v1/Systems/1/Bios' },
+      },
+      '/redfish/v1/Systems/1/Bios': {
+        Attributes: { BootMode: 'Uefi' },
+        AttributeRegistry: 'FooBios.1.0.0',
+        '@Redfish.Settings': { SettingsObject: { '@odata.id': '/redfish/v1/Systems/1/Bios/Settings' } },
+      },
+      '/redfish/v1/Systems/1/Bios/Settings': { Attributes: { BootMode: 'Bios' } },
+      '/redfish/v1/Registries/FooBios.1.0.0.json': registryBlob([{ AttributeName: 'BootMode' }]),
+    });
+
+    await handler.discover();
+
+    expect(handler.device.biosPendingParams).toEqual({ BootMode: 'Bios' });
+    expect(Object.keys(handler.device.registry)).toEqual(['BootMode']);
+    expect(queried).toEqual([
+      '/redfish',
+      '/redfish/v1',
+      '/redfish/v1/Systems',
+      '/redfish/v1/Systems/1',
+      '/redfish/v1/Systems/1/Bios',
+      '/redfish/v1/Systems/1/Bios/Settings',
+      '/redfish/v1/Registries/FooBios.1.0.0.json',
+    ]);
+  });
+
+  it('prefers the registry named by the active bios resource over the settings resource', async () => {
+    const { handler, queried } = makeHandler({
+      '/redfish': { v1: '/redfish/v1' },
+      '/redfish/v1': { Oem: {}, Systems: { '@odata.id': '/redfish/v1/Systems' } },
+      '/redfish/v1/Systems': { Members: [{ '@odata.id': '/redfish/v1/Systems/1' }] },
+      '/redfish/v1/Systems/1': {
+        Manufacturer: 'GenericInc',
+        Model: 'X',
+        Bios: { '@odata.id': '/redfish/v1/Systems/1/Bios' },
+      },
+      '/redfish/v1/Systems/1/Bios': {
+        Attributes: { BootMode: 'Uefi' },
+        AttributeRegistry: 'Active.1.0.0',
+        '@Redfish.Settings': { SettingsObject: { '@odata.id': '/redfish/v1/Systems/1/Bios/Settings' } },
+      },
+      '/redfish/v1/Systems/1/Bios/Settings': { Attributes: {}, AttributeRegistry: 'Stale.1.0.0' },
+      '/redfish/v1/Registries/Active.1.0.0.json': registryBlob([{ AttributeName: 'BootMode' }]),
+      '/redfish/v1/Registries/Stale.1.0.0.json': registryBlob([{ AttributeName: 'Legacy' }]),
+    });
+
+    await handler.discover();
+
+    expect(Object.keys(handler.device.registry)).toEqual(['BootMode']);
+    expect(queried).not.toContain('/redfish/v1/Registries/Stale.1.0.0.json');
+  });
+});
+
+describe('ami discovery walk', () => {
+  it('loads the registry named by the active bios resource when the settings resource omits it', async () => {
+    const { handler, queried } = makeHandler({
+      '/redfish': { v1: '/redfish/v1' },
+      '/redfish/v1': { Vendor: 'AMI', Systems: { '@odata.id': '/redfish/v1/Systems' } },
+      '/redfish/v1/Systems': { Members: [{ '@odata.id': '/redfish/v1/Systems/Self' }] },
+      '/redfish/v1/Systems/Self': {
+        Model: 'Board X',
+        PowerState: 'On',
+        Bios: { '@odata.id': '/redfish/v1/Systems/Self/Bios' },
+      },
+      '/redfish/v1/Systems/Self/Bios': {
+        Attributes: { BootMode: 'Uefi' },
+        AttributeRegistry: 'BiosAttributeRegistry0',
+        '@Redfish.Settings': { SettingsObject: { '@odata.id': '/redfish/v1/Systems/Self/Bios/SD' } },
+      },
+      '/redfish/v1/Systems/Self/Bios/SD': { Attributes: { BootMode: 'Bios' } },
+      '/redfish/v1/Registries/BiosAttributeRegistry0.json': registryBlob([{ AttributeName: 'BootMode' }]),
+    });
+
+    await handler.discover();
+
+    expect(handler.device.vendor).toBe('ami');
+    expect(handler.device.biosPendingParams).toEqual({ BootMode: 'Bios' });
+    expect(Object.keys(handler.device.registry)).toEqual(['BootMode']);
+    expect(queried).toEqual([
+      '/redfish',
+      '/redfish/v1',
+      '/redfish/v1/Systems',
+      '/redfish/v1/Systems/Self',
+      '/redfish/v1/Systems/Self/Bios',
+      '/redfish/v1/Systems/Self/Bios/SD',
+      '/redfish/v1/Registries/BiosAttributeRegistry0.json',
+    ]);
+  });
 });
 
 describe('unsupported vendor dispatch', () => {

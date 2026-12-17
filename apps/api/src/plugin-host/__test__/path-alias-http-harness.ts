@@ -1,8 +1,9 @@
 // builds the hub app that the path alias HTTP specs of the moved admin domains share: one installed plugin behind the two
-// real global guards under a bound staff policy, its route table, its path aliases, and an API key identity made of fakes.
+// real global guards under a bound staff policy, its route table, its path aliases, and API key and session identities made of fakes.
 import { createRequire } from 'node:module';
 import {
   getPluginConfigToken,
+  organizationSsoProviderId,
   PLUGIN_PRISMA_CLIENT,
   PLUGIN_REQUEST_CONTEXT,
   type PluginManifest,
@@ -29,7 +30,7 @@ import { DesignationOperatorPolicy, OPERATOR_POLICY } from 'src/common/authz/ope
 import { type HubStaffPolicy, STAFF_POLICY } from 'src/common/authz/staff-policy';
 import { ContextMiddleware } from 'src/common/context/context.middleware';
 import { ContextService } from 'src/common/context/context.service';
-import { STAFF_HOST } from 'src/common/staff-host';
+import { STAFF_HOST, type StaffHost } from 'src/common/staff-host';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterAll, beforeAll, type Mock, vi } from 'vitest';
 
@@ -53,13 +54,24 @@ export function loadInstalledPlugin<T>(specifier: string): T | undefined {
 export interface PathAliasPluginUnderTest {
   manifest: PluginManifest;
   moduleClass: Type<unknown>;
-  serviceClass: Type<unknown>;
+  /** needed only when a spec replaces the service */
+  serviceClass?: Type<unknown>;
   publicRoutes: readonly string[];
 }
 
+export const STAFF_HOSTNAME = 'staff.example.test';
+
+const STAFF_HOST_FIXTURE: StaffHost = {
+  origin: `http://${STAFF_HOSTNAME}`,
+  host: STAFF_HOSTNAME,
+  protocol: 'http',
+  customerBaseUrl: 'http://app.example.test',
+};
+
 export interface PathAliasHttpHarnessOptions {
   plugin: PathAliasPluginUnderTest | undefined;
-  service: object;
+  /** replaces the service of the plugin; omit it to run the real service behind its gate */
+  service?: object;
   staffOrganizationId: string;
   pluginConfig: object;
   defaultRoleKeys: readonly string[];
@@ -70,12 +82,23 @@ export interface PathAliasHttpHarnessOptions {
 export interface ApiKeyOptions {
   roleKeys?: readonly string[];
   operatorScopeGranted?: boolean;
+  ownerBanned?: boolean;
+}
+
+export interface SessionOptions {
+  roleKeys?: readonly string[];
+  /** a session that the SSO provider of the staff organization created, sent to the staff hostname */
+  staff?: boolean;
 }
 
 export interface PathAliasHttpHarness {
   readonly server: Server;
   readonly report: PluginRouteReport;
   keyOf(organizationId: string, options?: ApiKeyOptions): void;
+  /** a key that the auth client refuses: expired, revoked or unknown */
+  invalidKey(): void;
+  /** signs in a session; send the cookie header and, for a staff session, the host header too */
+  sessionOf(organizationId: string, options?: SessionOptions): { headers: Record<string, string> };
   recordHit: Mock<(hit: PathAliasHit) => void>;
   resolveEffectivePermissions: Mock<RbacResolverService['resolveEffectivePermissions']>;
 }
@@ -100,6 +123,7 @@ export function usePathAliasHttpHarness({
   let server: Server;
   let report: PluginRouteReport;
   const verifyApiKey = vi.fn();
+  const getSession = vi.fn().mockResolvedValue(null);
   const findApiKey = vi.fn();
   const findOrganizationMember = vi.fn();
   const resolveEffectivePermissions = vi.fn<RbacResolverService['resolveEffectivePermissions']>();
@@ -118,7 +142,7 @@ export function usePathAliasHttpHarness({
 
     const staffPolicy: HubStaffPolicy = { ...ssoStaffRuleFor(staffOrganizationId), isBound: () => true };
     const hostValues: ValueProvider[] = [
-      { provide: STAFF_HOST, useValue: null },
+      { provide: STAFF_HOST, useValue: STAFF_HOST_FIXTURE },
       { provide: STAFF_POLICY, useValue: staffPolicy },
       { provide: PLUGIN_PRISMA_CLIENT, useValue: {} },
       ...hostProviders,
@@ -131,7 +155,7 @@ export function usePathAliasHttpHarness({
       ...hostValues,
     ];
 
-    const moduleRef = await Test.createTestingModule({
+    const testingModule = Test.createTestingModule({
       imports: [
         {
           module: HostFixtureModule,
@@ -150,7 +174,7 @@ export function usePathAliasHttpHarness({
         { provide: APP_GUARD, useClass: UnifiedIdentityGuard },
         { provide: APP_GUARD, useClass: PluginRouteAudienceGuard },
         { provide: PLUGIN_ROUTE_TABLE, useValue: routes },
-        { provide: 'AUTH_CLIENT', useValue: { api: { getSession: vi.fn().mockResolvedValue(null), verifyApiKey } } },
+        { provide: 'AUTH_CLIENT', useValue: { api: { getSession, verifyApiKey } } },
         {
           provide: AuthRepository,
           useValue: { findOrganizationMember, findStrictSsoGate: vi.fn().mockResolvedValue(null) },
@@ -161,10 +185,11 @@ export function usePathAliasHttpHarness({
         { provide: ConfigService, useValue: { get: () => 'true' } },
         { provide: 'LoggerServiceUnifiedIdentityGuard', useValue: { error: vi.fn(), warn: vi.fn() } },
       ],
-    })
-      .overrideProvider(plugin.serviceClass)
-      .useValue(service)
-      .compile();
+    });
+    const moduleRef = await (service === undefined || plugin.serviceClass === undefined
+      ? testingModule
+      : testingModule.overrideProvider(plugin.serviceClass).useValue(service)
+    ).compile();
 
     app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
     applyPathAliases(app, aliases, {
@@ -182,7 +207,7 @@ export function usePathAliasHttpHarness({
 
   function keyOf(
     organizationId: string,
-    { roleKeys = defaultRoleKeys, operatorScopeGranted = true }: ApiKeyOptions = {},
+    { roleKeys = defaultRoleKeys, operatorScopeGranted = true, ownerBanned = false }: ApiKeyOptions = {},
   ): void {
     verifyApiKey.mockResolvedValue({
       valid: true,
@@ -196,9 +221,39 @@ export function usePathAliasHttpHarness({
     findOrganizationMember.mockResolvedValue({
       role: 'member',
       assignedRoleId: 'role-member',
+      user: { id: 'user-1', email: KEY_OWNER_EMAIL, banned: ownerBanned, banExpires: null },
+      organization: { id: organizationId, deletedAt: null, isInstanceOperator: false },
+    });
+  }
+
+  function invalidKey(): void {
+    verifyApiKey.mockResolvedValue({ valid: false, error: { code: 'KEY_EXPIRED', message: 'API key has expired' } });
+  }
+
+  function sessionOf(
+    organizationId: string,
+    { roleKeys = defaultRoleKeys, staff = false }: SessionOptions = {},
+  ): { headers: Record<string, string> } {
+    getSession.mockResolvedValue({
+      user: { id: 'user-1', email: KEY_OWNER_EMAIL },
+      session: {
+        activeOrganizationId: organizationId,
+        createdAt: new Date(),
+        ssoProviderId: staff ? organizationSsoProviderId(organizationId) : null,
+        staffHost: staff,
+      },
+    });
+    resolveEffectivePermissions.mockImplementation(async (_roleId, options) =>
+      options?.operatorAudience === true ? new Set(roleKeys) : new Set<string>(),
+    );
+    findOrganizationMember.mockResolvedValue({
+      organizationId,
+      role: 'member',
+      assignedRoleId: 'role-member',
       user: { id: 'user-1', email: KEY_OWNER_EMAIL, banned: false, banExpires: null },
       organization: { id: organizationId, deletedAt: null, isInstanceOperator: false },
     });
+    return { headers: staff ? { cookie: 'session=1', host: STAFF_HOSTNAME } : { cookie: 'session=1' } };
   }
 
   return {
@@ -209,6 +264,8 @@ export function usePathAliasHttpHarness({
       return report;
     },
     keyOf,
+    invalidKey,
+    sessionOf,
     recordHit,
     resolveEffectivePermissions,
   };

@@ -27,6 +27,7 @@ export const SecretResponse = (): MethodDecorator =>
   );
 
 export { PLUGIN_OPERATOR_ADMIN_ORG, PluginOperatorGuard, requireOperatorPermission } from './operator-guard';
+export { logPluginMutation } from './plugin-mutation-log';
 // not in the testing entry: that entry must load without the optional nest peer
 export { createManagedTestRequestContext } from './managed-test-request-context';
 

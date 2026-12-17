@@ -1,14 +1,13 @@
-// Replays the hub's golden saga.run plaintext and AAD (saga-job-data-v1) against the zone controller's
-// routing expectations and
-// saga payload registry; the hub-side writer is pinned in apps/api/src/zctrl/queue/__test__/saga-job-data-golden.spec.ts.
+// Replays the hub's golden saga.run plaintext and AAD (saga-job-data-v1) against the zone controller's routing and
+// the schema each core saga def carries; the hub writer is pinned in apps/api/src/zctrl/queue/__test__/saga-job-data-golden.spec.ts.
 import { canonicalizeAad } from '@repo/crypto';
 import { isRecord } from '@repo/utils';
 import { describe, expect, it } from 'vitest';
 
 import { loadCorpus } from '../../__test__/load-corpus.js';
+import { BUILTIN_SAGAS } from '../../saga-framework/__test__/builtin-sagas.fixture';
 import { DIRECTION_HUB_TO_ZCTRL } from '../../zone-crypto/sealed-envelope.types';
 import { buildBullmqConfig } from '../bullmq.config';
-import { productionSagaPayloadSchemaRegistry } from '../saga-payload-schema-registry.provider';
 import { validateSagaPayload } from '../saga-payload-validate';
 
 interface SagaJobVector {
@@ -37,10 +36,13 @@ const corpus = loadCorpus<SagaJobCorpus>({
   minVectors: { jobs: 14 },
 });
 
+const NOT_IN_CORPUS = new Set(['sol', 'enrich_via_pxe', 'secret_reveal']);
+const SCHEMA_BY_SAGA = new Map(BUILTIN_SAGAS.map((saga) => [saga.name, saga.payloadSchema]));
+
 describe('saga-job-data-v1 golden corpus (zone-controller consumer)', () => {
-  it('covers every production registry saga except sol', () => {
-    const registry = Object.keys(productionSagaPayloadSchemaRegistry).filter((name) => name !== 'sol');
-    expect(corpus.jobs.map((j) => j.saga_name).sort()).toEqual(registry.sort());
+  it('covers every core saga except sol, enrich_via_pxe and secret_reveal', () => {
+    const covered = [...SCHEMA_BY_SAGA.keys()].filter((name) => !NOT_IN_CORPUS.has(name));
+    expect(corpus.jobs.map((j) => j.saga_name).sort()).toEqual(covered.sort());
   });
 
   it('routes to the queue the zone controller consumes under its zone prefix', () => {
@@ -56,9 +58,12 @@ describe('saga-job-data-v1 golden corpus (zone-controller consumer)', () => {
   });
 
   it.each(corpus.jobs.map((j) => [j.saga_name, j] as const))(
-    '%s payload passes the zone controller registry schema',
+    '%s payload passes the schema its saga def carries',
     (_l, j) => {
-      expect(() => validateSagaPayload(j.saga_name, j.payload, productionSagaPayloadSchemaRegistry)).not.toThrow();
+      const schema = SCHEMA_BY_SAGA.get(j.saga_name);
+      expect(schema).toBeDefined();
+      if (schema === undefined) return;
+      expect(() => validateSagaPayload(j.saga_name, j.payload, schema)).not.toThrow();
     },
   );
 

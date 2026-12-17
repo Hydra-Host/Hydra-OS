@@ -1,4 +1,4 @@
-/** Who can call a plugin route. `operator` passes for the instance operator and for staff. `staff` passes for staff only.
+/** Who can call a plugin route. `operator` passes for the instance operator, for staff and for an API key of the staff organization with the operator-scope grant. `staff` passes for staff only.
  * @experimental */
 export type RouteAudience = 'tenant' | 'operator' | 'staff' | 'public';
 

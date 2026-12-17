@@ -1,3 +1,4 @@
+import { CLI_NAMES } from '@repo/cli-core/cli-name';
 import type { Command } from 'commander';
 import { candidatesFor, visibleSubcommands } from './walk.js';
 
@@ -27,12 +28,12 @@ export function generateStaticBashCompletion(root: Command): string {
   const candidateCases = nodes
     .map((n) => {
       const pattern = n.path === '' ? "''" : bashSingleQuote(n.path);
-      return `    ${pattern}) __brokkr_cands=${bashSingleQuote(n.candidates)} ;;`;
+      return `    ${pattern}) __hydraos_cands=${bashSingleQuote(n.candidates)} ;;`;
     })
     .join('\n');
 
-  return `# brokkr bash completion (static)
-_brokkr_complete() {
+  return `# hydraos bash completion (static)
+_hydraos_complete() {
   local cur="\${COMP_WORDS[COMP_CWORD]}"
   local path=""
   local i=1
@@ -51,12 +52,12 @@ _brokkr_complete() {
     esac
     i=$((i+1))
   done
-  local __brokkr_cands=""
+  local __hydraos_cands=""
   case "$path" in
 ${candidateCases}
   esac
-  COMPREPLY=( $(compgen -W "$__brokkr_cands" -- "$cur") )
+  COMPREPLY=( $(compgen -W "$__hydraos_cands" -- "$cur") )
 }
-complete -o default -F _brokkr_complete brokkr
+complete -o default -F _hydraos_complete ${CLI_NAMES.join(' ')}
 `;
 }

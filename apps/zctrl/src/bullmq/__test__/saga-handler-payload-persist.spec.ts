@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { ZctrlLocalPlanMissing } from '../bullmq.types.js';
 import type { ProcessableJob } from '../handlers.service.js';
@@ -34,10 +35,10 @@ function makeHandler(planManager: SagaPlanManagerLike, runner?: SagaRunnerLike):
     {
       getSagaDef: (sagaName) => ({
         name: sagaName,
+        payloadSchema: z.record(z.unknown()),
         steps: [],
       }),
     },
-    {},
     {
       bullmqQueueName: 'lifecycle',
       deviceLockTimeoutSeconds: 60,

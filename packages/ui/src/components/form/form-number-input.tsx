@@ -3,8 +3,10 @@ import { Controller, useWatch, type Control, type FieldValues, type Path } from 
 import { Field, FieldDescription, FieldError, FieldLabel } from '../field';
 import { Input } from '../input';
 
-interface FormNumberInputProps<T extends FieldValues>
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'name' | 'type' | 'value' | 'onChange'> {
+interface FormNumberInputProps<T extends FieldValues> extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  'name' | 'type' | 'value' | 'onChange'
+> {
   control: Control<T>;
   name: Path<T>;
   label: string;

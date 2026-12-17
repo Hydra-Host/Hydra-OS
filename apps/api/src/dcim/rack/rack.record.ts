@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import type {
   DcimRackListQuery,
   DeviceRoleSummary,
@@ -12,7 +12,6 @@ import type { PaginatedResult } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
 import { lockRack, rackableDevices, rackElevation, unrackedDeviceCounts, type RackGeometry } from '@repo/device-domain';
 import { deleteObjectTagAssignments, taggedWhereClause } from '@repo/tags';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { NameSummaryRowSchema, nameSummarySelect, rackSummary } from 'src/common/summary-select';
 import { z } from 'zod';
 import { rackPaginationConfig } from './rack.pagination';
@@ -39,6 +38,11 @@ export const RackPersistenceSchema = z.object({
   organization: NameSummaryRowSchema.nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
+});
+
+const RackRoleGroupCountRowSchema = z.object({
+  roleId: z.string().nullable(),
+  _count: z.object({ _all: z.number() }),
 });
 
 const rackInclude = {
@@ -83,6 +87,21 @@ export class RackRecord extends createActiveRecord(RackPersistenceSchema, 'rack'
       orderBy: { name: 'asc' },
       include: rackInclude,
     });
+  }
+
+  // Tenant-visible racks per rack role; the org pin comes from `_delegate()`.
+  static async countByRoleIds(roleIds: string[]): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (roleIds.length === 0) return counts;
+    const rows = await this._delegate().groupBy({
+      by: ['roleId'],
+      where: { roleId: { in: roleIds } },
+      _count: { _all: true },
+    });
+    for (const row of RackRoleGroupCountRowSchema.array().parse(rows)) {
+      if (row.roleId) counts.set(row.roleId, row._count._all);
+    }
+    return counts;
   }
 
   static async listPaginated(query: DcimRackListQuery): Promise<PaginatedResult<RackRecord>> {

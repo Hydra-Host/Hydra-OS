@@ -39,6 +39,7 @@ coverage
 # Only the app/package-level vitest roots — NOT nested src/ modules that happen
 # to be named "test" (e.g. apps/live-agent/src/operations/test ships in the image).
 apps/*/test
+apps/*/test-corpus
 packages/*/test
 **/__tests__
 

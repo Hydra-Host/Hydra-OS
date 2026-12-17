@@ -1,3 +1,4 @@
+export { deviceModelCountsByManufacturer } from '@repo/global-catalogs';
 export * from './boot-readiness';
 export * from './boot-trail.reader';
 export * from './cable-ends.query';
@@ -11,7 +12,7 @@ export * from './device-events';
 export * from './device-health';
 export * from './device-identifiers.query';
 export * from './device-internal-name';
-export * from './device-model-counts';
+export * from './device-model-slug';
 export * from './device-primary-ips';
 export * from './device-spec.helper';
 export * from './device-status-utils';

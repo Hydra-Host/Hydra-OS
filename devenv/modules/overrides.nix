@@ -139,7 +139,7 @@ let
   };
 
   # the control center's own ports, the hub/spoke replica port math, and the loopback-only
-  # observability sink (modules/telemetry.nix) — declared here so config.ports is the whole map.
+  # observability sink (modules/telemetry.nix). A module outside this file may declare more ports.
   # `editable = false` keeps these out of the writable map but still in the catalog; a port declaring
   # no metadata now fails the eval rather than silently vanishing from it.
   readOnlyPorts = {
@@ -184,12 +184,6 @@ let
       group = "Control center";
       editable = false;
       description = "Vite dev server for the docs site (the `docs` process), which the Get started page links to. Nothing listens on it while stack.docs.enable is false.";
-    };
-    private0 = port slotPorts.private0 {
-      label = "Private app port";
-      group = "Hub";
-      editable = false;
-      description = "Reserved for a private app's process, registered through an apps/<name>/devenv.nix module. Nothing listens on it in a checkout without one.";
     };
     hubWeb = port slotPorts.hubWeb {
       label = "Hub web SPA";
@@ -950,9 +944,10 @@ let
         default = lib.attrNames editablePorts;
         description = "config.ports keys the control center may override (single-value datastore/service ports).";
       };
+      # Derived from config.ports, so a port that another module declares is read-only with no second edit.
       readOnly = lib.mkOption {
         type = lib.types.listOf lib.types.str;
-        default = lib.attrNames readOnlyPorts;
+        default = lib.subtractLists config.portGroups.editable (lib.attrNames config.ports);
         description = "config.ports keys the control center shows but must not override (its own ports, the hub/spoke replica port math, the observability sink).";
       };
     };

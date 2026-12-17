@@ -1,11 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
 import {
   haversineKm,
   parseBoundaryOrEmpty,
   pointInMultiPolygon,
   resolveRegionForPoint,
   type RegionShape,
-} from '../geo';
+} from '@repo/global-catalogs';
+import { describe, expect, it, vi } from 'vitest';
 import { loadRegionSeeds } from '../region-seed';
 
 const REGIONS: RegionShape[] = loadRegionSeeds()

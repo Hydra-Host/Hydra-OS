@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -37,10 +38,10 @@ Expiration durations:
   1y      1 year
 
 Examples:
-  brokkr org create-api-key                                  Interactive mode
-  brokkr org create-api-key "my-key"                         Prompts for expiration
-  brokkr org create-api-key "my-key" --expires-in 30d        One-shot mode
-  brokkr org create-api-key "my-key" --expires-in none --json`,
+  ${cliName()} org create-api-key                                  Interactive mode
+  ${cliName()} org create-api-key "my-key"                         Prompts for expiration
+  ${cliName()} org create-api-key "my-key" --expires-in 30d        One-shot mode
+  ${cliName()} org create-api-key "my-key" --expires-in none --json`,
     )
     .action(async (nameArg: string | undefined, flags: { expiresIn?: string; json: boolean }) => {
       let name = nameArg;

@@ -29,3 +29,4 @@ export {
   rawTable,
   type RawIdPage,
 } from './raw-page.query';
+export { conflictOnUniqueViolation } from './unique-conflict';

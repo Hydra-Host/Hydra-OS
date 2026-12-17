@@ -16,7 +16,7 @@
     "dispatch_meta_key": "_join(zone_prefix, f'work:dispatch:{work_id}')",
     "result_channel": "_join(zone_prefix, 'work:result:channel')"
   },
-  "cross_runtime_note": "Python `if zone_prefix:` and JS `if (zonePrefix)` agree on empty-string falsiness, so the bare-suffix branch is byte-equivalent. Zone prefixes here include path-shaped values like '9/57/16' (real stg zone) — they are NOT URL-encoded; the join is plain f-string concatenation. work_ids are opaque strings (the Python type is `str`); no padding or normalization happens at this layer.",
+  "cross_runtime_note": "Python `if zone_prefix:` and JS `if (zonePrefix)` agree on empty-string falsiness, so the bare-suffix branch is byte-equivalent. Zone prefixes here include path-shaped values like '0/0/1' — they are NOT URL-encoded; the join is plain f-string concatenation. work_ids are opaque strings (the Python type is `str`); no padding or normalization happens at this layer.",
   "vectors": [
     {
       "type": "join",
@@ -40,10 +40,10 @@
       "type": "join",
       "name": "join_zone_path_prefix",
       "args": {
-        "zone_prefix": "9/57/16",
+        "zone_prefix": "0/0/1",
         "suffix": "work:result:wid-1"
       },
-      "expected": "9/57/16:work:result:wid-1"
+      "expected": "0/0/1:work:result:wid-1"
     },
     {
       "type": "join",
@@ -65,21 +65,21 @@
     },
     {
       "type": "result_key",
-      "name": "result_key_stg_zone_uuid_wid",
+      "name": "result_key_path_prefix_uuid_wid",
       "args": {
-        "zone_prefix": "9/57/16",
+        "zone_prefix": "0/0/1",
         "work_id": "550e8400-e29b-41d4-a716-446655440000"
       },
-      "expected": "9/57/16:work:result:550e8400-e29b-41d4-a716-446655440000"
+      "expected": "0/0/1:work:result:550e8400-e29b-41d4-a716-446655440000"
     },
     {
       "type": "result_key",
-      "name": "result_key_dev_zone_simple_wid",
+      "name": "result_key_path_prefix_b_simple_wid",
       "args": {
-        "zone_prefix": "1/76/14",
+        "zone_prefix": "0/0/2",
         "work_id": "wid-fast"
       },
-      "expected": "1/76/14:work:result:wid-fast"
+      "expected": "0/0/2:work:result:wid-fast"
     },
     {
       "type": "result_key",
@@ -101,12 +101,12 @@
     },
     {
       "type": "progress_key",
-      "name": "progress_key_stg_zone_uuid_wid",
+      "name": "progress_key_path_prefix_uuid_wid",
       "args": {
-        "zone_prefix": "9/57/16",
+        "zone_prefix": "0/0/1",
         "work_id": "550e8400-e29b-41d4-a716-446655440000"
       },
-      "expected": "9/57/16:work:progress:550e8400-e29b-41d4-a716-446655440000"
+      "expected": "0/0/1:work:progress:550e8400-e29b-41d4-a716-446655440000"
     },
     {
       "type": "progress_key",
@@ -128,21 +128,21 @@
     },
     {
       "type": "partial_key",
-      "name": "partial_key_stg_zone_uuid_wid",
+      "name": "partial_key_path_prefix_uuid_wid",
       "args": {
-        "zone_prefix": "9/57/16",
+        "zone_prefix": "0/0/1",
         "work_id": "550e8400-e29b-41d4-a716-446655440000"
       },
-      "expected": "9/57/16:work:partial:550e8400-e29b-41d4-a716-446655440000"
+      "expected": "0/0/1:work:partial:550e8400-e29b-41d4-a716-446655440000"
     },
     {
       "type": "partial_key",
-      "name": "partial_key_dev_zone_collector_wid",
+      "name": "partial_key_path_prefix_b_collector_wid",
       "args": {
-        "zone_prefix": "1/76/14",
+        "zone_prefix": "0/0/2",
         "work_id": "collect.inventory.dev-99"
       },
-      "expected": "1/76/14:work:partial:collect.inventory.dev-99"
+      "expected": "0/0/2:work:partial:collect.inventory.dev-99"
     },
     {
       "type": "dispatch_meta_key",
@@ -155,21 +155,21 @@
     },
     {
       "type": "dispatch_meta_key",
-      "name": "dispatch_meta_key_stg_zone_uuid_wid",
+      "name": "dispatch_meta_key_path_prefix_uuid_wid",
       "args": {
-        "zone_prefix": "9/57/16",
+        "zone_prefix": "0/0/1",
         "work_id": "550e8400-e29b-41d4-a716-446655440000"
       },
-      "expected": "9/57/16:work:dispatch:550e8400-e29b-41d4-a716-446655440000"
+      "expected": "0/0/1:work:dispatch:550e8400-e29b-41d4-a716-446655440000"
     },
     {
       "type": "dispatch_meta_key",
-      "name": "dispatch_meta_key_dev_zone_wid",
+      "name": "dispatch_meta_key_path_prefix_b_wid",
       "args": {
-        "zone_prefix": "1/76/14",
+        "zone_prefix": "0/0/2",
         "work_id": "wid-dispatch"
       },
-      "expected": "1/76/14:work:dispatch:wid-dispatch"
+      "expected": "0/0/2:work:dispatch:wid-dispatch"
     },
     {
       "type": "dispatch_meta_key",
@@ -190,11 +190,11 @@
     },
     {
       "type": "result_channel",
-      "name": "result_channel_stg_zone",
+      "name": "result_channel_path_prefix",
       "args": {
-        "zone_prefix": "9/57/16"
+        "zone_prefix": "0/0/1"
       },
-      "expected": "9/57/16:work:result:channel"
+      "expected": "0/0/1:work:result:channel"
     },
     {
       "type": "result_channel",

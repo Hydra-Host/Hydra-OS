@@ -33,8 +33,7 @@ function encodeQueryPart(value: string): string {
 function serializeQuery(params: PrometheusQueryParams): string {
   const pairs: string[] = [];
   const add = (key: string, value: string) => pairs.push(`${encodeQueryPart(key)}=${encodeQueryPart(value)}`);
-  for (const [rawKey, value] of Object.entries(params)) {
-    const key = rawKey.trim();
+  for (const [key, value] of Object.entries(params)) {
     if (value === undefined) continue;
     if (typeof value === 'string') add(key, value);
     else if (key.endsWith('{}')) add(key, JSON.stringify(value));

@@ -40,7 +40,7 @@ describe('API docs routes on a real app', () => {
   beforeAll(async () => {
     app = await NestFactory.create<NestExpressApplication>(DocsTestModule, { logger: false });
     await registerApiDocs(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {

@@ -1,9 +1,11 @@
 import { ForbiddenException } from '@nestjs/common';
+import { ActiveRecordRegistry } from '@repo/active-record';
+import { FacilityRecord } from '@repo/global-catalogs';
 import type { ContextService } from 'src/common/context/context.service';
+import { SupportContactRecord } from 'src/common/support-contact.record';
 import type { LoggerService } from 'src/logger/logger.service';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FacilitiesService } from '../facilities.service';
-import { FacilityRecord } from '../facility.record';
 
 const row = {
   id: 'f-1',
@@ -34,14 +36,28 @@ function build(options: { operator?: boolean } = {}) {
 }
 
 describe('FacilitiesService', () => {
-  afterEach(() => vi.restoreAllMocks());
+  const colocation = { groupBy: vi.fn() };
+  const contact = { groupBy: vi.fn() };
+
+  beforeEach(() => {
+    ActiveRecordRegistry.configureForTest({ colocation, contact }, null);
+    colocation.groupBy.mockResolvedValue([]);
+    contact.groupBy.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    ActiveRecordRegistry.configureForTest({}, null);
+    vi.restoreAllMocks();
+  });
 
   it('lists without gating and maps live counts', async () => {
     const { service, requireInstanceOperator } = build();
     vi.spyOn(FacilityRecord, 'listPaginated').mockResolvedValue({
-      data: [FacilityRecord.fromRow({ ...row, _count: { colocations: 2, contacts: 1 } })],
+      data: [FacilityRecord.fromRow(row)],
       meta,
     });
+    colocation.groupBy.mockResolvedValue([{ facilityId: 'f-1', _count: { _all: 2 } }]);
+    contact.groupBy.mockResolvedValue([{ facilityId: 'f-1', _count: { _all: 1 } }]);
 
     const result = await service.list({ page: 1 });
 
@@ -64,15 +80,10 @@ describe('FacilitiesService', () => {
 
   it('findById maps contact roles and never exposes internalName', async () => {
     const { service } = build();
-    vi.spyOn(FacilityRecord, 'findByIdOrThrow').mockResolvedValue(
-      FacilityRecord.fromRow({
-        ...row,
-        _count: { colocations: 0, contacts: 1 },
-        contacts: [
-          { id: 'c-1', name: 'Jane', title: 'NOC', email: 'jane@eqx.com', phone: null, tags: [{ label: 'Support' }] },
-        ],
-      }),
-    );
+    vi.spyOn(FacilityRecord, 'findByIdOrThrow').mockResolvedValue(FacilityRecord.fromRow(row));
+    vi.spyOn(SupportContactRecord, 'listFor').mockResolvedValue([
+      { id: 'c-1', name: 'Jane', title: 'NOC', email: 'jane@eqx.com', phone: null, roles: ['Support'] },
+    ]);
 
     const result = await service.findById('f-1');
 

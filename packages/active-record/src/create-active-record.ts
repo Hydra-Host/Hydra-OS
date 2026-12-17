@@ -106,10 +106,9 @@ function hasDefinedValueAtPath(obj: Record<string, unknown>, path: string[]): bo
 }
 
 function setValueAtPath(obj: Record<string, unknown>, path: string[], value: unknown): Record<string, unknown> {
-  if (path.length === 1) {
-    return { ...obj, [path[0]]: value };
-  }
   const [head, ...rest] = path;
+  if (head === undefined) return obj;
+  if (rest.length === 0) return { ...obj, [head]: value };
   const existing = obj[head];
   const child = typeof existing === 'object' && existing !== null ? (existing as Record<string, unknown>) : {};
   return { ...obj, [head]: setValueAtPath(child, rest, value) };
@@ -429,6 +428,13 @@ export function createActiveRecord<TSchema extends z.ZodObject<z.ZodRawShape>, T
     ({ value }) => !isPlainObject(value),
   );
 
+  const rawDelegate = (tx?: Prisma.TransactionClient): ModelDelegate => {
+    const client = tx ?? ActiveRecordRegistry.client;
+    const raw = (client as unknown as Record<string, ModelDelegate>)[modelName];
+    if (!raw) throw new Error(`No Prisma delegate for model: ${modelName}`);
+    return raw;
+  };
+
   class BaseRecord {
     _data: Data;
     _state: RecordState;
@@ -713,10 +719,8 @@ export function createActiveRecord<TSchema extends z.ZodObject<z.ZodRawShape>, T
     }
 
     static _delegate(tx?: Prisma.TransactionClient, opts?: { includeDeleted?: boolean }): ModelDelegate {
-      const client = tx ?? ActiveRecordRegistry.client;
-      const raw = (client as unknown as Record<string, ModelDelegate>)[modelName];
       const pins = opts?.includeDeleted ? readPinsScopedIncludingDeleted : readPinsScoped;
-      return scopedDelegate(raw, pins, modelName);
+      return scopedDelegate(rawDelegate(tx), pins, modelName);
     }
 
     static _looseDelegate(tx?: Prisma.TransactionClient, opts?: { includeDeleted?: boolean }): PrismaDelegate {
@@ -724,10 +728,8 @@ export function createActiveRecord<TSchema extends z.ZodObject<z.ZodRawShape>, T
     }
 
     static _unscopedDelegate(tx?: Prisma.TransactionClient, opts?: { includeDeleted?: boolean }): ModelDelegate {
-      const client = tx ?? ActiveRecordRegistry.client;
-      const raw = (client as unknown as Record<string, ModelDelegate>)[modelName];
       const pins = opts?.includeDeleted ? readPinsUnscopedIncludingDeleted : readPinsUnscoped;
-      return scopedDelegate(raw, pins, modelName);
+      return scopedDelegate(rawDelegate(tx), pins, modelName);
     }
 
     static _unscopedLooseDelegate(tx?: Prisma.TransactionClient, opts?: { includeDeleted?: boolean }): PrismaDelegate {

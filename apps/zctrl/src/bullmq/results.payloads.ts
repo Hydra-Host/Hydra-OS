@@ -1,30 +1,7 @@
+import type { JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
+
 import type { RenderReason } from '../device-record/atom/render-request.schema';
 import type { StepDeadline, StepWarning } from '../saga-framework/saga.types';
-
-export interface ErrorWrapper {
-  message: string;
-}
-
-// the hub reads deadline_at_ms, budget_ms and warning as siblings of result, error and attempt
-export interface ResultPayload {
-  plan_id: string;
-  step_name: string;
-  operation: string | null;
-  status: string;
-  device_id: string;
-  zone_prefix: string;
-  event_type: string;
-  action_type: string;
-  result: Record<string, unknown> | null;
-  result_ref: string | null;
-  error: ErrorWrapper | null;
-  attempt: number;
-  deadline_at_ms?: number;
-  budget_ms?: number;
-  warning?: StepWarning;
-  metadata: Record<string, unknown> | null;
-  timestamp: number;
-}
 
 export interface JobCompletedPayload {
   plan_id: string;
@@ -33,7 +10,7 @@ export interface JobCompletedPayload {
   saga_name: string;
   status: string;
   duration_seconds: number | null;
-  error: ErrorWrapper | null;
+  error: { message: string } | null;
   metadata: Record<string, unknown> | null;
   timestamp: number;
 }
@@ -69,11 +46,12 @@ export interface BuildResultPayloadArgs {
   status: string;
   device_id: unknown;
   zone_prefix: string;
-  event_type?: string;
+  event_type?: JobResultEnvelopeInput['event_type'];
   action_type: string;
   result?: Record<string, unknown> | null;
   result_ref?: string | null;
   error?: string | null;
+  hardware_touched?: boolean;
   attempt?: number;
   deadline?: StepDeadline | null;
   warning?: StepWarning | null;
@@ -81,7 +59,7 @@ export interface BuildResultPayloadArgs {
   timestamp: number;
 }
 
-export function buildResultPayload(args: BuildResultPayloadArgs): ResultPayload {
+export function buildResultPayload(args: BuildResultPayloadArgs) {
   return {
     plan_id: args.plan_id,
     step_name: args.step_name,
@@ -93,13 +71,18 @@ export function buildResultPayload(args: BuildResultPayloadArgs): ResultPayload 
     action_type: args.action_type,
     result: args.result ?? null,
     result_ref: args.result_ref ?? null,
-    error: args.error ? { message: args.error } : null,
+    error: args.error
+      ? {
+          message: args.error,
+          ...(args.hardware_touched === undefined ? {} : { hardware_touched: args.hardware_touched }),
+        }
+      : null,
     attempt: args.attempt ?? 0,
     ...(args.deadline ? { deadline_at_ms: args.deadline.deadline_at_ms, budget_ms: args.deadline.budget_ms } : {}),
     ...(args.warning ? { warning: args.warning } : {}),
     metadata: args.metadata ?? null,
     timestamp: args.timestamp,
-  };
+  } satisfies JobResultEnvelopeInput;
 }
 
 export interface BuildJobCompletedPayloadArgs {

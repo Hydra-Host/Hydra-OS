@@ -1,6 +1,6 @@
 {
   "name": "@hydrahost/plugin-sdk",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Contract types and helpers for Hydra OS plugin authors. Used by both plugins and the host runtime.",
   "license": "Apache-2.0",
   "repository": {

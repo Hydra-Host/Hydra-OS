@@ -210,7 +210,7 @@ removes Nomad GC history (useful for lab/smoke teardown). Schemas export from
 Observability + dispatch routes (so consumers never talk to Nomad directly):
 
 - `nodes` — `GET /v1/nodes` list stubs mapped to `{ id, name, status,
-schedulingEligibility, datacenter, nodePool, address, version, drivers }`.
+  schedulingEligibility, datacenter, nodePool, address, version, drivers }`.
   List stubs do not carry Meta; pass `?nodeId=` to read `GET /v1/node/:id` and
   get a single-element `nodes` array with `meta` populated (agent `version`
   comes from `Attributes["nomad.version"]` on that path).

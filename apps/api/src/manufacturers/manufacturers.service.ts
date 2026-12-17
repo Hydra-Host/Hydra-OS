@@ -6,11 +6,10 @@ import type {
   ManufacturerListResponse,
   UpdateManufacturerRequest,
 } from '@repo/api-client';
-import { deviceModelCountsByManufacturer } from '@repo/device-domain';
+import { deviceModelCountsByManufacturer, ManufacturerRecord } from '@repo/global-catalogs';
 import { ContextService } from 'src/common/context/context.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { ManufacturerPresenter } from './manufacturer.presenter';
-import { ManufacturerRecord } from './manufacturer.record';
 
 @Injectable()
 export class ManufacturersService {

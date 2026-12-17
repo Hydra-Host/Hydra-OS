@@ -31,12 +31,41 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
     audit: 'read-only',
     scope: 'operator',
   },
-  // staff hold one key for the server list of both apps; the other admin.servers actions stay in the admin catalog
+  // staff hold one key for the server list, for commissioning and for device maintenance windows in both apps; the other admin.servers actions stay in the admin catalog
   {
     resource: 'admin.servers',
     action: 'read',
     description: 'View servers across all tenants',
     audit: 'read-only',
+    scope: 'operator',
+  },
+  {
+    resource: 'admin.servers',
+    action: 'create',
+    description: 'Commission new servers',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  {
+    resource: 'admin.servers',
+    action: 'maintenance',
+    description: 'Enable, update, and disable device maintenance windows',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  // staff hold one key for the zone list and for zone maintenance windows in both apps; the other admin.zones actions stay in the admin catalog
+  {
+    resource: 'admin.zones',
+    action: 'read',
+    description: 'View zones across all organizations',
+    audit: 'read-only',
+    scope: 'operator',
+  },
+  {
+    resource: 'admin.zones',
+    action: 'maintenance',
+    description: 'Enable, update, and disable zone maintenance mode',
+    audit: 'mutating',
     scope: 'operator',
   },
 

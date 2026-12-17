@@ -38,7 +38,7 @@ import {
 } from '@repo/database';
 import { formatMacAddress } from '@repo/database/extensions/mac-address';
 import { assignInternalName, postgresError } from '@repo/device-domain';
-import { DeviceTelemetrySync, LifecycleJobRecord, TERMINAL_PHASES, type LifecycleFailureReason } from '@repo/lifecycle';
+import { DeviceTelemetrySync, LifecycleJobRecord, type LifecycleFailureReason } from '@repo/lifecycle';
 import { ENRICH_HUB_GRACE_MS, isRecord } from '@repo/utils';
 import type { JobType as BullJobType, Job } from 'bullmq';
 import { randomUUID } from 'crypto';
@@ -52,7 +52,8 @@ import { REDIS_CLIENT, scanKeys } from 'src/common/redis';
 import { REDIS_KEYS } from 'src/common/redis/redis-keys';
 import { DeviceSecretService, SecretStorageUnavailableError } from 'src/device-secret/device-secret.service';
 import { DeviceLifecycleEvent } from 'src/devices/device-lifecycle.events';
-import { emitCommissionOutcome, emitLifecycleOutcome } from 'src/lifecycle/lifecycle-outcome-events';
+import { LifecycleInboundService } from 'src/lifecycle/inbound/lifecycle-inbound.service';
+import { emitCommissionOutcome } from 'src/lifecycle/lifecycle-outcome-events';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { buildCommissionJobPayload, serverBootOptionsPatch } from 'src/utils/commission-job-payload';
@@ -223,6 +224,8 @@ export class CommissioningService {
     @Logger(CommissioningService.name) private readonly logger: LoggerService,
     private readonly pendingReader: DiscoveryPendingReader,
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
+    @Inject(LifecycleInboundService)
+    private readonly lifecycleInbound: Pick<LifecycleInboundService, 'recordPlanCancelled'>,
     @Optional()
     @Inject(PLUGIN_EVENT_BUS)
     private readonly eventBus: PluginEventBus | null = null,
@@ -601,31 +604,15 @@ export class CommissioningService {
 
   async cancelEnrichment(zoneId: string, planId: string): Promise<{ success: boolean; message: string }> {
     await this.requireZone(zoneId);
-    const job = await this.requireEnrichmentJob(zoneId, planId);
+    await this.requireEnrichmentJob(zoneId, planId);
 
     await this.cancelEnrichZctrlJobs(zoneId, planId);
     await this.cancelRedisEnrichPlan(zoneId, planId);
-    await this.recordEnrichmentCancel(job, planId);
+    // the zone controller ends a cancelled wait without a notification, so the job row settles here or never
+    await this.lifecycleInbound.recordPlanCancelled(planId, ENRICHMENT_CANCELLED_REASON);
 
     this.logger.log(`[Commissioning] Cancelled enrichment plan=${planId} zone=${zoneId}`);
     return { success: true, message: 'Enrichment cancelled' };
-  }
-
-  // the zone controller ends a cancelled wait without a notification, so the job row settles here or never
-  private async recordEnrichmentCancel(job: LifecycleJobRecord, planId: string): Promise<void> {
-    if (TERMINAL_PHASES.has(job.data.phase)) return;
-    const claimed = await LifecycleJobRecord.claimTransition(
-      planId,
-      job.data.phase,
-      LifecycleJobPhase.ABORTED,
-      ENRICHMENT_CANCELLED_REASON,
-    );
-    if (!claimed) {
-      this.logger.log(`[Commissioning] Enrichment plan=${planId} settled before the cancel was recorded`);
-      return;
-    }
-    job.abort(ENRICHMENT_CANCELLED_REASON);
-    if (this.eventBus) emitLifecycleOutcome(this.eventBus, job, 'dispatch_failed');
   }
 
   private async cancelRedisEnrichPlan(zoneId: string, planId: string): Promise<void> {

@@ -2,8 +2,10 @@ import { RESOLVE_PXE_MACS_OPERATION } from '../boot-watch/steps/resolve-pxe-macs
 import { WAIT_FOR_DHCP_OFFER_OPERATION } from '../boot-watch/steps/wait-for-dhcp-offer.step';
 import { WAIT_FOR_IPXE_CHAIN_OPERATION } from '../boot-watch/steps/wait-for-ipxe-chain.step';
 import { WAIT_FOR_LIVE_CONTACT_OPERATION } from '../boot-watch/steps/wait-for-live-contact.step';
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
 import { inGroup } from '../saga-framework/step-groups';
+import { enrichViaPxeSagaPayloadSchema } from './enrich-via-pxe.schema';
 
 export interface EnrichViaPxeSagaStepServices {
   redfishCommand: SagaStepExecutor;
@@ -22,8 +24,9 @@ export interface EnrichViaPxeSagaStepServices {
 }
 
 export function buildEnrichViaPxeSaga(steps: EnrichViaPxeSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'enrich_via_pxe',
+    payloadSchema: enrichViaPxeSagaPayloadSchema,
     steps: [
       ...inGroup('prepare', [
         {
@@ -35,6 +38,7 @@ export function buildEnrichViaPxeSaga(steps: EnrichViaPxeSagaStepServices): Saga
         {
           name: 'resolve_pxe_macs',
           operation: RESOLVE_PXE_MACS_OPERATION,
+          effect: 'read',
           execute: (ctx: SagaContext) => steps.resolvePxeMacs.execute(ctx),
         },
         {
@@ -97,22 +101,25 @@ export function buildEnrichViaPxeSaga(steps: EnrichViaPxeSagaStepServices): Saga
         {
           name: 'wait_for_dhcp_offer',
           operation: WAIT_FOR_DHCP_OFFER_OPERATION,
+          effect: 'read',
           execute: (ctx: SagaContext) => steps.waitForDhcpOffer.execute(ctx),
           maxAttempts: 1,
         },
         {
           name: 'wait_for_ipxe_chain',
           operation: WAIT_FOR_IPXE_CHAIN_OPERATION,
+          effect: 'read',
           execute: (ctx: SagaContext) => steps.waitForIpxeChain.execute(ctx),
           maxAttempts: 1,
         },
         {
           name: 'wait_for_live_contact',
           operation: WAIT_FOR_LIVE_CONTACT_OPERATION,
+          effect: 'read',
           execute: (ctx: SagaContext) => steps.waitForLiveContact.execute(ctx),
           maxAttempts: 1,
         },
       ]),
     ],
-  };
+  });
 }

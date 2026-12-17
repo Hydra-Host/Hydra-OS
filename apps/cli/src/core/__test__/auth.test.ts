@@ -101,13 +101,13 @@ describe('getSession cookie default', () => {
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'hydraos-cli-'));
-    mkdirSync(join(home, '.config', 'brokkr'), { recursive: true });
+    mkdirSync(join(home, '.config', 'hydraos'), { recursive: true });
     writeFileSync(
-      join(home, '.config', 'brokkr', 'config.json'),
+      join(home, '.config', 'hydraos', 'config.json'),
       JSON.stringify({ activeEnv: 'spec', environments: { spec: { apiUrl: API_URL } } }),
     );
     writeFileSync(
-      join(home, '.config', 'brokkr', 'session-spec.json'),
+      join(home, '.config', 'hydraos', 'session-spec.json'),
       JSON.stringify({
         cookie: 'better-auth.session_token=stored',
         email: 'user@example.com',

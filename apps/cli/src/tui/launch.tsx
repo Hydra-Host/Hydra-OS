@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { render } from 'ink';
 import React from 'react';
@@ -14,7 +15,7 @@ export async function launchTui(): Promise<void> {
 
   const credential = findCredential();
   if (!credential) {
-    console.error(`\n  ${chalk.red('Not logged in.')} Run: ${chalk.bold('brokkr login')}\n`);
+    console.error(`\n  ${chalk.red('Not logged in.')} Run: ${chalk.bold(`${cliName()} login`)}\n`);
     process.exit(1);
   }
 
@@ -29,7 +30,7 @@ export async function launchTui(): Promise<void> {
 
   const org = getActiveOrg();
   if (!org) {
-    console.error(`\n  ${chalk.red('No organization selected.')} Run: ${chalk.bold('brokkr org select')}\n`);
+    console.error(`\n  ${chalk.red('No organization selected.')} Run: ${chalk.bold(`${cliName()} org select`)}\n`);
     process.exit(1);
   }
 
@@ -37,7 +38,7 @@ export async function launchTui(): Promise<void> {
     await setActiveOrganization(org.id);
   } catch (err) {
     console.error(`\n  ${chalk.red('Could not switch to the active organization.')} ${getErrorMessage(err)}`);
-    console.error(`  Try: ${chalk.bold('brokkr org select')} or ${chalk.bold('brokkr login')}\n`);
+    console.error(`  Try: ${chalk.bold(`${cliName()} org select`)} or ${chalk.bold(`${cliName()} login`)}\n`);
     process.exit(1);
   }
 

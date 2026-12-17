@@ -307,6 +307,21 @@ describe('enqueueResult', () => {
     expect(plain(queue.added[0].data).error).toEqual({ message: 'timeout exceeded' });
   });
 
+  it('sends hardware_touched beside the error message', async () => {
+    const queue = new FakeResultsQueue();
+    const service = makeService({ queue });
+    await service.enqueueResult({
+      planId: 'plan-1',
+      stepName: '__plan__',
+      status: 'failed',
+      deviceId: 42,
+      actionType: 'provision',
+      error: 'patch refused',
+      hardwareTouched: true,
+    });
+    expect(plain(queue.added[0].data).error).toEqual({ message: 'patch refused', hardware_touched: true });
+  });
+
   it('emits null error when none is provided', async () => {
     const queue = new FakeResultsQueue();
     const service = makeService({ queue });

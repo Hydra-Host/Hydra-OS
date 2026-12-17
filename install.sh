@@ -1460,7 +1460,7 @@ print_epilogue() {
   info "hub API          http://localhost:3000"
   info "spoke            http://localhost:8000"
   printf '\n'
-  info "sign in with     brokkr@brokkr.local / brokkr"
+  info "sign in with     hydraos@hydraos.local / hydraos"
   printf '\n'
   info "task status      what is running"
   info "task logs        live process view"

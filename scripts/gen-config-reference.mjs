@@ -14,7 +14,8 @@ import { applyClassFor, unclassifiedWritableKnobs, writableFor } from '../packag
 const ROOT = resolve(fileURLToPath(import.meta.url), '../..');
 const README = join(ROOT, 'devenv', 'README.md');
 const SIM_SCRIPTS = join(ROOT, 'apps', 'local-sim', 'scripts');
-const PRETTIER = join(ROOT, 'node_modules', '.bin', 'prettier');
+const OXFMT = join(ROOT, 'node_modules', '.bin', 'oxfmt');
+const PRIVATE_MODULES = 'devenv/modules/private/';
 
 // devenv.nix is copied, not symlinked: a symlink resolves its own `pathExists ./stack.local.nix`
 // probes against the real root and pulls the layers back in. devenv may rewrite the other two.
@@ -46,8 +47,8 @@ function withSandbox(run) {
   }
 }
 
-// Both attributes come out of one sandbox so they describe the same eval, and so the second read
-// costs nothing beyond the eval cache the first one warmed.
+// Every attribute comes out of one sandbox so they describe the same eval, and so the later reads
+// cost nothing beyond the eval cache the first one warmed.
 function catalogAndRefusals() {
   return withSandbox((cwd) => {
     const read = (attr) => {
@@ -64,7 +65,15 @@ function catalogAndRefusals() {
       });
       return JSON.parse(raw)[attr];
     };
-    return { catalog: read('knobCatalog'), refusals: read('envPinRefusals') };
+    // devenv/README.md is mirrored publicly, so it must read the same on a tree without the private
+    // modules: a knob that only devenv/modules/private declares stays out of it.
+    const isPrivate = new Set(
+      read('knobProvenance')
+        .filter((p) => p.files.length > 0 && p.files.every((file) => file.startsWith(PRIVATE_MODULES)))
+        .map((p) => p.path),
+    );
+    const documented = (entries) => entries.filter((entry) => !isPrivate.has(entry.path));
+    return { catalog: documented(read('knobCatalog')), refusals: documented(read('envPinRefusals')) };
   });
 }
 
@@ -212,7 +221,5 @@ markdown = splice(markdown, 'pin-refusals', pinRefusalList(refusalMap));
 markdown = splice(markdown, 'fleet-node-fields', fleetNodeReference(fleetNodeSchema()));
 writeFileSync(README, markdown);
 
-// Markdown here is prettier-owned (unlike the treefmt-excluded THIRD-PARTY-LICENSES.md) and
-// prettier pads table columns, so let it settle the layout instead of reimplementing the padding.
-execFileSync(PRETTIER, ['--write', README], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
+execFileSync(OXFMT, ['--write', README], { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
 console.log(`Wrote the option and fleet-node references into ${README}`);

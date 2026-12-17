@@ -1,10 +1,13 @@
 import { defineFrontendModule } from '@hydrahost/plugin-sdk';
+import { Database } from 'lucide-react';
 
 import { RediscloudZoneAclPage } from './rediscloud-zone-acl-page';
 
 export default defineFrontendModule({
   slots: {
-    'sidebar-nav': [{ label: 'RedisCloud ACLs', to: '/plugins/rediscloud-zone-acl', section: 'Networking' }],
+    'sidebar-nav': [
+      { label: 'RedisCloud ACLs', to: '/plugins/rediscloud-zone-acl', icon: Database, section: 'Networking' },
+    ],
   },
   rootRoute: {
     component: RediscloudZoneAclPage,

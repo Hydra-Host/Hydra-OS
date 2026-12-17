@@ -114,10 +114,10 @@ describe('toLifecycleJobEvent', () => {
   });
 
   it('marks the hub-stamped event types as hub origin', () => {
-    const origins = ['phone_home', 'power_watchdog', 'stuck_sweep', 'job_completed'].map(
+    const origins = ['phone_home', 'power_watchdog', 'stuck_sweep', 'plan_cancel', 'job_completed'].map(
       (eventType) => toLifecycleJobEvent(eventRow({ eventType })).origin,
     );
-    expect(origins).toEqual(['hub', 'hub', 'hub', 'bridge']);
+    expect(origins).toEqual(['hub', 'hub', 'hub', 'hub', 'bridge']);
   });
 });
 

@@ -12,6 +12,8 @@ import {
   MintRegistrationTokenParamsSchema,
   MintRegistrationTokenRequestSchema,
   MintRegistrationTokenResponseSchema,
+  ZoneEnrollmentParamsSchema,
+  ZoneEnrollmentResponseSchema,
 } from '../schemas/zone-crypto';
 import { type RouteMetadata } from './metadata';
 
@@ -50,6 +52,22 @@ export const zoneCryptoRoutes = c.router({
     summary: 'List a zone registration-token history',
     description:
       'Returns metadata for every registration token ever minted for the zone, newest first, with a derived status (unused / consumed / expired). Metadata only — the raw token is shown exactly once at mint time and is never recoverable here; tokenHash and consumedZonePub are not exposed. Gated to Hydrahost-staff Owners/Admins, session auth only. Returns 404 if the zoneId does not match an existing Zone row.',
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
+
+  getZoneEnrollment: {
+    method: 'GET',
+    path: '/zones/:zoneId/enrollment',
+    pathParams: ZoneEnrollmentParamsSchema,
+    responses: {
+      200: ZoneEnrollmentResponseSchema,
+      401: ErrorResponseSchema,
+      403: ErrorResponseSchema,
+      404: ErrorResponseSchema,
+    },
+    summary: 'Read a zone enrollment',
+    description:
+      'Returns the SHA-256 fingerprint of the zone controller public key, the enrollment generation and the enrollment time, or a null enrollment when no zone controller has enrolled the zone yet. Never returns the public key itself, the crypto backup blob or any private material. Gated to Hydrahost-staff Owners/Admins, session auth only. Returns 404 if the zoneId does not match an existing Zone row.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

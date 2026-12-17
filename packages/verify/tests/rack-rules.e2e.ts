@@ -1,5 +1,5 @@
 // Proves: a rack name or facility ID already used in the zone is rejected, and heights outside 1–1000U are rejected.
-// Setup: seeded owner brokkr@brokkr.local in sim-zone with one fresh rack holding a name and a facility ID.
+// Setup: seeded owner hydraos@hydraos.local in sim-zone with one fresh rack holding a name and a facility ID.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

@@ -1,5 +1,5 @@
 // Proves: a supplier that isn't the instance operator sees the rack roles but no way to change them, and its writes get 403.
-// Setup: seeded Supply Org owner supply@brokkr.local (read only), plus a fresh rack role made by the operator.
+// Setup: seeded Supply Org owner supply@hydraos.local (read only), plus a fresh rack role made by the operator.
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { signInAsSupplier, supplyApi } from '../support/facilities.js';

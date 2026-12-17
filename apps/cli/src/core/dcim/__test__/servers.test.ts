@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { CliApiClient } from '../../client.js';
 import { getServer, listServers } from '../servers.js';
 
-// `brokkr servers` and `brokkr inventory` map the same API price totals, which arrive as
+// `hydraos servers` and `hydraos inventory` map the same API price totals, which arrive as
 // unrounded Decimals. Both surfaces must honour the same whole-cent contract for *Cents fields,
 // otherwise the same listing reports a billable value on one command and a fractional one on the other.
 describe('dcim server prices', () => {

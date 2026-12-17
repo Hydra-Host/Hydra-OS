@@ -23,7 +23,7 @@ const noop = (): boolean => true;
 // Always overwrite — Vite's dev server may set a partial process object missing fields Ink/Commander expect.
 {
   (globalThis as Record<string, unknown>).process = {
-    argv: ['node', 'brokkr'],
+    argv: ['node', 'hydraos'],
     env: { BROKKR_BRIDGE: '1', FORCE_COLOR: '3', TERM: 'xterm-256color', NODE_ENV: 'production', DEV: '' },
     stdout: { write: noop, isTTY: true, columns: 120, rows: 40, on: noop, once: noop, off: noop, emit: noop },
     stderr: { write: noop, isTTY: true, columns: 120, rows: 40, on: noop, once: noop, off: noop, emit: noop },

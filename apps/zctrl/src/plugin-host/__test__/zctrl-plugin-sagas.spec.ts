@@ -1,19 +1,16 @@
 import type { ZoneControllerPluginSagaContext } from '@hydrahost/plugin-sdk';
 import { describe, expect, it } from 'vitest';
-import { z, type ZodSchema } from 'zod';
+import { z } from 'zod';
 
 import type { SagaContext, SagaDef } from '../../saga-framework/saga.types.js';
 import { PrefixedZctrlPluginSagas } from '../zctrl-plugin-sagas.js';
 
 function recordingRegistrar() {
   const defs: SagaDef[] = [];
-  const schemas: Array<{ sagaName: string; schema: ZodSchema }> = [];
   return {
     defs,
-    schemas,
     registrar: {
       registerSagaDef: (saga: SagaDef) => defs.push(saga),
-      registerPayloadSchema: (sagaName: string, schema: ZodSchema) => schemas.push({ sagaName, schema }),
     },
   };
 }
@@ -35,7 +32,7 @@ function sagaContext(overrides: Partial<SagaContext> = {}): SagaContext {
 
 describe('PrefixedZctrlPluginSagas', () => {
   it('registers the saga def and its payload schema under plugin:<id>:<name>', () => {
-    const { defs, schemas, registrar } = recordingRegistrar();
+    const { defs, registrar } = recordingRegistrar();
     const schema = z.object({ message: z.string() });
 
     new PrefixedZctrlPluginSagas(registrar, 'demo').register(
@@ -44,7 +41,7 @@ describe('PrefixedZctrlPluginSagas', () => {
     );
 
     expect(defs.map((def) => def.name)).toEqual(['plugin:demo:echo']);
-    expect(schemas).toEqual([{ sagaName: 'plugin:demo:echo', schema }]);
+    expect(defs[0].payloadSchema).toBe(schema);
   });
 
   it('keeps step names, attempts and recovery targets', () => {
@@ -110,10 +107,9 @@ describe('PrefixedZctrlPluginSagas', () => {
   });
 
   it.each(['Echo', 'plugin:other:echo', 'ib-audit', ''])('refuses the saga name %j', (name) => {
-    const { defs, schemas, registrar } = recordingRegistrar();
+    const { defs, registrar } = recordingRegistrar();
 
     expect(() => new PrefixedZctrlPluginSagas(registrar, 'demo').register({ name, steps: [] }, z.object({}))).toThrow();
     expect(defs).toEqual([]);
-    expect(schemas).toEqual([]);
   });
 });

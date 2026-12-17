@@ -14,12 +14,12 @@ describe('launchTui credential', () => {
   let home: string;
 
   function configFile(name: string, body: unknown): void {
-    writeFileSync(join(home, '.config', 'brokkr', name), JSON.stringify(body));
+    writeFileSync(join(home, '.config', 'hydraos', name), JSON.stringify(body));
   }
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'hydraos-tui-launch-'));
-    mkdirSync(join(home, '.config', 'brokkr'), { recursive: true });
+    mkdirSync(join(home, '.config', 'hydraos'), { recursive: true });
     vi.stubEnv('HOME', home);
     vi.stubEnv('BROKKR_BRIDGE', undefined);
     vi.stubEnv('HYDRAOS_API_KEY', undefined);

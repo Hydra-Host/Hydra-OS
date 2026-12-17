@@ -38,6 +38,7 @@ import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
 
 import { isRedisAclManagementDisabled } from './-redis-acl-error';
+import { ZoneEnrollmentCard } from './-zone-enrollment-card';
 
 export const Route = createFileRoute('/_app/dcim/zones/$zoneId/access')({
   staticData: { breadcrumb: 'Access' },
@@ -51,6 +52,7 @@ function ZoneAccessPage() {
 
   return (
     <div className="space-y-4">
+      {isInstanceOperator && can('zone', 'register') && <ZoneEnrollmentCard zoneId={zoneId} />}
       {isInstanceOperator && can('zone', 'register') && <RegistrationTokensCard zoneId={zoneId} zoneName={name} />}
       <RedisCredentialCard zoneId={zoneId} canRotate={can('zone', 'update')} />
     </div>

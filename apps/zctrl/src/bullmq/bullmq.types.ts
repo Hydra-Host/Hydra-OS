@@ -103,6 +103,17 @@ export class UnknownSagaWorkflow extends UnrecoverableError {
   }
 }
 
+// terminal before any plan step runs: a retry parses the same payload against the same schema
+export class SagaPayloadInvalid extends UnrecoverableError {
+  constructor(
+    readonly sagaName: string,
+    detail: string,
+  ) {
+    super(`Invalid payload for saga '${sagaName}': ${detail}`);
+    this.name = 'SagaPayloadInvalid';
+  }
+}
+
 export class EnvelopeDeferralBudgetExceeded extends UnrecoverableError {
   constructor(message: string) {
     super(message);

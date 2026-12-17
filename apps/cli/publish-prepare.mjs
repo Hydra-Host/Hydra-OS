@@ -44,10 +44,9 @@ const publishedPkg = {
   },
   keywords: ['brokkr', 'hydrahost', 'cli', 'mcp', 'infrastructure', 'baremetal', 'gpu'],
   type: 'module',
-  bin: {
-    brokkr: './index.js',
-    'brokkr-mcp': './mcp/index.js',
-  },
+  bin: Object.fromEntries(
+    Object.entries(sourcePkg.bin).map(([name, target]) => [name, target.replace('./dist/', './')]),
+  ),
   files: ['index.js', 'index.js.map', 'mcp/', 'postinstall.mjs', 'README.md', 'LICENSE'],
   scripts: {
     postinstall: 'node postinstall.mjs',

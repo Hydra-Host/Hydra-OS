@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // The app root redirects into the dashboard, so an unset DOCS_URL must still land on the docs site.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 

@@ -5,7 +5,8 @@ import type { PaginationMeta } from '@repo/api-client';
 import { ColumnPicker } from '@repo/ui/components/column-picker';
 import { DataTable } from '@repo/ui/components/data-table';
 import { FilterBuilder } from '@repo/ui/components/filter-builder';
-import { Skeleton } from '@repo/ui/components/skeleton';
+import { Table, TableBody, TableHeader } from '@repo/ui/components/table';
+import { TableSkeleton } from '@repo/ui/components/table-skeleton';
 import { TableToolbar } from '@repo/ui/components/table-toolbar';
 import { cn } from '@repo/ui/utils';
 import { usePageClamp } from '../hooks/use-pagination';
@@ -50,6 +51,7 @@ export function ServerDataTable<TData>({
   className,
 }: ServerDataTableProps<TData>) {
   const hasFilters = table.filterFields && table.filterFields.length > 0;
+  const skeletonColumns = Math.max(table.columns.length, 3);
 
   usePageClamp({ meta, isPending, setPage: table.setPage });
 
@@ -95,7 +97,14 @@ export function ServerDataTable<TData>({
           </div>
         )}
         {isPending ? (
-          <TableSkeleton columnCount={table.columns.length} />
+          <Table aria-hidden="true">
+            <TableHeader>
+              <TableSkeleton columns={skeletonColumns} rows={1} />
+            </TableHeader>
+            <TableBody>
+              <TableSkeleton columns={skeletonColumns} rows={8} />
+            </TableBody>
+          </Table>
         ) : (
           <DataTable
             columns={table.columns}
@@ -126,28 +135,6 @@ export function ServerDataTable<TData>({
           />
         </div>
       )}
-    </div>
-  );
-}
-
-function TableSkeleton({ columnCount }: { columnCount: number }) {
-  const cols = Math.max(columnCount, 3);
-  return (
-    <div className="rounded-md border">
-      <div className="border-b px-4 py-3">
-        <div className="flex gap-6">
-          {Array.from({ length: cols }).map((_, i) => (
-            <Skeleton key={i} className="h-4 w-24" />
-          ))}
-        </div>
-      </div>
-      {Array.from({ length: 8 }).map((_, i) => (
-        <div key={i} className="flex items-center gap-6 border-b px-4 py-3 last:border-b-0">
-          {Array.from({ length: cols }).map((_, j) => (
-            <Skeleton key={j} className="h-4 w-24" />
-          ))}
-        </div>
-      ))}
     </div>
   );
 }

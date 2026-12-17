@@ -1,4 +1,6 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { rebootSagaPayloadSchema } from './reboot.schema';
 
 export interface RebootSagaStepServices {
   pcValidateIpmi: SagaStepExecutor;
@@ -12,8 +14,9 @@ export interface RebootSagaStepServices {
 }
 
 export function buildRebootSaga(steps: RebootSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'reboot',
+    payloadSchema: rebootSagaPayloadSchema,
     steps: [
       {
         name: 'validate_ipmi',
@@ -65,8 +68,9 @@ export function buildRebootSaga(steps: RebootSagaStepServices): SagaDef {
       {
         name: 'wait_for_os',
         operation: 'Wait for OS readiness',
+        effect: 'read',
         execute: (ctx: SagaContext) => steps.pcWaitForOs.execute(ctx),
       },
     ],
-  };
+  });
 }

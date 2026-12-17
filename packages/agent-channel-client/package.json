@@ -46,7 +46,7 @@
     "test:watch": "pnpm gen && vitest",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf src/gen *.tsbuildinfo",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json --ignore-pattern 'src/gen/**' ."
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.11.0",

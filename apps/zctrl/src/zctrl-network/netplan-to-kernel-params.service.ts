@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { YAMLParseError, parse as yamlLoad } from 'yaml';
 
-import { intToIpv4 } from '@repo/utils';
+import { intToIpv4, isRecord } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils';
 
@@ -309,16 +309,12 @@ function splitSlashPair(value: string): [string, string] {
 }
 
 function requireDict(value: unknown): Record<string, unknown> {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
+  if (isRecord(value)) return value;
   throw new Error(`expected object, got ${typeof value}`);
 }
 
 function requireMappingSlot(value: unknown): Record<string, unknown> {
   if (value === undefined) return {};
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
+  if (isRecord(value)) return value;
   throw new Error(`expected object, got ${typeof value}`);
 }

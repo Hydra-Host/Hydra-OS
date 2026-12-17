@@ -1,5 +1,6 @@
 import * as p from '@clack/prompts';
 import { WebhookEventTypeSchema } from '@repo/api-client';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -26,10 +27,10 @@ export function registerUpdateWebhookCommand(parent: Command): void {
 In one-shot mode, only provided flags are changed. Current values are kept for omitted flags.
 
 Examples:
-  brokkr org update-webhook                                              Interactive mode
-  brokkr org update-webhook <id> --active off                            Disable webhook
-  brokkr org update-webhook <id> --endpoint https://new.com/hook         Change endpoint
-  brokkr org update-webhook <id> --events DEVICE_LISTING_UPDATED --json`,
+  ${cliName()} org update-webhook                                              Interactive mode
+  ${cliName()} org update-webhook <id> --active off                            Disable webhook
+  ${cliName()} org update-webhook <id> --endpoint https://new.com/hook         Change endpoint
+  ${cliName()} org update-webhook <id> --events DEVICE_LISTING_UPDATED --json`,
     )
     .action(
       async (

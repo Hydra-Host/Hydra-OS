@@ -187,19 +187,13 @@ describe('operator audience', () => {
     expect(new OperatorAudienceService(operatorPolicy, staffPolicy).resolvesOperatorScope(staffKey, false)).toBe(false);
   });
 
-  it('resolves operator scope for a key of the staff organization from before the marker', () => {
-    const staffKey = apiKeyAudienceFacts({ id: 'staff-org', isInstanceOperator: false }, 'user-1', false);
-
-    expect(resolvesOperatorScopeFor(operatorPolicy, staffWhen(() => false), staffKey, null)).toBe(true);
-  });
-
   it('resolves no operator scope for a session of the staff organization that the staff policy refuses', () => {
     const staffSession = facts({ organization: { id: 'staff-org', isInstanceOperator: false } });
 
     expect(resolvesOperatorScopeFor(operatorPolicy, staffWhen(() => false), staffSession, true)).toBe(false);
   });
 
-  it.each([true, null])('resolves no operator scope for a key of another organization with the grant %s', (granted) => {
+  it.each([true, false])('resolves no operator scope for a key of another organization with the grant %s', (granted) => {
     const tenantKey = apiKeyAudienceFacts({ id: 'org-tenant', isInstanceOperator: false }, 'user-1', true);
 
     expect(resolvesOperatorScopeFor(operatorPolicy, staffWhen(() => false), tenantKey, granted)).toBe(false);

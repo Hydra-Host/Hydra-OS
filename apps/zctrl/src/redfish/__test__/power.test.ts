@@ -213,7 +213,9 @@ describe('unsupported vendor reboot', () => {
 
 describe('dell reboot delegation', () => {
   it('routes reboot() into the BIOS config-job lifecycle for a dell.idrac9 tag', async () => {
-    const lifecycle = vi.spyOn(RedfishDellHandler.prototype, 'runBiosConfigLifecycle').mockResolvedValue(undefined);
+    const lifecycle = vi
+      .spyOn(RedfishDellHandler.prototype, 'runBiosConfigLifecycle')
+      .mockResolvedValue('lifecycleRan');
     const h = buildHarness({ vendor: 'dell', controller: 'idrac9', model: 'poweredge' });
     h.device.biosPendingParams = { EnableTdx: 'Enabled' };
 

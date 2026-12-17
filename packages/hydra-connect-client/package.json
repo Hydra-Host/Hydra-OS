@@ -16,7 +16,7 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
   },
   "dependencies": {
     "zod": "^3.25.0"

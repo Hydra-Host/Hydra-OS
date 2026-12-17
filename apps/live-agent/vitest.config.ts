@@ -1,3 +1,4 @@
+import { junitReporters } from '@repo/vite-config/vitest';
 import { readFileSync } from 'node:fs';
 import { defineConfig, type Plugin } from 'vitest/config';
 
@@ -15,6 +16,8 @@ const textAssetLoader = (): Plugin => ({
 export default defineConfig({
   plugins: [textAssetLoader()],
   test: {
+    reporters: junitReporters('live-agent'),
+    pool: 'threads',
     include: ['src/**/*.test.ts'],
     setupFiles: ['src/test-setup.ts'],
   },

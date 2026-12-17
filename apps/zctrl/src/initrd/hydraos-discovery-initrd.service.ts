@@ -353,6 +353,13 @@ export class HydraOsDiscoveryInitrdService {
       await rm(agentConfig, { force: true });
     } else {
       assertAgentLogLevel(templateVars['log_level']);
+      // AgentConfig requires at least one zone controller; without one the agent in the image cannot start.
+      const bridges = templateVars['bridges'];
+      if (!Array.isArray(bridges) || bridges.length === 0) {
+        throw new InitrdBuildError(
+          'no zone controller for agent.yaml: the zone controller registry is empty or unreadable',
+        );
+      }
     }
     if (templateFiles.length === 0) {
       logDebug('No template files found to render', { jobId: this.jobId });

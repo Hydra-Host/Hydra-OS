@@ -21,11 +21,11 @@ function makeApp(options?: {
     : vi.fn().mockResolvedValue({});
   const memberUpsert = vi.fn().mockResolvedValue({});
   const users = new Map([
-    ['brokkr@brokkr.local', { id: 'user-owner' }],
-    ['brokkr-1@brokkr.local', { id: 'user-member' }],
-    ['brokkr-2@brokkr.local', { id: 'user-admin' }],
-    ['demand@brokkr.local', { id: 'user-demand' }],
-    ['supply@brokkr.local', { id: 'user-supply' }],
+    ['hydraos@hydraos.local', { id: 'user-owner' }],
+    ['hydraos-1@hydraos.local', { id: 'user-member' }],
+    ['hydraos-2@hydraos.local', { id: 'user-admin' }],
+    ['demand@hydraos.local', { id: 'user-demand' }],
+    ['supply@hydraos.local', { id: 'user-supply' }],
   ]);
   const prisma = {
     organization: {
@@ -93,13 +93,13 @@ describe('seedBypassUser local BoSS identities', () => {
     await seedBypassUser(app, { authClientToken: 'AUTH_CLIENT' });
 
     expect(signUpEmail).toHaveBeenCalledWith({
-      body: expect.objectContaining({ email: 'brokkr@brokkr.local', name: 'brokkr' }),
+      body: expect.objectContaining({ email: 'hydraos@hydraos.local', name: 'hydraos' }),
     });
     expect(signUpEmail).toHaveBeenCalledWith({
-      body: expect.objectContaining({ email: 'brokkr-1@brokkr.local', name: 'brokkr-1' }),
+      body: expect.objectContaining({ email: 'hydraos-1@hydraos.local', name: 'hydraos-1' }),
     });
     expect(signUpEmail).toHaveBeenCalledWith({
-      body: expect.objectContaining({ email: 'brokkr-2@brokkr.local', name: 'brokkr-2' }),
+      body: expect.objectContaining({ email: 'hydraos-2@hydraos.local', name: 'hydraos-2' }),
     });
 
     const memberships = bossMembershipCalls(memberUpsert);

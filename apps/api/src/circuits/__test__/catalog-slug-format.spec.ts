@@ -3,9 +3,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
 import { SLUG_MESSAGE } from '@repo/api-client';
+import { CircuitTypeRecord, ProviderRecord } from '@repo/global-catalogs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CircuitTypeRecord } from '../circuit-type/circuit-type.record';
-import { ProviderRecord } from '../provider/provider.record';
 
 const LEGACY_SLUG = 'Chaos JUNK/Up';
 

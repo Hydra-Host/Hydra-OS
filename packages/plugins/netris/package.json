@@ -48,7 +48,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.build.json --tsBuildInfoFile dist/tsconfig.typecheck.tsbuildinfo",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.config.int.ts",
-    "lint": "eslint ."
+    "lint": "oxlint --type-aware -c ../../eslint-config/oxlint-types.json . && eslint ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*",

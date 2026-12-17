@@ -4,6 +4,7 @@ import {
   asArray,
   asRecord,
   asString,
+  attributeRegistryName,
   diffBiosPendingParams,
   isEmptyRecord,
   type JsonRecord,
@@ -87,7 +88,7 @@ export class AmiVendorProfile extends BaseVendorProfile {
     if (!handler.device.biosGetEndpoint) {
       logger.error('failed to determine the bios endpoint', { jobId: handler.jobId, appClassName: APP_CLASS });
     } else {
-      let biosResponse = await handler.fetch('GET', handler.device.biosGetEndpoint, {});
+      const biosResponse = await handler.fetch('GET', handler.device.biosGetEndpoint, {});
       handler.device.biosParams = asRecord(biosResponse['Attributes']);
 
       const amiPatchRaw = handler.extractNestedValue(
@@ -97,16 +98,17 @@ export class AmiVendorProfile extends BaseVendorProfile {
         '',
       );
       handler.device.biosPatchEndpoint = amiPatchRaw ? String(amiPatchRaw) : '';
+      let settingsResponse: JsonRecord = {};
       if (handler.device.biosPatchEndpoint) {
-        biosResponse = await handler.fetch('GET', handler.device.biosPatchEndpoint, {});
-        handler.device.biosPendingParams = asRecord(biosResponse['Attributes']);
+        settingsResponse = await handler.fetch('GET', handler.device.biosPatchEndpoint, {});
+        handler.device.biosPendingParams = asRecord(settingsResponse['Attributes']);
         if (!isEmptyRecord(handler.device.biosPendingParams)) {
           handler.device.rebootNeeded = true;
         }
       }
 
-      if ('AttributeRegistry' in biosResponse) {
-        const amiAttributeRegistry = String(biosResponse['AttributeRegistry']);
+      const amiAttributeRegistry = attributeRegistryName(biosResponse, settingsResponse);
+      if (amiAttributeRegistry !== null) {
         const biosRegistryResponse = await handler.fetch(
           'GET',
           `/redfish/v1/Registries/${amiAttributeRegistry}.json`,

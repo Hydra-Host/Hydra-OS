@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import type { DcimRackAssignmentListQuery } from '@repo/api-client';
 import { Prisma, RackFace } from '@repo/database';
 import type { PaginatedResult } from '@repo/database/pagination';
@@ -13,7 +13,6 @@ import {
   type RackGeometry,
   type RackPlacement,
 } from '@repo/device-domain';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { DeviceRoleSummaryRowSchema, nameSummarySelect, RackSummaryRowSchema } from 'src/common/summary-select';
 import { z } from 'zod';
 import { RackRecord } from '../rack/rack.record';

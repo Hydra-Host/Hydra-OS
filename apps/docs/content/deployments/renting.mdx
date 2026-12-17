@@ -64,16 +64,16 @@ The invite is matched to you by invitee email or invitee organization. Renting t
 
 ## Rent from the CLI
 
-`brokkr inventory:rent` mirrors the web form. With no flags it runs interactively. You pick a server, then answer prompts for the name, OS, SSH keys, billing type, and project:
+`hydraos inventory:rent` mirrors the web form. With no flags it runs interactively. You pick a server, then answer prompts for the name, OS, SSH keys, billing type, and project:
 
 ```bash
-brokkr inventory:rent
+hydraos inventory:rent
 ```
 
 For scripting, pass everything as flags:
 
 ```bash
-brokkr inventory:rent <device-id> \
+hydraos inventory:rent <device-id> \
   --name my-server \
   --os ubuntu-plucky-vanilla \
   --ssh-keys "<key-id>" \

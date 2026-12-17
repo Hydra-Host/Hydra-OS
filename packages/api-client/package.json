@@ -68,7 +68,7 @@
     "typecheck": "tsc --noEmit --checkers 1",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json --ignore-pattern 'scripts/**' ."
   },
   "dependencies": {
     "@repo/utils": "workspace:*",

@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   AUTO_COLLECTION_CACHE,
@@ -109,7 +110,7 @@ class StubHandlerDepsModule {}
 
 function makeStubOptionsRest(): Omit<StubDepsBundle, 'depsModule'> {
   return {
-    sagaProvider: { getSagaDef: () => ({ name: 'stub' }) as never },
+    sagaProvider: { getSagaDef: () => ({ name: 'stub', payloadSchema: z.record(z.unknown()), steps: [] }) },
     sagaConfig: {
       bullmqQueueName: 'lifecycle',
       deviceLockTimeoutSeconds: 60,

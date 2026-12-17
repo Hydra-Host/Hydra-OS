@@ -46,13 +46,13 @@ Wire the stylesheet — this is the complete CSS entry used by every Hydra app:
 /* src/index.css */
 @import 'tailwindcss';
 @import 'tw-animate-css';
-@import '@repo/ui/styles/brokkr.css';
+@import '@repo/ui/styles/hydraos.css';
 @source '../node_modules/@repo/ui';
 ```
 
 The `@source` line makes Tailwind scan the library's own class names; the path is relative
 to the CSS file and points at your app's `node_modules/@repo/ui` symlink. Fonts (Inter and
-JetBrains Mono) load automatically through `brokkr.css`.
+JetBrains Mono) load automatically through `hydraos.css`.
 
 ## Theme setup
 

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 // only the internal tree holds .public-paths.
@@ -6,7 +6,7 @@ export function isPublicMirror(root) {
   return !existsSync(join(root, '.public-paths'));
 }
 
-// Mirrors read_paths() in tools/publish-monorepo.py; Python's rstrip("/") drops EVERY trailing
+// Mirrors read_paths() in the publisher script; Python's rstrip("/") drops EVERY trailing
 // slash, so the naive /\/$/ diverges on `a/b//`.
 export function parsePathsManifest(raw) {
   return raw
@@ -35,4 +35,16 @@ export function covers(entry, file) {
 
 export function published(file, allow, deny = []) {
   return allow.some((entry) => covers(entry, file)) && !deny.some((entry) => covers(entry, file));
+}
+
+export const PUBLIC_PATHS_FILE = '.public-paths';
+
+// The files the publisher keeps, out of `files` (repo-relative paths). In the public mirror there is no
+// manifest, so every file counts as published.
+export function publishedFiles(root, files, pathsFile = PUBLIC_PATHS_FILE) {
+  if (!existsSync(join(root, pathsFile))) return files;
+  const raw = readFileSync(join(root, pathsFile), 'utf8');
+  const allow = parsePathsManifest(raw);
+  const deny = parseNegations(raw);
+  return files.filter((file) => published(file, allow, deny));
 }

@@ -86,9 +86,11 @@ let
   # profiles (remoteInfra.enable), where only hub-api + hub-web run against remote infra.
   localStack = !config.remoteInfra.enable;
 
-  privateAppModules = map (name: ./apps + "/${name}/devenv.nix") (
-    builtins.filter (name: builtins.pathExists (./apps + "/${name}/devenv.nix")) (
-      builtins.attrNames (builtins.readDir ./apps)
+  privateModules = lib.optionals (builtins.pathExists ./devenv/modules/private) (
+    map (name: ./devenv/modules/private + "/${name}") (
+      builtins.filter (lib.hasSuffix ".nix") (
+        builtins.attrNames (builtins.readDir ./devenv/modules/private)
+      )
     )
   );
 
@@ -126,8 +128,8 @@ in
   ++ lib.optionals (builtins.pathExists ./stack.local.nix) [ ./stack.local.nix ]
   ++ lib.optionals (builtins.pathExists ./env.local.nix) [ ./env.local.nix ]
   ++ lib.optionals (builtins.pathExists ./stack.slot.nix) [ ./stack.slot.nix ]
-  # Private apps, absent from the public mirror, register their devenv wiring as apps/<name>/devenv.nix.
-  ++ privateAppModules;
+  # The public mirror has no devenv/modules/private.
+  ++ privateModules;
 
   # upstream tagged v2.4.0 with src/modules/latest-version still reading 2.3.1, so the built-in
   # update check nags for a release that does not exist. Track the tag the lock actually pins.
@@ -197,7 +199,7 @@ in
     pkgs.ipmitool
     pkgs.nmap
     pkgs.gitleaks
-    pkgs.git-filter-repo # the public-sync filter (tools/publish-monorepo.py, task
+    pkgs.git-filter-repo # the public-sync filter (the publisher script, task
     #  publish:preview). CI installs its own; unpinned here it resolves from whatever
     #  user profile happens to carry it, so the preview works on one machine only.
     pkgs.secretspec # `secretspec` CLI on PATH (devenv uses it by store path; ad-hoc
@@ -575,8 +577,8 @@ in
   };
 
   # Dex — local OIDC IdP so the org-SSO flows (login, JIT provisioning, required-mode) run against
-  # a real issuer with zero external infra. Serves three static test users (password "brokkr";
-  # the hash literal is bcrypt of "brokkr") and the brokkr-local client the hub bootstrap SSO seed
+  # a real issuer with zero external infra. Serves three static test users (password "hydraos";
+  # the hash literal is bcrypt of "hydraos") and the brokkr-local client the hub bootstrap SSO seed
   # registers ssoProvider rows against (hub.nix exports the matching LOCAL_SSO_* literals). The
   # config renders at runtime because the sqlite path interpolates $DEVENV_STATE. Redirect URIs
   # cover both hubApi and hubWeb: better-auth derives the callback base from the request origin.
@@ -599,16 +601,16 @@ in
         skipApprovalScreen: true
       enablePasswordDB: true
       staticPasswords:
-        - email: sso-member@sso.brokkr.local
-          hash: \$2y\$10\$Dc2tg37g8GFTBKvoOnYCeuTExKwHh06EamYTLNhWm7LugOkFwEsui
+        - email: sso-member@sso.hydraos.local
+          hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
           username: sso-member
           userID: 00000000-0000-4000-8000-000000000101
-        - email: sso-invitee@sso.brokkr.local
-          hash: \$2y\$10\$Dc2tg37g8GFTBKvoOnYCeuTExKwHh06EamYTLNhWm7LugOkFwEsui
+        - email: sso-invitee@sso.hydraos.local
+          hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
           username: sso-invitee
           userID: 00000000-0000-4000-8000-000000000102
-        - email: sso-required-member@sso-required.brokkr.local
-          hash: \$2y\$10\$Dc2tg37g8GFTBKvoOnYCeuTExKwHh06EamYTLNhWm7LugOkFwEsui
+        - email: sso-required-member@sso-required.hydraos.local
+          hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
           username: sso-required-member
           userID: 00000000-0000-4000-8000-000000000103
       staticClients:
@@ -1186,7 +1188,7 @@ in
     lint-edited-file = {
       hookType = "PostToolUse";
       matcher = "^(Edit|MultiEdit|Write)$";
-      command = ''jq -r '.tool_input.file_path // empty' | { read -r f; case "$f" in "$CLAUDE_PROJECT_DIR"/*.ts|"$CLAUDE_PROJECT_DIR"/*.tsx|"$CLAUDE_PROJECT_DIR"/*.js|"$CLAUDE_PROJECT_DIR"/*.jsx|"$CLAUDE_PROJECT_DIR"/*.mjs|"$CLAUDE_PROJECT_DIR"/*.cjs) cd "$CLAUDE_PROJECT_DIR" && pnpm exec prettier --write --ignore-unknown "$f" 2>/dev/null; pnpm exec eslint --fix "$f" 2>/dev/null || true;; esac; }'';
+      command = ''jq -r '.tool_input.file_path // empty' | { read -r f; case "$f" in "$CLAUDE_PROJECT_DIR"/*.ts|"$CLAUDE_PROJECT_DIR"/*.tsx|"$CLAUDE_PROJECT_DIR"/*.js|"$CLAUDE_PROJECT_DIR"/*.jsx|"$CLAUDE_PROJECT_DIR"/*.mjs|"$CLAUDE_PROJECT_DIR"/*.cjs) cd "$CLAUDE_PROJECT_DIR" && pnpm exec oxfmt --write --no-error-on-unmatched-pattern "$f" 2>/dev/null; pnpm exec eslint --fix "$f" 2>/dev/null || true;; esac; }'';
     };
   }
   # scripts/ is internal-only and absent from the public mirror.

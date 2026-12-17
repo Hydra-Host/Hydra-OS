@@ -64,9 +64,15 @@ const COLOR_SET = new Set<string>(THEME_COLOR_VALUES);
 const MODE_SET = new Set<string>(THEME_MODE_VALUES);
 
 export const STORAGE_KEYS = {
-  STYLE: 'brokkr-style',
-  COLOR: 'brokkr-color',
-  MODE: 'brokkr-mode',
+  STYLE: 'hydraos-style',
+  COLOR: 'hydraos-color',
+  MODE: 'hydraos-mode',
+} as const;
+
+export const RENAMED_STORAGE_KEYS = {
+  'brokkr-style': STORAGE_KEYS.STYLE,
+  'brokkr-color': STORAGE_KEYS.COLOR,
+  'brokkr-mode': STORAGE_KEYS.MODE,
 } as const;
 
 export const LEGACY_STORAGE_KEYS = [
@@ -160,7 +166,16 @@ function readColor(): ThemeColor | null {
   return value && COLOR_SET.has(value) ? (value as ThemeColor) : null;
 }
 
+function moveRenamedKeys() {
+  for (const [from, to] of Object.entries(RENAMED_STORAGE_KEYS)) {
+    const value = storageGet(from);
+    if (value !== null && storageGet(to) === null) storageSet(to, value);
+    storageRemove(from);
+  }
+}
+
 export function loadPreferences(defaults: Preferences): Preferences {
+  moveRenamedKeys();
   const style = read<ThemeStyle>(STORAGE_KEYS.STYLE, STYLE_SET);
   const color = readColor();
   const mode = read<ModePreference>(STORAGE_KEYS.MODE, MODE_SET);

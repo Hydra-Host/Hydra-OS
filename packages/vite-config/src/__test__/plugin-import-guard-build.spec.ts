@@ -25,7 +25,7 @@ async function buildEntry(entry: string): Promise<void> {
     logLevel: 'silent',
     plugins: [pluginImportGuard()],
     resolve: { alias: { '@': join(root, 'host'), '~': join(root, 'host') } },
-    build: { write: false, rollupOptions: { input: entry } },
+    build: { write: false, rolldownOptions: { input: entry } },
   });
 }
 

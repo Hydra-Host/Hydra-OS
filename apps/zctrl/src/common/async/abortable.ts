@@ -1,23 +1,10 @@
+import { sleep as utilsSleep } from '@repo/utils';
+
+// The utils sleep rejects with the abort reason; this one resolves on abort instead.
 export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal === undefined) {
-      setTimeout(resolve, ms);
-      return;
-    }
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
+  return utilsSleep(ms, signal).catch((error: unknown) => {
+    if (signal?.aborted && error === signal.reason) return;
+    throw error;
   });
 }
 

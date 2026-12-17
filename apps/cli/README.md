@@ -1,20 +1,20 @@
 # Hydra OS CLI
 
-Command-line interface for managing Hydra OS infrastructure. Ships as an npm package with two binaries — `brokkr` (the CLI) and `brokkr-mcp` (an MCP server for AI agents) — and also builds to an ES module that runs inside the web app's embedded browser terminal.
+Command-line interface for managing Hydra OS infrastructure. Ships as an npm package with two binaries — `hydraos` (the CLI) and `hydraos-mcp` (an MCP server for AI agents) — and also builds to an ES module that runs inside the web app's embedded browser terminal. The older names `brokkr` and `brokkr-mcp` are installed too and still work.
 
 This README is for contributors working in the monorepo. End-user documentation lives in [`README.npm.md`](./README.npm.md) and is published to npmjs.com.
 
 ## Ways of working
 
-| Mode                    | How you invoke it                                                              | What it's for                                                                                                                          |
-| ----------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| **One-shot CLI**        | `brokkr <cmd> [flags]`, typically with `--json`                                | The primary, scripting-friendly mode. Used by humans, CI, and agents.                                                                  |
-| **Interactive prompts** | Any input command with missing values (`brokkr login`, `brokkr org invite`, …) | `@clack/prompts`-backed TTY prompts fill in missing arguments. The same commands run headlessly when you pass all values as flags.     |
-| **Interactive TUI**     | `brokkr` with no arguments                                                     | Ink/React read-only navigation of deployments, devices, zones, etc. Data visualization only — all writes go through one-shot commands. |
-| **MCP server**          | `brokkr-mcp` over stdio                                                        | Exposes Hydra OS operations as tools for Claude Code and other MCP clients.                                                            |
-| **Browser / WebVM**     | `dist/brokkr-browser.mjs`, via `@repo/cli/browser`                             | ESM bundle the web app loads into an in-browser terminal. Runs in bridge mode using the user's Hydra OS session cookie.                |
+| Mode                    | How you invoke it                                                                | What it's for                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **One-shot CLI**        | `hydraos <cmd> [flags]`, typically with `--json`                                 | The primary, scripting-friendly mode. Used by humans, CI, and agents.                                                                  |
+| **Interactive prompts** | Any input command with missing values (`hydraos login`, `hydraos org invite`, …) | `@clack/prompts`-backed TTY prompts fill in missing arguments. The same commands run headlessly when you pass all values as flags.     |
+| **Interactive TUI**     | `hydraos` with no arguments                                                      | Ink/React read-only navigation of deployments, devices, zones, etc. Data visualization only — all writes go through one-shot commands. |
+| **MCP server**          | `hydraos-mcp` over stdio                                                         | Exposes Hydra OS operations as tools for Claude Code and other MCP clients.                                                            |
+| **Browser / WebVM**     | `dist/brokkr-browser.mjs`, via `@repo/cli/browser`                               | ESM bundle the web app loads into an in-browser terminal. Runs in bridge mode using the user's Hydra OS session cookie.                |
 
-The [`LLM_CLI_REFERENCE.md`](./LLM_CLI_REFERENCE.md) in this directory is the authoritative command reference with every flag and JSON schema. `brokkr docs` prints it from any installed build.
+The [`LLM_CLI_REFERENCE.md`](./LLM_CLI_REFERENCE.md) in this directory is the authoritative command reference with every flag and JSON schema. `hydraos docs` prints it from any installed build.
 
 ## Prerequisites
 
@@ -73,7 +73,7 @@ When you want to test the exact path end users hit on `npm install -g`:
 ```bash
 # Wipe any prior install and local config
 npm uninstall -g @hydrahost/brokkr-cli
-rm -rf ~/.config/brokkr
+rm -rf ~/.config/hydraos ~/.config/brokkr
 
 # Build, pack, and install globally from the tarball
 cd apps/cli
@@ -99,28 +99,28 @@ Both scripts re-run `build:npm` before publishing. Versioning is done manually i
 Switch environments first if needed:
 
 ```bash
-brokkr env use local       # local dev (http://localhost:3000)
-brokkr env use brokkr      # production (https://brokkr.hydrahost.com)
+hydraos env use local       # local dev (http://localhost:3000)
+hydraos env use brokkr      # production (https://brokkr.hydrahost.com)
 ```
 
 Then authenticate with one of:
 
 ```bash
 # Email/password (interactive prompts, with 2FA if enabled)
-brokkr login
-brokkr org select          # pick org (skipped if only one)
+hydraos login
+hydraos org select          # pick org (skipped if only one)
 
 # API key (one-shot)
-brokkr login --api-key brk_...
+hydraos login --api-key brk_...
 
 # API key (prompt for the key)
-brokkr login -k
+hydraos login -k
 
 # API key (environment variable, no login needed)
-HYDRAOS_API_KEY=brk_... brokkr deployments --json
+HYDRAOS_API_KEY=brk_... hydraos deployments --json
 ```
 
-Verify with `brokkr whoami`.
+Verify with `hydraos whoami`.
 
 ### Auth resolution order
 
@@ -141,7 +141,7 @@ When making API requests, the CLI resolves credentials in this order:
 
 ## Configuration files
 
-All config lives in `~/.config/brokkr/` (directory `0700`, files `0600`):
+All config lives in `~/.config/hydraos/` (directory `0700`, files `0600`). On first run the CLI copies the files of an older `~/.config/brokkr/` there once and leaves the old folder in place.
 
 | File                 | Purpose                                             |
 | -------------------- | --------------------------------------------------- |
@@ -149,7 +149,7 @@ All config lives in `~/.config/brokkr/` (directory `0700`, files `0600`):
 | `session-{env}.json` | Auth session (cookie or API key) for an environment |
 | `org-{env}.json`     | Active organization for an environment              |
 
-Session and org files are scoped per-environment and cleared by `brokkr logout`.
+Session and org files are scoped per-environment and cleared by `hydraos logout`.
 
 ### `config.json`
 
@@ -185,7 +185,7 @@ Session and org files are scoped per-environment and cleared by `brokkr logout`.
 
 ## MCP server
 
-`brokkr-mcp` is a Model Context Protocol server exposing deployments, DC management, organization, inventory, and account operations as tools. It ships in the same package as `brokkr` — installing the CLI installs the MCP server too.
+`hydraos-mcp` is a Model Context Protocol server exposing deployments, DC management, organization, inventory, and account operations as tools. It ships in the same package as `hydraos` — installing the CLI installs the MCP server too.
 
 Local dev:
 
@@ -193,19 +193,19 @@ Local dev:
 pnpm --filter @repo/cli dev:mcp
 ```
 
-Register with Claude Code (works once `brokkr-mcp` is on PATH — either via `npm install -g` or the local tarball flow above):
+Register with Claude Code (works once `hydraos-mcp` is on PATH — either via `npm install -g` or the local tarball flow above):
 
 ```bash
 # Global — available in every project
-claude mcp add --scope user brokkr -- brokkr-mcp
+claude mcp add --scope user hydraos -- hydraos-mcp
 
 # Project-scoped
-claude mcp add --scope project brokkr -- brokkr-mcp
+claude mcp add --scope project hydraos -- hydraos-mcp
 
 claude mcp list
 ```
 
-The MCP server shares auth state with the CLI. Either run `brokkr login` first, or set `HYDRAOS_API_KEY` in the shell or MCP client config. API-key auth is recommended — it needs no login flow and survives restarts.
+The MCP server shares auth state with the CLI. Either run `hydraos login` first, or set `HYDRAOS_API_KEY` in the shell or MCP client config. API-key auth is recommended — it needs no login flow and survives restarts.
 
 Tool registrations live in `src/mcp/tools/` (`deployments.ts`, `dcim.ts`, `org.ts`, `inventory.ts`, `account.ts`) and are wired up in `src/mcp/index.ts`.
 
@@ -219,7 +219,7 @@ The in-browser terminal is gated in production by a per-org feature flag — end
 
 ## Commands
 
-The full reference with every flag and JSON schema lives in [`LLM_CLI_REFERENCE.md`](./LLM_CLI_REFERENCE.md) (also available at runtime via `brokkr docs`). Summary of the top-level groups:
+The full reference with every flag and JSON schema lives in [`LLM_CLI_REFERENCE.md`](./LLM_CLI_REFERENCE.md) (also available at runtime via `hydraos docs`). Summary of the top-level groups:
 
 | Group                        | Key commands                                                                                                                                                                                                                       |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -237,9 +237,9 @@ Every list command accepts `--json`, `--page` and `--page-size`. Several also ac
 
 ### Retired command names
 
-`brokkr dcim bridges` is now `brokkr dcim zctrls`: the platform calls that device a zone controller. The old name keeps working as an alias and prints one deprecation line to stderr. Stdout is byte-identical either way, so a script that parses `--json` needs no change. The MCP tools follow the same rule: `list_zctrls` is the canonical name and `list_bridges` stays registered with a description that starts with Deprecated.
+`hydraos dcim bridges` is now `hydraos dcim zctrls`: the platform calls that device a zone controller. The old name keeps working as an alias and prints one deprecation line to stderr. Stdout is byte-identical either way, so a script that parses `--json` needs no change. The MCP tools follow the same rule: `list_zctrls` is the canonical name and `list_bridges` stays registered with a description that starts with Deprecated.
 
-Upgrade the hub before you install this CLI release. `brokkr dcim zctrls`, its deprecated alias `brokkr dcim bridges`, and the MCP tools `list_zctrls` and `list_bridges` call `GET /api/v1/zctrls`. The detail command calls `GET /api/v1/zctrls/:zctrlId`. A hub older than this release serves only the `/api/v1/bridges` routes and answers `404` on the new paths.
+Upgrade the hub before you install this CLI release. `hydraos dcim zctrls`, its deprecated alias `hydraos dcim bridges`, and the MCP tools `list_zctrls` and `list_bridges` call `GET /api/v1/zctrls`. The detail command calls `GET /api/v1/zctrls/:zctrlId`. A hub older than this release serves only the `/api/v1/bridges` routes and answers `404` on the new paths.
 
 ## Project structure
 

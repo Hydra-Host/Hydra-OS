@@ -245,6 +245,8 @@ export { PLUGIN_CSP_DIRECTIVES, formatCspSources, mergePluginCsp } from './plugi
 export type { MergedPluginCsp, PluginCspContribution, PluginCspDirective } from './plugin-csp';
 export { PLUGIN_PRISMA_CLIENT } from './plugin-db';
 export type { PluginDb, PluginTransactionalDb } from './plugin-db';
+export { PLUGIN_DEVICE_TELEMETRY } from './plugin-device-telemetry';
+export type { PluginDeviceTelemetry, PluginDeviceTelemetryMarkOptions } from './plugin-device-telemetry';
 export type { PluginDocument, PluginDocumentHeaders } from './plugin-document';
 export { PLUGIN_EMAIL } from './plugin-email';
 export type { PluginEmail } from './plugin-email';

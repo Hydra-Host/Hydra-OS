@@ -1,13 +1,12 @@
 import { NotFoundException } from '@nestjs/common';
 import { CircuitStatus, CircuitTerminationSide } from '@repo/database';
 import { NOT_CABLED } from '@repo/device-domain';
+import { CircuitTypeRecord, ProviderRecord } from '@repo/global-catalogs';
 import type { TagAssignmentRepository } from '@repo/tags';
 import type { ConnectedEndpointService } from 'src/dcim/connected-endpoint/connected-endpoint.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CircuitTerminationRecord } from '../../circuit-termination/circuit-termination.record';
-import { CircuitTypeRecord } from '../../circuit-type/circuit-type.record';
-import { ProviderRecord } from '../../provider/provider.record';
 import { CircuitPresenter } from '../circuit.presenter';
 import { CircuitRecord } from '../circuit.record';
 import { CircuitService } from '../circuit.service';
@@ -148,8 +147,8 @@ describe('CircuitService', () => {
     const input = { cid: 'CKT-001', providerId: 'p-1', circuitTypeId: 'ct-1' };
 
     it('creates once both the provider and the circuit type resolve', async () => {
-      vi.spyOn(ProviderRecord, 'findById').mockResolvedValue({ data: { id: 'p-1' } });
-      vi.spyOn(CircuitTypeRecord, 'findById').mockResolvedValue({ data: { id: 'ct-1' } });
+      vi.spyOn(ProviderRecord, 'findByIdUnscoped').mockResolvedValue({ data: { id: 'p-1' } });
+      vi.spyOn(CircuitTypeRecord, 'findByIdUnscoped').mockResolvedValue({ data: { id: 'ct-1' } });
       const record: CircuitRecord = CircuitRecord.fromRow(row);
       const create = vi.spyOn(CircuitRecord, 'create').mockResolvedValue(record);
 
@@ -160,8 +159,8 @@ describe('CircuitService', () => {
     });
 
     it('404s before writing when the provider is not visible', async () => {
-      vi.spyOn(ProviderRecord, 'findById').mockResolvedValue(null);
-      vi.spyOn(CircuitTypeRecord, 'findById').mockResolvedValue({ data: { id: 'ct-1' } });
+      vi.spyOn(ProviderRecord, 'findByIdUnscoped').mockResolvedValue(null);
+      vi.spyOn(CircuitTypeRecord, 'findByIdUnscoped').mockResolvedValue({ data: { id: 'ct-1' } });
       const create = vi.spyOn(CircuitRecord, 'create');
 
       await expect(build().create(input)).rejects.toThrow(NotFoundException);
@@ -169,8 +168,8 @@ describe('CircuitService', () => {
     });
 
     it('404s before writing when the circuit type is not visible', async () => {
-      vi.spyOn(ProviderRecord, 'findById').mockResolvedValue({ data: { id: 'p-1' } });
-      vi.spyOn(CircuitTypeRecord, 'findById').mockResolvedValue(null);
+      vi.spyOn(ProviderRecord, 'findByIdUnscoped').mockResolvedValue({ data: { id: 'p-1' } });
+      vi.spyOn(CircuitTypeRecord, 'findByIdUnscoped').mockResolvedValue(null);
       const create = vi.spyOn(CircuitRecord, 'create');
 
       await expect(build().create(input)).rejects.toThrow(NotFoundException);

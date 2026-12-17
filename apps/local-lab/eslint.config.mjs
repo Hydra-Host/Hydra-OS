@@ -1,7 +1,7 @@
-import { nestJsConfig } from '@repo/eslint-config/nest-js';
+import { nestSyntaxConfig } from '@repo/eslint-config/nest-js';
 
 export default [
-  ...nestJsConfig,
+  ...nestSyntaxConfig,
   {
     rules: {
       // steer new code toward parsing/guards over `as` casts; warn (not error) so the pre-existing

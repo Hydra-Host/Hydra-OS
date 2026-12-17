@@ -1,12 +1,15 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { powerStatusSagaPayloadSchema } from './power-status.schema';
 
 export interface PowerStatusSagaStepServices {
   pcValidateIpmi: SagaStepExecutor;
 }
 
 export function buildPowerStatusSaga(steps: PowerStatusSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'power_status',
+    payloadSchema: powerStatusSagaPayloadSchema,
     steps: [
       {
         name: 'validate_ipmi',
@@ -14,5 +17,5 @@ export function buildPowerStatusSaga(steps: PowerStatusSagaStepServices): SagaDe
         execute: (ctx: SagaContext) => steps.pcValidateIpmi.execute(ctx),
       },
     ],
-  };
+  });
 }

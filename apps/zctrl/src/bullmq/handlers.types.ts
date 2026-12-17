@@ -40,6 +40,7 @@ export interface LockWaitCache {
 
 export interface LifecyclePlanFailure {
   failPlan(planId: string, error: string): Promise<unknown>;
+  getPlan?(planId: string): Promise<unknown>;
 }
 
 export interface LifecycleNotifications {

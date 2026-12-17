@@ -6,7 +6,7 @@ import { NotificationsService } from '../notifications.service';
 import { PlanManagerService, rewindStepsFrom, transitionPlanStep } from '../plan-manager.service';
 import type { LifecyclePlan, LifecyclePlanStep } from '../plan.types';
 import { LockLost, NonRetryableSagaError, PlanCancelled, SagaRunnerService } from '../saga-runner.service';
-import type { RecoveryAction, SagaContext, SagaDef, SagaStepDef } from '../saga.types';
+import type { RecoveryAction, SagaContext, SagaStepDef, SagaSteps } from '../saga.types';
 import { JobStatus } from '../state.types';
 
 function makeStep(name: string, overrides: Partial<LifecyclePlanStep> = {}): LifecyclePlanStep {
@@ -86,6 +86,7 @@ function makeInMemoryPlanManager(initial: LifecyclePlan): {
       plans.set(args.planId, rewound);
       return rewound;
     }),
+    recordHostReset: vi.fn(async () => undefined),
   } as unknown as PlanManagerService;
 
   return { manager, plans, rewindCalls };
@@ -183,7 +184,7 @@ class TestLockLostSignal {
   }
 }
 
-function simpleSaga(): SagaDef {
+function simpleSaga(): SagaSteps {
   return {
     name: 'test',
     steps: [
@@ -193,7 +194,7 @@ function simpleSaga(): SagaDef {
   };
 }
 
-function sagaWithRecovery(execute: SagaStepDef['execute']): SagaDef {
+function sagaWithRecovery(execute: SagaStepDef['execute']): SagaSteps {
   const recovery: RecoveryAction[] = [{ rewindTo: 'wipe', description: 'Re-wipe and retry' }];
   return {
     name: 'test-recovery',
@@ -204,7 +205,7 @@ function sagaWithRecovery(execute: SagaStepDef['execute']): SagaDef {
   };
 }
 
-function sagaAllFail(): SagaDef {
+function sagaAllFail(): SagaSteps {
   return sagaWithRecovery(failingStep);
 }
 
@@ -353,7 +354,7 @@ describe('SagaRunner — error handling', () => {
       throw new NonRetryableSagaError('frozen payload missing required field');
     };
     const recovery: RecoveryAction[] = [{ rewindTo: 'wipe', description: 'Re-wipe and retry' }];
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'non-retryable',
       steps: [
         { name: 'wipe', operation: 'Wipe', execute: successStep },
@@ -391,11 +392,11 @@ describe('SagaRunner — error handling', () => {
       throw new PlanCancelled('plan test-plan is cancelled');
     };
     const recovery: RecoveryAction[] = [{ rewindTo: 'wipe', description: 'Re-wipe and retry' }];
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'cancelled-wait',
       steps: [
         { name: 'wipe', operation: 'Wipe', execute: successStep },
-        { name: 'wait', operation: 'Wait', execute: cancelledWait, maxAttempts: 3, recovery },
+        { name: 'wait', operation: 'Wait', effect: 'read', execute: cancelledWait, maxAttempts: 3, recovery },
       ],
     };
 
@@ -428,7 +429,7 @@ describe('SagaRunner — error handling', () => {
       stepWorkId = ctx.workId;
       return deferred.promise;
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'lock-lost',
       steps: [{ name: 'step_a', operation: 'Step A', execute: interruptedStep }],
     };
@@ -463,7 +464,7 @@ describe('SagaRunner — error handling', () => {
 
   it('does not start a step when the lock is already lost', async () => {
     const execute = vi.fn(async (_ctx: SagaContext): Promise<unknown> => ({ shouldNotPersist: true }));
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'pre-step-lock-loss',
       steps: [{ name: 'install', operation: 'Install', execute }],
     };
@@ -505,7 +506,7 @@ describe('SagaRunner — error handling', () => {
       const noAgent = async (_ctx: SagaContext): Promise<unknown> => {
         throw new AgentNotConnected('42');
       };
-      const saga: SagaDef = {
+      const saga: SagaSteps = {
         name: 'waiter-cleanup-failure',
         steps: [{ name: 'install', operation: 'Install', execute: noAgent }],
       };
@@ -527,7 +528,7 @@ describe('SagaRunner — error handling', () => {
       stepRuns.push(ctx.stepName);
       return { ok: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'lock-lost-between-steps',
       steps: [
         { name: 'step_a', operation: 'Step A', execute: recordingStep },
@@ -591,7 +592,7 @@ describe('SagaRunner — error handling', () => {
       lost = true;
       throw makeError();
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'agent-lock-race',
       steps: [{ name: 'dispatch', operation: 'Dispatch', execute: interrupted }],
     };
@@ -623,7 +624,7 @@ describe('SagaRunner — error handling', () => {
       lockLost.set();
       return { shouldNotPersist: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'post-step-lock-loss',
       steps: [{ name: 'install', operation: 'Install', execute: interrupted }],
     };
@@ -658,7 +659,7 @@ describe('SagaRunner — error handling', () => {
       lost = true;
       return { shouldNotPersist: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'post-step-lock-loss',
       steps: [{ name: 'install', operation: 'Install', execute: interrupted }],
     };
@@ -689,7 +690,7 @@ describe('SagaRunner — error handling', () => {
 
   it('keeps the plan COMPLETED when lock loss is observed after the final step persists', async () => {
     let lost = false;
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'final-step-lock-loss',
       steps: [{ name: 'install', operation: 'Install', execute: successStep }],
     };
@@ -751,7 +752,7 @@ describe('SagaRunner — error handling', () => {
     const nonRetryable = async (_ctx: SagaContext): Promise<unknown> => {
       throw new NonRetryableSagaError('frozen payload missing required field');
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'non-retryable-vanish',
       steps: [{ name: 'install', operation: 'Install', execute: nonRetryable }],
     };
@@ -777,7 +778,7 @@ describe('SagaRunner — error handling', () => {
     const noAgent = async (_ctx: SagaContext): Promise<unknown> => {
       throw new AgentNotConnected('42');
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'needs-agent',
       steps: [{ name: 'dispatch_thing', operation: 'dispatch_thing', execute: noAgent }],
     };
@@ -802,7 +803,7 @@ describe('SagaRunner — error handling', () => {
     const draining = async (_ctx: SagaContext): Promise<unknown> => {
       throw new ShutdownRequested('Hydra OS Live readiness wait for device 42 aborted: zone controller shutting down');
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'drained-mid-step',
       steps: [{ name: 'wait_for_brokkr_live', operation: 'wait_for_brokkr_live', execute: draining, maxAttempts: 3 }],
     };

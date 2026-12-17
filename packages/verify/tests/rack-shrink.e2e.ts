@@ -1,5 +1,5 @@
 // Proves: shrinking a rack below a device it holds is refused with the reason, and the height stays.
-// Setup: seeded owner brokkr@brokkr.local; a fresh 42U rack in sim-zone with a SQL-seeded device racked at U30.
+// Setup: seeded owner hydraos@hydraos.local; a fresh 42U rack in sim-zone with a SQL-seeded device racked at U30.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

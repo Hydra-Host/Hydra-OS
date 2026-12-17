@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -24,10 +25,10 @@ This action is irreversible. The device will be released back to the supplier
 and all data will be lost. The deployment must not be locked.
 
 Examples:
-  brokkr deployments:deprovision                          Interactive mode
-  brokkr deployments:deprovision <id>                     Prompts for confirmation
-  brokkr deployments:deprovision <id> --force             Skip confirmation
-  brokkr deployments:deprovision <id> --force --json      Scripted mode`,
+  ${cliName()} deployments:deprovision                          Interactive mode
+  ${cliName()} deployments:deprovision <id>                     Prompts for confirmation
+  ${cliName()} deployments:deprovision <id> --force             Skip confirmation
+  ${cliName()} deployments:deprovision <id> --force --json      Scripted mode`,
     )
     .action(async (idArg: string | undefined, flags: { force: boolean; json: boolean }) => {
       requireManagePermission('deployment:delete');
@@ -37,7 +38,7 @@ Examples:
       const deployment = await withSpinner('Fetching deployment...', () => getDeployment(client, id));
 
       if (deployment.isLocked) {
-        fail(`Deployment "${deployment.name}" is locked. Unlock it first with: brokkr deployments:lock ${id}`);
+        fail(`Deployment "${deployment.name}" is locked. Unlock it first with: ${cliName()} deployments:lock ${id}`);
       }
 
       if (!flags.force) {

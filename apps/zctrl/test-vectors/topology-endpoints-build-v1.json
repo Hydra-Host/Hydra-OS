@@ -266,7 +266,7 @@
       "name": "host_shape_fqdn_subdomain_port_https",
       "input": {
         "hostnames": [
-          "bridge-a.zone-9-57-16.brokkr.internal"
+          "bridge-a.zone-0-0-1.example.test"
         ],
         "port": 443,
         "iterable_kind": "list"
@@ -274,8 +274,8 @@
       "expected": {
         "endpoints": [
           {
-            "address": "bridge-a.zone-9-57-16.brokkr.internal:443",
-            "bridge_id": "bridge-a.zone-9-57-16.brokkr.internal"
+            "address": "bridge-a.zone-0-0-1.example.test:443",
+            "bridge_id": "bridge-a.zone-0-0-1.example.test"
           }
         ]
       }
@@ -960,16 +960,16 @@
       "name": "multi_host_ten_zone_hosts_port_https",
       "input": {
         "hostnames": [
-          "bridge-00.zone.brokkr.internal",
-          "bridge-01.zone.brokkr.internal",
-          "bridge-02.zone.brokkr.internal",
-          "bridge-03.zone.brokkr.internal",
-          "bridge-04.zone.brokkr.internal",
-          "bridge-05.zone.brokkr.internal",
-          "bridge-06.zone.brokkr.internal",
-          "bridge-07.zone.brokkr.internal",
-          "bridge-08.zone.brokkr.internal",
-          "bridge-09.zone.brokkr.internal"
+          "bridge-00.zone.example.test",
+          "bridge-01.zone.example.test",
+          "bridge-02.zone.example.test",
+          "bridge-03.zone.example.test",
+          "bridge-04.zone.example.test",
+          "bridge-05.zone.example.test",
+          "bridge-06.zone.example.test",
+          "bridge-07.zone.example.test",
+          "bridge-08.zone.example.test",
+          "bridge-09.zone.example.test"
         ],
         "port": 443,
         "iterable_kind": "list"
@@ -977,44 +977,44 @@
       "expected": {
         "endpoints": [
           {
-            "address": "bridge-00.zone.brokkr.internal:443",
-            "bridge_id": "bridge-00.zone.brokkr.internal"
+            "address": "bridge-00.zone.example.test:443",
+            "bridge_id": "bridge-00.zone.example.test"
           },
           {
-            "address": "bridge-01.zone.brokkr.internal:443",
-            "bridge_id": "bridge-01.zone.brokkr.internal"
+            "address": "bridge-01.zone.example.test:443",
+            "bridge_id": "bridge-01.zone.example.test"
           },
           {
-            "address": "bridge-02.zone.brokkr.internal:443",
-            "bridge_id": "bridge-02.zone.brokkr.internal"
+            "address": "bridge-02.zone.example.test:443",
+            "bridge_id": "bridge-02.zone.example.test"
           },
           {
-            "address": "bridge-03.zone.brokkr.internal:443",
-            "bridge_id": "bridge-03.zone.brokkr.internal"
+            "address": "bridge-03.zone.example.test:443",
+            "bridge_id": "bridge-03.zone.example.test"
           },
           {
-            "address": "bridge-04.zone.brokkr.internal:443",
-            "bridge_id": "bridge-04.zone.brokkr.internal"
+            "address": "bridge-04.zone.example.test:443",
+            "bridge_id": "bridge-04.zone.example.test"
           },
           {
-            "address": "bridge-05.zone.brokkr.internal:443",
-            "bridge_id": "bridge-05.zone.brokkr.internal"
+            "address": "bridge-05.zone.example.test:443",
+            "bridge_id": "bridge-05.zone.example.test"
           },
           {
-            "address": "bridge-06.zone.brokkr.internal:443",
-            "bridge_id": "bridge-06.zone.brokkr.internal"
+            "address": "bridge-06.zone.example.test:443",
+            "bridge_id": "bridge-06.zone.example.test"
           },
           {
-            "address": "bridge-07.zone.brokkr.internal:443",
-            "bridge_id": "bridge-07.zone.brokkr.internal"
+            "address": "bridge-07.zone.example.test:443",
+            "bridge_id": "bridge-07.zone.example.test"
           },
           {
-            "address": "bridge-08.zone.brokkr.internal:443",
-            "bridge_id": "bridge-08.zone.brokkr.internal"
+            "address": "bridge-08.zone.example.test:443",
+            "bridge_id": "bridge-08.zone.example.test"
           },
           {
-            "address": "bridge-09.zone.brokkr.internal:443",
-            "bridge_id": "bridge-09.zone.brokkr.internal"
+            "address": "bridge-09.zone.example.test:443",
+            "bridge_id": "bridge-09.zone.example.test"
           }
         ]
       }

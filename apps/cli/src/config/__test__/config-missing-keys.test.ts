@@ -24,9 +24,9 @@ const {
   setEnvApiKey,
 } = await import('../env.js');
 
-const configDir = join(home, '.config', 'brokkr');
+const configDir = join(home, '.config', 'hydraos');
 const configFile = join(configDir, 'config.json');
-const WARNING = '  Warning: config file corrupted, using defaults. Run: brokkr env use <env>';
+const WARNING = '  Warning: config file corrupted, using defaults. Run: hydraos env use <env>';
 
 function writeConfig(contents: string): void {
   mkdirSync(configDir, { recursive: true });

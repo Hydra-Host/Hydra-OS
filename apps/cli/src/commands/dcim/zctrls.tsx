@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -56,12 +57,12 @@ Searchable fields (--search matches any of):
 ${FILTER_GRAMMAR_HELP}
 
 Examples:
-  brokkr dcim zctrls --json                                     List all zone controllers as JSON
-  brokkr dcim zctrls --sort name:asc --json                     Sort by name
-  brokkr dcim zctrls --filters "type:eq:managed" --json         Managed zone controllers only
-  brokkr dcim zctrls --filters "datacenterName:contains:arizona"  Arizona DCs
-  brokkr dcim zctrls --search "prod" --json                     Free-text search
-  brokkr dcim zctrls <id> --json                                Get full zone controller details`,
+  ${cliName()} dcim zctrls --json                                     List all zone controllers as JSON
+  ${cliName()} dcim zctrls --sort name:asc --json                     Sort by name
+  ${cliName()} dcim zctrls --filters "type:eq:managed" --json         Managed zone controllers only
+  ${cliName()} dcim zctrls --filters "datacenterName:contains:arizona"  Arizona DCs
+  ${cliName()} dcim zctrls --search "prod" --json                     Free-text search
+  ${cliName()} dcim zctrls <id> --json                                Get full zone controller details`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -92,7 +93,7 @@ async function listZctrlsAction(flags: PaginationFlags): Promise<void> {
       title="Zone Controllers"
       columns={zctrlListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr dcim zctrls')}
+      footer={paginationFooter(result.meta, 'dcim zctrls')}
     />,
   );
 }

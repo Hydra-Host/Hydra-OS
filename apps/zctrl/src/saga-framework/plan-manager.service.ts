@@ -3,10 +3,11 @@ import { ENRICH_PLAN_TTL_S, isRecord } from '@repo/utils';
 import { getErrorMessage } from '../common/error-utils';
 
 import type { AtRestEncryptor } from '@repo/crypto';
+import { mergePlanHostReset } from './host-reset';
 import { SagaLoggerLike } from './notifications.service';
 import type { LifecyclePlan, LifecyclePlanStep, LifecyclePlanStepResult } from './plan.types';
 import { getSagaDef } from './saga-registry';
-import type { SagaDef } from './saga.types';
+import type { HostResetRecord, SagaSteps } from './saga.types';
 import { coerceStatus, transitionTimestamps } from './state.service';
 import { JobStatus, TERMINAL_STATUSES } from './state.types';
 
@@ -47,6 +48,12 @@ function nowSec(): number {
   return Date.now() / 1000;
 }
 
+export const HARDWARE_TOUCHED_KEY = 'hardware_touched';
+
+export function planHardwareTouched(plan: unknown): boolean {
+  return isRecord(plan) && isRecord(plan.metadata) && plan.metadata[HARDWARE_TOUCHED_KEY] === true;
+}
+
 export function planStatusFromSteps(steps: LifecyclePlanStep[]): JobStatus {
   if (steps.some((s) => s.status === JobStatus.FAILED)) return JobStatus.FAILED;
   if (steps.some((s) => s.status === JobStatus.CANCELLED)) return JobStatus.CANCELLED;
@@ -67,6 +74,7 @@ export function transitionPlanStep(
     queueName?: string | null;
     jobId?: string | null;
     now?: number;
+    hardwareTouched?: boolean;
   },
 ): LifecyclePlan {
   const nextStatus = coerceStatus(args.status);
@@ -100,6 +108,10 @@ export function transitionPlanStep(
 
   if (!matched) return plan;
 
+  const metadata =
+    args.hardwareTouched === true
+      ? mergePreservingOrder(plan.metadata, { [HARDWARE_TOUCHED_KEY]: true })
+      : plan.metadata;
   // the hub cancels by writing the plan status alone, so recomputing it from the steps would undo the cancel
   // when the step in flight settles and the runner would go on to the next step
   const planStatus = plan.status === JobStatus.CANCELLED ? JobStatus.CANCELLED : planStatusFromSteps(nextSteps);
@@ -135,10 +147,12 @@ export function transitionPlanStep(
     completed_at: completedAt,
     error: planError,
     steps: nextSteps,
+    metadata,
   };
 }
 
 export function rewindStepsFrom(plan: LifecyclePlan, args: { rewindTo: string; failedStep: string }): LifecyclePlan {
+  if (plan.status === JobStatus.CANCELLED) return plan;
   const rewindIndex = plan.steps.findIndex((s) => s.step_name === args.rewindTo);
   if (rewindIndex === -1) {
     return plan;
@@ -179,6 +193,7 @@ export function rewindStepsFrom(plan: LifecyclePlan, args: { rewindTo: string; f
 
 export function serializeLifecyclePlan(plan: LifecyclePlan): Record<string, unknown> {
   return {
+    ...plan.extraFields,
     plan_id: plan.plan_id,
     device_id: plan.device_id,
     job_class: plan.job_class,
@@ -189,6 +204,7 @@ export function serializeLifecyclePlan(plan: LifecyclePlan): Record<string, unkn
     error: plan.error,
     metadata: { ...plan.metadata },
     steps: plan.steps.map((step) => ({
+      ...step.extraFields,
       step_name: step.step_name,
       operation: step.operation,
       status: step.status,
@@ -265,11 +281,49 @@ function strictInt(raw: unknown, fallback: number): number {
   throw new Error(`expected string or number, got '${typeof raw}'`);
 }
 
+const KNOWN_PLAN_FIELDS = {
+  plan_id: true,
+  device_id: true,
+  job_class: true,
+  status: true,
+  created_at: true,
+  started_at: true,
+  completed_at: true,
+  error: true,
+  metadata: true,
+  steps: true,
+} satisfies Record<Exclude<keyof LifecyclePlan, 'extraFields'>, true>;
+
+const KNOWN_STEP_FIELDS = {
+  step_name: true,
+  operation: true,
+  status: true,
+  created_at: true,
+  started_at: true,
+  completed_at: true,
+  error: true,
+  result: true,
+  job_id: true,
+  queue_name: true,
+  attempt: true,
+} satisfies Record<Exclude<keyof LifecyclePlanStep, 'extraFields'>, true>;
+
+function unknownFields(
+  raw: Record<string, unknown>,
+  known: Readonly<Record<string, true>>,
+): { extraFields?: Record<string, unknown> } {
+  const extra: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!Object.prototype.hasOwnProperty.call(known, key)) extra[key] = value;
+  }
+  return Object.keys(extra).length > 0 ? { extraFields: extra } : {};
+}
+
 export function deserializeLifecyclePlan(data: Record<string, unknown>): LifecyclePlan {
   const now = nowSec();
-  const rawSteps = Array.isArray(data.steps) ? data.steps : [];
+  const rawSteps: unknown[] = Array.isArray(data.steps) ? data.steps : [];
   const steps: LifecyclePlanStep[] = rawSteps.map((raw) => {
-    const r = (raw ?? {}) as Record<string, unknown>;
+    const r: Record<string, unknown> = isRecord(raw) ? raw : {};
     return {
       step_name: String(r.step_name || ''),
       operation: String(r.operation || ''),
@@ -282,6 +336,7 @@ export function deserializeLifecyclePlan(data: Record<string, unknown>): Lifecyc
       job_id: asNullableString(r.job_id),
       queue_name: asNullableString(r.queue_name),
       attempt: strictInt(r.attempt, 0),
+      ...unknownFields(r, KNOWN_STEP_FIELDS),
     };
   });
 
@@ -294,10 +349,9 @@ export function deserializeLifecyclePlan(data: Record<string, unknown>): Lifecyc
     started_at: asNullableNumber(data.started_at),
     completed_at: asNullableNumber(data.completed_at),
     error: asNullableString(data.error),
-    metadata: (data.metadata as Record<string, unknown> | undefined)
-      ? { ...(data.metadata as Record<string, unknown>) }
-      : {},
+    metadata: isRecord(data.metadata) ? { ...data.metadata } : {},
     steps,
+    ...unknownFields(data, KNOWN_PLAN_FIELDS),
   };
 }
 
@@ -529,7 +583,7 @@ export class PlanManagerService {
     planId: string;
     deviceId: unknown;
     jobClass: string;
-    sagaDef: SagaDef;
+    sagaDef: SagaSteps;
     queueName?: string | null;
     metadata?: Record<string, unknown>;
   }): Promise<LifecyclePlan> {
@@ -597,6 +651,7 @@ export class PlanManagerService {
     result?: LifecyclePlanStepResult | null;
     queueName?: string | null;
     jobId?: string | null;
+    hardwareTouched?: boolean;
   }): Promise<void> {
     const current = await this.getPlan(args.planId);
     if (!current) return;
@@ -608,8 +663,17 @@ export class PlanManagerService {
       result: args.result ?? null,
       queueName: args.queueName ?? null,
       jobId: args.jobId ?? null,
+      ...(args.hardwareTouched === true ? { hardwareTouched: true } : {}),
     });
     await this.persistPlan(updated);
+  }
+
+  async recordHostReset(args: { planId: string; stepName: string; record: HostResetRecord }): Promise<void> {
+    const current = await this.getPlan(args.planId);
+    if (!current) return;
+    const metadata = mergePlanHostReset(current.metadata, args.stepName, args.record);
+    if (metadata === null) return;
+    await this.persistPlan({ ...current, metadata });
   }
 
   async failPlan(planId: string, error: string): Promise<void> {

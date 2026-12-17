@@ -18,7 +18,8 @@ case "$1 $2" in
 esac
 `;
 
-const HOST_TOOLS = ['cat', 'readlink', 'grep', 'tr', 'sed'];
+const BASH = which('bash');
+const HOST_TOOLS = ['cat', 'readlink', 'grep', 'tr', 'sed'].map((tool) => ({ tool, path: which(tool) }));
 
 interface FakeNic {
   name: string;
@@ -66,8 +67,8 @@ function runQos(opts: {
 
   const bin = join(work, 'bin');
   mkdirSync(bin);
-  for (const tool of HOST_TOOLS) symlinkSync(which(tool), join(bin, tool));
-  if (opts.withDcb ?? true) writeFileSync(join(bin, 'dcb'), fakeDcb(which('bash')), { mode: 0o755 });
+  for (const { tool, path } of HOST_TOOLS) symlinkSync(path, join(bin, tool));
+  if (opts.withDcb ?? true) writeFileSync(join(bin, 'dcb'), fakeDcb(BASH), { mode: 0o755 });
 
   expect(HYDRA_ROCE_QOS_SH).toContain('/sys/class/net/*');
   const script = join(work, 'hydra-roce-qos.sh');
@@ -75,7 +76,7 @@ function runQos(opts: {
 
   const log = join(work, 'dcb.log');
   writeFileSync(log, '');
-  const r = spawnSync(which('bash'), [script], {
+  const r = spawnSync(BASH, [script], {
     encoding: 'utf-8',
     env: {
       PATH: bin,

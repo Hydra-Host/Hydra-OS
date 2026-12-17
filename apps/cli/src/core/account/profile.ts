@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { getSession as getStoredSession } from '../../config/store.js';
 import { getSession } from '../auth.js';
 import type { CliApiClient } from '../client.js';
@@ -26,7 +27,7 @@ export async function getProfile(): Promise<ProfileDetail> {
     };
   } catch {
     const stored = getStoredSession();
-    if (!stored) throw new Error('Not logged in. Run: brokkr login');
+    if (!stored) throw new Error(`Not logged in. Run: ${cliName()} login`);
     return {
       id: stored.userId,
       email: stored.email,

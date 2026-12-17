@@ -446,15 +446,13 @@ describe('TeeConfigStep', () => {
     expect(redfish.enableTee).toHaveBeenCalledTimes(3);
   });
 
-  it('falls back to platform.variant=tee when tee_requested is absent (backward-compat)', async () => {
-    const redfish = {
-      enableTee: vi.fn().mockResolvedValue(setOk),
-      disableTee: vi.fn(),
-      verifyTee: vi.fn().mockResolvedValue(verified),
-    };
+  it('ignores platform.variant=tee when tee_requested is absent', async () => {
+    const redfish = { enableTee: vi.fn(), disableTee: vi.fn(), verifyTee: vi.fn() };
     const step = new TeeConfigStep(redfish, logger);
     const ctx = makeContext({ ...CREDS, platform: { variant: 'tee' }, tee_enabled: false });
-    await expect(step.execute(ctx)).resolves.toEqual({ action: 'enabled', success: true });
+    await expect(step.execute(ctx)).resolves.toEqual({ skipped: true, reason: 'current=false, requested=false' });
+    expect(redfish.enableTee).not.toHaveBeenCalled();
+    expect(redfish.verifyTee).not.toHaveBeenCalled();
   });
 
   it('skips when tee_requested is absent and platform.variant is not tee', async () => {

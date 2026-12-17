@@ -27,6 +27,9 @@ verifyDepsBeforeRun: false
 # pnpm >=10 requires this for `pnpm deploy`; without it deploy falls back to a legacy path that
 # refuses to read the lockfile and re-resolves every range from the registry at image-build time.
 injectWorkspacePackages: true
+# packages/device-domain lists an unused @ts-rest/core devDependency on purpose: without it pnpm
+# injects file: copies of workspace packages into a managed plugin, and
+# packages/plugins-config/src/package-keys.spec.ts ('pnpm-lock.yaml holds no file: copy…') goes red.
 
 # The dependencies allowed to run build scripts, derived from what pnpm actually reported rather
 # than guessed. Everything here ran its scripts under pnpm 8 too, so `true` is the no-behaviour-
@@ -88,11 +91,7 @@ overrides:
   # alpha to the PRODUCTION closure. Held so the upgrade adds nothing to what ships.
   prisma: '>=7.3.0 <7.4.0'
   '@prisma/client': '>=7.3.0 <7.4.0'
-  # treefmt execs the PROJECT prettier, so its version is the tree's formatting authority:
-  # 3.9.6 reformats 40 untouched files. Held at the version the tree was formatted with.
-  prettier: '>=3.2.5 <3.7.0'
-  # prettier-plugin-tailwindcss sorts with tailwind's resolver, so this is part of the same
-  # formatting contract: 4.3.3 reordered classes in untouched files.
+  # The formatter uses Tailwind's resolver for class order.
   tailwindcss: '>=4.1.18 <4.2.0'
   rollup: '>=4.59.0 <5.0.0'
   effect: '>=3.20.0 <4.0.0'
@@ -101,7 +100,8 @@ overrides:
   path-to-regexp@8: '>=8.4.0 <9.0.0'
   lodash: '>=4.18.0'
   defu: '>=6.1.5 <7.0.0'
-  vite@7: '>=7.3.7 <8.0.0'
+  # Vitest and the SPA plugins must share Vite's plugin types and module runner.
+  vite: '8.4.3'
   dompurify: '>=3.5.1 <4.0.0'
   # one copy of the Nest core in a hoisted tree: two @nestjs/core versions split the DI container.
   '@nestjs/common': '>=11.2.7 <12.0.0'

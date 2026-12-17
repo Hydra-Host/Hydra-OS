@@ -5,8 +5,10 @@ import { cn } from './utils';
 
 const Collapsible = BaseCollapsible.Root;
 
-interface CollapsibleTriggerProps
-  extends Omit<React.ComponentPropsWithoutRef<typeof BaseCollapsible.Trigger>, 'render'> {
+interface CollapsibleTriggerProps extends Omit<
+  React.ComponentPropsWithoutRef<typeof BaseCollapsible.Trigger>,
+  'render'
+> {
   asChild?: boolean;
 }
 

@@ -44,6 +44,10 @@ const progress = (o: Partial<FleetProgress> = {}): FleetProgress => ({
   ...o,
 });
 
+function waitForFinalization(runner: Pick<RunnerService, 'finalize'>) {
+  return vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled(), vi.isFakeTimers() ? {} : { interval: 1 });
+}
+
 function makeService(opts: { realRedeploy?: boolean; gate?: OpLeaseGate } = {}) {
   const createdRuns: RunState[] = [];
   const runner = {
@@ -326,7 +330,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     const { svc, runner } = makeService();
 
     svc.start('db-drift');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const call = runner.spawn.mock.calls.find((c) => Array.isArray(c[2]) && c[2].includes('db:drift'));
     expect(call).toBeDefined();
@@ -342,7 +346,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     runner.spawn.mockResolvedValue(2);
 
     svc.start('db-drift');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(2);
     const log = runner.emit.mock.calls.map((c) => c[1]).join('');
@@ -353,7 +357,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     const { svc, runner } = makeService();
 
     svc.start('db-drift');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     const log = runner.emit.mock.calls.map((c) => c[1]).join('');
@@ -365,7 +369,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     repoBranch.repoPath.mockReturnValue(undefined);
 
     svc.start('db-drift');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawn).not.toHaveBeenCalled();
@@ -377,7 +381,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     const { svc, runner } = makeService();
 
     svc.start('db-migrate-deploy');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const call = runner.spawn.mock.calls.find((c) => Array.isArray(c[2]) && c[2].includes('db:migrate:deploy'));
     expect(call).toBeDefined();
@@ -394,7 +398,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     repoBranch.repoPath.mockReturnValue(undefined);
 
     svc.start('db-migrate-deploy');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawn).not.toHaveBeenCalled();
@@ -417,7 +421,7 @@ describe('StackService db ops — drift check + migrate deploy', () => {
     pc.listAll.mockResolvedValue([{ name: 'postgres', status: 'Running' }]);
 
     svc.start('nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const log = runner.emit.mock.calls.map((c) => c[1]).join('');
     expect(log).toMatch(/DB migrate deploy/);
@@ -433,7 +437,7 @@ describe('StackService cancellation-aware orchestration', () => {
       return Promise.resolve(true);
     });
     svc.start('restart');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(redeploy.stopAll).toHaveBeenCalled();
     const spawnedReconcile = runner.spawn.mock.calls.some((c) => c[1] === 'stack-reconcile');
     expect(spawnedReconcile).toBe(false);
@@ -448,7 +452,7 @@ describe('StackService up op — readiness', () => {
     );
 
     svc.start('up');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(75);
     expect(runner.emit.mock.calls.map((c) => c[1]).join('')).toContain('not ready');
@@ -464,7 +468,7 @@ describe('StackService up op — readiness', () => {
     pc.tailFileLast.mockReturnValue('migration 0042 failed');
 
     svc.start('up');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(75);
     expect(runner.emit.mock.calls.map((c) => c[1]).join('')).toContain('init task hub:migrate exited 1');
@@ -474,7 +478,7 @@ describe('StackService up op — readiness', () => {
     const { svc, runner } = makeService();
 
     svc.start('up');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
   });
@@ -514,7 +518,7 @@ describe('StackService teardown safety on catalog failure', () => {
     pc.listAll.mockResolvedValue([{ name: 'postgres', status: 'Running' }]);
 
     svc.start('nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.stopAndWait).not.toHaveBeenCalled();
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'stack-wipe-data')).toBe(false);
@@ -525,7 +529,7 @@ describe('StackService teardown safety on catalog failure', () => {
     pc.listAll.mockResolvedValue([{ name: 'postgres', status: 'Running' }]);
 
     svc.start('nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const wipeCall = runner.spawn.mock.calls.find((c) => c[1] === 'stack-wipe-data');
     expect(wipeCall).toBeDefined();
@@ -542,7 +546,7 @@ describe('StackService teardown safety on catalog failure', () => {
     pc.stopAndWait.mockImplementation((name: string) => Promise.resolve(name !== 'redis'));
 
     svc.start('nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'stack-wipe-data')).toBe(false);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
@@ -553,7 +557,7 @@ describe('StackService teardown safety on catalog failure', () => {
     pc.stopAndWait.mockResolvedValue(false);
 
     svc.start('down');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     const log = runner.emit.mock.calls.map((c) => c[1]).join('');
@@ -567,7 +571,7 @@ describe('StackService teardown safety on catalog failure', () => {
     );
 
     svc.start('nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'stack-wipe-data')).toBe(false);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
@@ -611,7 +615,7 @@ describe('StackService fleet-apply op', () => {
     fleet.planesChangePending.mockReturnValue(true);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.refreshFleetYaml).not.toHaveBeenCalled();
@@ -647,7 +651,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'pnpm' && c[2].includes('seed:baremetal-bmc'))).toBe(true);
@@ -667,7 +671,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(overlay.recordApplied).toHaveBeenCalledWith(['inert', 'auto', 'fleet-op'], createdRuns[0].runId, before);
   });
@@ -681,7 +685,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(overlay.recordApplied).not.toHaveBeenCalled();
   });
@@ -695,7 +699,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'pnpm' && c[2].includes('seed:baremetal-bmc'))).toBe(true);
@@ -711,7 +715,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const seal = runner.spawn.mock.calls.find((c) => c[1] === 'pnpm' && c[2].includes('seed:baremetal-bmc'));
     expect(seal).toBeDefined();
@@ -732,7 +736,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.processInfo).toHaveBeenCalledWith('hub-api');
     const seal = runner.spawn.mock.calls.find((c) => c[1] === 'pnpm' && c[2].includes('seed:baremetal-bmc'));
@@ -750,7 +754,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const seal = runner.spawn.mock.calls.find((c) => c[1] === 'pnpm' && c[2].includes('seed:baremetal-bmc'));
     expect(seal?.[3]).not.toHaveProperty('HYDRAOS_HUB_PRIVATE_KEY');
@@ -769,7 +773,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     );
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'bash' && String(c[2]).includes('sql-seed-run.sh'))).toBe(true);
@@ -795,7 +799,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'bash' && String(c[2]).includes('sql-seed-run.sh'))).toBe(true);
@@ -809,7 +813,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     const journal = journalSpy(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.emit.mock.calls.map((c) => String(c[1])).join('')).toMatch(/fleet anchor did not stop in time/);
@@ -839,7 +843,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
 
       svc.start('fleet-apply');
       await vi.advanceTimersByTimeAsync(241_000);
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
 
       expect(runner.finalize.mock.calls[0][1]).toBe(1);
       expect(journal).toHaveBeenCalledWith(expect.anything(), 'failed');
@@ -879,7 +883,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
       svc.start('fleet-apply');
       await vi.advanceTimersByTimeAsync(241_000);
 
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
       expect(runner.emit.mock.calls.map((c) => String(c[1])).join('')).toMatch(/cancelled while waiting/);
       expect(polls).toBeLessThan(10);
     } finally {
@@ -896,7 +900,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     runner.spawnPty.mockResolvedValue(3);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(3);
     expect(runner.emit.mock.calls.map((c) => String(c[1])).join('')).not.toMatch(/roster drift/);
@@ -911,7 +915,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.emit.mock.calls.map((c) => String(c[1])).join('')).toMatch(/spoke restart failed/);
@@ -925,7 +929,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'pnpm' && c[2].includes('seed:baremetal-bmc'))).toBe(false);
@@ -940,7 +944,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.refreshFleetYaml).not.toHaveBeenCalled();
@@ -958,7 +962,7 @@ describe('StackService fleet-apply — within-bm roster steps (F3)', () => {
     spyNoopPlan(svc);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(journal).toHaveBeenCalledWith(expect.anything(), 'failed');
@@ -976,7 +980,7 @@ describe('StackService fleet log streaming', () => {
     pc.followFile.mockReturnValue(of('one\n', 'two\n'));
 
     svc.start('fleet-down');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.followFile).toHaveBeenCalledWith(logPath, { startOffset: 7 });
     const emitted = runner.emit.mock.calls.map((c) => c[1]);
@@ -1047,7 +1051,7 @@ describe('StackService fleet-up op', () => {
     fleetStatus.readProgress.mockReturnValue(progress());
 
     svc.start('fleet-up');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize).toHaveBeenCalledWith(expect.anything(), 0);
     expect(pc.followFile).not.toHaveBeenCalled();
@@ -1100,7 +1104,7 @@ describe('StackService fleet drift-cache invalidation', () => {
   it('fleet-nuke busts the pending cache after the run settles', async () => {
     const { svc, runner, fleet } = makeService();
     svc.start('fleet-nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(fleet.invalidatePending).toHaveBeenCalled();
   });
 
@@ -1110,7 +1114,7 @@ describe('StackService fleet drift-cache invalidation', () => {
     rendered.refreshFleetYaml.mockResolvedValue('/tmp/fleet.yaml');
     runner.spawnPty.mockResolvedValue(2);
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.spawnPty).not.toHaveBeenCalledWith(
       expect.anything(),
       'python',
@@ -1156,7 +1160,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     const { svc, runner, pc, overlay, createdRuns } = vmService(NETWORK_PLAN);
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(pc.restartAndWait).toHaveBeenCalledWith('spoke');
@@ -1172,7 +1176,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     overlay.pendingClasses.mockReturnValue(['fleet-net']);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.restartAndWait).toHaveBeenCalledWith('spoke');
     expect(overlay.recordApplied.mock.calls[0][0]).toEqual(APPLY_SATISFIES['fleet-net']);
@@ -1182,7 +1186,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     const { svc, runner, pc, overlay } = vmService(NOOP_PLAN);
 
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.restartAndWait).not.toHaveBeenCalled();
     expect(overlay.recordApplied.mock.calls[0][0]).toEqual(APPLY_SATISFIES['fleet-op']);
@@ -1193,7 +1197,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     pc.restartAndWait.mockResolvedValue(false);
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -1206,7 +1210,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
       .mockResolvedValue(0);
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(pc.restartAndWait).toHaveBeenCalledWith('spoke');
@@ -1223,7 +1227,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.restartAndWait).not.toHaveBeenCalled();
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -1249,7 +1253,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     const { svc, runner, pc, overlay } = haService(NETWORK_PLAN);
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(pc.restartAndWait.mock.calls.map((c) => c[0])).toEqual(['spoke', 'spoke-1']);
@@ -1263,7 +1267,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
       .mockResolvedValue(0);
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(pc.restartAndWait.mock.calls.map((c) => c[0])).toEqual(['spoke', 'spoke-1']);
     expect(pc.restartAndWait.mock.invocationCallOrder[1]).toBeLessThan(powerOn.mock.invocationCallOrder[0]);
@@ -1274,7 +1278,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     pc.restartAndWait.mockImplementation((name: string) => Promise.resolve(name !== 'spoke-1'));
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -1288,7 +1292,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
       .mockResolvedValue(0);
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -1300,7 +1304,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     pc.list.mockResolvedValue([{ name: 'hub-api', status: 'Running' }]);
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -1321,7 +1325,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     pc.restartAndWait.mockImplementation((name: string) => Promise.resolve(name !== 'spoke-telegraf'));
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(pc.restartAndWait.mock.calls.map((c) => c[0])).toEqual(['spoke']);
@@ -1349,7 +1353,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     const { svc, runner, pc, overlay, journal, createdRuns } = bmDriftService();
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(pc.stopAndWait).toHaveBeenCalledWith('fleet');
@@ -1367,7 +1371,7 @@ describe('StackService fleet apply/rebuild — the spoke re-reads a moved networ
     pc.restartAndWait.mockImplementation((name: string) => Promise.resolve(name !== 'spoke-1'));
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -1382,7 +1386,7 @@ describe('StackService fleet apply/rebuild — abort on refresh failure', () => 
     fleet.planesChangePending.mockReturnValue(false);
     rendered.refreshFleetYaml.mockResolvedValue(null);
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawnPty).not.toHaveBeenCalled();
   });
@@ -1392,7 +1396,7 @@ describe('StackService fleet apply/rebuild — abort on refresh failure', () => 
     fleet.planesChangePending.mockReturnValue(false);
     rendered.refreshFleetYaml.mockResolvedValue(null);
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawnPty).not.toHaveBeenCalled();
   });
@@ -1400,7 +1404,7 @@ describe('StackService fleet apply/rebuild — abort on refresh failure', () => 
   it('blocks fleet-rebuild (exit 1) while a fleet plane change is pending — before any refresh/spawn', async () => {
     const { svc, runner, rendered } = makeService();
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.refreshFleetYaml).not.toHaveBeenCalled();
     expect(runner.spawnPty).not.toHaveBeenCalled();
@@ -1427,7 +1431,7 @@ describe('StackService engine children — this slot, never the slot 0 defaults'
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const calls = [...runner.spawnPty.mock.calls, ...runner.spawn.mock.calls];
     expect(calls.map((c) => c[2].join(' '))).toEqual(
@@ -1446,7 +1450,7 @@ describe('StackService engine children — this slot, never the slot 0 defaults'
       const { svc, runner } = makeService();
 
       svc.start(opId);
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
 
       const envs = [...runner.spawnPty.mock.calls, ...runner.spawn.mock.calls].map((c) => c[3]);
       expect(envs.length).toBeGreaterThan(0);
@@ -1460,7 +1464,7 @@ describe('StackService engine children — this slot, never the slot 0 defaults'
     const { svc, runner } = makeService();
 
     svc.start('datastores');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.spawn.mock.calls[0]?.[3]).toMatchObject({ ...SLOT_ENDPOINTS, RECONCILE_SCOPE: 'datastores' });
   });
@@ -1484,7 +1488,7 @@ describe('StackService fleet-apply — data-loss authorization (plan recomputed 
     rendered.refreshFleetYaml.mockResolvedValue('/repo/fleet.yml');
     spyPlan(svc);
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawnPty).not.toHaveBeenCalled();
   });
@@ -1525,7 +1529,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     rendered.refreshFleetYaml.mockResolvedValue('/repo/fleet.yml');
     spyPlan(svc);
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawn).not.toHaveBeenCalled();
     expect(runner.spawnPty).not.toHaveBeenCalled();
@@ -1560,7 +1564,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     const { svc, runner, pc } = anchorService();
 
     svc.start('fleet-apply', true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(pc.stopAndWait).toHaveBeenCalledWith('fleet');
@@ -1575,7 +1579,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     const { svc, runner, pc } = anchorService();
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const seedOrder = runner.spawn.mock.invocationCallOrder[runner.spawn.mock.calls.findIndex((c) => c[1] === 'bash')];
     const stopOrder = pc.stopAndWait.mock.invocationCallOrder[pc.stopAndWait.mock.calls.findIndex((c) => c[0] === 'fleet')];
@@ -1590,7 +1594,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     vi.spyOn(svc as unknown as { waitFleetInSync: () => Promise<boolean> }, 'waitFleetInSync').mockResolvedValue(false);
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.emit.mock.calls.map((c) => c[1]).join('')).toContain('applied manifest');
@@ -1600,7 +1604,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     const { svc, runner } = anchorService();
 
     svc.start('fleet-rebuild');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const withdraw = runner.spawn.mock.calls.findIndex(
       (c) => c[1] === 'python' && (c[2] as string[]).join(' ') === '-m local.fleet withdraw-atoms',
@@ -1618,7 +1622,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     rendered.refreshFleetYaml.mockResolvedValue('/repo/fleet.yml');
     spyPlan(svc);
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     const lines: string[] = runner.emit.mock.calls.map((c) => c[1]);
     const refusal = lines.find((l) => l.includes('was not confirmed'));
@@ -1634,7 +1638,7 @@ describe('StackService fleet-apply — full-rebuild authorization (plan recomput
     rendered.refreshFleetYaml.mockResolvedValue('/repo/fleet.yml');
     spyPlan(svc, { ...FULL_REBUILD_PLAN, reason: 'no applied manifest — full rebuild', items: [] });
     svc.start('fleet-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     const lines: string[] = runner.emit.mock.calls.map((c) => c[1]);
     expect(lines.some((l) => l.includes('plan: full rebuild — no applied manifest — full rebuild'))).toBe(true);
     expect(lines.some((l) => l.includes('plan: no-op'))).toBe(false);
@@ -1726,7 +1730,7 @@ describe('StackService baremetal-uplink-prefix', () => {
     });
 
     svc.start('baremetal-uplink-prefix');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(uplinkPrefix.configure).toHaveBeenCalledTimes(1);
     expect(uplinkPrefix.configure.mock.calls[0][0]).toBe(createdRuns[0]);
@@ -1891,7 +1895,7 @@ describe('StackService destructive-cycle ops — reinit / reset / purge', () => 
     pc.listAll.mockResolvedValue([{ name: 'postgres', status: 'Running' }]);
 
     svc.start('nuke');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const log = runner.emit.mock.calls.map((c) => String(c[1])).join('');
     expect(log).toMatch(/Run Reinit/);
@@ -1928,7 +1932,7 @@ describe('StackService startRun — needsSudo preflight gate', () => {
     const { svc, runner, sudo } = makeService();
 
     await svc.startRun('fleet-status');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(sudo.preflight).not.toHaveBeenCalled();
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
@@ -1951,7 +1955,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     const { svc, runner, rendered, fleet } = makeService();
     fleet.planesChangePending.mockReturnValue(false);
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
   });
@@ -1961,7 +1965,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     fleet.planesChangePending.mockReturnValue(false);
     fleetReset.countActiveSagaJobs.mockResolvedValue(3);
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
     expect(fleetReset.countActiveSagaJobs).not.toHaveBeenCalled();
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
@@ -1971,7 +1975,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     const { svc, runner, rendered, fleetReset } = makeService();
     fleetReset.countActiveSagaJobs.mockResolvedValue(2);
     svc.start('fleet-planes-apply', false, false);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
   });
@@ -1984,7 +1988,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     pc.listAll.mockResolvedValue(READY_ALL);
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
     svc.start('fleet-planes-apply', false, true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(pc.stopAndWait).toHaveBeenCalledWith('fleet');
     expect(rendered.refreshFleetYaml).toHaveBeenCalled();
     expect(rendered.applyOverlay).toHaveBeenCalled();
@@ -1995,7 +1999,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     const { svc, runner, rendered } = makeService();
     rendered.refreshFleetYaml.mockResolvedValue(null);
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
   });
@@ -2008,7 +2012,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const lastStop = Math.max(
       ...pc.stopAndWait.mock.calls
@@ -2033,7 +2037,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     pc.waitUntilDepReady.mockImplementation((name: string) => Promise.resolve(name !== 'hub-api'));
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(pc.restartAndWait).toHaveBeenCalledWith('hub-api');
@@ -2048,7 +2052,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     pc.restartAndWait.mockImplementation((name: string) => Promise.resolve(name !== 'hub-api'));
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(pc.waitUntilDepReady).not.toHaveBeenCalledWith('hub-api');
@@ -2061,7 +2065,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
     pc.stopAndWait.mockImplementation((name: string) => Promise.resolve(name !== 'hub-api'));
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(pc.stopAndWait).toHaveBeenCalledWith('hub-api', undefined, { absentIsStopped: false });
@@ -2080,7 +2084,7 @@ describe('StackService fleet-planes-apply orchestration — §6.1 sequence', () 
       ]);
       svc.start('fleet-planes-apply');
       await vi.advanceTimersByTimeAsync(121_000);
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
       expect(rendered.applyOverlay).toHaveBeenCalled();
       expect(runner.finalize.mock.calls[0][1]).toBe(1);
       expect(runner.emit).toHaveBeenCalledWith(
@@ -2104,7 +2108,7 @@ describe('StackService fleet-planes-apply — W2 forced render threaded end-to-e
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(rendered.buildRenderedConfig).toHaveBeenCalledWith({ refreshEvalCache: true });
     expect(rendered.refreshFleetYaml).toHaveBeenCalledWith('/nix/store/forced-cfg.yaml');
@@ -2120,7 +2124,7 @@ describe('StackService fleet-planes-apply — W2 forced render threaded end-to-e
     rendered.buildRenderedConfig.mockRejectedValue(new Error('nix eval failed'));
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
@@ -2138,7 +2142,7 @@ describe('StackService fleet-planes-apply — W4 bm preflight ordering', () => {
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const capCall = runner.spawn.mock.calls.find((c) => c[2]?.[0] === 'scripts/tasks/bm-cap-ensure.sh');
     const bakeCall = runner.spawnPty.mock.calls.find((c) => c[2]?.includes('local.ipxe_build'));
@@ -2160,7 +2164,7 @@ describe('StackService fleet-planes-apply — W4 bm preflight ordering', () => {
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.spawn.mock.calls.some((c) => c[2]?.[0] === 'scripts/tasks/bm-cap-ensure.sh')).toBe(false);
     expect(runner.spawnPty.mock.calls.some((c) => c[2]?.includes('local.ipxe_build'))).toBe(false);
@@ -2176,7 +2180,7 @@ describe('StackService fleet-planes-apply — W4 bm preflight ordering', () => {
     );
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(3);
     expect(pc.stopAndWait).not.toHaveBeenCalled();
@@ -2190,7 +2194,7 @@ describe('StackService fleet-planes-apply — W4 bm preflight ordering', () => {
     overlay.bmUplink.mockReturnValue(null);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawnPty.mock.calls.some((c) => c[2]?.includes('local.ipxe_build'))).toBe(false);
@@ -2207,7 +2211,7 @@ describe('StackService fleet-planes-apply — W3 drift guard', () => {
     swapDiffSet.mockResolvedValue(['spoke', 'hub-api', 'fleet', 'nginx', 'lab']);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(pc.stopAndWait).not.toHaveBeenCalled();
@@ -2228,7 +2232,7 @@ describe('StackService fleet-planes-apply — W3 drift guard', () => {
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply', false, true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
@@ -2244,7 +2248,7 @@ describe('StackService fleet-planes-apply — W3 drift guard', () => {
     swapDiffSet.mockRejectedValue(new Error('pc unreachable'));
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
@@ -2286,7 +2290,7 @@ describe('StackService fleet-planes-apply — W7 phase journal', () => {
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const phases = journalLines(dir).map((r) => r.phase);
     expect(phases).toContain('guard');
@@ -2306,7 +2310,7 @@ describe('StackService fleet-planes-apply — W7 phase journal', () => {
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const phases = journalLines(dir).map((r) => r.phase);
     expect(phases).toContain('guard');
@@ -2323,7 +2327,7 @@ describe('StackService fleet-planes-apply — W7 phase journal', () => {
     rendered.refreshFleetYaml.mockResolvedValue(null);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const phases = journalLines(dir).map((r) => r.phase);
     expect(phases[phases.length - 1]).toBe('failed');
@@ -2335,7 +2339,7 @@ describe('StackService fleet-planes-apply — W7 phase journal', () => {
     fleet.planesChangePending.mockReturnValue(false);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(journalLines(dir)).toHaveLength(0);
   });
@@ -2387,7 +2391,7 @@ describe('StackService fleet-planes-apply — D1.2 deterministic stop-fleet', ()
     pc.stopAndWait.mockResolvedValue(false);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(rendered.refreshFleetYaml).not.toHaveBeenCalled();
@@ -2411,7 +2415,7 @@ describe('StackService fleet-planes-apply — D1.2 deterministic stop-fleet', ()
     });
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(downExtraEnv).toBeDefined();
     expect(downExtraEnv?.LOCAL_FLEET_PATH).toBe('/state/prior-fleet.yaml');
@@ -2426,7 +2430,7 @@ describe('StackService fleet-planes-apply — D1.2 deterministic stop-fleet', ()
     );
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(4);
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
@@ -2456,7 +2460,7 @@ describe('StackService fleet-planes-apply — D1.4 F3 pre-anchor re-assert', () 
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply', false, true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
     return { rendered, log: runner.emit.mock.calls.map((c) => c[1]).join('') };
   };
 
@@ -2499,7 +2503,7 @@ describe('StackService fleet-planes-apply — D1.5 post-anchor post-condition', 
 
       svc.start('fleet-planes-apply');
       await vi.advanceTimersByTimeAsync(241_000);
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
 
       expect(rendered.applyOverlay).toHaveBeenCalled();
       expect(runner.finalize.mock.calls[0][1]).toBe(1);
@@ -2519,7 +2523,7 @@ describe('StackService fleet-planes-apply — D1.5 post-anchor post-condition', 
     vi.spyOn(svc as unknown as { startFleetProcess: () => Promise<number> }, 'startFleetProcess').mockResolvedValue(0);
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(rendered.applyOverlay).toHaveBeenCalled();
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
@@ -2545,8 +2549,8 @@ describe('StackService overlay applies — the run is stamped as expecting a res
 
     planes.svc.start('fleet-planes-apply');
     zone.svc.start('zone-seed');
-    await vi.waitFor(() => expect(planes.runner.finalize).toHaveBeenCalled());
-    await vi.waitFor(() => expect(zone.runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(planes.runner);
+    await waitForFinalization(zone.runner);
 
     for (const { runner, rendered, createdRuns } of [planes, zone]) {
       expect(runner.expectRestart).toHaveBeenCalledWith(createdRuns[0]);
@@ -2579,7 +2583,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     const { svc, runner } = makeZoneService();
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(tasksRun(runner)).toEqual(['sim:seed', 'redis-acl:seed', 'zone-crypto:mint-tokens']);
     expect(runner.finalize.mock.calls[0][1]).toBe(0);
@@ -2589,7 +2593,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     const { svc, runner } = makeZoneService();
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const call = runner.spawn.mock.calls.find((c) => c[1] === 'devenv');
     expect((call?.[4] as { cwd?: string }).cwd).toBeTruthy();
@@ -2602,7 +2606,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     );
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(tasksRun(runner)).toEqual(['sim:seed', 'redis-acl:seed']);
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
@@ -2614,7 +2618,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     overlay.overlayEntries.mockReturnValueOnce(before);
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(overlay.recordApplied).toHaveBeenCalledWith(APPLY_SATISFIES['zone-seed'], createdRuns[0].runId, before);
     expect(APPLY_SATISFIES['zone-seed']).not.toContain('zone-roster');
@@ -2625,7 +2629,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     runner.spawn.mockResolvedValue(1);
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(overlay.recordApplied).not.toHaveBeenCalled();
   });
@@ -2634,7 +2638,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     const { svc, runner, redeploy, rendered } = makeZoneService();
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(rendered.applyOverlay).toHaveBeenCalled();
     expect(redeploy.restartInOrder).toHaveBeenCalledWith(expect.anything(), 'zone-seed', ['spoke']);
@@ -2647,7 +2651,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     ctx.pc.listAll.mockResolvedValue(UP);
 
     ctx.svc.start('zone-seed', false, false, 'sr1');
-    await vi.waitFor(() => expect(ctx.runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(ctx.runner);
 
     expect(ctx.redeploy.restartInOrder).toHaveBeenCalledWith(expect.anything(), 'zone-seed', ['spoke']);
     expect(ctx.runner.finalize).toHaveBeenCalledWith(expect.anything(), 0);
@@ -2664,7 +2668,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     });
 
     ctx.svc.start('zone-seed');
-    await vi.waitFor(() => expect(ctx.runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(ctx.runner);
 
     expect(ctx.redeploy.restartInOrder).not.toHaveBeenCalled();
     expect(ctx.runner.finalize).toHaveBeenCalledWith(expect.anything(), 1);
@@ -2674,7 +2678,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     const { svc, runner, rendered } = makeZoneService();
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(rendered.applyOverlay).toHaveBeenCalledWith(undefined, { kind: 'namespaces', namespaces: ['spoke'] });
   });
@@ -2684,7 +2688,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     redeploy.restartInOrder.mockResolvedValue(false);
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(overlay.recordApplied).not.toHaveBeenCalled();
@@ -2695,7 +2699,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     runner.spawn.mockResolvedValue(1);
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(redeploy.restartInOrder).not.toHaveBeenCalled();
   });
@@ -2754,7 +2758,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
 
       svc.start('zone-seed');
       await vi.advanceTimersByTimeAsync(60_000);
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
 
       const log = runner.emit.mock.calls.map((c) => c[1]).join('');
       expect(log).toContain('  spoke restarted');
@@ -2772,7 +2776,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     overlay.labBridges.mockReturnValue([{ proc: 'spoke' }, { proc: 'spoke-zone-1' }]);
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(devenvArgs(runner)).toEqual([]);
@@ -2785,7 +2789,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     const { svc, runner } = makeZoneService();
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const calls = devenvArgs(runner);
     expect(calls).toHaveLength(3);
@@ -2800,7 +2804,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     ]);
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(devenvArgs(runner)).toEqual([]);
@@ -2812,7 +2816,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     pc.listAll.mockRejectedValue(new Error('socket closed'));
 
     svc.start('zone-seed');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(devenvArgs(runner)).toEqual([]);
@@ -2852,7 +2856,7 @@ describe('StackService applyBmRebake short-circuit', () => {
 
   it('skips the rebake when the topology reports iPXE baked for the desired chain url', async () => {
     const { runner, fleet } = runFlip(true);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(fleet.isIpxeBakedFor).toHaveBeenCalledWith(CHAIN_BASE);
     expect(bakeCalls(runner)).toHaveLength(0);
@@ -2865,7 +2869,7 @@ describe('StackService applyBmRebake short-circuit', () => {
 
   it('stages the flip bake and promotes it before the swap', async () => {
     const { runner, rendered } = runFlip(false);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(bakeCalls(runner)[0][2].at(-1)).toBe('--stage');
     expect(spawnOrder(runner, PROMOTE_ARGS)).toBeGreaterThan(0);
@@ -2876,7 +2880,7 @@ describe('StackService applyBmRebake short-circuit', () => {
 
   it('restores a bake for the running spoke host when the flip aborts after the rebake', async () => {
     const { runner, rendered } = runFlip(false, ({ rendered }) => rendered.applyOverlay.mockResolvedValue(null));
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const applyAt = rendered.applyOverlay.mock.invocationCallOrder[0];
     expect(spawnOrder(runner, PROMOTE_ARGS)).toBeLessThan(applyAt);
@@ -2889,7 +2893,7 @@ describe('StackService applyBmRebake short-circuit', () => {
       rendered.applyOverlay.mockResolvedValue(null);
       pc.processInfo.mockResolvedValue({ environment: ['BRIDGE_URL=http://10.0.0.5:8001'] });
     });
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(spawnOrder(runner, PROMOTE_ARGS)).toBeGreaterThan(0);
     expect(spawnOrder(runner, RESTORE_ARGS)).toBe(-1);
@@ -2900,7 +2904,7 @@ describe('StackService applyBmRebake short-circuit', () => {
     const { runner } = runFlip(false, ({ rendered }) =>
       rendered.applyOverlay.mockRejectedValue(new Error('overlay apply refused')),
     );
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(spawnOrder(runner, RESTORE_ARGS)).toBeGreaterThan(spawnOrder(runner, PROMOTE_ARGS));
     expect(logOf(runner)).toContain('overlay apply refused');
@@ -2912,7 +2916,7 @@ describe('StackService applyBmRebake short-circuit', () => {
         Promise.resolve(args.includes('--promote') ? 1 : 0),
       ),
     );
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(rendered.applyOverlay).not.toHaveBeenCalled();
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
@@ -2926,7 +2930,7 @@ describe('StackService applyBmRebake short-circuit', () => {
         baked: 'http://10.0.0.5:8000',
       }),
     );
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     const log = logOf(runner);
@@ -2938,7 +2942,7 @@ describe('StackService applyBmRebake short-circuit', () => {
 
   it('rebakes when the topology reports iPXE not baked for the desired chain url', async () => {
     const { runner } = runFlip(false);
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(bakeCalls(runner)).toHaveLength(1);
     expect(bakeCalls(runner)[0][2]).toEqual(BAKE_ARGS);
@@ -2954,7 +2958,7 @@ describe('StackService applyBmRebake short-circuit', () => {
     });
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     const log = runner.emit.mock.calls.map((c) => String(c[1])).join('');
@@ -2973,7 +2977,7 @@ describe('StackService applyBmRebake short-circuit', () => {
     });
 
     svc.start('fleet-planes-apply');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     const log = runner.emit.mock.calls.map((c) => String(c[1])).join('');
     expect(log).not.toContain('needs Docker Hub');
@@ -2988,7 +2992,7 @@ describe('StackService reconcile — a split iPXE bake during a planes change', 
     fleet.runningSpokeBakeMismatch.mockResolvedValue({ running: 'http://10.0.0.5:8000', baked: 'http://10.0.0.9:8000' });
 
     svc.start('reconcile');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'stack-reconcile')).toBe(false);
@@ -3003,7 +3007,7 @@ describe('StackService reconcile — a split iPXE bake during a planes change', 
     fleet.runningSpokeBakeMismatch.mockResolvedValue({ running: 'http://10.0.0.5:8000', baked: 'http://10.0.0.9:8000' });
 
     svc.start('reconcile');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.spawn.mock.calls.some((c) => c[1] === 'stack-reconcile')).toBe(true);
   });
@@ -3033,7 +3037,7 @@ describe('StackService fleet-add ops — one handler over the seed mode', () => 
     fleet.planesChangePending.mockReturnValue(true);
 
     svc.start('fleet-add-discoverable');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.finalize.mock.calls[0][1]).toBe(1);
     expect(fleet.addSeededNodesConfig).not.toHaveBeenCalled();
@@ -3050,7 +3054,7 @@ describe('StackService fleet-add ops — one handler over the seed mode', () => 
 
       svc.start(id);
       await vi.waitFor(() => expect(fleet.addSeededNodesConfig).toHaveBeenCalledWith(seed, 2));
-      await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+      await waitForFinalization(runner);
 
       expect(runner.emit.mock.calls.map((c) => c[1]).join('')).toMatch(/already has 2 \w+ node\(s\)/);
     }
@@ -3076,7 +3080,7 @@ describe('StackService fleet-add ops — one handler over the seed mode', () => 
     });
 
     svc.start('fleet-add-commissioning');
-    await vi.waitFor(() => expect(runner.finalize).toHaveBeenCalled());
+    await waitForFinalization(runner);
 
     expect(runner.emit.mock.calls.map((c) => c[1]).join('')).toContain('onb-1 → s3-onb-1');
   });

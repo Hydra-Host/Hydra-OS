@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { sleep } from '@repo/utils';
+
 import * as logger from '../../logger/logger.service.js';
 import {
   PeriodicTask,
@@ -17,8 +19,6 @@ function makeSpec(overrides: Partial<CronSpec> & Pick<CronSpec, 'run'>): CronSpe
     ...overrides,
   };
 }
-
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
 afterEach(() => {
   resetStopGraceMsForTests();

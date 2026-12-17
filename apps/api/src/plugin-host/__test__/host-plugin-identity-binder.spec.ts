@@ -50,7 +50,7 @@ async function makeBinder(
     member?: ReturnType<typeof makeMember> | null;
     apiKeyOrgId?: string | null;
     staffPolicy?: StaffPolicy;
-    operatorScopeGranted?: boolean | null;
+    operatorScopeGranted?: boolean;
   } = {},
 ) {
   const member = 'member' in opts ? opts.member : makeMember();
@@ -137,7 +137,6 @@ describe('HostPluginIdentityBinder', () => {
   it.each([
     ['a stored grant', true, true],
     ['a refused grant', false, false],
-    ['no stored value', null, true],
   ])('resolves a key of the staff organization with %s as operator scope %s', async (_case, operatorScopeGranted, expected) => {
     const { binder, rbacResolver } = await makeBinder({
       staffPolicy: { staffOrganizationId: () => ORG_ID, isStaff: () => false },

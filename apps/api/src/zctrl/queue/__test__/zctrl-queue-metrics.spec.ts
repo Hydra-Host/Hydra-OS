@@ -9,7 +9,8 @@ const { gaugeCallbacks, getJobCounts } = vi.hoisted(() => ({
   gaugeCallbacks: new Map<string, (observable: { observe: Mock }) => Promise<unknown>>(),
   getJobCounts: vi.fn(),
 }));
-vi.mock('@repo/telemetry', () => ({
+vi.mock('@repo/telemetry', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getTelemetryMeter: () => ({
     createObservableGauge: (name: string) => ({
       addCallback: (callback: (observable: { observe: Mock }) => Promise<unknown>) =>

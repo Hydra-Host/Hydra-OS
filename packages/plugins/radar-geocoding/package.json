@@ -36,11 +36,11 @@
     "backend"
   ],
   "scripts": {
-    "build": "tsc6 --build",
+    "build": "tsc6 --build tsconfig.backend.json",
     "dev": "tsc6 --build --watch",
     "typecheck": "tsc6 --build",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "oxlint --type-aware -c ../../eslint-config/oxlint-nest.json ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*",

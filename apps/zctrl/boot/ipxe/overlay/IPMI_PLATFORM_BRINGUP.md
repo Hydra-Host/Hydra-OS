@@ -50,7 +50,7 @@ new backend targeting a different protocol.
 ## Diagnostic methodology
 
 1. **Confirm the symptom from Linux.** SSH the target, run `ipmitool lan
-print -vvvv` and check `dmesg | grep -i ipmi`. If `ipmitool` works
+   print -vvvv` and check `dmesg | grep -i ipmi`. If `ipmitool` works
    from the OS, the BMC is reachable; the problem is iPXE-side. If
    `dmesg` says `ipmi_si: Unable to find any System Interface(s)` and
    `ipmi_ssif: Found new BMC`, the BMC is on I2C/SSIF (no KCS).

@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { getConnectionMode, getEnvApiKey, getProcessApiKey } from '../config/env.js';
 import { getActiveOrg, getSession, isApiKeySession } from '../config/store.js';
 import { fail } from '../ui/format.js';
@@ -16,7 +17,7 @@ export function requireManagePermission(permission: string): void {
 
   const org = getActiveOrg();
   if (!org || !org.permissions) {
-    fail('No active organization. Run: brokkr org select');
+    fail(`No active organization. Run: ${cliName()} org select`);
   }
   if (!org.permissions.includes(permission)) {
     fail('This command requires Admin role or higher');

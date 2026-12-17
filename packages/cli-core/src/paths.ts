@@ -1,21 +1,44 @@
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-
-const CONFIG_DIR = join(homedir(), '.config', 'brokkr');
-const CONFIG_FILE = join(CONFIG_DIR, 'config.json');
+import { getErrorMessage } from './output.js';
 
 const ActiveEnvSchema = z.object({ activeEnv: z.string() }).partial();
 
+let configDir: string | undefined;
+
 export function getConfigDir(): string {
-  return CONFIG_DIR;
+  configDir ??= resolveConfigDir();
+  return configDir;
+}
+
+/** Copies the legacy folder once, never changing it; a failed copy keeps the user on the legacy folder. */
+function resolveConfigDir(): string {
+  const newDir = join(homedir(), '.config', 'hydraos');
+  const legacyDir = join(homedir(), '.config', 'brokkr');
+  if (existsSync(newDir) || !existsSync(legacyDir)) return newDir;
+  const staging = `${newDir}.tmp-${process.pid}`;
+  try {
+    mkdirSync(staging, { mode: 0o700 });
+    for (const entry of readdirSync(legacyDir, { withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      writeFileSync(join(staging, entry.name), readFileSync(join(legacyDir, entry.name)), { mode: 0o600 });
+    }
+    // The rename publishes the copy whole: a half-copied folder must never count as the new folder.
+    renameSync(staging, newDir);
+    return newDir;
+  } catch (error) {
+    rmSync(staging, { recursive: true, force: true });
+    // Another CLI process may have finished the same copy first.
+    if (existsSync(newDir)) return newDir;
+    console.error(`Could not copy ${legacyDir} to ${newDir} (${getErrorMessage(error)}); still using ${legacyDir}`);
+    return legacyDir;
+  }
 }
 
 export function ensureConfigDir(): void {
-  if (!existsSync(CONFIG_DIR)) {
-    mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  }
+  mkdirSync(getConfigDir(), { recursive: true, mode: 0o700 });
 }
 
 export function validateEnvName(name: string): string {
@@ -25,11 +48,16 @@ export function validateEnvName(name: string): string {
   return name;
 }
 
+export function getConfigFile(): string {
+  return join(getConfigDir(), 'config.json');
+}
+
 export function getActiveEnvName(): string {
   const fallback = process.env.BROKKR_DEFAULT_ENV ?? 'local';
+  const configFile = getConfigFile();
   try {
-    if (!existsSync(CONFIG_FILE)) return validateEnvName(fallback);
-    const parsed = ActiveEnvSchema.parse(JSON.parse(readFileSync(CONFIG_FILE, 'utf-8')));
+    if (!existsSync(configFile)) return validateEnvName(fallback);
+    const parsed = ActiveEnvSchema.parse(JSON.parse(readFileSync(configFile, 'utf-8')));
     return validateEnvName(parsed.activeEnv ?? fallback);
   } catch {
     return 'local';

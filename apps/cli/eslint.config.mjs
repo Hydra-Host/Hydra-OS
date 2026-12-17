@@ -12,6 +12,6 @@ export default [
     },
   },
   {
-    ignores: ['dist/**', 'eslint.config.mjs'],
+    ignores: ['dist/**', 'npm-package/**', 'eslint.config.mjs'],
   },
 ];

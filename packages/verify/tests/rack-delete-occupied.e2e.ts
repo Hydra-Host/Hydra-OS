@@ -1,5 +1,5 @@
 // Proves: deleting a rack that holds devices is refused with the reason and leaves the user on the rack; it deletes once each device is unracked or decommissioned.
-// Setup: seeded owner brokkr@brokkr.local; a fresh rack in sim-zone with two SQL-seeded devices racked at U5 and U6.
+// Setup: seeded owner hydraos@hydraos.local; a fresh rack in sim-zone with two SQL-seeded devices racked at U5 and U6.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

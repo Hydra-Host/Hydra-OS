@@ -3,8 +3,10 @@ import { Controller, type Control, type FieldValues, type Path } from 'react-hoo
 import { Field, FieldDescription, FieldError, FieldLabel } from '../field';
 import { Textarea } from '../textarea';
 
-interface FormTextareaProps<T extends FieldValues>
-  extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'name'> {
+interface FormTextareaProps<T extends FieldValues> extends Omit<
+  React.TextareaHTMLAttributes<HTMLTextAreaElement>,
+  'name'
+> {
   control: Control<T>;
   name: Path<T>;
   label: string;

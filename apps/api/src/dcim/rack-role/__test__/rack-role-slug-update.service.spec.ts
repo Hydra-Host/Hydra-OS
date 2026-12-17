@@ -18,16 +18,18 @@ const legacyRole = {
 
 describe('RackRoleService.update slug rule', () => {
   const delegate = { findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn() };
+  const rack = { groupBy: vi.fn() };
   const service = new RackRoleService({ requireInstanceOperator: vi.fn() } as unknown as ContextService);
 
   beforeEach(() => {
     vi.clearAllMocks();
-    ActiveRecordRegistry.configureForTest({ dcimRackRole: delegate }, () => ({
+    ActiveRecordRegistry.configureForTest({ dcimRackRole: delegate, rack }, () => ({
       organizationId: 'org-1',
       system: true,
     }));
     delegate.findUnique.mockResolvedValue(legacyRole);
     delegate.findFirst.mockResolvedValue(null);
+    rack.groupBy.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -35,7 +37,7 @@ describe('RackRoleService.update slug rule', () => {
   });
 
   it('saves when the form resends the unchanged legacy slug', async () => {
-    delegate.update.mockResolvedValue({ ...legacyRole, name: 'Compute 2', _count: { racks: 0 } });
+    delegate.update.mockResolvedValue({ ...legacyRole, name: 'Compute 2' });
 
     await expect(
       service.update('rr-1', { name: 'Compute 2', slug: 'Legacy_Slug', color: '3366ff' }),
@@ -45,7 +47,7 @@ describe('RackRoleService.update slug rule', () => {
 
   it('saves when a whitespace-padded legacy slug comes back trimmed', async () => {
     delegate.findUnique.mockResolvedValue({ ...legacyRole, slug: ' Legacy_Slug ' });
-    delegate.update.mockResolvedValue({ ...legacyRole, _count: { racks: 0 } });
+    delegate.update.mockResolvedValue({ ...legacyRole });
 
     await expect(service.update('rr-1', { slug: 'Legacy_Slug' })).resolves.toMatchObject({ slug: 'Legacy_Slug' });
   });
@@ -56,7 +58,7 @@ describe('RackRoleService.update slug rule', () => {
   });
 
   it('saves a changed kebab-case slug', async () => {
-    delegate.update.mockResolvedValue({ ...legacyRole, slug: 'compute', _count: { racks: 0 } });
+    delegate.update.mockResolvedValue({ ...legacyRole, slug: 'compute' });
 
     await expect(service.update('rr-1', { slug: 'compute' })).resolves.toMatchObject({ slug: 'compute' });
   });

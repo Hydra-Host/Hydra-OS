@@ -88,7 +88,7 @@ export const WRAPPER_COMMS = new Set(['devenv-tasks', 'bash', 'sh', 'sleep']);
 export function resolveLivePid(rootPid: number, port: number | null, fs: ProcFs): { pid: number; comm: string | null } {
   const order: number[] = [];
   const seen = new Set<number>();
-  for (const queue = [rootPid]; queue.length > 0; ) {
+  for (const queue = [rootPid]; queue.length > 0;) {
     const pid = queue.shift();
     if (pid === undefined || seen.has(pid)) continue;
     seen.add(pid);

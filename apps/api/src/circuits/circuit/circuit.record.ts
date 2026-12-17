@@ -1,13 +1,18 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord, type SaveOptions } from '@repo/active-record';
+import {
+  ActiveRecordRegistry,
+  conflictOnUniqueViolation,
+  createActiveRecord,
+  type SaveOptions,
+} from '@repo/active-record';
 import type { CircuitListQuery } from '@repo/api-client';
 import { CableTerminationType, CircuitStatus, circuitTerminationFilters, TagObjectType } from '@repo/database';
 import type { PaginatedResult } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
 import { hasCableEnd } from '@repo/device-domain';
+import { parseCircuitTypeGroupCounts } from '@repo/global-catalogs';
 import { deleteObjectTagAssignments, taggedWhereClause } from '@repo/tags';
 import { BgpSessionRecord } from 'src/bgp/bgp-session/bgp-session.record';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { NameSummaryRowSchema, nameSummarySelect } from 'src/common/summary-select';
 import { z } from 'zod';
 import {
@@ -157,6 +162,16 @@ export class CircuitRecord extends createActiveRecord(CircuitPersistenceSchema, 
       DUPLICATE_CID_MESSAGE,
     );
     return new this(updated, 'persisted');
+  }
+
+  static async countByCircuitTypeIds(circuitTypeIds: string[]): Promise<Map<string, number>> {
+    if (circuitTypeIds.length === 0) return new Map();
+    const rows = await this._delegate().groupBy({
+      by: ['circuitTypeId'],
+      where: { circuitTypeId: { in: circuitTypeIds } },
+      _count: { _all: true },
+    });
+    return parseCircuitTypeGroupCounts(rows);
   }
 
   static async deleteById(id: string): Promise<void> {

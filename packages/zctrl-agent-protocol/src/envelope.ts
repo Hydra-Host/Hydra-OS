@@ -58,7 +58,7 @@ export const ZoneInfo = z.object({
 export type ZoneInfo = z.infer<typeof ZoneInfo>;
 
 export const ZoneControllerEndpoint = z.object({
-  address: z.string().describe("Zone controller host:port, e.g. 'bridge-1-76-14-956:443'."),
+  address: z.string().describe("Zone controller host:port, e.g. 'bridge-0-0-2-956:443'."),
   bridge_id: z.string().describe('Stable per-instance zone controller identifier used in topology updates.'),
 });
 export type ZoneControllerEndpoint = z.infer<typeof ZoneControllerEndpoint>;

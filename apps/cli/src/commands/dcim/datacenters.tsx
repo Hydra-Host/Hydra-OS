@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -47,11 +48,11 @@ Searchable fields (--search matches any of):
   name
 
 Examples:
-  brokkr dcim dc --json                         List all data centers as JSON
-  brokkr dcim dc --sort name:asc --json         Sort by name
-  brokkr dcim dc --sort createdAt:desc --json   Newest first
-  brokkr dcim dc --search "Arizona" --json      Search by name
-  brokkr dcim dc <id> --json                    Get full data center details`,
+  ${cliName()} dcim dc --json                         List all data centers as JSON
+  ${cliName()} dcim dc --sort name:asc --json         Sort by name
+  ${cliName()} dcim dc --sort createdAt:desc --json   Newest first
+  ${cliName()} dcim dc --search "Arizona" --json      Search by name
+  ${cliName()} dcim dc <id> --json                    Get full data center details`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -82,7 +83,7 @@ async function listDatacentersAction(flags: PaginationFlags): Promise<void> {
       title="Data Centers"
       columns={datacenterListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr dcim dc')}
+      footer={paginationFooter(result.meta, 'dcim dc')}
     />,
   );
 }

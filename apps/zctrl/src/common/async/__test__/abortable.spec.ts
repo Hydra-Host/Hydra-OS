@@ -21,6 +21,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -36,6 +37,23 @@ describe('sleep', () => {
     await vi.advanceTimersByTimeAsync(1);
     await done;
     expect(settled).toBe(true);
+  });
+
+  it('resolves once the delay elapses with a live signal and leaves no timer or listener', async () => {
+    const controller = new AbortController();
+    let settled = false;
+    const done = sleep(1000, controller.signal).then(() => {
+      settled = true;
+    });
+
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await done;
+    expect(settled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(abortListeners(controller.signal)).toBe(0);
   });
 
   it('resolves to undefined', async () => {
@@ -109,6 +127,56 @@ describe('sleep', () => {
     }
 
     expect(unhandled).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['without a signal', (): AbortSignal | undefined => undefined],
+    ['with a live signal', (): AbortSignal | undefined => new AbortController().signal],
+  ])('propagates a failure that is not the abort reason %s', async (_label, makeSignal) => {
+    const failure = new Error('timer unavailable');
+    vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce(() => {
+      throw failure;
+    });
+
+    await expect(sleep(100, makeSignal())).rejects.toBe(failure);
+  });
+
+  it('resolves when any source of a composite signal aborts', async () => {
+    const shutdown = new AbortController();
+    const wake = new AbortController();
+    const signal = AbortSignal.any([shutdown.signal, wake.signal]);
+    let settled = false;
+    const done = sleep(60_000, signal).then(() => {
+      settled = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(10);
+    expect(settled).toBe(false);
+    wake.abort();
+    await done;
+    expect(settled).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(sleep(60_000, signal)).resolves.toBeUndefined();
+    expect(shutdown.signal.aborted).toBe(false);
+  });
+
+  it('ends a signalled polling loop within one interval of the abort', async () => {
+    const controller = new AbortController();
+    let polls = 0;
+    const loop = (async () => {
+      while (!controller.signal.aborted) {
+        polls += 1;
+        await sleep(1000, controller.signal);
+      }
+    })();
+
+    await vi.advanceTimersByTimeAsync(3500);
+    expect(polls).toBe(4);
+    controller.abort(new Error('shutdown'));
+    await loop;
+    expect(polls).toBe(4);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(abortListeners(controller.signal)).toBe(0);
   });
 
   it('treats a zero delay as a timer tick, not a synchronous return', async () => {

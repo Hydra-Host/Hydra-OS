@@ -9,7 +9,6 @@ import {
 } from '@hydrahost/plugin-sdk';
 import { isRecord } from '@repo/utils';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { ZodSchema } from 'zod';
 
 import { UnknownSagaWorkflow } from '../../../../src/bullmq/bullmq.types';
 import { DeviceLockUnavailable, type ProcessableJob } from '../../../../src/bullmq/handlers.service';
@@ -206,16 +205,10 @@ interface Harness {
 
 function makeHarness(): Harness {
   const registry = new SagaRegistryService();
-  const schemas: Record<string, ZodSchema> = {};
-  new PrefixedZctrlPluginSagas(
-    {
-      registerSagaDef: (saga) => registry.register(saga),
-      registerPayloadSchema: (sagaName, schema) => {
-        schemas[sagaName] = schema;
-      },
-    },
-    PLUGIN_ID,
-  ).register(buildEchoSaga(), EchoSagaPayloadSchema);
+  new PrefixedZctrlPluginSagas({ registerSagaDef: (saga) => registry.register(saga) }, PLUGIN_ID).register(
+    buildEchoSaga(),
+    EchoSagaPayloadSchema,
+  );
 
   const cache = new RecordingLockCache();
   const planManager = new PlanManagerService(
@@ -230,16 +223,7 @@ function makeHarness(): Harness {
     deviceLockRenewIntervalSeconds: 10,
   };
   const cooldownClearer = new RecordingCooldownClearer();
-  const handler = new SagaJobHandler(
-    cache,
-    planManager,
-    runner,
-    registry,
-    schemas,
-    config,
-    cooldownClearer,
-    silentLogger,
-  );
+  const handler = new SagaJobHandler(cache, planManager, runner, registry, config, cooldownClearer, silentLogger);
 
   const hub = new HubContractStandIn();
   const echo = new EchoHubClient(hub, hub);

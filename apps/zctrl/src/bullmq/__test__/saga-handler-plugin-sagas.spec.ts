@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { UnknownSagaWorkflow } from '../bullmq.types.js';
 import type { ProcessableJob } from '../handlers.service.js';
@@ -33,14 +34,18 @@ function makeHandler(sagaProvider: SagaDefProvider, cooldownClearer: SagaCooldow
     },
     { execute: async () => ({ status: 'completed' }) },
     sagaProvider,
-    {},
     { bullmqQueueName: 'lifecycle', deviceLockTimeoutSeconds: 60, deviceLockRenewIntervalSeconds: 20 },
     cooldownClearer,
     { debug: async () => {}, info: async () => {}, warning: async () => {}, error: async () => {} },
   );
 }
 
-const registered: SagaDefProvider = { getSagaDef: (name) => ({ name, steps: [] }) };
+const registered: SagaDefProvider = {
+  getSagaDef: (name) => ({ name, payloadSchema: z.record(z.unknown()), steps: [] }),
+};
+const strict: SagaDefProvider = {
+  getSagaDef: (name) => ({ name, payloadSchema: z.object({ device_id: z.string() }).strict(), steps: [] }),
+};
 const unregistered: SagaDefProvider = { getSagaDef: () => null };
 
 describe('SagaJobHandler with plugin sagas', () => {
@@ -71,5 +76,14 @@ describe('SagaJobHandler with plugin sagas', () => {
 
     expect(failure).toBeInstanceOf(UnknownSagaWorkflow);
     expect(failure).toMatchObject({ sagaName: PLUGIN_SAGA });
+  });
+
+  it('refuses a payload its saga def schema rejects before any plan exists', async () => {
+    const clearCooldownAndEnqueue = vi.fn<SagaCooldownClearer['clearCooldownAndEnqueue']>(async () => {});
+
+    await expect(
+      makeHandler(strict, { clearCooldownAndEnqueue }).handle(makeJob(CORE_SAGA, { device_id: 'device-1', extra: 1 })),
+    ).rejects.toThrow(/Invalid payload for saga 'provision'/);
+    expect(clearCooldownAndEnqueue).not.toHaveBeenCalled();
   });
 });

@@ -12,13 +12,15 @@ export type PluginPathParams<
 > = TPath extends `${infer Head}/${infer Rest}`
   ? PluginPathParams<Rest, TSegments | Head>
   : {
-      [K in TSegments | TPath extends infer TSegment
-        ? TSegment extends `$${infer Name}`
-          ? Name extends ''
-            ? '_splat'
-            : Name
+      [
+        K in TSegments | TPath extends infer TSegment
+          ? TSegment extends `$${infer Name}`
+            ? Name extends ''
+              ? '_splat'
+              : Name
+            : never
           : never
-        : never]: K extends '_splat' ? string | undefined : string;
+      ]: K extends '_splat' ? string | undefined : string;
     };
 
 /** @experimental */
@@ -87,8 +89,11 @@ export interface PluginRouteDef<TPath extends string = string, TSearch = unknown
 
 /** A route with the hooks that its page calls. `useNavigate` stays on this route and changes its search.
  * @experimental */
-export interface PluginRouteHandle<TPath extends string, TSearch, TLoaderData>
-  extends PluginRouteDef<TPath, TSearch, TLoaderData> {
+export interface PluginRouteHandle<TPath extends string, TSearch, TLoaderData> extends PluginRouteDef<
+  TPath,
+  TSearch,
+  TLoaderData
+> {
   useParams(): PluginPathParams<TPath>;
   useSearch(): TSearch;
   useLoaderData(): Awaited<TLoaderData>;

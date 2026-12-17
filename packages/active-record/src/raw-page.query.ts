@@ -46,7 +46,7 @@ export function rawColumn(alias: string, name: string): Prisma.Sql {
 
 /** A config path: a column of the base alias, or `relation.column` through `relationAliases` (e.g. `device.name`). */
 function rawPath(alias: string, path: string, relationAliases: Record<string, string>): Prisma.Sql {
-  const [relation, column] = path.split('.');
+  const [relation = path, column] = path.split('.');
   if (column === undefined) return rawColumn(alias, relation);
   const relationAlias = relationAliases[relation];
   if (!relationAlias) throw new Error(`No table alias for relation in pagination config: ${relation}`);
@@ -153,7 +153,7 @@ export function rawConditions(
     if (value === undefined || value === null || value === '') continue;
     const paths = Array.isArray(field) ? field : [field];
     const matches = paths.map((path) => Prisma.sql`${rawPath(alias, path, relationAliases)}::text = ${String(value)}`);
-    conditions.push(matches.length === 1 ? matches[0] : Prisma.sql`(${Prisma.join(matches, ' OR ')})`);
+    conditions.push(matches.length === 1 && matches[0] ? matches[0] : Prisma.sql`(${Prisma.join(matches, ' OR ')})`);
   }
 
   if (query.search) {

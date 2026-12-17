@@ -29,8 +29,8 @@ export function bmDeviceUuid(mac: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const SIM_ADMIN_EMAIL = 'brokkr@brokkr.local';
-const SIM_ADMIN_PASSWORD = 'brokkr';
+const SIM_ADMIN_EMAIL = 'hydraos@hydraos.local';
+const SIM_ADMIN_PASSWORD = 'hydraos';
 const SIM_ORG_ID = '00000000-0000-0000-0000-000000000000';
 
 export async function hubApiFetch(

@@ -11,7 +11,7 @@ import {
   type SharedOpsClient,
 } from '../../../../../src/bullmq/queue.service';
 import { PlanManagerService, type RedisLike } from '../../../../../src/saga-framework/plan-manager.service';
-import type { SagaDef } from '../../../../../src/saga-framework/saga.types';
+import type { SagaSteps } from '../../../../../src/saga-framework/saga.types';
 import { JobStatus } from '../../../../../src/saga-framework/state.types';
 
 class InMemoryRedis implements RedisLike {
@@ -75,7 +75,7 @@ class RecordingBullmqFactory implements BullmqQueueFactory {
   }
 }
 
-function buildTwoStepSaga(): SagaDef {
+function buildTwoStepSaga(): SagaSteps {
   return {
     name: 'lifecycle',
     steps: [

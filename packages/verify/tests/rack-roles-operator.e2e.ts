@@ -1,5 +1,5 @@
 // Proves: the instance operator lists, creates, edits and deletes a rack role, and deleting it clears it from its racks.
-// Setup: seeded owner brokkr@brokkr.local ("Hydra OS Org", the operator) with the seeded roles, plus a fresh rack in sim-zone.
+// Setup: seeded owner hydraos@hydraos.local ("Hydra OS Org", the operator) with the seeded roles, plus a fresh rack in sim-zone.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

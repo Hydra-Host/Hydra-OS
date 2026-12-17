@@ -66,7 +66,7 @@ Every owner change and every refused attempt is recorded in the [event log](/sec
 
 Exactly one organization per instance is the **instance operator**, the organization that runs the platform. The designation is a flag on the organization. A partial unique index at the database level enforces the singleton, and every operator-only capability in the app checks the flag through a single policy.
 
-On boot, a BOSS hub bootstraps the operator: it creates the operator organization (a supply organization) and an admin Owner account. The account defaults to `admin@brokkr.local` with password `brokkr`. Override the defaults with environment variables:
+On boot, a BOSS hub bootstraps the operator: it creates the operator organization (a supply organization) and an admin Owner account. The account defaults to `admin@hydraos.local` with password `hydraos`, and that default is created only while no operator organization, current or previous, has a member. Override the defaults with environment variables:
 
 ```bash
 HYDRAOS_OPERATOR_ORG_NAME="Acme Metal"

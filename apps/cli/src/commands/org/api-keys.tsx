@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -43,11 +44,11 @@ Legacy filter flag:
   --created-by <email>   Exact-match filter against the creator's email.
 
 Examples:
-  brokkr org api-keys --json                                List all API keys as JSON
-  brokkr org api-keys --created-by "user@example.com"       Legacy filter by creator email
-  brokkr org api-keys --sort expiresAt:asc --json           Soonest to expire first
-  brokkr org api-keys --search "ci-" --json                 Search key names or creators
-  brokkr org api-keys <id> --json                           Get API key details`,
+  ${cliName()} org api-keys --json                                List all API keys as JSON
+  ${cliName()} org api-keys --created-by "user@example.com"       Legacy filter by creator email
+  ${cliName()} org api-keys --sort expiresAt:asc --json           Soonest to expire first
+  ${cliName()} org api-keys --search "ci-" --json                 Search key names or creators
+  ${cliName()} org api-keys <id> --json                           Get API key details`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags & { createdBy?: string }, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -81,7 +82,7 @@ async function listApiKeysAction(flags: PaginationFlags & { createdBy?: string }
       title="API Keys"
       columns={apiKeyListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr org api-keys')}
+      footer={paginationFooter(result.meta, 'org api-keys')}
     />,
   );
 }

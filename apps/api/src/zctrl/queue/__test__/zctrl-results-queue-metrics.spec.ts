@@ -28,7 +28,8 @@ const { gaugeCallbacks, gaugeCreations, getJobCounts } = vi.hoisted(() => ({
   gaugeCreations: [] as string[],
   getJobCounts: vi.fn(),
 }));
-vi.mock('@repo/telemetry', () => ({
+vi.mock('@repo/telemetry', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   getTelemetryMeter: () => ({
     createCounter: () => ({ add: vi.fn() }),
     createHistogram: () => ({ record: vi.fn() }),
@@ -156,12 +157,16 @@ describe('ZctrlResultsConsumer — brokkr.queue.jobs gauge for results:inbox', (
     expect((await collect()).mock.calls).toContainEqual([3, { queue: 'results:inbox', state: 'waiting' }]);
   });
 
-  it('unregisters only its own callback on module destroy', async () => {
+  it('stops feeding the results inbox on module destroy and leaves the hub registration in place', async () => {
+    getJobCounts.mockResolvedValue({ waiting: 3, active: 1, failed: 7, delayed: 0 });
     consumer.onApplicationBootstrap();
-    expect(gaugeCallbacks.size).toBe(2);
+    expect(gaugeCallbacks.size).toBe(1);
 
     await consumer.onModuleDestroy();
+    getJobCounts.mockClear();
 
+    expect(await collect()).not.toHaveBeenCalled();
+    expect(getJobCounts).not.toHaveBeenCalled();
     expect(gaugeCallbacks.size).toBe(1);
   });
 });

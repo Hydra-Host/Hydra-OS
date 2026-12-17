@@ -80,4 +80,4 @@ former `python -m local.seed` SimSeeder) and runs **after the Hub is up, before
 - `61-device-diagnostics.py` — historical `DeviceTestRun` and ended-deployment
   `DeviceDiagnostics` records for the first two sim servers.
 - `62-device-documents.py` — sample `DeviceDocument` rows on the first two sim
-  servers for the admin Documents tab (`uploadedBy` = `brokkr@brokkr.local`).
+  servers for the admin Documents tab (`uploadedBy` = `hydraos@hydraos.local`).

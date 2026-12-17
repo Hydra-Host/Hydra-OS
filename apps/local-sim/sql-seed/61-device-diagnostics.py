@@ -9,7 +9,7 @@ from local.derived import sim_device_uuid
 from local.schema import require_fleet
 from local.sqlemit import header, logs_to_stderr, q, qj
 
-OWNER_EMAIL = "brokkr@brokkr.local"
+OWNER_EMAIL = "hydraos@hydraos.local"
 
 PRIMARY_DEVICE_TEST_RUNS = 21
 SECONDARY_DEVICE_TEST_RUNS = 4

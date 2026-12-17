@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -43,11 +44,11 @@ Legacy filter flag:
   --role <role>   Exact-match filter (Owner, Admin, Member).
 
 Examples:
-  brokkr org members --json                          List all members as JSON
-  brokkr org members --role Admin --json             Filter by role (exact match)
-  brokkr org members --sort email:asc --json         Sort by email
-  brokkr org members --search "alice@" --json        Search by name or email
-  brokkr org members <id> --json                     Get member details`,
+  ${cliName()} org members --json                          List all members as JSON
+  ${cliName()} org members --role Admin --json             Filter by role (exact match)
+  ${cliName()} org members --sort email:asc --json         Sort by email
+  ${cliName()} org members --search "alice@" --json        Search by name or email
+  ${cliName()} org members <id> --json                     Get member details`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags & { role?: string }, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -78,7 +79,7 @@ async function listMembersAction(flags: PaginationFlags & { role?: string }): Pr
       title="Members"
       columns={memberListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr org members')}
+      footer={paginationFooter(result.meta, 'org members')}
     />,
   );
 }

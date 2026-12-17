@@ -4,7 +4,7 @@ import ReactDOM from 'react-dom/client';
 
 import { claimNavPopupLock } from '~/lib/nav';
 
-import './brokkr.css';
+import './hydraos.css';
 
 // Entry for the /webvm-terminal popup — the only page served with COOP/COEP; it
 // only wires the browser CLI bundle into the plugin-owned terminal.

@@ -12,10 +12,6 @@ import { Test } from '@nestjs/testing';
 import { afterAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
-import {
-  clearPluginSagaPayloadSchemas,
-  sagaPayloadSchemaRegistry,
-} from '../../bullmq/saga-payload-schema-registry.provider.js';
 import { clearSagaRegistry, getSagaDef } from '../../saga-framework/saga-registry.js';
 
 import { Dispatcher } from '@repo/agent-channel-server';
@@ -221,7 +217,6 @@ describe('resolveZctrlPluginBackends kv isolation', () => {
 
   afterAll(() => {
     clearSagaRegistry();
-    clearPluginSagaPayloadSchemas();
   });
 
   it('registers a plugin saga and its payload schema under the manifest id in a real nest app', async () => {
@@ -244,6 +239,6 @@ describe('resolveZctrlPluginBackends kv isolation', () => {
 
     expect(getSagaDef('plugin:gamma:probe')?.steps.map((step) => step.name)).toEqual(['probe']);
     expect(getSagaDef('probe')).toBeNull();
-    expect(sagaPayloadSchemaRegistry['plugin:gamma:probe']).toBeDefined();
+    expect(getSagaDef('plugin:gamma:probe')?.payloadSchema).toBeDefined();
   });
 });

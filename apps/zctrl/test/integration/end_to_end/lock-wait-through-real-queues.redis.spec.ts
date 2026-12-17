@@ -142,6 +142,7 @@ async function makeHarness(lockWaitHardCapSeconds: number): Promise<Harness> {
   let executions = 0;
   const saga: SagaDef = {
     name: 'provision',
+    payloadSchema: z.record(z.unknown()),
     steps: [
       {
         name: 'run',
@@ -168,7 +169,6 @@ async function makeHarness(lockWaitHardCapSeconds: number): Promise<Harness> {
     planManager,
     runner,
     registry,
-    {},
     handlerConfig,
     { clearCooldownAndEnqueue: async () => {} },
     silentLogger,

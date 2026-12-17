@@ -1,9 +1,9 @@
-import { nestJsConfig } from '@repo/eslint-config/nest-js';
+import { nestSyntaxConfig } from '@repo/eslint-config/nest-js';
 
 export default [
-  ...nestJsConfig,
+  ...nestSyntaxConfig,
   {
-    ignores: ['.prettierrc.mjs', 'eslint.config.mjs', 'src/prisma/fixtures.d.ts'],
+    ignores: ['eslint.config.mjs', 'src/prisma/fixtures.d.ts'],
   },
   {
     rules: {

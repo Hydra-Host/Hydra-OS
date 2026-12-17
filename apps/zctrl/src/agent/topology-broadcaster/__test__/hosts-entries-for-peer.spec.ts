@@ -17,7 +17,7 @@ interface TopologyHostsEntriesCorpus {
 
 const corpus = loadCorpus<TopologyHostsEntriesCorpus>({
   name: 'topology-hosts-entries-v1',
-  sha256: '20f6b4597adaf479715a7dfce793f390ecd924078e25d265b5ca9fc621647202',
+  sha256: '331948dc74b5f65fe26d41f649c743a3cc5176fab8af3f6ff339c606e5a471e1',
   minVectors: { vectors: 57 },
 });
 

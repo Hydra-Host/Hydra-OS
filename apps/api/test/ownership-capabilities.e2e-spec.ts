@@ -17,7 +17,7 @@ process.env.AUTH_BYPASS_ENABLED = 'true';
 
 const API = '/api/v1';
 const LOCAL_ORG_ID = '00000000-0000-0000-0000-000000000000';
-const LOCAL_PASSWORD = 'brokkr';
+const LOCAL_PASSWORD = 'hydraos';
 
 describe('ownership capability authorization (e2e, isolated database)', () => {
   let app: INestApplication;
@@ -394,11 +394,11 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     });
     // Must stay outside MAIN_APP_PERMISSIONS (including plugin-merged operator keys) so the role is hidden.
     const adminPermission = await prisma.permission.upsert({
-      where: { resource_action: { resource: 'admin.servers', action: 'create' } },
+      where: { resource_action: { resource: 'admin.servers', action: 'update' } },
       update: {},
       create: {
         resource: 'admin.servers',
-        action: 'create',
+        action: 'update',
         description: 'Private admin test permission',
       },
     });
@@ -504,7 +504,7 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
 
   it('resolves local Owner, Admin, and Member capabilities and denies owner operations to the subsets', async () => {
     const localUsers = await prisma.user.findMany({
-      where: { email: { in: ['brokkr@brokkr.local', 'brokkr-1@brokkr.local', 'brokkr-2@brokkr.local'] } },
+      where: { email: { in: ['hydraos@hydraos.local', 'hydraos-1@hydraos.local', 'hydraos-2@hydraos.local'] } },
       include: {
         members: {
           where: { organizationId: LOCAL_ORG_ID, deletedAt: null },
@@ -515,14 +515,14 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     });
     expect(localUsers).toHaveLength(3);
     expect(localUsers.map((user) => [user.email, user.members[0]?.assignedRole?.name])).toEqual([
-      ['brokkr-1@brokkr.local', 'Member'],
-      ['brokkr-2@brokkr.local', 'Admin'],
-      ['brokkr@brokkr.local', 'Owner'],
+      ['hydraos-1@hydraos.local', 'Member'],
+      ['hydraos-2@hydraos.local', 'Admin'],
+      ['hydraos@hydraos.local', 'Owner'],
     ]);
 
-    const memberCookie = await login('brokkr-1@brokkr.local', LOCAL_PASSWORD, LOCAL_ORG_ID);
-    const adminCookie = await login('brokkr-2@brokkr.local', LOCAL_PASSWORD, LOCAL_ORG_ID);
-    const ownerCookie = await login('brokkr@brokkr.local', LOCAL_PASSWORD, LOCAL_ORG_ID);
+    const memberCookie = await login('hydraos-1@hydraos.local', LOCAL_PASSWORD, LOCAL_ORG_ID);
+    const adminCookie = await login('hydraos-2@hydraos.local', LOCAL_PASSWORD, LOCAL_ORG_ID);
+    const ownerCookie = await login('hydraos@hydraos.local', LOCAL_PASSWORD, LOCAL_ORG_ID);
     const target = await memberIn(LOCAL_ORG_ID, memberRoleId);
     await grantOwner(memberCookie, target.membership.id, ownerRoleId).expect(403);
     await grantOwner(adminCookie, target.membership.id, ownerRoleId).expect(403);

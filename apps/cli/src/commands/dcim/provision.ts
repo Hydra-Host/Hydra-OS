@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import { newContractTypeRejectionMessage } from '@repo/utils/contract-type';
 import { ContractType } from '@repo/utils/enums';
 import chalk from 'chalk';
@@ -44,9 +45,9 @@ network configuration, and SSH key deployment. In interactive mode, default
 disk layouts from the server are used. Use --disk-layout to override.
 
 Examples:
-  brokkr dcim servers:provision                                Interactive mode
-  brokkr dcim servers:provision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key1-uuid,key2-uuid" --contract-type RESERVED_ROLLING --force
-  brokkr dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json`,
+  ${cliName()} dcim servers:provision                                Interactive mode
+  ${cliName()} dcim servers:provision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key1-uuid,key2-uuid" --contract-type RESERVED_ROLLING --force
+  ${cliName()} dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json`,
     )
     .action(
       async (

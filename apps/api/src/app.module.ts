@@ -33,6 +33,7 @@ import { ZctrlModule } from './zctrl/zctrl.module';
 import {
   PLUGIN_API_KEY_MINT,
   PLUGIN_AUDIT,
+  PLUGIN_DEVICE_TELEMETRY,
   PLUGIN_GATE_BUS,
   PLUGIN_PRISMA_CLIENT,
   PLUGIN_RATE_LIMITER,
@@ -46,6 +47,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { ActiveRecordModule } from '@repo/active-record';
 import { contract as coreContract } from '@repo/api-client';
 import type { AuthClient } from '@repo/auth';
+import { DeviceTelemetrySync } from '@repo/lifecycle';
 import { getBullMqTelemetry } from '@repo/telemetry';
 import type Redis from 'ioredis';
 import { AppController } from './app.controller';
@@ -87,6 +89,7 @@ import { HeartbeatMonitorModule } from './heartbeat-monitor/heartbeat-monitor.mo
 import { PluginIpamProvisioningModule } from './ipam/plugin-ipam-provisioning.module';
 import { LifecycleModule } from './lifecycle/lifecycle.module';
 import { PluginLifecycleControlModule } from './lifecycle/plugin-lifecycle-control.module';
+import { MaintenanceWindowsModule } from './maintenance-windows/maintenance-windows.module';
 import { ManufacturersModule } from './manufacturers/manufacturers.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { PermissionsModule } from './permissions/permissions.module';
@@ -110,6 +113,7 @@ import {
 } from './plugin-host/path-alias-table';
 import { createPluginApiKeyMint, deniedApiKeyMint } from './plugin-host/plugin-api-key-mint';
 import { deniedPrismaClient, missingSchemaDb } from './plugin-host/plugin-db-proxies';
+import { createPluginDeviceTelemetry, deniedDeviceTelemetry } from './plugin-host/plugin-device-telemetry';
 import { PluginHostModule } from './plugin-host/plugin-host.module';
 import {
   assertPluginRoutePolicies,
@@ -188,6 +192,7 @@ const enabledPluginEntries = pluginsConfig.filter((entry) => entry.enabled);
     OrganizationsModule,
     PrismaModule,
     LifecycleModule,
+    MaintenanceWindowsModule,
     PluginLifecycleControlModule,
     PluginSealedSecretsModule,
     ZoneRedisCredentialModule,
@@ -296,6 +301,7 @@ export class AppModule {
       AppModule.scopedAuditModule(pluginId),
       AppModule.scopedDbModule(pluginId, manifest),
       AppModule.scopedApiKeyMintModule(pluginId),
+      AppModule.scopedDeviceTelemetryModule(pluginId),
       PluginZctrlSagasHostModule.scopedFor(pluginId),
       contracts.contractsModule,
     ];
@@ -352,6 +358,25 @@ export class AppModule {
           : [{ provide: PLUGIN_API_KEY_MINT, useValue: deniedApiKeyMint(pluginId) }]),
       ],
       exports: allowed ? ['AUTH_SESSION_CACHE', PLUGIN_API_KEY_MINT] : [PLUGIN_API_KEY_MINT],
+    };
+  }
+
+  private static scopedDeviceTelemetryModule(pluginId: string): DynamicModule {
+    const ScopedDeviceTelemetryModule = class {};
+    Object.defineProperty(ScopedDeviceTelemetryModule, 'name', { value: `ScopedDeviceTelemetryModule(${pluginId})` });
+    const allowed = pluginCapabilities.get(pluginId)?.dataAccess === true;
+    return {
+      module: ScopedDeviceTelemetryModule,
+      providers: [
+        allowed
+          ? {
+              provide: PLUGIN_DEVICE_TELEMETRY,
+              useFactory: (sync: DeviceTelemetrySync) => createPluginDeviceTelemetry(sync),
+              inject: [DeviceTelemetrySync],
+            }
+          : { provide: PLUGIN_DEVICE_TELEMETRY, useValue: deniedDeviceTelemetry(pluginId) },
+      ],
+      exports: [PLUGIN_DEVICE_TELEMETRY],
     };
   }
 

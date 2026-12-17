@@ -12,6 +12,11 @@ import { ContextService } from '../../common/context/context.service';
 import { DeploymentProjectRecord } from '../../deployments/deployment-project.record';
 import { OrganizationsService } from '../organizations.service';
 
+vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
+  const { withOperatorScopeFixture } = await import('../../../test/support/operator-scope-fixture');
+  return withOperatorScopeFixture(await importOriginal<typeof import('@hydrahost/plugins-config')>());
+});
+
 const { Owner, Member } = OrganizationMembershipRole;
 
 const ALL_ORGANIZATIONS = [
@@ -115,14 +120,14 @@ describe('OrganizationsService.listForUser role projection', () => {
       slug: 'hybrid',
       rolePermissions: [
         { permission: { resource: 'device', action: 'read' } },
-        { permission: { resource: 'admin.users', action: 'read' } },
+        { permission: { resource: 'fixture-ops', action: 'read' } },
       ],
     };
     const operatorRole = {
       id: 'role-operator',
       name: 'Ops Only',
       slug: 'ops',
-      rolePermissions: [{ permission: { resource: 'admin.users', action: 'read' } }],
+      rolePermissions: [{ permission: { resource: 'fixture-ops', action: 'read' } }],
     };
     const { service } = build({
       memberships: [

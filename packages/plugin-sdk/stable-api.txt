@@ -281,6 +281,7 @@ PluginOperatorGuard
 PluginRateLimit
 PluginRateLimitGuard
 PublicRoute
+logPluginMutation
 requireOperatorPermission
 
 ## exports ./testing
@@ -1161,6 +1162,10 @@ export interface PluginManifest<TConfigSchema extends z.ZodTypeAny | undefined =
     } | Type<unknown>>;
     csp?: PluginCspContribution;
 }
+
+## dist/plugin-mutation-log.d.ts
+
+export declare function logPluginMutation(logger: Pick<Logger, 'log'>, ctx: Pick<PluginRequestContext, 'buildAuditPayload'>, message: string): void;
 
 ## dist/plugin-notifications.d.ts
 

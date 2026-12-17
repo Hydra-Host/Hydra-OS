@@ -237,7 +237,7 @@ export interface ApiKeyWhoami {
   apiUrl: string;
 }
 
-// `brokkr whoami --json` and the MCP `whoami` tool both report this shape, which
+// `hydraos whoami --json` and the MCP `whoami` tool both report this shape, which
 // LLM_CLI_REFERENCE.md documents; building it once keeps the two from drifting.
 export function formatApiKeyWhoami(org: ApiKeyVerifyResult, environment: string, apiUrl: string): ApiKeyWhoami {
   return {

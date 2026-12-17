@@ -747,11 +747,11 @@ A later start of the hub keeps `strict`, `breakGlassUserId` and `demoteOnMissing
 
 ## Local development
 
-`task up` starts a Dex IdP on `:5556` (issuer `http://127.0.0.1:5556/dex`; port declared in `devenv/modules/ports.nix`). The hub bootstrap seed (`apps/api/src/common/bootstrap/seed-sso-provider.ts`) registers SSO providers, already domain-verified, for two seeded organizations: `sso.brokkr.local` (SSO enabled) and `sso-required.brokkr.local` (SSO required). The seed writes through the same provider writer as the REST API, so the client secret is stored encrypted. The endpoints come from the seed and not from a discovery request, so the hub starts while Dex is down. Only this seed can store an `http://` issuer, and it runs only in simulation posture. A change of `LOCAL_SSO_ISSUER` unlinks the Dex accounts of the two providers, and each member links again at the next SSO sign-in. Dex test users, all with password `brokkr`:
+`task up` starts a Dex IdP on `:5556` (issuer `http://127.0.0.1:5556/dex`; port declared in `devenv/modules/ports.nix`). The hub bootstrap seed (`apps/api/src/common/bootstrap/seed-sso-provider.ts`) registers SSO providers, already domain-verified, for two seeded organizations: `sso.hydraos.local` (SSO enabled) and `sso-required.hydraos.local` (SSO required). The seed writes through the same provider writer as the REST API, so the client secret is stored encrypted. The endpoints come from the seed and not from a discovery request, so the hub starts while Dex is down. Only this seed can store an `http://` issuer, and it runs only in simulation posture. A change of `LOCAL_SSO_ISSUER` unlinks the Dex accounts of the two providers, and each member links again at the next SSO sign-in. Dex test users, all with password `brokkr`:
 
-- `sso-member@sso.brokkr.local` — existing member, plain SSO sign-in
-- `sso-invitee@sso.brokkr.local` — pending invitation, exercises JIT provisioning
-- `sso-required-member@sso-required.brokkr.local` — member of the SSO-required organization
+- `sso-member@sso.hydraos.local` — existing member, plain SSO sign-in
+- `sso-invitee@sso.hydraos.local` — pending invitation, exercises JIT provisioning
+- `sso-required-member@sso-required.hydraos.local` — member of the SSO-required organization
 
 ## Self-hosting
 

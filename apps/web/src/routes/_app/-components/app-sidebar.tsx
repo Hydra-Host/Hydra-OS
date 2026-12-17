@@ -11,15 +11,19 @@ import {
 } from '~/lib/nav';
 import { NAV_VIEW_STORAGE_SUFFIXES } from '~/lib/nav-view';
 import { findPublicPluginRoute, usePluginRegistry } from '~/plugin-host';
+import { OperatorViewBanner } from './operator-view-banner';
 
 export function AppSidebar({
   sections,
   dashboard,
   view,
+  operatorViewActive,
 }: {
   sections: NavSection[];
   dashboard?: NavLeaf;
   view: NavView;
+  /** False for a viewer without an operator view, whatever the stored choice says. */
+  operatorViewActive: boolean;
 }) {
   // the stored-url hooks read their key once, so each view remounts the sidebar
   const keySuffix = NAV_VIEW_STORAGE_SUFFIXES[view];
@@ -31,6 +35,7 @@ export function AppSidebar({
       pinnedStorageKey={`${PINNED_STORAGE_KEY}${keySuffix}`}
       recentStorageKey={`${RECENT_STORAGE_KEY}${keySuffix}`}
       LeafLink={LeafLink}
+      banner={operatorViewActive && view === 'operator' ? <OperatorViewBanner /> : undefined}
     />
   );
 }

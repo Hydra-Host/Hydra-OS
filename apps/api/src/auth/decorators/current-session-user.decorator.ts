@@ -9,7 +9,6 @@ export function resolveCurrentSessionUser(request: Request): SessionUser {
   return request.user;
 }
 
-export const CurrentSessionUser = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): SessionUser =>
-    resolveCurrentSessionUser(ctx.switchToHttp().getRequest<Request>()),
+export const CurrentSessionUser = createParamDecorator((_data: unknown, ctx: ExecutionContext): SessionUser =>
+  resolveCurrentSessionUser(ctx.switchToHttp().getRequest<Request>()),
 );

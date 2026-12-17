@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { getApiUrl, getConnectionMode, getEnvApiKey, getProcessApiKey } from '../config/env.js';
 import { getSession } from '../config/store.js';
 
@@ -22,7 +23,7 @@ export function findCredential(): Credential | null {
 
 export function resolveCredential(): Credential {
   const credential = findCredential();
-  if (!credential) throw new Error('Not logged in. Run: brokkr login');
+  if (!credential) throw new Error(`Not logged in. Run: ${cliName()} login`);
   return credential;
 }
 

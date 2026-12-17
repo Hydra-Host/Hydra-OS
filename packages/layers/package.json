@@ -18,7 +18,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint ."
+    "lint": "oxlint --type-aware -c ../eslint-config/oxlint-nest.json ."
   },
   "dependencies": {
     "@repo/active-record": "workspace:*",

@@ -17,6 +17,14 @@ export class ZoneRegistrationTokenController {
     });
   }
 
+  @TsRestHandler(contract.getZoneEnrollment)
+  async getZoneEnrollment() {
+    return tsRestHandler(contract.getZoneEnrollment, async ({ params }) => {
+      const result = await this.tokenService.getEnrollment(params.zoneId);
+      return { status: 200 as const, body: result };
+    });
+  }
+
   @TsRestHandler(contract.mintZoneRegistrationToken)
   async mintZoneRegistrationToken() {
     return tsRestHandler(contract.mintZoneRegistrationToken, async ({ params }) => {

@@ -41,7 +41,7 @@ describe('org select', () => {
     saveConfig({ activeEnv: 'local', environments: { local: { apiUrl: 'http://localhost:3000' } } });
     invalidateConfigCache();
     invalidateSessionCaches();
-    saveSession({ cookie: 'cookie-abc', email: 'brokkr-2@brokkr.local', userId: 'u1' });
+    saveSession({ cookie: 'cookie-abc', email: 'hydraos-2@hydraos.local', userId: 'u1' });
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.mocked(fetchCore.authedSessionFetch).mockResolvedValue(
       new Response(

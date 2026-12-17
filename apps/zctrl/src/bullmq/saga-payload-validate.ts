@@ -1,12 +1,9 @@
-import type { ZodSchema } from 'zod';
+import type { ZodTypeAny } from 'zod';
+import { SagaPayloadInvalid } from './bullmq.types';
 
-export type SagaPayloadSchemaRegistry = Readonly<Record<string, ZodSchema>>;
-
-export function validateSagaPayload(sagaName: string, payload: unknown, schemas: SagaPayloadSchemaRegistry): void {
-  const schema = schemas[sagaName];
-  if (schema === undefined) return;
+export function validateSagaPayload(sagaName: string, payload: unknown, schema: ZodTypeAny): void {
   const result = schema.safeParse(payload);
   if (!result.success) {
-    throw new Error(`Invalid payload for saga '${sagaName}': ${result.error.message}`);
+    throw new SagaPayloadInvalid(sagaName, result.error.message);
   }
 }

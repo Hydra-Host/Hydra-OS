@@ -28,7 +28,7 @@ const ssoLoginSchema = loginSchema.pick({ email: true });
 
 type SsoLoginFormData = z.infer<typeof ssoLoginSchema>;
 
-const SIM_DEFAULTS: LoginFormData = { email: 'brokkr@brokkr.local', password: 'brokkr' };
+const SIM_DEFAULTS: LoginFormData = { email: 'hydraos@hydraos.local', password: 'hydraos' };
 const EMPTY_DEFAULTS: LoginFormData = { email: '', password: '' };
 
 const searchSchema = z.object({

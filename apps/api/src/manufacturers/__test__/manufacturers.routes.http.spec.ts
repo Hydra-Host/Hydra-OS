@@ -6,6 +6,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { PRISMA_CLIENT, RBAC_CONFIG, RbacResolverService } from '@repo/auth/rbac';
 import { OrganizationMembershipRole } from '@repo/database';
+import { ManufacturerRecord } from '@repo/global-catalogs';
 import { randomUUID } from 'crypto';
 import type { Server } from 'http';
 import { AuthRepository } from 'src/auth/auth.repo';
@@ -18,7 +19,6 @@ import { HUB_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/perm
 import { PrismaClient } from 'src/prisma/prisma.client';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ManufacturerRecord } from '../manufacturer.record';
 import { ManufacturersController } from '../manufacturers.controller';
 import { ManufacturersService } from '../manufacturers.service';
 
@@ -168,7 +168,7 @@ describe('manufacturer routes (HTTP)', () => {
     vi.spyOn(ManufacturerRecord, 'findByIdOrThrow').mockResolvedValue(ManufacturerRecord.fromRow(ROW));
     vi.spyOn(ManufacturerRecord, 'createOne').mockResolvedValue(ManufacturerRecord.fromRow(ROW));
     vi.spyOn(ManufacturerRecord, 'updateById').mockResolvedValue(ManufacturerRecord.fromRow(ROW));
-    vi.spyOn(ManufacturerRecord, 'deleteById').mockResolvedValue();
+    vi.spyOn(ManufacturerRecord, 'deleteById').mockResolvedValue(ManufacturerRecord.fromRow(ROW));
   });
 
   afterEach(() => vi.restoreAllMocks());

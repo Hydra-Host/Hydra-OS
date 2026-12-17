@@ -60,7 +60,7 @@ task logs        # live TUI: per-process status, health, and logs (q detaches)
 
 ## First login
 
-The seed creates an owner account with the email `brokkr@brokkr.local` and the password `brokkr`. The account owns the supply organization that holds the simulated fleet.
+The seed creates an owner account with the email `hydraos@hydraos.local` and the password `hydraos`. The account owns the supply organization that holds the simulated fleet.
 
 - **Customer UI**: `http://localhost:5173`. Sign in here. Under **Operations**, **Servers** lists the four simulated servers. They are inventoried and ready to provision.
 - **Control center**: `http://localhost:5175`. Use it for fleet power and interactive consoles. It also runs lifecycle tests and stack operations.
@@ -81,7 +81,7 @@ task sim:node:console NAME=cpu-1    # tail one node's serial console
 task sim:fleet:consoles             # or a tmux window with one pane per VM
 ```
 
-In the customer UI, select `cpu-1` under **Operations** > **Servers**. On its **Provision** tab, pick an operating system and your SSH key, then start the provision. The [CLI](/api/cli) starts the same provision with `brokkr dcim servers:provision`. On the console, the VM powers on. iPXE brings up the NIC and chains to the zone controller. It boots the discovery OS. The discovery OS wipes and partitions the disk and installs Ubuntu. The machine then reboots into the freshly installed OS.
+In the customer UI, select `cpu-1` under **Operations** > **Servers**. On its **Provision** tab, pick an operating system and your SSH key, then start the provision. The [CLI](/api/cli) starts the same provision with `hydraos dcim servers:provision`. On the console, the VM powers on. iPXE brings up the NIC and chains to the zone controller. It boots the discovery OS. The discovery OS wipes and partitions the disk and installs Ubuntu. The machine then reboots into the freshly installed OS.
 
 When the device reaches `provisioned`, SSH in. Data-plane IPs are deterministic and count up from `.10`. `cpu-1` is `.10` and `cpu-2` is `.11`:
 

@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 
-import { loadCorpus, parseCorpus } from './load-corpus.js';
+import { gunzipText, gzipText, loadCorpus, parseCorpus, stableStringify } from './load-corpus.js';
 
 interface SanitizeCorpus {
   version: string;
@@ -87,5 +91,63 @@ describe('parseCorpus', () => {
     expect(() => parseCorpus(bytes, { name: 'synthetic-v1', sha256: '0'.repeat(64), minVectors: {} })).toThrow(
       /^corpus synthetic-v1: synthetic-v1\.json sha256 mismatch/,
     );
+  });
+});
+
+describe('loadCorpus with a location', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'load-corpus-location-'));
+  const namePattern = /^[a-z]+\/[a-z0-9_.-]+$/;
+  const name = 'stack/model__bios-1.0__bmc-2.0';
+  const text = stableStringify({ version: name, documents: [{ uri: '/redfish', body: {} }] });
+  mkdirSync(join(directory, 'stack'));
+  writeFileSync(join(directory, `${name}.json`), text);
+  const sha256 = createHash('sha256').update(text).digest('hex');
+
+  afterAll(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('reads a pinned document from another directory under its own name pattern', () => {
+    const doc = loadCorpus<{ version: string; documents: unknown[] }>(
+      { name, sha256, minVectors: { documents: 1 } },
+      { directory, namePattern },
+    );
+
+    expect(doc.documents).toHaveLength(1);
+  });
+
+  it('refuses a name its location pattern rejects', () => {
+    expect(() => loadCorpus({ name: '../escape', sha256, minVectors: {} }, { directory, namePattern })).toThrow(
+      'corpus ../escape: invalid corpus name',
+    );
+  });
+});
+
+describe('stableStringify', () => {
+  it('sorts keys at every depth, keeps array order and ends with a newline', () => {
+    expect(stableStringify({ b: 1, a: { d: [2, 1], c: 0 } })).toBe(
+      '{\n  "a": {\n    "c": 0,\n    "d": [\n      2,\n      1\n    ]\n  },\n  "b": 1\n}\n',
+    );
+  });
+});
+
+describe('gzipText', () => {
+  it('writes a gzip that names no platform and no time and inflates to the text', () => {
+    const text = '{\n  "version": "a/m__bios-1__bmc-2"\n}\n';
+    const bytes = gzipText(text);
+
+    expect(bytes.subarray(0, 4).toString('hex')).toBe('1f8b0800');
+    expect(bytes.readUInt32LE(4)).toBe(0);
+    expect(bytes[9]).toBe(0xff);
+    expect(gunzipSync(bytes).toString('utf8')).toBe(text);
+    expect(gzipText(text).equals(bytes)).toBe(true);
+  });
+});
+
+describe('gunzipText', () => {
+  it('inflates gzipped bytes back to the same utf-8 text', () => {
+    const text = '{"name":"caf\u00e9 \u2713"}\n';
+
+    expect(gunzipText(gzipText(text))).toBe(text);
   });
 });

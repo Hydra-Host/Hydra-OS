@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -16,9 +17,9 @@ export function registerCreateProjectCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr deployments:create-project                          Interactive mode
-  brokkr deployments:create-project --name "Production"      One-shot mode
-  brokkr deployments:create-project --name "Staging" --json`,
+  ${cliName()} deployments:create-project                          Interactive mode
+  ${cliName()} deployments:create-project --name "Production"      One-shot mode
+  ${cliName()} deployments:create-project --name "Staging" --json`,
     )
     .action(async (flags: { name?: string; json: boolean }) => {
       const client = getAuthenticatedClient();

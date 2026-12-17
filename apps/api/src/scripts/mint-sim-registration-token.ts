@@ -8,7 +8,7 @@ import { ZoneRegistrationTokenService } from '../zone-crypto/zone-registration-t
 import { isReusableTokenRow, readCachedToken } from './mint-sim-registration-token.helpers';
 import { SimSeedModule } from './sim-seed.module';
 
-const SIM_OWNER_EMAIL = 'brokkr@brokkr.local';
+const SIM_OWNER_EMAIL = 'hydraos@hydraos.local';
 
 function argValue(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);

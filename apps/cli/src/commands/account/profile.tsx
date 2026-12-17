@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { profileDetailFields } from '../../core/account/columns.js';
@@ -21,11 +22,11 @@ export function registerAccountProfileCommands(account: Command): void {
 View your profile information (name, email) or update your name.
 
 Examples:
-  brokkr account profile                                    Show profile
-  brokkr account profile --json                            Show profile as JSON
-  brokkr account profile update                            Update profile (interactive)
-  brokkr account profile update --first-name Alex          Update first name
-  brokkr account profile update --first-name A --last-name B  Update name`,
+  ${cliName()} account profile                                    Show profile
+  ${cliName()} account profile --json                            Show profile as JSON
+  ${cliName()} account profile update                            Update profile (interactive)
+  ${cliName()} account profile update --first-name Alex          Update first name
+  ${cliName()} account profile update --first-name A --last-name B  Update name`,
     )
     .action(async (flags: { json: boolean }) => {
       const profile = await withSpinner('Fetching profile...', () => getProfile());

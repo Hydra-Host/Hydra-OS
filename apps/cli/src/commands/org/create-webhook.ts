@@ -1,5 +1,6 @@
 import * as p from '@clack/prompts';
 import { WebhookEventTypeSchema } from '@repo/api-client';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -30,9 +31,9 @@ Event types:
   DEPLOYMENT_INTERRUPTION_COMPLETED
 
 Examples:
-  brokkr org create-webhook                                              Interactive mode
-  brokkr org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED,DEVICE_LISTING_CREATED
-  brokkr org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED --description "My hook" --json`,
+  ${cliName()} org create-webhook                                              Interactive mode
+  ${cliName()} org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED,DEVICE_LISTING_CREATED
+  ${cliName()} org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED --description "My hook" --json`,
     )
     .action(
       async (

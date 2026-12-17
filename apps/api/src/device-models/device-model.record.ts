@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import type {
   CreateDeviceModelRequest,
   DeviceModelListQuery,
@@ -10,9 +10,8 @@ import { Airflow, Prisma } from '@repo/database';
 import type { PaginatedResult } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
 import { deviceCountsByRole, deviceModelSlug } from '@repo/device-domain';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
+import { ManufacturerRecord } from '@repo/global-catalogs';
 import { NameSummaryRowSchema, nameSummarySelect } from 'src/common/summary-select';
-import { ManufacturerRecord } from 'src/manufacturers/manufacturer.record';
 import { z } from 'zod';
 import { deviceModelPaginationConfig } from './device-model.pagination';
 

@@ -11,7 +11,7 @@
     "start:prod": "NODE_ENV=production node dist/main",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "lint": "eslint \"src/**/*.ts\"",
+    "lint": "oxlint --type-aware -c ../../packages/eslint-config/oxlint-nest.json src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -35,6 +35,7 @@
     "@nestjs/testing": "^11.1.11",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@repo/vite-config": "workspace:*",
     "@swc/cli": "^0.6.0",
     "@swc/core": "^1.10.7",
     "@types/node": "^22.10.5",

@@ -73,13 +73,11 @@ export function FleetStatusCard({
 export function FleetBringupProgress({ fleet }: { fleet: FleetStatus }) {
   const pct =
     fleet.stepCount > 0 && fleet.stepOrdinal >= 0 ? Math.round(((fleet.stepOrdinal + 1) / fleet.stepCount) * 100) : 0;
-  const steps = SEQUENCE.map(
-    (stepKey, i): Step => ({
-      key: stepKey,
-      label: STEP_LABEL[stepKey] ?? stepKey,
-      state: fleet.step === stepKey ? 'active' : fleet.stepOrdinal > i ? 'done' : 'pending',
-    }),
-  );
+  const steps = SEQUENCE.map((stepKey, i): Step => ({
+    key: stepKey,
+    label: STEP_LABEL[stepKey] ?? stepKey,
+    state: fleet.step === stepKey ? 'active' : fleet.stepOrdinal > i ? 'done' : 'pending',
+  }));
   const subline =
     fleet.total > 0 && fleet.index > 0
       ? `${fleet.node ? `${fleet.node} · ` : ''}${fleet.index}/${fleet.total}`

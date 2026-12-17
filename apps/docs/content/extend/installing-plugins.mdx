@@ -93,7 +93,7 @@ pnpm --dir plugins add --save-exact @example/hydraos-plugin-foo@1.2.0
 docker buildx build --build-context operator-plugins=./plugins -f apps/api/Dockerfile .
 ```
 
-In internal builds, the admin image takes the same build context (`-f apps/admin-api/Dockerfile`). The open-source tree does not contain the admin image. An image built without the context has no operator root. Do not mount a volume on `/app/plugins`. The image build installs the root and compiles its frontends into the web app. A mounted directory hides that install, and the web app has no frontend for a package that only the mount holds.
+In internal builds, the admin image takes the same build context. The open-source tree does not contain the admin image. An image built without the context has no operator root. Do not mount a volume on `/app/plugins`. The image build installs the root and compiles its frontends into the web app. A mounted directory hides that install, and the web app has no frontend for a package that only the mount holds.
 
 Every plugin shares the hub's one copy of the packages that carry identity or state: the plugin SDK, zod, the NestJS and ts-rest packages, rxjs, reflect-metadata, React, React DOM, and the TanStack router and query clients. `pnpm plugins:root init` writes an override that keeps each of them out of the root install. Run it again after an upgrade, because the list can grow. The build and the hub refuse a root that installs one of them, and the message names the package. A plugin that needs a `@nestjs/` or `@ts-rest/` package outside this list cannot run from the operator root, because the build and the hub refuse every copy of those two scopes in the root. Five packages of the list are deprecated, and a later major release of the plugin SDK takes them off it: `@nestjs/axios`, `@nestjs/microservices`, `@nestjs/serve-static`, `@nestjs/swagger` and `@nestjs/throttler`. The hub no longer uses them, so do not import them in a new plugin.
 
@@ -362,12 +362,12 @@ The plugin runtime validates everything up front. A misconfigured plugin fails t
 
 ## Check plugin status
 
-`brokkr plugins doctor` prints why each plugin is on or off and where each of its settings comes from. It reads `GET /api/v1/plugins/status`, which only the instance operator and staff can call, and it never prints a setting value. It needs `@hydrahost/brokkr-cli` 0.2.0 or later and a hub at 1.6.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
+`hydraos plugins doctor` prints why each plugin is on or off and where each of its settings comes from. It reads `GET /api/v1/plugins/status`, which only the instance operator and staff can call, and it never prints a setting value. It needs `@hydrahost/brokkr-cli` 0.2.0 or later and a hub at 1.6.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
 
 The hub web app shows the same status on its **Plugins** page (`/plugins`). The instance operator and staff find the link under **Support & Tools**. Other viewers see only the list of plugin pages.
 
 ```text
-$ brokkr plugins doctor
+$ hydraos plugins doctor
 Hub             https://hub.example.com   SDK 1.0.0
 Config layers   @hydrahost/preset-recommended@0.1.0 → /etc/hydraos/hydraos.config.json → HYDRAOS_PLUGIN_NOMAD_ENABLED
 Plugins         4 installed, 2 enabled

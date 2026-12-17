@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -20,10 +21,10 @@ export function registerDeleteApiKeyCommand(parent: Command): void {
 Deleting an API key is irreversible and breaks any integrations that still use it.
 
 Examples:
-  brokkr org delete-api-key                         Interactive: pick from keys
-  brokkr org delete-api-key <id>                    Prompts for confirmation
-  brokkr org delete-api-key <id> --force            Skip confirmation
-  brokkr org delete-api-key <id> --force --json     Scripted mode`,
+  ${cliName()} org delete-api-key                         Interactive: pick from keys
+  ${cliName()} org delete-api-key <id>                    Prompts for confirmation
+  ${cliName()} org delete-api-key <id> --force            Skip confirmation
+  ${cliName()} org delete-api-key <id> --force --json     Scripted mode`,
     )
     .action(async (idArg: string | undefined, flags: { force: boolean; json: boolean }) => {
       const client = getAuthenticatedClient();

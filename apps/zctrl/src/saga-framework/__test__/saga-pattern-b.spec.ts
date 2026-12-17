@@ -4,7 +4,7 @@ import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-serve
 import { NotificationsService } from '../notifications.service';
 import { transitionPlanStep } from '../plan-manager.service';
 import { LockLost, NonRetryableSagaError, SagaRunnerService } from '../saga-runner.service';
-import type { RecoveryAction, SagaContext, SagaDef } from '../saga.types';
+import type { RecoveryAction, SagaContext, SagaSteps } from '../saga.types';
 import { JobStatus } from '../state.types';
 import {
   HarnessObservation,
@@ -48,7 +48,7 @@ class WaitableLockLostSignal {
   }
 }
 
-function buildSaga(name: string, specs: StepSpec[]): SagaDef {
+function buildSaga(name: string, specs: StepSpec[]): SagaSteps {
   const stub = async () => ({});
   return {
     name,
@@ -76,7 +76,7 @@ function buildSaga(name: string, specs: StepSpec[]): SagaDef {
 }
 
 async function runWithHarness(
-  saga: SagaDef,
+  saga: SagaSteps,
   initial: ReturnType<typeof makePlan>,
   outcomes: ScriptedOutcome[],
 ): Promise<HarnessObservation> {
@@ -86,7 +86,7 @@ async function runWithHarness(
 
   const queue = new ScriptedOutcomeQueue(outcomes);
   const execFn = makeScriptedStep(queue, invocations);
-  const rebuilt: SagaDef = {
+  const rebuilt: SagaSteps = {
     name: saga.name,
     steps: saga.steps.map((sd) => ({
       name: sd.name,
@@ -227,7 +227,7 @@ describe('Pattern B: agent unavailable', () => {
     const notifications: never[] = [];
     const queue = new ScriptedOutcomeQueue(outcomes);
     const execFn = makeScriptedStep(queue, invocations);
-    const rebuilt: SagaDef = {
+    const rebuilt: SagaSteps = {
       name: saga.name,
       steps: saga.steps.map((sd) => ({
         name: sd.name,
@@ -270,7 +270,7 @@ describe('Pattern B: agent unavailable', () => {
     const notifications: never[] = [];
     const queue = new ScriptedOutcomeQueue(outcomes);
     const execFn = makeScriptedStep(queue, invocations);
-    const rebuilt: SagaDef = {
+    const rebuilt: SagaSteps = {
       name: saga.name,
       steps: saga.steps.map((sd) => ({
         name: sd.name,
@@ -330,7 +330,7 @@ describe('Pattern B: external cancellation', () => {
     const outcomes: ScriptedOutcome[] = [{ step: 'step_a', result: { a: true } }];
     const queue = new ScriptedOutcomeQueue(outcomes);
     const execFn = makeScriptedStep(queue, invocations);
-    const rebuilt: SagaDef = {
+    const rebuilt: SagaSteps = {
       name: saga.name,
       steps: saga.steps.map((sd) => ({
         name: sd.name,
@@ -368,7 +368,7 @@ describe('Pattern B: external cancellation', () => {
       }
       return { ok: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'hub-cancel-mid-step',
       steps: ['step_a', 'step_b', 'step_c'].map((name) => ({ name, operation: name, execute })),
     };
@@ -400,7 +400,7 @@ describe('Pattern B: lock loss and crash recovery', () => {
       }
       return { ok: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'lock-loss-resume',
       steps: [
         {
@@ -455,7 +455,7 @@ describe('Pattern B: lock loss and crash recovery', () => {
   it('prioritizes settled lock loss over a non-retryable step failure', async () => {
     const initial = makePlan([makeStep('step_a')]);
     const lockLost = new WaitableLockLostSignal();
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'non-retryable-lock-loss',
       steps: [
         {
@@ -488,7 +488,7 @@ describe('Pattern B: lock loss and crash recovery', () => {
     const initial = makePlan([makeStep('step_a')]);
     const lockLost = new WaitableLockLostSignal();
     let waiterWasActive = false;
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'rejected-step',
       steps: [
         {
@@ -535,7 +535,7 @@ describe('Pattern B: lock loss and crash recovery', () => {
       }
       return { ok: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'lock-loss-resume',
       steps: [
         { name: 'prepare', operation: 'Prepare', execute },
@@ -605,7 +605,7 @@ describe('Pattern B: lock loss and crash recovery', () => {
       }
       return { ok: true };
     };
-    const saga: SagaDef = {
+    const saga: SagaSteps = {
       name: 'lock-loss-resume',
       steps: [
         { name: 'prepare', operation: 'Prepare', execute },
@@ -732,7 +732,7 @@ describe('Pattern B: step results passing', () => {
       }
       return { received: true };
     };
-    const rebuilt: SagaDef = {
+    const rebuilt: SagaSteps = {
       name: saga.name,
       steps: saga.steps.map((sd) => ({
         name: sd.name,

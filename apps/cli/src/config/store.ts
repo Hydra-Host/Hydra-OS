@@ -1,6 +1,8 @@
+import { cliName } from '@repo/cli-core/cli-name';
+import { ensureConfigDir, getConfigDir } from '@repo/cli-core/paths';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ensureConfigDir, getActiveEnv, getConfigDir } from './env.js';
+import { getActiveEnv } from './env.js';
 
 interface StoredSession {
   cookie: string;
@@ -69,7 +71,7 @@ export function clearSession(): void {
 export function requireSession(): StoredSession {
   const session = getSession();
   if (!session) {
-    throw new Error('Not logged in. Run: brokkr login');
+    throw new Error(`Not logged in. Run: ${cliName()} login`);
   }
   return session;
 }
@@ -103,7 +105,7 @@ export function saveActiveOrg(org: StoredOrg): void {
 export function requireActiveOrg(): StoredOrg {
   const org = getActiveOrg();
   if (!org) {
-    throw new Error('No organization selected. Run: brokkr org select');
+    throw new Error(`No organization selected. Run: ${cliName()} org select`);
   }
   return org;
 }

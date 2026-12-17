@@ -21,7 +21,6 @@ import { blockUnsupportedMethods } from './common/block-unsupported-methods.midd
 import { bodyParserErrorHandler } from './common/body-parser-error-handler.middleware';
 import { runBootSeeds } from './common/bootstrap/boot-seeds';
 import { enableGracefulShutdown } from './common/bootstrap/graceful-shutdown';
-import { reportLegacyOperatorScopeKeys } from './common/bootstrap/report-legacy-operator-scope-keys';
 import { applyContentSecurityPolicy } from './common/content-security-policy';
 import { registerApiDocs } from './common/docs-setup';
 import { GateUnavailableErrorFilter } from './common/errors/gate-unavailable-error.filter';
@@ -130,7 +129,6 @@ async function bootstrap() {
     enableGracefulShutdown(app);
 
     await runBootSeeds(app);
-    await reportLegacyOperatorScopeKeys(app);
 
     const port = Number(process.env.HUB_PORT) || 3000;
     await app.listen(port);

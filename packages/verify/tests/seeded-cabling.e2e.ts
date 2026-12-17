@@ -1,5 +1,5 @@
 // Proves: the seeded mis-cabled uplink is flagged as a type mismatch and the port cabled to the transit circuit traces onto it.
-// Setup: seeded owner brokkr@brokkr.local (read only) and the seed's sim-tor-1 cabling (55-dcim.py).
+// Setup: seeded owner hydraos@hydraos.local (read only) and the seed's sim-tor-1 cabling (55-dcim.py).
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

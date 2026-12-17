@@ -71,6 +71,13 @@ describe('createActiveRecord', () => {
     ActiveRecordRegistry.configureForTest({ testModel: mockDelegate });
   });
 
+  it('throws when the Prisma client has no delegate for the model', () => {
+    class MissingRecord extends createActiveRecord(TestSchema, 'missingModel') {}
+
+    expect(() => MissingRecord._delegate()).toThrow('No Prisma delegate for model: missingModel');
+    expect(() => MissingRecord._unscopedDelegate()).toThrow('No Prisma delegate for model: missingModel');
+  });
+
   describe('build', () => {
     it('creates a record with state new', () => {
       const record = TestRecord.build({ name: 'Alice', email: 'alice@test.com' });

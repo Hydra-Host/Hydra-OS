@@ -112,6 +112,22 @@ describe('loadPreferences', () => {
     expect(storedNewKeys()).toEqual({ style: null, color: null, mode: null });
   });
 
+  it('moves each old axis key to its new key and keeps unset axes on the defaults', () => {
+    localStorage.setItem('brokkr-style', 'retro');
+    localStorage.setItem('brokkr-mode', 'system');
+    expect(loadPreferences(DEFAULTS)).toEqual({ style: 'retro', color: 'blue', mode: 'system' });
+    expect(storedNewKeys()).toEqual({ style: 'retro', color: null, mode: 'system' });
+    expect(localStorage.getItem('brokkr-style')).toBeNull();
+    expect(localStorage.getItem('brokkr-mode')).toBeNull();
+  });
+
+  it('keeps the new key when the old key is also set', () => {
+    localStorage.setItem(STORAGE_KEYS.COLOR, 'green');
+    localStorage.setItem('brokkr-color', 'pink');
+    expect(loadPreferences(DEFAULTS).color).toBe('green');
+    expect(localStorage.getItem('brokkr-color')).toBeNull();
+  });
+
   it.each([
     ['a known legacy theme', 'blue'],
     ['an unknown legacy theme', 'nope'],

@@ -6,6 +6,13 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import {
+  changelogHeadingFailure,
+  manifestFieldFailure,
+  publishedTarballUrl,
+  releaseDrift,
+  releaseFingerprint,
+} from './published-release.mjs';
 import { stableApiReport } from './stable-api.mjs';
 
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -184,6 +191,9 @@ const EXPERIMENTAL = [
   'plugin-audit.d.ts:PluginAuditJsonValue',
   'plugin-audit.d.ts:PluginAuditEntry',
   'plugin-audit.d.ts:PluginAudit',
+  'plugin-device-telemetry.d.ts:PLUGIN_DEVICE_TELEMETRY',
+  'plugin-device-telemetry.d.ts:PluginDeviceTelemetry',
+  'plugin-device-telemetry.d.ts:PluginDeviceTelemetryMarkOptions',
   'firewall-renderer.d.ts:PluginRenderFirewallApplyPayloadRequest',
   'firewall-renderer.d.ts:PluginFirewallApplyRule',
   'firewall-renderer.d.ts:PluginFirewallApplyPayload',
@@ -702,7 +712,35 @@ function checkStableApi(installed, manifest) {
   );
 }
 
+async function checkPublished(installed, work) {
+  const { name, version } = SOURCE_MANIFEST;
+  const url = await publishedTarballUrl(name, version);
+  if (url === undefined) return `${version} is not on npm`;
+  const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok) throw new Error(`${url} answered status ${response.status}`);
+  const published = join(work, 'published');
+  mkdirSync(published);
+  writeFileSync(join(work, 'published.tgz'), new Uint8Array(await response.arrayBuffer()));
+  run('tar', ['-xzf', join(work, 'published.tgz'), '-C', published], work);
+  const drift = releaseDrift(releaseFingerprint(join(published, 'package')), releaseFingerprint(installed));
+  if (drift.length === 0) return `${version} is on npm with the same content`;
+  const more = drift.length > 10 ? `, and ${drift.length - 10} more` : '';
+  failures.push(
+    `${name} ${version} is on npm with other content (${drift.slice(0, 10).join(', ')}${more}): set a new version in package.json and open its heading in CHANGELOG.md. One merge request with the new version repairs each branch, also one that does not change the package`,
+  );
+  return `${version} is on npm with other content`;
+}
+
 checkCatalog();
+const changelogFailure = changelogHeadingFailure(
+  readFileSync(join(PACKAGE_DIR, 'CHANGELOG.md'), 'utf8'),
+  SOURCE_MANIFEST.version,
+);
+if (changelogFailure) failures.push(changelogFailure);
+// here too, because the npm comparison reads the manifest only after the version is on npm
+const fieldFailure = manifestFieldFailure(SOURCE_MANIFEST);
+if (fieldFailure) failures.push(fieldFailure);
+let published = 'the npm comparison did not run';
 const floors = peerFloors();
 checkReadmePeers(floors);
 // realpath, so tsc prints paths relative to the consumer and not through the macOS /var symlink
@@ -733,6 +771,7 @@ try {
   checkManifest(manifestText, files);
   checkExperimental(installed, files);
   checkStableApi(realpathSync(installed), JSON.parse(manifestText));
+  published = await checkPublished(realpathSync(installed), work);
   for (const [name, options] of Object.entries(CONSUMERS)) checkConsumer(root, name, options);
   checkSourceConsumer(root);
   checkRuntime(root);
@@ -747,5 +786,5 @@ if (failures.length > 0) {
   process.exit(1);
 }
 console.info(
-  `plugin-sdk pack check passed: ${Object.keys(CONSUMERS).length} strict consumers, 1 router source consumer without strictNullChecks, CommonJS and ESM runtime`,
+  `plugin-sdk pack check passed: ${Object.keys(CONSUMERS).length} strict consumers, 1 router source consumer without strictNullChecks, CommonJS and ESM runtime, ${published}`,
 );

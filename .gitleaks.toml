@@ -40,6 +40,7 @@ paths = [
   '''apps/zctrl-agent/src/dispatch/__test__/registry\.test\.ts''',
   '''apps/zctrl-agent/src/operations/setup/__test__/failure-detail\.test\.ts''',
   '''apps/connect/test/commands\.e2e-spec\.ts''',
+  '''apps/zctrl/src/redfish/__test__/corpus/redaction\.test\.ts''',
   # storybook demo value (fake sk_test key used to demo truncation)
   '''apps/storybook/src/stories/data-display/click-to-copy-string\.stories\.tsx''',
   # local-dev secrets (gitignored)

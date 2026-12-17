@@ -71,7 +71,7 @@ export interface HydraOsCommandIO {
 export type HydraOsCommandHandler = (
   args: string[],
   io: HydraOsCommandIO,
-  options: { cols: number; rows: number; stdoutIsTTY: boolean; stderrIsTTY: boolean },
+  options: { cols: number; rows: number; stdoutIsTTY: boolean; stderrIsTTY: boolean; commandName: string },
 ) => HydraOsCommandHandle;
 
 export interface UseLinuxVMOptions {
@@ -219,7 +219,7 @@ export function useLinuxVM(options?: UseLinuxVMOptions) {
 
       let suppressOutput = false;
       let suppressedBuffer = '';
-      // Marker traffic captured while suppressed (`brokkr a; brokkr b`): replayed via
+      // Marker traffic captured while suppressed (`hydraos a; hydraos b`): replayed via
       // processOutput() after the operation settles so queued commands don't vanish.
       let deferredBuffer = '';
 
@@ -317,13 +317,14 @@ export function useLinuxVM(options?: UseLinuxVMOptions) {
         if (
           tryHandleMarker(COMMAND_START, COMMAND_END, (json) => {
             let id: string;
+            let name: string;
             let args: string[];
             let tty: CommandPayload['tty'];
             try {
               // Guest-VM payload — a trust boundary, so validate; atob throws on
               // malformed base64, landing in the catch below like bad JSON.
               const payload = CommandPayloadSchema.parse(JSON.parse(json));
-              ({ id, tty } = payload);
+              ({ id, name, tty } = payload);
               args = payload.args64.map(decodeBase64Utf8);
             } catch {
               terminal.write('\x1b[31mError: Invalid command payload\x1b[0m\n');
@@ -368,7 +369,13 @@ export function useLinuxVM(options?: UseLinuxVMOptions) {
               handle = handler(
                 args,
                 { stdout: sink('stdout'), stderr: sink('stderr') },
-                { cols: terminal.cols, rows: terminal.rows, stdoutIsTTY: tty.stdout, stderrIsTTY: tty.stderr },
+                {
+                  cols: terminal.cols,
+                  rows: terminal.rows,
+                  stdoutIsTTY: tty.stdout,
+                  stderrIsTTY: tty.stderr,
+                  commandName: name,
+                },
               );
             } catch (err) {
               captured.stderr += `Error: ${err instanceof Error ? err.message : String(err)}\n`;

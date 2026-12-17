@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NotificationsService, type ResultsQueueProducer } from '../notifications.service';
 import { SagaRunnerService } from '../saga-runner.service';
-import type { SagaDef } from '../saga.types';
+import type { SagaSteps } from '../saga.types';
 import { makeInMemoryPlanManager, makePlan, makeStep, silentLogger } from './saga-harness';
 
 const START_MS = 1_800_000_000_000;
@@ -14,7 +14,7 @@ function makeProducer() {
 }
 
 // each step takes the given wall-clock seconds, so the plan drops back to PENDING between them
-function timedSaga(stepSeconds: number[]): SagaDef {
+function timedSaga(stepSeconds: number[]): SagaSteps {
   return {
     name: 'reboot',
     steps: stepSeconds.map((seconds, index) => ({

@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -31,16 +32,16 @@ export function registerWebhooksCommand(parent: Command): void {
       'after',
       `
 Sub-commands:
-  brokkr org webhooks deliveries                 List webhook deliveries
-  brokkr org webhooks stats                      Show webhook statistics
+  ${cliName()} org webhooks deliveries                 List webhook deliveries
+  ${cliName()} org webhooks stats                      Show webhook statistics
 
 Examples:
-  brokkr org webhooks --json                            List all webhooks as JSON
-  brokkr org webhooks --page 2 --page-size 50 --json    Paginate the list
-  brokkr org webhooks <id> --json                       Get webhook details
-  brokkr org webhooks deliveries --json                 List deliveries as JSON
-  brokkr org webhooks deliveries --page 2 --json        Paginate deliveries
-  brokkr org webhooks stats --json                      Get webhook stats as JSON`,
+  ${cliName()} org webhooks --json                            List all webhooks as JSON
+  ${cliName()} org webhooks --page 2 --page-size 50 --json    Paginate the list
+  ${cliName()} org webhooks <id> --json                       Get webhook details
+  ${cliName()} org webhooks deliveries --json                 List deliveries as JSON
+  ${cliName()} org webhooks deliveries --page 2 --json        Paginate deliveries
+  ${cliName()} org webhooks stats --json                      Get webhook stats as JSON`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -85,7 +86,7 @@ async function listWebhooksAction(flags: PaginationFlags): Promise<void> {
       title="Webhooks"
       columns={webhookListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr org webhooks')}
+      footer={paginationFooter(result.meta, 'org webhooks')}
     />,
   );
 }
@@ -120,7 +121,7 @@ async function listDeliveriesAction(flags: PaginationFlags): Promise<void> {
       title="Webhook Deliveries"
       columns={webhookDeliveryListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr org webhooks deliveries')}
+      footer={paginationFooter(result.meta, 'org webhooks deliveries')}
     />,
   );
 }

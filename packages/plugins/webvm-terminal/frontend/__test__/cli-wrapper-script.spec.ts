@@ -25,7 +25,7 @@ afterAll(() => {
 let runCount = 0;
 
 interface Run {
-  marker: { id: string; args: string[]; tty: NonNullable<CommandPayload['tty']> } | null;
+  marker: { id: string; name: string; args: string[]; tty: NonNullable<CommandPayload['tty']> } | null;
   stdout: string;
   stderr: string;
   status: number | null;
@@ -33,7 +33,11 @@ interface Run {
 
 /** Runs the wrapper with stdout/stderr piped (as under `> file` or `| grep`) and plays the
  * browser: reads the marker off the terminal, then delivers `result` as the DataDevice files. */
-async function run(args: string[], result: CommandResult = { stdout: '', stderr: '', exitCode: 0 }): Promise<Run> {
+async function run(
+  args: string[],
+  result: CommandResult = { stdout: '', stderr: '', exitCode: 0 },
+  env: Record<string, string> = {},
+): Promise<Run> {
   const runDir = join(dir, `run-${++runCount}`);
   const resultDir = join(runDir, 'results');
   const ttyPath = join(runDir, 'tty');
@@ -41,7 +45,7 @@ async function run(args: string[], result: CommandResult = { stdout: '', stderr:
   writeFileSync(ttyPath, '');
 
   const child = spawn('bash', [scriptPath, ...args], {
-    env: { ...process.env, BROKKR_TTY: ttyPath, BROKKR_RESULT_DIR: resultDir },
+    env: { ...process.env, BROKKR_TTY: ttyPath, BROKKR_RESULT_DIR: resultDir, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let stdout = '';
@@ -63,12 +67,13 @@ async function run(args: string[], result: CommandResult = { stdout: '', stderr:
     const start = terminal.indexOf(COMMAND_START);
     const end = start === -1 ? -1 : terminal.indexOf(COMMAND_END, start + COMMAND_START.length);
     if (end !== -1) {
-      const { id, args64, tty } = CommandPayloadSchema.parse(
+      const { id, name, args64, tty } = CommandPayloadSchema.parse(
         JSON.parse(terminal.slice(start + COMMAND_START.length, end)),
       );
-      if (!id || !args64 || !tty) throw new Error('expected a complete command payload');
+      if (!id || !name || !args64 || !tty) throw new Error('expected a complete command payload');
       marker = {
         id,
+        name,
         args: args64.map((value) => Buffer.from(value, 'base64').toString('utf8')),
         tty,
       };
@@ -115,6 +120,13 @@ describe('CLI_WRAPPER_SCRIPT arg encoding', () => {
   it('survives args long enough that base64 wraps its output (tr strips the newlines)', async () => {
     const args = ['x'.repeat(200), 'n-and-\\backslash-'.repeat(10), 'word '.repeat(40).trim()];
     expect(await roundTrip(args)).toEqual(args);
+  });
+});
+
+describe('CLI_WRAPPER_SCRIPT command name', () => {
+  it('sends the name the guest function sets, and hydraos when none is set', async () => {
+    expect((await run(['--help'])).marker?.name).toBe('hydraos');
+    expect((await run(['--help'], undefined, { CLI_NAME: 'brokkr' })).marker?.name).toBe('brokkr');
   });
 });
 

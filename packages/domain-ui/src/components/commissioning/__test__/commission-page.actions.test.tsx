@@ -93,6 +93,8 @@ const device: ScannedDevice = {
 
 describe('CommissionPage progress actions', () => {
   afterEach(() => {
+    vi.clearAllMocks();
+    vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
   });

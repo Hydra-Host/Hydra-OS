@@ -171,6 +171,7 @@ export class UnifiedIdentityGuard implements CanActivate {
       role: member.role,
       assignedRoleId: member.assignedRoleId,
       permissions,
+      resolvesOperatorScope: operatorAudience,
       session,
     };
   }

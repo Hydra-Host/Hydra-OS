@@ -22,17 +22,17 @@ async function fakeApi(input: RequestInfo | URL, init?: RequestInit): Promise<Re
   return jsonResponse({ id: KEY_ORG.id, name: KEY_ORG.name, tenantType: KEY_ORG.tenantType });
 }
 
-describe('brokkr org current', () => {
+describe('hydraos org current', () => {
   let home: string;
   let fetchMock: ReturnType<typeof vi.fn>;
 
   function configFile(name: string, body: unknown): void {
-    writeFileSync(join(home, '.config', 'brokkr', name), JSON.stringify(body));
+    writeFileSync(join(home, '.config', 'hydraos', name), JSON.stringify(body));
   }
 
   beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), 'hydraos-org-current-'));
-    mkdirSync(join(home, '.config', 'brokkr'), { recursive: true });
+    mkdirSync(join(home, '.config', 'hydraos'), { recursive: true });
     configFile('config.json', { activeEnv: 'spec', environments: { spec: { apiUrl: API_URL } } });
     vi.stubEnv('HOME', home);
     vi.stubEnv('BROKKR_BRIDGE', undefined);

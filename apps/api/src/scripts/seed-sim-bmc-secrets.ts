@@ -15,7 +15,7 @@ import {
 } from './sim-bmc-seed.helpers';
 import { SimSeedModule } from './sim-seed.module';
 
-const SIM_OWNER_EMAIL = 'brokkr@brokkr.local';
+const SIM_OWNER_EMAIL = 'hydraos@hydraos.local';
 
 async function main(): Promise<void> {
   if (!isLocalSimulationEnabled()) {

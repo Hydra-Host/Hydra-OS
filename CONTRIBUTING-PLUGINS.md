@@ -637,12 +637,12 @@ routePolicy: {
 },
 ```
 
-| Audience   | Who passes                                                                                              | Which guard decides                         |
-| ---------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `public`   | Each request, with or without a session. The id is in `public`, and a layer grants its item             | The identity guard: it asks for no session  |
-| `tenant`   | Each caller with a valid session or API key, from any organization                                      | The identity guard                          |
-| `operator` | A caller in the operator audience: its organization is the instance operator, or its user is staff      | The identity guard, then the audience guard |
-| `staff`    | A caller whose user is staff under the bound staff policy. An instance operator that is not staff fails | The identity guard, then the audience guard |
+| Audience   | Who passes                                                                                                                                                                                                         | Which guard decides                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| `public`   | Each request, with or without a session. The id is in `public`, and a layer grants its item                                                                                                                        | The identity guard: it asks for no session  |
+| `tenant`   | Each caller with a valid session or API key, from any organization                                                                                                                                                 | The identity guard                          |
+| `operator` | A caller in the operator audience: its organization is the instance operator, or its user is staff. Also an API key of the staff organization with the operator-scope grant, which is not in the operator audience | The identity guard, then the audience guard |
+| `staff`    | A caller whose user is staff under the bound staff policy. An instance operator that is not staff fails                                                                                                            | The identity guard, then the audience guard |
 
 Two global guards run before each plugin handler. `UnifiedIdentityGuard` runs first. It reads the route table to find the public routes, and it sets the identity of each other request. `PluginRouteAudienceGuard` runs second and applies the rule of the audience:
 
@@ -654,21 +654,21 @@ flowchart TD
   S -- no --> U["401"]
   S -- yes --> A{"audience guard:<br/>rule of the audience in AUDIENCE_RULES"}
   A -- "tenant: no rule" --> H
-  A -- "operator: caller is in the operator audience" --> H
+  A -- "operator: operator audience, or a granted key of the staff organization" --> H
   A -- "staff: caller is staff" --> H
   A -- "operator or staff: the rule fails" --> F["403"]
 ```
 
 Code: `apps/api/src/plugin-host/plugin-route-policy.ts`, `apps/api/src/plugin-host/plugin-route-table.ts`, `apps/api/src/auth/unified-identity.guard.ts`, `apps/api/src/plugin-host/plugin-route-audience.guard.ts`
 
-- The audience guard answers `403` with the message `Operator access required` or `Staff access required`. It asks the request context, the same source as `isOperatorAudience` and `isStaff`, and it holds no rule of its own.
+- The audience guard answers `403` with the message `Operator access required` or `Staff access required`. It asks the request context and holds no rule of its own. The `operator` rule reads `resolvesOperatorScope`, the value that the permissions of the caller resolved with: the operator audience, or an API key of the staff organization with the operator-scope grant. The `staff` rule reads `isStaff`, so a `staff` route never accepts such a key.
 - A request that reaches an `operator` or `staff` route with no identity gets the same `403`.
 - R5 keeps each other audience value out of the route table. If one does reach the table, the audience guard answers `403` with the message `Unknown route audience`.
 - A route of a plugin with no `routePolicy` is not in the route table, so the audience guard passes it. Its own guards decide.
 - While no staff policy is bound, no user is staff, so each `staff` route answers `403`. See "The staff policy" in `apps/docs/content/extend/events-gates-and-host-services.mdx`.
 - An audience is not a permission check. Call `requirePermission(resource, action)` in the handler as before.
 
-**The `operator` audience and `PluginOperatorGuard` differ.** The guard also accepts a caller from the organization in `PLUGIN_OPERATOR_ADMIN_ORG` while no staff policy is bound. The audience never accepts that organization. On an instance with no instance operator organization and no bound staff policy, each `operator` route answers `403`. A plugin whose operators come from `PLUGIN_OPERATOR_ADMIN_ORG` keeps `tenant` for those routes and keeps `PluginOperatorGuard` on the controller.
+**The `operator` audience and `PluginOperatorGuard` differ.** The guard also accepts a caller from the organization in `PLUGIN_OPERATOR_ADMIN_ORG` while no staff policy is bound. The audience never accepts that organization. On an instance with no instance operator organization and no bound staff policy, each `operator` route answers `403`. A plugin whose operators come from `PLUGIN_OPERATOR_ADMIN_ORG` for a session keeps `tenant` for those routes and keeps `PluginOperatorGuard` on the controller. An API key of the staff organization with the operator-scope grant passes the `operator` audience, and the controller guard and the permission of the service still apply.
 
 **An operator-scope permission needs a policy.** A plugin that declares a permission with `scope: 'operator'` and no `routePolicy` stops the boot with R7. Declare a `routePolicy`, and give each route that checks the key the `operator` or `staff` audience.
 
@@ -941,7 +941,7 @@ export default defineFrontendModule({
 Optional fields:
 
 - `section?: string` — group this entry under a collapsible heading bearing this name (matches the visual style of the host's platform-nav sections). Multiple plugins targeting the same `section` are co-located under one heading. When `section` matches the title of a host section (Operations, Business, Physical Infrastructure, Networking, My Rentals or Support & Tools; case does not matter), the entry goes at the end of that host section. An entry without a `section` goes under the "Plugins" heading.
-- `sectionIcon?` — the icon of a section heading that only plugins create, a component like `icon`. The first entry of such a section that sets one gives the heading its icon, and a heading that no entry gives an icon shows the host's puzzle icon. A host section keeps its own icon, so the host ignores `sectionIcon` there.
+- `sectionIcon?` — the icon of a section heading that only plugins create, a component like `icon`. The first entry of such a section that sets one gives the heading its icon, and a heading that no entry gives an icon shows the host's puzzle icon. Set it on every entry of the section, because an entry the member may not see does not give its icon. A host section keeps its own icon, so the host ignores `sectionIcon` there; the operator view has no host sections, so each of its headings needs one.
 - `external?: boolean` — render as `<a target="_blank" rel="noopener noreferrer">` instead of an SPA `<Link>`. The host skips active-state highlighting (the URL never matches an in-app route). Use for off-platform destinations like external portals or vendor dashboards.
 - `popup?: boolean` — the host opens `to` in a popup window and never re-navigates a window that is still open, so the document's state is preserved across clicks. Use for same-origin documents that need their own top-level browsing context — e.g. the webvm-terminal plugin's terminal page. Takes precedence over `external`.
 - `requiredPermission?: { resource, action }` — the host hides the entry unless the signed-in member holds this permission. It also hides the entry while the permissions load.

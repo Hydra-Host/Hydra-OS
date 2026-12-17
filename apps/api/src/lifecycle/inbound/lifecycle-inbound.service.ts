@@ -10,12 +10,15 @@ import {
   PHONE_HOME_EVENT_TYPE,
   PHONE_HOME_OPERATION,
   PHONE_HOME_WATCHDOG_JOB,
+  PLAN_CANCEL_EVENT_TYPE,
+  PLAN_CANCEL_OPERATION,
   POWER_WATCHDOG_EVENT_TYPE,
   POWER_WATCHDOG_OPERATION,
   STUCK_SWEEP_EVENT_TYPE,
   STUCK_SWEEP_OPERATION,
   SYSTEM_JOB_TYPES,
   TERMINAL_PHASES,
+  canTransition,
   nextPhaseForBridge,
   type ScheduledJobData,
 } from '@repo/lifecycle';
@@ -300,6 +303,52 @@ export class LifecycleInboundService {
         LifecycleJobPhase.FAILED,
       );
     }
+  }
+
+  // same settle sequence as sweepIfStuck; kept apart because the sweep also fails jobs and blames a deadline
+  async recordPlanCancelled(planId: string, reason: string): Promise<boolean> {
+    const job = await this.loadJob(planId);
+    if (!job) return false;
+    const from = job.data.phase;
+    if (!canTransition(from, LifecycleJobPhase.ABORTED)) {
+      this.logger.log(`Plan cancel: job ${job.data.id} is ${from}, nothing to abort`);
+      return false;
+    }
+
+    const claimed = await LifecycleJobRecord.claimTransition(job.data.id, from, LifecycleJobPhase.ABORTED, reason);
+    if (!claimed) {
+      this.logger.log(`Plan cancel: job ${job.data.id} left ${from} before the cancel was recorded`);
+      return false;
+    }
+    job.abort(reason);
+
+    await LifecycleJobRecord.appendEvent({
+      jobId: job.data.id,
+      sagaName: 'plan_cancel',
+      stepName: 'plan_cancel',
+      operation: PLAN_CANCEL_OPERATION,
+      eventType: PLAN_CANCEL_EVENT_TYPE,
+      status: 'cancelled',
+      error: reason,
+      occurredAt: new Date(),
+    });
+    await this.publishJobEvent(
+      job.data.id,
+      job.data.deviceId,
+      job.data.deploymentId,
+      job.data.organizationId,
+      LifecycleJobPhase.ABORTED,
+    );
+
+    if (from === LifecycleJobPhase.SCHEDULED && job.data.deploymentId && job.data.organizationId) {
+      await DeploymentRecord.clearScheduledInterruption(job.data.deploymentId, job.data.organizationId);
+    }
+
+    await this.applySideEffects(job, LifecycleJobPhase.ABORTED);
+    this.emitForPhase(job, LifecycleJobPhase.ABORTED, 'dispatch_failed');
+    await this.chainLinkedJob(job, LifecycleJobPhase.ABORTED);
+    this.logger.warn(`Plan cancel: job ${job.data.id} (${job.data.jobType}) ${from} → ABORTED: ${reason}`);
+    return true;
   }
 
   async sweepStuckJobs(): Promise<number> {

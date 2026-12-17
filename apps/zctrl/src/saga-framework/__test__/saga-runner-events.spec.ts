@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resetZctrlPluginEventBusForTests, setZctrlPluginEventBus } from '../../plugin-host/zctrl-plugin-event-holder';
 import { SagaRunnerService } from '../saga-runner.service';
-import type { SagaDef } from '../saga.types';
+import type { SagaSteps } from '../saga.types';
 import {
   ScriptedOutcomeQueue,
   makeInMemoryPlanManager,
@@ -34,7 +34,7 @@ async function runSaga(stepNames: string[], outcomes: ScriptedOutcome[]): Promis
   const notifications: NotificationEvent[] = [];
   const queue = new ScriptedOutcomeQueue(outcomes);
   const execFn = makeScriptedStep(queue, invocations);
-  const saga: SagaDef = {
+  const saga: SagaSteps = {
     name: 'provision',
     steps: stepNames.map((name) => ({ name, operation: name, execute: execFn, maxAttempts: 1 })),
   };

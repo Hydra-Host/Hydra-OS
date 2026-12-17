@@ -2,7 +2,7 @@
 
 MCP server exposing the **local dev stack control center** (`apps/local-lab`) to AI agents: stack lifecycle, sim fleet power/console/exec, test-scenario runs with structured results, Postgres/Redis/Thanos explorers, BullMQ queue inspection, hub debug views (lifecycle jobs, webhooks, device tokens, zone runtime), and build/layer/storage ops.
 
-This is dev tooling. For the **product API** (deployments, servers, org, inventory, account) use the `brokkr-mcp` server from `apps/cli` instead — register both when a task spans the stack and the product.
+This is dev tooling. For the **product API** (deployments, servers, org, inventory, account) use the `hydraos-mcp` server from `apps/cli` instead — register both when a task spans the stack and the product.
 
 ## Prerequisites
 

@@ -1,8 +1,13 @@
 import { RbacModule } from '@repo/auth/rbac';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PermissionsModule } from '../permissions.module';
 import { HUB_APP_PERMISSIONS, OPERATOR_APP_PERMISSIONS } from '../permissions.constants';
+
+vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
+  const { withOperatorScopeFixture } = await import('../../../test/support/operator-scope-fixture');
+  return withOperatorScopeFixture(await importOriginal<typeof import('@hydrahost/plugins-config')>());
+});
 
 interface RbacOptionsProvider {
   provide: unknown;

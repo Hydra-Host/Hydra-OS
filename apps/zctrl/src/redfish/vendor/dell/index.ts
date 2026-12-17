@@ -20,9 +20,25 @@ import type { RedfishDiscoveryHandler } from '../base/discovery.js';
 import type { RedfishPowerHandler } from '../base/power.js';
 import type { RedfishTeeHandler } from '../base/tee.js';
 import { BaseVendorProfile } from '../base/vendor-profile.js';
-import { RedfishDellHandler } from './dell.js';
+import { type DellBiosConfigOutcome, RedfishDellHandler } from './dell.js';
 
 const APP_CLASS = 'adapters-redfish';
+
+// Pass through the requester so an injected mock drives the Dell sub-lifecycle.
+function runDellBiosConfigLifecycle(handler: RedfishPowerHandler): Promise<DellBiosConfigOutcome> {
+  return new RedfishDellHandler(handler.device, handler.jobId, handler.requester).runBiosConfigLifecycle();
+}
+
+// a refused config job leaves the stage uncommitted, so the next TEE stage must not be written on top of it
+async function commitDellTeeStage(handler: RedfishTeeHandler): Promise<boolean> {
+  if (!handler.device.rebootNeeded) return true;
+  if ((await runDellBiosConfigLifecycle(handler)) !== 'jobRefused') return true;
+  logger.error('iDRAC refused the BIOS config job, so the TEE stages stop before the next write', {
+    jobId: handler.jobId,
+    appClassName: APP_CLASS,
+  });
+  return false;
+}
 
 /** Dell iDRAC9 vendor profile. */
 export class DellVendorProfile extends BaseVendorProfile {
@@ -31,9 +47,14 @@ export class DellVendorProfile extends BaseVendorProfile {
   // tag is still `dell..`; match broadly here.
   override readonly discoveryTagPattern = /^dell\..*/;
 
-  // Pass through the requester so an injected mock drives the Dell sub-lifecycle.
-  override reboot(handler: RedfishPowerHandler): Promise<void> {
-    return new RedfishDellHandler(handler.device, handler.jobId, handler.requester).runBiosConfigLifecycle();
+  // preBootTweaks' settings stay pending on a refused job, and the boot continues as before
+  override async reboot(handler: RedfishPowerHandler): Promise<void> {
+    if ((await runDellBiosConfigLifecycle(handler)) === 'jobRefused') {
+      logger.warning('iDRAC refused the BIOS config job, so the pending BIOS settings stay uncommitted', {
+        jobId: handler.jobId,
+        appClassName: APP_CLASS,
+      });
+    }
   }
 
   // `response` is the System document discovery already fetched.
@@ -202,8 +223,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -217,8 +238,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -228,8 +249,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -240,8 +261,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -267,8 +288,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -279,8 +300,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -290,8 +311,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -301,8 +322,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -312,8 +333,8 @@ export class DellVendorProfile extends BaseVendorProfile {
         return false;
       }
 
-      if (handler.device.rebootNeeded) {
-        await handler.reboot();
+      if (!(await commitDellTeeStage(handler))) {
+        return false;
       }
 
       settings = {
@@ -325,8 +346,8 @@ export class DellVendorProfile extends BaseVendorProfile {
       }
     }
 
-    if (handler.device.rebootNeeded) {
-      await handler.reboot();
+    if (!(await commitDellTeeStage(handler))) {
+      return false;
     }
 
     logger.info(`TEE is now ${newSetting ? 'enabled' : 'disabled'}`, {

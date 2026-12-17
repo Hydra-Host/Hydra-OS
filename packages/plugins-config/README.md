@@ -142,7 +142,7 @@ After the rule:
    with `Plugin "<id>" config validation failed:` and one line for each issue.
 4. When a plugin's `configSchema`, with its effects unwrapped, is an object, each merged settings
    key that the object does not define logs `plugin <id> ignores unknown setting <key> from
-<layer>`. The layer is the base preset, the `extends` preset, the operator file path or the
+   <layer>`. The layer is the base preset, the `extends` preset, the operator file path or the
    overlay variable that set the key. A plugin with no settings schema and non-empty settings logs
    `plugin <id> has no settings schema and ignores settings from <layer>`. The warnings never print
    a value, boot continues, and a stub entry skips both checks.

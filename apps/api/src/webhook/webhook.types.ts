@@ -211,11 +211,10 @@ export const PaginationQuerySchema = z.object({
 });
 
 // Customer-facing view — internal queue/worker fields must never reach the API response.
-export interface WebhookDeliveryWithWebhook
-  extends Omit<
-    WebhookDelivery,
-    'idempotencyKey' | 'processingLockedBy' | 'processingLockedAt' | 'processingLockExpires'
-  > {
+export interface WebhookDeliveryWithWebhook extends Omit<
+  WebhookDelivery,
+  'idempotencyKey' | 'processingLockedBy' | 'processingLockedAt' | 'processingLockExpires'
+> {
   webhook?: {
     endpoint: string;
     description: string | null;

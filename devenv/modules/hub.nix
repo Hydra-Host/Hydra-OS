@@ -532,7 +532,7 @@ in
     restart.on = "on_failure";
   };
 
-  # The admin panel is now a standalone app (apps/admin-api) with its own dist, so the old
+  # The admin panel is now a standalone app with its own dist, so the old
   # shared-dist race with hub-api's `nest --watch` (which forced the `node --watch
   # dist/main.admin.js` workaround) is gone — it runs its own `nest start --watch`. It still
   # gates on hub-api healthy: hub-api owns hub:migrate + sql-seed:notify, and healthy ⟺
@@ -611,7 +611,7 @@ in
       # otherwise falls back to ADMIN_BASE_URL (the browser origin), which is the public host and need
       # not resolve on this box. A dial-out from this box, so it stays on loopback.
       # VITE_STAFF_BASE_URL: the dev server has no runtime config script, so the SPA reads the hub's
-      # resolved staff URL through Vite's own prefix (apps/admin-web/src/lib/env.ts).
+      # resolved staff URL through Vite's own prefix.
       environment = renderEnv ++ [
         "LAB_WEB_UI=Admin"
         "ADMIN_API_PROXY_TARGET=${P.urls.dial.hubAdmin}"

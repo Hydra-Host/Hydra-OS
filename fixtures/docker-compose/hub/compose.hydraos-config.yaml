@@ -3,7 +3,7 @@
 # HYDRAOS_CONFIG_FILE names the file on this machine; the default is ./hydraos.config.json.
 # The hub does not start when that file is missing, so an install without one keeps to compose.yaml.
 services:
-  brokkr-hub:
+  hydraos-hub:
     environment:
       HYDRAOS_CONFIG: /etc/hydraos/hydraos.config.json
     volumes:

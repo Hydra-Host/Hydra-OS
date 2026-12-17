@@ -25,8 +25,7 @@ model ApiKey {
   // Organization scope (custom field)
   organizationId String?
 
-  // null is a key from before the marker: it keeps operator scope until its scope changes
-  operatorScopeGranted Boolean? @default(false)
+  operatorScopeGranted Boolean @default(false)
 
   user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)

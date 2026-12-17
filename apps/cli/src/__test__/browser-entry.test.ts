@@ -1,7 +1,7 @@
 import chalk, { chalkStderr } from 'chalk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { runHydraOsCommand } from '../browser-entry.js';
+import { getBashCompletionScript, runHydraOsCommand } from '../browser-entry.js';
 
 // runHydraOsCommand patches the bundle's process shim; Node's own process has read-only streams.
 const hostProcess = globalThis.process;
@@ -30,6 +30,12 @@ async function run(args: string[], tty = { stdoutIsTTY: false, stderrIsTTY: fals
   const exitCode = await handle.done;
   return { ...out, exitCode };
 }
+
+it('loads the command tree for browser completion', async () => {
+  const script = await getBashCompletionScript();
+  expect(script).toContain('complete -o default -F _hydraos_complete hydraos brokkr');
+  expect(script).toContain('dcim servers');
+});
 
 describe('runHydraOsCommand', () => {
   it('writes the docs reference to stdout only and exits 0', async () => {

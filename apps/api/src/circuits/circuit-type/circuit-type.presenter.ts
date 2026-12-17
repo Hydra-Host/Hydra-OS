@@ -1,8 +1,8 @@
 import type { CircuitType } from '@repo/api-client';
-import type { CircuitTypeRecord } from './circuit-type.record';
+import type { CircuitTypeRecord } from '@repo/global-catalogs';
 
 export class CircuitTypePresenter {
-  static toResponse(record: CircuitTypeRecord): CircuitType {
+  static toResponse(record: CircuitTypeRecord, circuitCount: number): CircuitType {
     const data = record.data;
     return {
       id: data.id,
@@ -10,7 +10,7 @@ export class CircuitTypePresenter {
       slug: data.slug,
       color: data.color,
       description: data.description,
-      circuitCount: data._count?.circuits ?? 0,
+      circuitCount,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };

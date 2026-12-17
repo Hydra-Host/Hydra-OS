@@ -22,7 +22,7 @@ const allStyles = [
   colors,
   styleRetro,
   styleModern,
-  css('brokkr.css'),
+  css('hydraos.css'),
   css('base.css'),
   css('terminal-theme.css'),
   css('fonts.css'),

@@ -32,6 +32,7 @@ export function planEvent(
   job: ProcessableJob<Record<string, unknown>>,
   error: string,
   result?: Record<string, unknown>,
+  hardwareTouched?: boolean,
 ): StepTransitionEvent {
   return {
     planId: String(job.data.plan_id ?? ''),
@@ -40,6 +41,7 @@ export function planEvent(
     deviceId: deviceIdFromJob(job),
     error,
     ...(result === undefined ? {} : { result }),
+    ...(hardwareTouched === undefined ? {} : { hardwareTouched }),
     metadata: metadataFromJob(job),
   };
 }

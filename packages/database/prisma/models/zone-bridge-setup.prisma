@@ -1,5 +1,5 @@
 // "The record" from the DEB / zone-service decoupling plan (phase 2):
-// per-zone bridge credentials, static secrets, and zone facts, DB-owned instead of terraform/Vault KV.
+// per-zone bridge credentials, static secrets, and zone facts, DB-owned instead of Terraform or Vault KV.
 
 // *Encrypted columns hold @repo/crypto AtRestEncryptor envelopes keyed by ZONE_SECRETS_AT_REST_KEY, except the three
 // redis*Encrypted columns, which ZONE_REDIS_CREDENTIAL_KEY keys. Plaintext is never persisted. Null = soft-revoked.

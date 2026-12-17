@@ -2,7 +2,7 @@
 
 This document describes every command, flag, and JSON output shape of the Hydra OS CLI. All sorting, searching, and pagination happen server-side via the API. Use `--json` on any list/detail command for machine-readable output.
 
-**Tip:** Run `brokkr docs` from anywhere to print this reference to stdout.
+**Tip:** Run `hydraos docs` from anywhere to print this reference to stdout.
 
 ## Invocation
 
@@ -11,10 +11,10 @@ This document describes every command, flag, and JSON output shape of the Hydra 
 pnpm --filter @repo/cli dev -- <command> [args] [flags]
 
 # Installed globally
-brokkr <command> [args] [flags]
+hydraos <command> [args] [flags]
 ```
 
-All examples below use `brokkr` — substitute `pnpm --filter @repo/cli dev --` in development.
+All examples below use `hydraos` — substitute `pnpm --filter @repo/cli dev --` in development.
 
 ## Prerequisites
 
@@ -23,27 +23,27 @@ You must be authenticated before running commands. There are three ways to authe
 ### Option 1: Email/Password (interactive)
 
 ```bash
-brokkr env use <name>            # switch environment (local, brokkr)
-brokkr login                     # prompts email, password, optional 2FA
-brokkr org select                # pick an organization (skipped if only one)
-brokkr whoami                    # verify: shows user, org, environment
+hydraos env use <name>            # switch environment (local, brokkr)
+hydraos login                     # prompts email, password, optional 2FA
+hydraos org select                # pick an organization (skipped if only one)
+hydraos whoami                    # verify: shows user, org, environment
 ```
 
 ### Option 2: API Key (via CLI)
 
 ```bash
-brokkr env use <name>            # switch environment
-HYDRAOS_API_KEY=brk_... brokkr login   # preferred for scripting: key via env, no argv leak
-brokkr login -k                  # interactive: prompts for the key (masked)
-brokkr login --api-key brk_...   # one-shot, but leaks the key to shell history / ps (warns)
-brokkr whoami                    # verify: shows API Key auth + org
+hydraos env use <name>            # switch environment
+HYDRAOS_API_KEY=brk_... hydraos login   # preferred for scripting: key via env, no argv leak
+hydraos login -k                  # interactive: prompts for the key (masked)
+hydraos login --api-key brk_...   # one-shot, but leaks the key to shell history / ps (warns)
+hydraos whoami                    # verify: shows API Key auth + org
 ```
 
-API keys are org-scoped, so `brokkr org select` is not needed. The key embeds the organization context.
+API keys are org-scoped, so `hydraos org select` is not needed. The key embeds the organization context.
 
 ### Option 3: API Key (via config file or environment variable)
 
-For persistent auth that survives `brokkr logout`, add `apiKey` to the environment in `~/.config/brokkr/config.json`:
+For persistent auth that survives `hydraos logout`, add `apiKey` to the environment in `~/.config/hydraos/config.json`:
 
 ```json
 {
@@ -60,7 +60,7 @@ For persistent auth that survives `brokkr logout`, add `apiKey` to the environme
 For scripting, use the `HYDRAOS_API_KEY` environment variable (no login needed):
 
 ```bash
-HYDRAOS_API_KEY=brk_... brokkr deployments --json
+HYDRAOS_API_KEY=brk_... hydraos deployments --json
 ```
 
 **Auth resolution order:** `HYDRAOS_API_KEY` env var > session file API key > session file cookie > config file API key.
@@ -94,7 +94,7 @@ Price fields are whole cents, rounded to the nearest cent — they may differ fr
 | `--filters <expr>` | string  | —       | Pipe-delimited filter expression (only on supported commands)             |
 | `--json`           | boolean | false   | Output machine-readable JSON                                              |
 
-Commands vary in which of these they actually honor. Where a flag is silently ignored, the per-command section says so. Always check the command's entry below or run `brokkr <cmd> --help`.
+Commands vary in which of these they actually honor. Where a flag is silently ignored, the per-command section says so. Always check the command's entry below or run `hydraos <cmd> --help`.
 
 ---
 
@@ -116,7 +116,7 @@ These grammars are shared by every endpoint that supports the flag. Per-command 
 - **Types**: `number` values coerce via `Number()`; `date` values coerce via `new Date()`. Invalid coercions are silently dropped.
 - **Unknown fields**: any tuple whose field is not in the resource's filterable-fields list is silently dropped by the API.
 - **Values with colons**: preserved — the parser splits on the first two colons only.
-- **Inventory exception**: `brokkr inventory` uses a simplified parser that only accepts the `eq` operator. See the inventory section.
+- **Inventory exception**: `hydraos inventory` uses a simplified parser that only accepts the `eq` operator. See the inventory section.
 
 ### `--sort`
 
@@ -147,33 +147,33 @@ These grammars are shared by every endpoint that supports the flag. Per-command 
 
 ## Commands
 
-### `brokkr docs`
+### `hydraos docs`
 
 Print full CLI reference to stdout. No flags.
 
-### `brokkr completion install [shell]`
+### `hydraos completion install [shell]`
 
 Install shell tab completion. Auto-detects your shell from `$SHELL` if the argument is omitted. Supports `bash`, `zsh`, `fish`. Idempotent — re-running is a no-op.
 
 ```bash
-brokkr completion install          # detects shell, appends to ~/.zshrc / ~/.bashrc, or writes to ~/.config/fish/completions/brokkr.fish
-brokkr completion install zsh      # explicit shell
-brokkr completion uninstall        # remove
+hydraos completion install          # detects shell, appends to ~/.zshrc / ~/.bashrc, or writes to ~/.config/fish/completions/brokkr.fish
+hydraos completion install zsh      # explicit shell
+hydraos completion uninstall        # remove
 ```
 
-After `npm install -g @hydrahost/brokkr-cli` this runs automatically via a postinstall hook. For manual / advanced setups, `brokkr completion script <shell>` prints the raw script to stdout so you can source it yourself (e.g. `eval "$(brokkr completion script zsh)"`).
+After `npm install -g @hydrahost/brokkr-cli` this runs automatically via a postinstall hook. For manual / advanced setups, `hydraos completion script <shell>` prints the raw script to stdout so you can source it yourself (e.g. `eval "$(hydraos completion script zsh)"`).
 
-Restart your shell (or source the rc file) to activate. Press `<Tab>` after `brokkr ` to cycle through commands, subcommands, flags, and known flag values (`--expires-in`, `--role`, `--sort`, `--action`).
+Restart your shell (or source the rc file) to activate. Press `<Tab>` after `hydraos ` to cycle through commands, subcommands, flags, and known flag values (`--expires-in`, `--role`, `--sort`, `--action`).
 
-### `brokkr env list`
+### `hydraos env list`
 
 List all configured environments. No flags.
 
-### `brokkr env use <name>`
+### `hydraos env use <name>`
 
 Switch active environment. Argument: environment name (e.g., `local`, `brokkr`).
 
-### `brokkr login [options]`
+### `hydraos login [options]`
 
 Authenticate with your Hydra OS account.
 
@@ -184,17 +184,17 @@ Authenticate with your Hydra OS account.
 **Examples:**
 
 ```bash
-brokkr login                             # email/password + optional 2FA
-HYDRAOS_API_KEY=brk_abc123 brokkr login   # preferred for scripting: key via env (no argv leak)
-brokkr login -k                          # interactive API key prompt (masked)
-brokkr login --api-key brk_abc123        # one-shot, but leaks the key to shell history / ps (warns)
+hydraos login                             # email/password + optional 2FA
+HYDRAOS_API_KEY=brk_abc123 hydraos login   # preferred for scripting: key via env (no argv leak)
+hydraos login -k                          # interactive API key prompt (masked)
+hydraos login --api-key brk_abc123        # one-shot, but leaks the key to shell history / ps (warns)
 ```
 
-### `brokkr logout`
+### `hydraos logout`
 
 Clear session. No flags. Does not remove API keys stored in `config.json`.
 
-### `brokkr whoami [--json]`
+### `hydraos whoami [--json]`
 
 Show current authentication method, user/organization, and environment.
 
@@ -232,14 +232,14 @@ Show current authentication method, user/organization, and environment.
 
 Note: `organization` is `null` if no organization is selected (session auth only). In bridge mode, the output shape is `{ "email": "string", "environment": "string", "mode": "bridge" }`.
 
-### `brokkr org select [orgId] [--json]`
+### `hydraos org select [orgId] [--json]`
 
 Switch the active organization. Interactive mode (no args) shows a picker listing organizations with tenant type and role; one-shot mode takes the organization ID as an argument. `--json` requires the orgId argument (fails fast instead of opening the picker, so non-TTY runs never block). Not available with API key auth (keys are bound to a single organization).
 
 ```bash
-brokkr org select                       # Interactive picker
-brokkr org select <orgId>               # One-shot
-brokkr org select <orgId> --json        # Scripted mode
+hydraos org select                       # Interactive picker
+hydraos org select <orgId>               # One-shot
+hydraos org select <orgId> --json        # Scripted mode
 ```
 
 **JSON output shape** (`--json`):
@@ -253,7 +253,7 @@ brokkr org select <orgId> --json        # Scripted mode
 }
 ```
 
-### `brokkr org current [--json]`
+### `hydraos org current [--json]`
 
 Show the active organization (name, tenant type, and role).
 
@@ -276,7 +276,7 @@ Note: In bridge mode, the output shape is `{ "id": "string", "mode": "bridge" }`
 
 ## Plugin Commands
 
-### `brokkr plugins doctor [--json]`
+### `hydraos plugins doctor [--json]`
 
 Show the plugin status of the hub: the hub SDK version, the config layers in merge order, one row per discovered plugin package with the reason it is on or off, and the source of each setting. After the contract table it prints a GRANTS table with one row per enabled plugin that declares or is granted capability items: the granted items and the config layer each one comes from. A hub before 1.7.0 serves no grants, so the table is absent. The output never holds a setting value. Only the instance operator and staff can read it. It needs `@hydrahost/brokkr-cli` 0.2.0 or later. From a checkout, run `pnpm brokkr plugins doctor`.
 
@@ -348,9 +348,9 @@ Exit codes: `0` when the hub answers. `1` for a missing session (401), a caller 
 
 ## Deployment Commands
 
-### `brokkr deployments [--page N] [--page-size N] [--project NAME] [--json]`
+### `hydraos deployments [--page N] [--page-size N] [--project NAME] [--json]`
 
-Alias: `brokkr deploy`
+Alias: `hydraos deploy`
 
 List all deployments for the current organization. The CLI does not expose `--sort`, `--search`, or `--filters` — the server endpoint does not honor them.
 
@@ -360,7 +360,7 @@ List all deployments for the current organization. The CLI does not expose `--so
 Example:
 
 ```bash
-brokkr deployments --project "prod" --json      # client-side filter
+hydraos deployments --project "prod" --json      # client-side filter
 ```
 
 **JSON output shape** (`--json`):
@@ -388,7 +388,7 @@ brokkr deployments --project "prod" --json      # client-side filter
 }
 ```
 
-### `brokkr deployments <id> [--json]`
+### `hydraos deployments <id> [--json]`
 
 Show detail for a single deployment (includes specs, applied OS layers, networking, SSH keys, lifecycle actions, available OS).
 
@@ -476,14 +476,14 @@ Note: `project` is `null` if the deployment has no project. `rescueOs` is `null`
 
 ---
 
-### `brokkr deployments:rename [id] [--name <name>] [--json]`
+### `hydraos deployments:rename [id] [--name <name>] [--json]`
 
 Rename a deployment. Interactive mode prompts for deployment and name.
 
 ```bash
-brokkr deployments:rename                                    # Interactive
-brokkr deployments:rename <id> --name "my-server"            # One-shot
-brokkr deployments:rename <id> --name "my-server" --json     # JSON output
+hydraos deployments:rename                                    # Interactive
+hydraos deployments:rename <id> --name "my-server"            # One-shot
+hydraos deployments:rename <id> --name "my-server" --json     # JSON output
 ```
 
 **JSON output shape** (`--json`):
@@ -496,18 +496,18 @@ brokkr deployments:rename <id> --name "my-server" --json     # JSON output
 
 ---
 
-### `brokkr deployments:power [id] [--action on|off|cycle] [--force] [--json]`
+### `hydraos deployments:power [id] [--action on|off|cycle] [--force] [--json]`
 
 Power on, off, or hard-cycle a deployment. Interactive mode prompts for deployment and action.
 
 Actions: `on` (IPMI power on), `off` (IPMI power off), `cycle` (hard reset, prompts confirmation unless `--force`).
 
 ```bash
-brokkr deployments:power                                     # Interactive
-brokkr deployments:power <id> --action on                    # Power on
-brokkr deployments:power <id> --action off --json            # Power off, JSON
-brokkr deployments:power <id> --action cycle --force         # Power cycle, skip confirmation
-brokkr deployments:power <id> --action cycle --force --json  # Power cycle, scripted
+hydraos deployments:power                                     # Interactive
+hydraos deployments:power <id> --action on                    # Power on
+hydraos deployments:power <id> --action off --json            # Power off, JSON
+hydraos deployments:power <id> --action cycle --force         # Power cycle, skip confirmation
+hydraos deployments:power <id> --action cycle --force --json  # Power cycle, scripted
 ```
 
 **JSON output shape** (`--json`):
@@ -522,52 +522,52 @@ brokkr deployments:power <id> --action cycle --force --json  # Power cycle, scri
 
 ---
 
-### `brokkr deployments:rescue [id] [--action activate|deactivate] [--json]`
+### `hydraos deployments:rescue [id] [--action activate|deactivate] [--json]`
 
 Activate or deactivate rescue mode. Interactive mode shows current state and prompts.
 
 ```bash
-brokkr deployments:rescue                                        # Interactive
-brokkr deployments:rescue <id> --action activate --json          # Enter rescue mode
-brokkr deployments:rescue <id> --action deactivate --json        # Exit rescue mode
+hydraos deployments:rescue                                        # Interactive
+hydraos deployments:rescue <id> --action activate --json          # Enter rescue mode
+hydraos deployments:rescue <id> --action deactivate --json        # Exit rescue mode
 ```
 
 **JSON output shape** (`--json`): Same as `deployments:power`.
 
 ---
 
-### `brokkr deployments:lock [id] [--json]`
+### `hydraos deployments:lock [id] [--json]`
 
 Toggle deployment lock. When locked, destructive actions (deprovision, reprovision) are prevented. Interactive mode shows current state and confirms toggle.
 
 ```bash
-brokkr deployments:lock                                      # Interactive
-brokkr deployments:lock <id>                                 # Toggle (one-shot)
-brokkr deployments:lock <id> --json                          # Toggle with JSON
+hydraos deployments:lock                                      # Interactive
+hydraos deployments:lock <id>                                 # Toggle (one-shot)
+hydraos deployments:lock <id> --json                          # Toggle with JSON
 ```
 
 **JSON output shape** (`--json`): Same as `deployments:power`.
 
 ---
 
-### `brokkr deployments:deprovision [id] [--force] [--json]`
+### `hydraos deployments:deprovision [id] [--force] [--json]`
 
 Permanently deprovision a deployment. **Irreversible.** Deployment must not be locked.
 
 `--force` skips the confirmation prompt (required for scripted/non-interactive usage).
 
 ```bash
-brokkr deployments:deprovision                              # Interactive (confirms)
-brokkr deployments:deprovision <id>                         # Prompts confirmation
-brokkr deployments:deprovision <id> --force                 # Skip confirmation
-brokkr deployments:deprovision <id> --force --json          # Scripted mode
+hydraos deployments:deprovision                              # Interactive (confirms)
+hydraos deployments:deprovision <id>                         # Prompts confirmation
+hydraos deployments:deprovision <id> --force                 # Skip confirmation
+hydraos deployments:deprovision <id> --force --json          # Scripted mode
 ```
 
 **JSON output shape** (`--json`): Same as `deployments:power`.
 
 ---
 
-### `brokkr deployments:reprovision [id] [--name <name>] [--os <slug>] [--ssh-keys <id,...>] [--disk-layout <json>] [--cloud-init <config>] [--ipxe-url <url>] [--customizations <json>] [--force] [--json]`
+### `hydraos deployments:reprovision [id] [--name <name>] [--os <slug>] [--ssh-keys <id,...>] [--disk-layout <json>] [--cloud-init <config>] [--ipxe-url <url>] [--customizations <json>] [--force] [--json]`
 
 Wipe and reinstall OS on a deployment. **Destructive.** Deployment must not be locked.
 
@@ -585,21 +585,21 @@ Flags:
 - `--force` — skip confirmation prompt
 
 ```bash
-brokkr deployments:reprovision                               # Fully interactive
-brokkr deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force
-brokkr deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
+hydraos deployments:reprovision                               # Fully interactive
+hydraos deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force
+hydraos deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
 ```
 
 **JSON output shape** (`--json`): Same as `deployments:power`.
 
 ---
 
-### `brokkr deployments:projects [--page N] [--page-size N] [--json]`
+### `hydraos deployments:projects [--page N] [--page-size N] [--json]`
 
 List deployment projects for the current organization. The CLI does not expose `--sort`, `--search`, or `--filters` — the server endpoint does not honor them.
 
 ```bash
-brokkr deployments:projects --json
+hydraos deployments:projects --json
 ```
 
 **JSON output shape** (`--json`):
@@ -620,14 +620,14 @@ brokkr deployments:projects --json
 
 ---
 
-### `brokkr deployments:create-project [--name <name>] [--json]`
+### `hydraos deployments:create-project [--name <name>] [--json]`
 
 Create a deployment project. Interactive mode prompts for the name.
 
 ```bash
-brokkr deployments:create-project                          # Interactive
-brokkr deployments:create-project --name "Production"      # One-shot
-brokkr deployments:create-project --name "Staging" --json  # JSON output
+hydraos deployments:create-project                          # Interactive
+hydraos deployments:create-project --name "Production"      # One-shot
+hydraos deployments:create-project --name "Staging" --json  # JSON output
 ```
 
 **JSON output shape** (`--json`):
@@ -641,16 +641,16 @@ brokkr deployments:create-project --name "Staging" --json  # JSON output
 
 ---
 
-### `brokkr deployments:delete-project [id] [--force] [--json]`
+### `hydraos deployments:delete-project [id] [--force] [--json]`
 
 Delete a deployment project. The project must not be the default project and must have no deployments assigned.
 
 `--force` skips the confirmation prompt.
 
 ```bash
-brokkr deployments:delete-project                          # Interactive (pick from list)
-brokkr deployments:delete-project <id> --force             # One-shot
-brokkr deployments:delete-project <id> --force --json      # Scripted mode
+hydraos deployments:delete-project                          # Interactive (pick from list)
+hydraos deployments:delete-project <id> --force             # One-shot
+hydraos deployments:delete-project <id> --force --json      # Scripted mode
 ```
 
 **JSON output shape** (`--json`):
@@ -664,7 +664,7 @@ brokkr deployments:delete-project <id> --force --json      # Scripted mode
 
 ---
 
-### `brokkr dcim servers [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--filters <expr>] [--status <status>] [--json]`
+### `hydraos dcim servers [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--filters <expr>] [--status <status>] [--json]`
 
 List active baremetal servers, or show one by ID.
 
@@ -690,10 +690,10 @@ List active baremetal servers, or show one by ID.
 Examples:
 
 ```bash
-brokkr dcim servers --filters "role:eq:Server|gpuCount:gte:8" --sort "memory:desc" --json
-brokkr dcim servers --filters "gpuModel:contains:H100" --json
-brokkr dcim servers --filters "status:eq:Active|status:eq:Maintenance" --json   # OR on same field
-brokkr dcim servers --status Active --json                                      # legacy shortcut
+hydraos dcim servers --filters "role:eq:Server|gpuCount:gte:8" --sort "memory:desc" --json
+hydraos dcim servers --filters "gpuModel:contains:H100" --json
+hydraos dcim servers --filters "status:eq:Active|status:eq:Maintenance" --json   # OR on same field
+hydraos dcim servers --status Active --json                                      # legacy shortcut
 ```
 
 **JSON output shape** (`--json`):
@@ -721,7 +721,7 @@ brokkr dcim servers --status Active --json                                      
 }
 ```
 
-### `brokkr dcim servers <id> [--json]`
+### `hydraos dcim servers <id> [--json]`
 
 Show detail for a single server.
 
@@ -795,7 +795,7 @@ Note: `deployment` is `null` if the server has no active deployment.
 
 ---
 
-### `brokkr dcim servers:decommission [id] [--force] [--json]`
+### `hydraos dcim servers:decommission [id] [--force] [--json]`
 
 Decommission a server, removing it from active inventory. The server record is retained for historical reporting. Without `--force`, prompts for confirmation showing the server name.
 
@@ -805,10 +805,10 @@ Decommission a server, removing it from active inventory. The server record is r
 | `--json`  | boolean | false   | Output machine-readable JSON                      |
 
 ```bash
-brokkr dcim servers:decommission                              # Interactive (pick server, confirm)
-brokkr dcim servers:decommission <id>                         # Prompts for confirmation
-brokkr dcim servers:decommission <id> --force                 # Skip confirmation
-brokkr dcim servers:decommission <id> --force --json          # Scripted mode
+hydraos dcim servers:decommission                              # Interactive (pick server, confirm)
+hydraos dcim servers:decommission <id>                         # Prompts for confirmation
+hydraos dcim servers:decommission <id> --force                 # Skip confirmation
+hydraos dcim servers:decommission <id> --force --json          # Scripted mode
 ```
 
 **JSON output shape** (`--json`):
@@ -821,7 +821,7 @@ brokkr dcim servers:decommission <id> --force --json          # Scripted mode
 
 ---
 
-### `brokkr dcim servers:settings [id] [--nickname <name>] [--eco-mode on|off] [--json]`
+### `hydraos dcim servers:settings [id] [--nickname <name>] [--eco-mode on|off] [--json]`
 
 Update server internal settings (nickname and eco mode). These are viewable only by members of your organization. At least one of `--nickname` or `--eco-mode` must be provided in one-shot mode; otherwise interactive mode prompts for both.
 
@@ -832,11 +832,11 @@ Update server internal settings (nickname and eco mode). These are viewable only
 | `--json`             | boolean | false   | Output machine-readable JSON                                     |
 
 ```bash
-brokkr dcim servers:settings                                       # Interactive (prompts for both)
-brokkr dcim servers:settings <id> --nickname "my-gpu-server"       # Set nickname only
-brokkr dcim servers:settings <id> --eco-mode on                    # Enable eco mode only
-brokkr dcim servers:settings <id> --nickname "srv" --eco-mode off  # Set both
-brokkr dcim servers:settings <id> --nickname "srv" --json          # JSON output
+hydraos dcim servers:settings                                       # Interactive (prompts for both)
+hydraos dcim servers:settings <id> --nickname "my-gpu-server"       # Set nickname only
+hydraos dcim servers:settings <id> --eco-mode on                    # Enable eco mode only
+hydraos dcim servers:settings <id> --nickname "srv" --eco-mode off  # Set both
+hydraos dcim servers:settings <id> --nickname "srv" --json          # JSON output
 ```
 
 **JSON output shape** (`--json`):
@@ -849,7 +849,7 @@ brokkr dcim servers:settings <id> --nickname "srv" --json          # JSON output
 
 ---
 
-### `brokkr dcim servers:listing [id] [--hourly-price <USD>] [--floor-price <USD>] [--listed on|off] [--interruptible-only on|off] [--json]`
+### `hydraos dcim servers:listing [id] [--hourly-price <USD>] [--floor-price <USD>] [--listed on|off] [--interruptible-only on|off] [--json]`
 
 Update server marketplace listing and pricing. Controls visibility on Hydra OS and on-demand/interruptible pricing.
 
@@ -866,11 +866,11 @@ Update server marketplace listing and pricing. Controls visibility on Hydra OS a
 When flags are partially provided, missing values default to the server's current settings. For example, `--listed off` keeps prices unchanged.
 
 ```bash
-brokkr dcim servers:listing                                            # Interactive (prompts for all)
-brokkr dcim servers:listing <id> --hourly-price 4.50 --listed on       # Set price and list
-brokkr dcim servers:listing <id> --hourly-price 4.50 --floor-price 2.50 --listed on --interruptible-only off
-brokkr dcim servers:listing <id> --listed off                          # Delist server (prices unchanged)
-brokkr dcim servers:listing <id> --hourly-price 5.00 --json            # JSON output
+hydraos dcim servers:listing                                            # Interactive (prompts for all)
+hydraos dcim servers:listing <id> --hourly-price 4.50 --listed on       # Set price and list
+hydraos dcim servers:listing <id> --hourly-price 4.50 --floor-price 2.50 --listed on --interruptible-only off
+hydraos dcim servers:listing <id> --listed off                          # Delist server (prices unchanged)
+hydraos dcim servers:listing <id> --hourly-price 5.00 --json            # JSON output
 ```
 
 **JSON output shape** (`--json`):
@@ -893,11 +893,11 @@ brokkr dcim servers:listing <id> --hourly-price 5.00 --json            # JSON ou
 
 ---
 
-### `brokkr dcim servers:provision [id] [--name <name>] [--os <slug>] [--ssh-keys <id,...>] [--disk-layout <json>] [--cloud-init <config>] [--ipxe-url <url>] [--customizations <json>] [--project-id <id>] [--contract-type <type>] [--force] [--json]`
+### `hydraos dcim servers:provision [id] [--name <name>] [--os <slug>] [--ssh-keys <id,...>] [--disk-layout <json>] [--cloud-init <config>] [--ipxe-url <url>] [--customizations <json>] [--project-id <id>] [--contract-type <type>] [--force] [--json]`
 
 Provision a baremetal server: installs OS, configures network, deploys SSH keys. Interactive mode prompts for name, OS, and SSH keys. Disk layouts default to the server's existing configuration. Required fields for one-shot mode: `--name`, `--os`, `--ssh-keys`, and `--force`.
 
-To discover available OS slugs for a server, run `brokkr dcim servers <id> --json` and check the `availableBaseLayers[].slug` array.
+To discover available OS slugs for a server, run `hydraos dcim servers <id> --json` and check the `availableBaseLayers[].slug` array.
 
 | Flag                      | Type    | Default        | Description                                                                                                                                                                                          |
 | ------------------------- | ------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -931,10 +931,10 @@ To discover available OS slugs for a server, run `brokkr dcim servers <id> --jso
 `direct` partitions only a single disk, leaving all other storage servers unpartitioned. When `direct` is used, the array must contain exactly one entry with `mountpoint: "/"`. Multi-entry payloads that include `direct` are rejected by the hub validator.
 
 ```bash
-brokkr dcim servers:provision                               # Fully interactive
-brokkr dcim servers:provision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key1-uuid,key2-uuid" --force
-brokkr dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
-brokkr dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --disk-layout '[{"config":"lvm","format":"ext4","mountpoint":"/","diskType":"ssd","disks":["disk0","disk1"]}]' --force --json
+hydraos dcim servers:provision                               # Fully interactive
+hydraos dcim servers:provision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key1-uuid,key2-uuid" --force
+hydraos dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
+hydraos dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --disk-layout '[{"config":"lvm","format":"ext4","mountpoint":"/","diskType":"ssd","disks":["disk0","disk1"]}]' --force --json
 ```
 
 **JSON output shape** (`--json`):
@@ -947,29 +947,29 @@ brokkr dcim servers:provision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-
 
 ---
 
-### `brokkr dcim decommissioned-servers [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--filters <expr>] [--status <status>] [--json]`
+### `hydraos dcim decommissioned-servers [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--filters <expr>] [--status <status>] [--json]`
 
 List decommissioned servers, or show one by ID. Same pagination config as `dcim servers`, but sends `decommissioned=true`, which lifts the default `ACTIVE`-status filter server-side.
 
 **Filterable / sortable / searchable fields**: identical to `dcim servers` (role, status, gpuModel, gpuCount, memory, name, nickname, createdAt). See that section for the full table.
 
-**JSON output shape** (`--json`): Same as `brokkr dcim servers --json`.
+**JSON output shape** (`--json`): Same as `hydraos dcim servers --json`.
 
-### `brokkr dcim decommissioned-servers <id> [--json]`
+### `hydraos dcim decommissioned-servers <id> [--json]`
 
-Show detail for a single decommissioned server. Same JSON schema as `brokkr dcim servers <id> --json`.
+Show detail for a single decommissioned server. Same JSON schema as `hydraos dcim servers <id> --json`.
 
 ```bash
-brokkr dcim decommissioned-servers --json                         # List all decommissioned servers
-brokkr dcim decommissioned-servers --search "RTX" --json          # Search decommissioned servers
-brokkr dcim decommissioned-servers <id> --json                    # Get server details
+hydraos dcim decommissioned-servers --json                         # List all decommissioned servers
+hydraos dcim decommissioned-servers --search "RTX" --json          # Search decommissioned servers
+hydraos dcim decommissioned-servers <id> --json                    # Get server details
 ```
 
 ---
 
-### `brokkr dcim datacenters [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--json]`
+### `hydraos dcim datacenters [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--json]`
 
-Alias: `brokkr dcim dc`
+Alias: `hydraos dcim dc`
 
 List data centers (backed by the `zones` entity server-side).
 
@@ -996,7 +996,7 @@ List data centers (backed by the `zones` entity server-side).
 }
 ```
 
-### `brokkr dcim datacenters <id> [--json]`
+### `hydraos dcim datacenters <id> [--json]`
 
 Show detail for a single data center (includes contacts and zone controllers). The `bridges` field in the JSON is the API field name and is unchanged.
 
@@ -1038,11 +1038,11 @@ Note: `primaryAddress` and `shippingAddress` can be `null`.
 
 ---
 
-### `brokkr dcim zctrls [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--filters <expr>] [--json]`
+### `hydraos dcim zctrls [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--filters <expr>] [--json]`
 
 List zone controllers.
 
-Alias: `brokkr dcim bridges` — deprecated. It runs the same request and prints one deprecation line on stderr. Stdout, including `--json`, is byte-identical.
+Alias: `hydraos dcim bridges` — deprecated. It runs the same request and prints one deprecation line on stderr. Stdout, including `--json`, is byte-identical.
 
 Hub version: the list calls `GET /api/v1/zctrls`, also through the alias and the MCP tools `list_zctrls` and `list_bridges`. A hub older than this release serves only `/api/v1/bridges` and answers `404` on the new path. Upgrade the hub first, then the CLI.
 
@@ -1062,7 +1062,7 @@ Hub version: the list calls `GET /api/v1/zctrls`, also through the alias and the
 Example:
 
 ```bash
-brokkr dcim zctrls --filters "type:eq:managed|status:contains:online" --json
+hydraos dcim zctrls --filters "type:eq:managed|status:contains:online" --json
 ```
 
 **JSON output shape** (`--json`):
@@ -1084,9 +1084,9 @@ brokkr dcim zctrls --filters "type:eq:managed|status:contains:online" --json
 }
 ```
 
-### `brokkr dcim zctrls <id> [--json]`
+### `hydraos dcim zctrls <id> [--json]`
 
-Show detail for a single zone controller (includes interfaces). `brokkr dcim bridges <id>` is the deprecated alias.
+Show detail for a single zone controller (includes interfaces). `hydraos dcim bridges <id>` is the deprecated alias.
 
 Hub version: the detail command calls `GET /api/v1/zctrls/:zctrlId`. A hub older than this release serves only `/api/v1/bridges/:bridgeId` and answers `404` on the new path. Upgrade the hub first, then the CLI.
 
@@ -1119,7 +1119,7 @@ The JSON field names come from the API and are unchanged: `datacenter`, `zone`, 
 
 ## Organization Commands
 
-### `brokkr org settings [--json]`
+### `hydraos org settings [--json]`
 
 Show organization profile (name, type, email, country, dates).
 
@@ -1138,7 +1138,7 @@ Show organization profile (name, type, email, country, dates).
 }
 ```
 
-### `brokkr org update-settings [--name <name>] [--email <email>] [--country <country>] [--json]`
+### `hydraos org update-settings [--name <name>] [--email <email>] [--country <country>] [--json]`
 
 Update organization settings. In one-shot mode, only provided flags are changed. Use empty string (`""`) to clear email or country.
 
@@ -1146,17 +1146,17 @@ Update organization settings. In one-shot mode, only provided flags are changed.
 - **Interactive**: omit all flags to be prompted with current values pre-filled
 
 ```bash
-brokkr org update-settings                                         # Interactive
-brokkr org update-settings --name "My Org"                         # Update name only
-brokkr org update-settings --email support@example.com             # Update email only
-brokkr org update-settings --name "My Org" --email "" --json       # Update name, clear email
+hydraos org update-settings                                         # Interactive
+hydraos org update-settings --name "My Org"                         # Update name only
+hydraos org update-settings --email support@example.com             # Update email only
+hydraos org update-settings --name "My Org" --email "" --json       # Update name, clear email
 ```
 
 **JSON output shape** (`--json`): Same as `org settings` (organization object).
 
 ---
 
-### `brokkr org members [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--role <role>] [--json]`
+### `hydraos org members [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--role <role>] [--json]`
 
 List organization members.
 
@@ -1184,7 +1184,7 @@ List organization members.
 }
 ```
 
-### `brokkr org members <id> [--json]`
+### `hydraos org members <id> [--json]`
 
 Show detail for a single member.
 
@@ -1204,7 +1204,7 @@ Show detail for a single member.
 
 ---
 
-### `brokkr org update-member-role [id] [--role <Role>] [--json]`
+### `hydraos org update-member-role [id] [--role <Role>] [--json]`
 
 Update a member's role. Roles: `Admin`, `Member`, `Owner`.
 
@@ -1212,9 +1212,9 @@ Update a member's role. Roles: `Admin`, `Member`, `Owner`.
 - **Interactive**: omit ID to pick from members, omit role to be prompted
 
 ```bash
-brokkr org update-member-role                                      # Interactive
-brokkr org update-member-role <id> --role Admin                    # One-shot
-brokkr org update-member-role <id> --role Admin --json             # JSON output
+hydraos org update-member-role                                      # Interactive
+hydraos org update-member-role <id> --role Admin                    # One-shot
+hydraos org update-member-role <id> --role Admin --json             # JSON output
 ```
 
 **JSON output shape** (`--json`):
@@ -1230,7 +1230,7 @@ brokkr org update-member-role <id> --role Admin --json             # JSON output
 }
 ```
 
-### `brokkr org remove-member [id] [--json]`
+### `hydraos org remove-member [id] [--json]`
 
 Remove a member from the organization. Interactive mode confirms before removing. One-shot mode (with ID argument) skips confirmation.
 
@@ -1238,9 +1238,9 @@ Remove a member from the organization. Interactive mode confirms before removing
 - **Interactive**: omit ID to pick from members (with confirmation)
 
 ```bash
-brokkr org remove-member                                           # Interactive
-brokkr org remove-member <id>                                      # One-shot
-brokkr org remove-member <id> --json                               # JSON output
+hydraos org remove-member                                           # Interactive
+hydraos org remove-member <id>                                      # One-shot
+hydraos org remove-member <id> --json                               # JSON output
 ```
 
 **JSON output shape** (`--json`):
@@ -1258,7 +1258,7 @@ brokkr org remove-member <id> --json                               # JSON output
 
 ---
 
-### `brokkr org invite [email] [--role-id <id>] [--json]`
+### `hydraos org invite [email] [--role-id <id>] [--json]`
 
 Invite a member to the organization. Supports both one-shot and interactive modes.
 
@@ -1266,10 +1266,10 @@ Invite a member to the organization. Supports both one-shot and interactive mode
 - **Interactive**: omit email or `--role-id` to select from the active organization’s system and custom roles
 
 ```bash
-brokkr org invite user@example.com --role-id <role-id>          # one-shot
-brokkr org invite user@example.com --role-id <role-id> --json   # one-shot with JSON
-brokkr org invite                                              # fully interactive
-brokkr org invite user@example.com                             # prompts for role
+hydraos org invite user@example.com --role-id <role-id>          # one-shot
+hydraos org invite user@example.com --role-id <role-id> --json   # one-shot with JSON
+hydraos org invite                                              # fully interactive
+hydraos org invite user@example.com                             # prompts for role
 ```
 
 **JSON output shape** (`--json`):
@@ -1288,7 +1288,7 @@ brokkr org invite user@example.com                             # prompts for rol
 }
 ```
 
-### `brokkr org cancel-invitation [id] [--json]`
+### `hydraos org cancel-invitation [id] [--json]`
 
 Cancel a pending invitation. Supports both one-shot and interactive modes.
 
@@ -1296,16 +1296,16 @@ Cancel a pending invitation. Supports both one-shot and interactive modes.
 - **Interactive**: omit ID to pick from pending invitations
 
 ```bash
-brokkr org cancel-invitation <id>              # one-shot
-brokkr org cancel-invitation <id> --json       # one-shot with JSON
-brokkr org cancel-invitation                   # interactive: pick from pending
+hydraos org cancel-invitation <id>              # one-shot
+hydraos org cancel-invitation <id> --json       # one-shot with JSON
+hydraos org cancel-invitation                   # interactive: pick from pending
 ```
 
 **JSON output shape** (`--json`): Same as invitation detail object (with `"status": "canceled"`).
 
 ---
 
-### `brokkr org invitations [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--json]`
+### `hydraos org invitations [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--json]`
 
 List organization invitations (pending, accepted, rejected, canceled).
 
@@ -1333,7 +1333,7 @@ The backend accepts `status` and assigned-role slug query params, but the CLI do
 }
 ```
 
-### `brokkr org invitations <id> [--json]`
+### `hydraos org invitations <id> [--json]`
 
 Show detail for a single invitation.
 
@@ -1355,7 +1355,7 @@ Show detail for a single invitation.
 
 ---
 
-### `brokkr org api-keys [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--created-by <email>] [--json]`
+### `hydraos org api-keys [--page N] [--page-size N] [--sort <expr>] [--search <query>] [--created-by <email>] [--json]`
 
 List API keys.
 
@@ -1388,13 +1388,13 @@ List API keys.
 }
 ```
 
-### `brokkr org api-keys <id> [--json]`
+### `hydraos org api-keys <id> [--json]`
 
 Show detail for a single API key.
 
 **JSON output shape** (`--json`): Same as list item (single object, no wrapper).
 
-### `brokkr org create-api-key [name] [--expires-in <duration>] [--json]`
+### `hydraos org create-api-key [name] [--expires-in <duration>] [--json]`
 
 Create a new API key. The full key is only shown once at creation.
 
@@ -1402,15 +1402,15 @@ Create a new API key. The full key is only shown once at creation.
 - **Interactive**: omit values to be prompted
 
 ```bash
-brokkr org create-api-key                                          # Interactive
-brokkr org create-api-key "my-key"                                 # Prompts for expiration
-brokkr org create-api-key "my-key" --expires-in 30d                # One-shot
-brokkr org create-api-key "my-key" --expires-in none --json        # JSON output
+hydraos org create-api-key                                          # Interactive
+hydraos org create-api-key "my-key"                                 # Prompts for expiration
+hydraos org create-api-key "my-key" --expires-in 30d                # One-shot
+hydraos org create-api-key "my-key" --expires-in none --json        # JSON output
 ```
 
 **JSON output shape** (`--json`): Same as API key list item plus `"key": "string"` (full key).
 
-### `brokkr org delete-api-key [id] [--json]`
+### `hydraos org delete-api-key [id] [--json]`
 
 Delete an API key.
 
@@ -1418,16 +1418,16 @@ Delete an API key.
 - **Interactive**: omit ID to pick from keys
 
 ```bash
-brokkr org delete-api-key                                          # Interactive
-brokkr org delete-api-key <id>                                     # One-shot
-brokkr org delete-api-key <id> --json                              # JSON output
+hydraos org delete-api-key                                          # Interactive
+hydraos org delete-api-key <id>                                     # One-shot
+hydraos org delete-api-key <id> --json                              # JSON output
 ```
 
 **JSON output shape** (`--json`): `{ "success": true }`
 
 ---
 
-### `brokkr org webhooks [--page N] [--page-size N] [--json]`
+### `hydraos org webhooks [--page N] [--page-size N] [--json]`
 
 List webhooks. Only `--page` and `--page-size` are accepted; the CLI does not expose `--sort`, `--search`, or `--filters`.
 
@@ -1450,13 +1450,13 @@ List webhooks. Only `--page` and `--page-size` are accepted; the CLI does not ex
 }
 ```
 
-### `brokkr org webhooks <id> [--json]`
+### `hydraos org webhooks <id> [--json]`
 
 Show detail for a single webhook.
 
 **JSON output shape** (`--json`): Same as list item (single object, no wrapper).
 
-### `brokkr org webhooks deliveries [--page N] [--page-size N] [--json]`
+### `hydraos org webhooks deliveries [--page N] [--page-size N] [--json]`
 
 List webhook delivery attempts across all endpoints. Only `--page` and `--page-size` are accepted; the CLI does not expose `--sort`, `--search`, or `--filters`.
 
@@ -1482,7 +1482,7 @@ List webhook delivery attempts across all endpoints. Only `--page` and `--page-s
 }
 ```
 
-### `brokkr org create-webhook [endpoint] [--description <desc>] [--events <csv>] [--active on|off] [--json]`
+### `hydraos org create-webhook [endpoint] [--description <desc>] [--events <csv>] [--active on|off] [--json]`
 
 Create a new webhook. The signing secret is only shown once at creation.
 
@@ -1492,14 +1492,14 @@ Event types: `DEVICE_LISTING_UPDATED`, `DEVICE_LISTING_CREATED`, `DEVICE_LISTING
 - **Interactive**: omit values to be prompted
 
 ```bash
-brokkr org create-webhook                                                                      # Interactive
-brokkr org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED             # One-shot
-brokkr org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED --json      # JSON
+hydraos org create-webhook                                                                      # Interactive
+hydraos org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED             # One-shot
+hydraos org create-webhook https://example.com/hook --events DEVICE_LISTING_UPDATED --json      # JSON
 ```
 
 **JSON output shape** (`--json`): Same as webhook list item plus `"secret": "string"` (signing secret).
 
-### `brokkr org update-webhook [id] [--endpoint <url>] [--description <desc>] [--events <csv>] [--active on|off] [--json]`
+### `hydraos org update-webhook [id] [--endpoint <url>] [--description <desc>] [--events <csv>] [--active on|off] [--json]`
 
 Update a webhook. In one-shot mode, omitted flags keep current values.
 
@@ -1507,15 +1507,15 @@ Update a webhook. In one-shot mode, omitted flags keep current values.
 - **Interactive**: omit ID to pick from webhooks, prompted for all fields
 
 ```bash
-brokkr org update-webhook                                                                      # Interactive
-brokkr org update-webhook <id> --active off                                                    # Disable
-brokkr org update-webhook <id> --endpoint https://new.com/hook --json                          # Change endpoint
-brokkr org update-webhook <id> --events DEVICE_LISTING_UPDATED,DEPLOYMENT_INTERRUPTED          # Change events
+hydraos org update-webhook                                                                      # Interactive
+hydraos org update-webhook <id> --active off                                                    # Disable
+hydraos org update-webhook <id> --endpoint https://new.com/hook --json                          # Change endpoint
+hydraos org update-webhook <id> --events DEVICE_LISTING_UPDATED,DEPLOYMENT_INTERRUPTED          # Change events
 ```
 
 **JSON output shape** (`--json`): Same as webhook list item.
 
-### `brokkr org delete-webhook [id] [--json]`
+### `hydraos org delete-webhook [id] [--json]`
 
 Delete a webhook.
 
@@ -1523,14 +1523,14 @@ Delete a webhook.
 - **Interactive**: omit ID to pick from webhooks
 
 ```bash
-brokkr org delete-webhook                                          # Interactive
-brokkr org delete-webhook <id>                                     # One-shot
-brokkr org delete-webhook <id> --json                              # JSON output
+hydraos org delete-webhook                                          # Interactive
+hydraos org delete-webhook <id>                                     # One-shot
+hydraos org delete-webhook <id> --json                              # JSON output
 ```
 
 **JSON output shape** (`--json`): `{ "success": true }`
 
-### `brokkr org retry-delivery [id] [--json]`
+### `hydraos org retry-delivery [id] [--json]`
 
 Retry a failed webhook delivery.
 
@@ -1538,14 +1538,14 @@ Retry a failed webhook delivery.
 - **Interactive**: omit ID to pick from failed/retrying deliveries
 
 ```bash
-brokkr org retry-delivery                                          # Interactive
-brokkr org retry-delivery <id>                                     # One-shot
-brokkr org retry-delivery <id> --json                              # JSON output
+hydraos org retry-delivery                                          # Interactive
+hydraos org retry-delivery <id>                                     # One-shot
+hydraos org retry-delivery <id> --json                              # JSON output
 ```
 
 **JSON output shape** (`--json`): Same as webhook delivery list item. It is the new delivery record created for the retry, with its own `id`; the original delivery is left unchanged.
 
-### `brokkr org webhooks stats [--json]`
+### `hydraos org webhooks stats [--json]`
 
 Show aggregate webhook statistics.
 
@@ -1579,234 +1579,234 @@ Show aggregate webhook statistics.
 ### List all deployments
 
 ```bash
-brokkr deployments --json
+hydraos deployments --json
 ```
 
 ### Get full details for a deployment
 
 ```bash
-brokkr deployments <deployment-id> --json
+hydraos deployments <deployment-id> --json
 ```
 
 ### Filter deployments by project
 
 ```bash
-brokkr deployments --project "default" --json
+hydraos deployments --project "default" --json
 ```
 
 ### Search deployments by name
 
 ```bash
-brokkr deployments --search "my-server" --json
+hydraos deployments --search "my-server" --json
 ```
 
 ### Rename a deployment
 
 ```bash
-brokkr deployments:rename <id> --name "new-name"
+hydraos deployments:rename <id> --name "new-name"
 ```
 
 ### Power cycle a deployment
 
 ```bash
-brokkr deployments:power <id> --action cycle --force        # --force skips confirmation
+hydraos deployments:power <id> --action cycle --force        # --force skips confirmation
 ```
 
 ### Lock a deployment to prevent destructive actions
 
 ```bash
-brokkr deployments:lock <id>
+hydraos deployments:lock <id>
 ```
 
 ### Reprovision with a new OS
 
 ```bash
-brokkr deployments:reprovision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
+hydraos deployments:reprovision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
 ```
 
 ### Create a project and delete it
 
 ```bash
-brokkr deployments:create-project --name "Staging" --json
-brokkr deployments:delete-project <project-id> --force --json
+hydraos deployments:create-project --name "Staging" --json
+hydraos deployments:delete-project <project-id> --force --json
 ```
 
 ### Find the most expensive device (server-side sorted)
 
 ```bash
-brokkr dcim servers --sort hourlyPrice:desc --page-size 1 --json
+hydraos dcim servers --sort hourlyPrice:desc --page-size 1 --json
 ```
 
 ### List all active devices sorted by GPU count
 
 ```bash
-brokkr dcim servers --status Active --sort gpuCount:desc --json
+hydraos dcim servers --status Active --sort gpuCount:desc --json
 ```
 
 ### Search for devices with a specific GPU model
 
 ```bash
-brokkr dcim servers --search "RTX" --json
+hydraos dcim servers --search "RTX" --json
 ```
 
 ### Get full specs for a specific device
 
 ```bash
-brokkr dcim servers <device-id> --json
+hydraos dcim servers <device-id> --json
 ```
 
 ### List all data centers
 
 ```bash
-brokkr dcim dc --json --page-size 100
+hydraos dcim dc --json --page-size 100
 ```
 
 ### Search data centers by location
 
 ```bash
-brokkr dcim dc --search "Arizona" --json
+hydraos dcim dc --search "Arizona" --json
 ```
 
 ### Paginate through large result sets
 
 ```bash
-brokkr dcim servers --json --page 1 --page-size 100
+hydraos dcim servers --json --page 1 --page-size 100
 # Check meta.totalPages, then:
-brokkr dcim servers --json --page 2 --page-size 100
+hydraos dcim servers --json --page 2 --page-size 100
 ```
 
 ### List all organization owners
 
 ```bash
-brokkr org members --role Owner --json
+hydraos org members --role Owner --json
 ```
 
 ### List API keys created by a specific user
 
 ```bash
-brokkr org api-keys --created-by "user@example.com" --json
+hydraos org api-keys --created-by "user@example.com" --json
 ```
 
 ### Create an API key with 30-day expiration
 
 ```bash
-brokkr org create-api-key "ci-pipeline" --expires-in 30d --json
+hydraos org create-api-key "ci-pipeline" --expires-in 30d --json
 ```
 
 ### Update a member's role
 
 ```bash
-brokkr org update-member-role <membership-id> --role Admin --json
+hydraos org update-member-role <membership-id> --role Admin --json
 ```
 
 ### Create a webhook for deployment events
 
 ```bash
-brokkr org create-webhook https://example.com/hook --events DEPLOYMENT_INTERRUPTED,DEPLOYMENT_INTERRUPTION_COMPLETED --json
+hydraos org create-webhook https://example.com/hook --events DEPLOYMENT_INTERRUPTED,DEPLOYMENT_INTERRUPTION_COMPLETED --json
 ```
 
 ### Disable a webhook
 
 ```bash
-brokkr org update-webhook <webhook-id> --active off --json
+hydraos org update-webhook <webhook-id> --active off --json
 ```
 
 ### Retry a failed webhook delivery
 
 ```bash
-brokkr org retry-delivery <delivery-id> --json
+hydraos org retry-delivery <delivery-id> --json
 ```
 
 ### Update organization name
 
 ```bash
-brokkr org update-settings --name "New Org Name" --json
+hydraos org update-settings --name "New Org Name" --json
 ```
 
 ### Check webhook health
 
 ```bash
-brokkr org webhooks stats --json
+hydraos org webhooks stats --json
 ```
 
 ### Update device nickname and eco mode
 
 ```bash
-brokkr dcim servers:settings <device-id> --nickname "my-gpu-server"
-brokkr dcim servers:settings <device-id> --eco-mode on
-brokkr dcim servers:settings <device-id> --nickname "srv" --eco-mode off
+hydraos dcim servers:settings <device-id> --nickname "my-gpu-server"
+hydraos dcim servers:settings <device-id> --eco-mode on
+hydraos dcim servers:settings <device-id> --nickname "srv" --eco-mode off
 ```
 
 ### Update device listing price and make it visible
 
 ```bash
 # Prices are in USD. Use decimal notation (4.50 = $4.50/hr)
-brokkr dcim servers:listing <device-id> --hourly-price 4.50 --floor-price 2.50 --listed on
+hydraos dcim servers:listing <device-id> --hourly-price 4.50 --floor-price 2.50 --listed on
 ```
 
 ### Delist a device from the marketplace
 
 ```bash
 # Only changes listed status; prices remain unchanged
-brokkr dcim servers:listing <device-id> --listed off
+hydraos dcim servers:listing <device-id> --listed off
 ```
 
 ### Check current device settings before updating
 
 ```bash
 # Get current state (eco mode, listing, prices are in the JSON)
-brokkr dcim servers <device-id> --json
+hydraos dcim servers <device-id> --json
 # Then update what you need
-brokkr dcim servers:settings <device-id> --eco-mode on --json
-brokkr dcim servers:listing <device-id> --hourly-price 5.00 --json
+hydraos dcim servers:settings <device-id> --eco-mode on --json
+hydraos dcim servers:listing <device-id> --hourly-price 5.00 --json
 ```
 
 ### Provision a device (full one-shot scripted flow)
 
 ```bash
 # 1. Find available OS slugs for the device
-brokkr dcim servers <device-id> --json | jq '.availableBaseLayers[].slug'
+hydraos dcim servers <device-id> --json | jq '.availableBaseLayers[].slug'
 # 2. Provision with chosen OS and SSH keys
-brokkr dcim servers:provision <device-id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
+hydraos dcim servers:provision <device-id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json
 ```
 
 ### Decommission a device
 
 ```bash
-brokkr dcim servers:decommission <device-id> --force --json
+hydraos dcim servers:decommission <device-id> --force --json
 ```
 
 ### Get current user and org context (for scripting)
 
 ```bash
-brokkr whoami --json
-brokkr org current --json
+hydraos whoami --json
+hydraos org current --json
 ```
 
 ### Invite a member and verify
 
 ```bash
-brokkr org invite user@example.com --role-id <role-id> --json
-brokkr org invitations --search "user@example.com" --json
+hydraos org invite user@example.com --role-id <role-id> --json
+hydraos org invitations --search "user@example.com" --json
 ```
 
 ### Remove a member by ID
 
 ```bash
-brokkr org remove-member <membership-id> --json
+hydraos org remove-member <membership-id> --json
 ```
 
 ### Cancel a pending invitation
 
 ```bash
-brokkr org cancel-invitation <invitation-id> --json
+hydraos org cancel-invitation <invitation-id> --json
 ```
 
 ---
 
 ## Inventory (Rent Servers)
 
-### `brokkr inventory [id] [--page N] [--page-size N] [--filters <expr>] [--json]`
+### `hydraos inventory [id] [--page N] [--page-size N] [--filters <expr>] [--json]`
 
 Browse the server marketplace. Without an ID, lists available devices. With an ID, shows full specs, pricing, and available OS images.
 
@@ -1825,14 +1825,14 @@ The CLI does not expose `--sort` or `--search` for inventory — the endpoint on
 **Default pageSize**: 12.
 
 ```bash
-brokkr inventory --json                                              # List all available servers
-brokkr inventory --page 2 --page-size 5 --json                       # Page through listings
-brokkr inventory --filters "category:eq:h100" --json                 # Only H100 listings
-brokkr inventory --filters "category:eq:h100|category:eq:h200"       # H100 OR H200 (same field = OR)
-brokkr inventory --filters "status:eq:on demand" --json              # Only on-demand listings
-brokkr inventory --filters "interruptibleReady:eq:true" --json       # Only interruptible-ready
-brokkr inventory <id>                                                # Show specs and pricing
-brokkr inventory <id> --json                                         # Full device details as JSON
+hydraos inventory --json                                              # List all available servers
+hydraos inventory --page 2 --page-size 5 --json                       # Page through listings
+hydraos inventory --filters "category:eq:h100" --json                 # Only H100 listings
+hydraos inventory --filters "category:eq:h100|category:eq:h200"       # H100 OR H200 (same field = OR)
+hydraos inventory --filters "status:eq:on demand" --json              # Only on-demand listings
+hydraos inventory --filters "interruptibleReady:eq:true" --json       # Only interruptible-ready
+hydraos inventory <id>                                                # Show specs and pricing
+hydraos inventory <id> --json                                         # Full device details as JSON
 ```
 
 **List JSON output:**
@@ -1906,21 +1906,21 @@ Price fields (`*Cents`) are in cents — divide by 100 for dollars. Memory/stora
 
 ---
 
-### `brokkr inventory:rent [id]`
+### `hydraos inventory:rent [id]`
 
 Rent a server from the marketplace. Creates a new deployment for your organization. All options match the web checkout form.
 
 **Interactive mode** (prompts for any missing values):
 
 ```bash
-brokkr inventory:rent                   # pick server + configure interactively
-brokkr inventory:rent <id>              # configure a specific server interactively
+hydraos inventory:rent                   # pick server + configure interactively
+hydraos inventory:rent <id>              # configure a specific server interactively
 ```
 
 **One-shot mode** (all values via flags, `--force` skips confirmation):
 
 ```bash
-brokkr inventory:rent <id> \
+hydraos inventory:rent <id> \
   --name "my-server" \
   --os ubuntu-plucky-vanilla \
   --ssh-keys "uuid1,uuid2" \
@@ -1987,7 +1987,7 @@ List available servers with pagination. Optional `filters` for narrowing results
 { "page": 1, "pageSize": 20, "filters": "optional-encoded-filter" }
 ```
 
-**Response:** same shape as `brokkr inventory --json` list output.
+**Response:** same shape as `hydraos inventory --json` list output.
 
 ### `get_inventory_item`
 
@@ -1999,7 +1999,7 @@ Get full specs, pricing, available OS images, and disk layouts for a single devi
 { "id": "device-uuid" }
 ```
 
-**Response:** same shape as `brokkr inventory <id> --json` detail output.
+**Response:** same shape as `hydraos inventory <id> --json` detail output.
 
 ### `provision_inventory_device`
 
@@ -2021,7 +2021,7 @@ Rent a device. **Workflow:** call `get_inventory_item` first to get `operatingSy
 }
 ```
 
-`sshKeyIds` — array of SSH key UUIDs to install on the server. Use your own key IDs from `list_ssh_keys`, or any org member's key IDs from `brokkr org members`. `projectId` is optional. `customizations` is optional (null/omitted for an un-customized base) — OS layer selections keyed by layer slug, from the device's `availableComponentLayersByBase` in `get_inventory_item`.
+`sshKeyIds` — array of SSH key UUIDs to install on the server. Use your own key IDs from `list_ssh_keys`, or any org member's key IDs from `hydraos org members`. `projectId` is optional. `customizations` is optional (null/omitted for an un-customized base) — OS layer selections keyed by layer slug, from the device's `availableComponentLayersByBase` in `get_inventory_item`.
 
 **Response:**
 
@@ -2035,13 +2035,13 @@ Rent a device. **Workflow:** call `get_inventory_item` first to get `operatingSy
 
 Manage your own user profile and SSH keys. These are user-scoped, not organization-scoped. SSH keys added here are also visible in org-level SSH key listings and can be used for server provisioning.
 
-### `brokkr account profile`
+### `hydraos account profile`
 
 View your profile.
 
 ```bash
-brokkr account profile              # human-readable
-brokkr account profile --json       # JSON output
+hydraos account profile              # human-readable
+hydraos account profile --json       # JSON output
 ```
 
 **JSON output:**
@@ -2058,15 +2058,15 @@ brokkr account profile --json       # JSON output
 
 `createdAt` / `updatedAt` are ISO 8601 UTC strings.
 
-### `brokkr account profile update`
+### `hydraos account profile update`
 
 Update your profile. Only the fields you provide are changed. Omitted flags are prompted interactively with the current value pre-filled. All three flags provided = no prompts (one-shot mode).
 
 ```bash
-brokkr account profile update                                                # interactive: prompts for all three fields
-brokkr account profile update --first-name Alex                             # prompts for last name + email
-brokkr account profile update --first-name A --last-name B --email a@b.com  # one-shot, no prompts
-brokkr account profile update --first-name A --last-name B --email a@b.com --json
+hydraos account profile update                                                # interactive: prompts for all three fields
+hydraos account profile update --first-name Alex                             # prompts for last name + email
+hydraos account profile update --first-name A --last-name B --email a@b.com  # one-shot, no prompts
+hydraos account profile update --first-name A --last-name B --email a@b.com --json
 ```
 
 | Flag                  | Description                    |
@@ -2078,16 +2078,16 @@ brokkr account profile update --first-name A --last-name B --email a@b.com --jso
 
 **JSON output:** same shape as `account profile`.
 
-### `brokkr account ssh-keys [id]`
+### `hydraos account ssh-keys [id]`
 
 List your SSH public keys, or show one by ID. Only `--page` and `--page-size` are accepted; the CLI does not expose `--sort`, `--search`, or `--filters`.
 
 ```bash
-brokkr account ssh-keys              # list all
-brokkr account ssh-keys --json       # JSON list
-brokkr account ssh-keys --page 2 --page-size 10
-brokkr account ssh-keys <id>         # show key detail
-brokkr account ssh-keys <id> --json  # key detail as JSON
+hydraos account ssh-keys              # list all
+hydraos account ssh-keys --json       # JSON list
+hydraos account ssh-keys --page 2 --page-size 10
+hydraos account ssh-keys <id>         # show key detail
+hydraos account ssh-keys <id> --json  # key detail as JSON
 ```
 
 | Flag              | Description                           |
@@ -2128,14 +2128,14 @@ brokkr account ssh-keys <id> --json  # key detail as JSON
 
 `dateCreated` / `dateDeleted` are ISO 8601 UTC strings. `dateDeleted` is `null` for active keys.
 
-### `brokkr account ssh-keys add`
+### `hydraos account ssh-keys add`
 
 Register a new SSH public key. Omitted flags are prompted interactively.
 
 ```bash
-brokkr account ssh-keys add                                           # interactive
-brokkr account ssh-keys add --name "My Laptop" --key "ssh-ed25519 AAAA..."
-brokkr account ssh-keys add --name "My Laptop" --key "ssh-ed25519 AAAA..." --json
+hydraos account ssh-keys add                                           # interactive
+hydraos account ssh-keys add --name "My Laptop" --key "ssh-ed25519 AAAA..."
+hydraos account ssh-keys add --name "My Laptop" --key "ssh-ed25519 AAAA..." --json
 ```
 
 | Flag            | Description                                                                  |
@@ -2146,14 +2146,14 @@ brokkr account ssh-keys add --name "My Laptop" --key "ssh-ed25519 AAAA..." --jso
 
 **JSON output:** same shape as SSH key detail.
 
-### `brokkr account ssh-keys delete <id>`
+### `hydraos account ssh-keys delete <id>`
 
 Soft-delete an SSH key. The key is removed from future provisioning operations.
 
 ```bash
-brokkr account ssh-keys delete <id>              # prompts for confirmation (shows key name + fingerprint)
-brokkr account ssh-keys delete <id> --force      # skip confirmation
-brokkr account ssh-keys delete <id> --force --json
+hydraos account ssh-keys delete <id>              # prompts for confirmation (shows key name + fingerprint)
+hydraos account ssh-keys delete <id> --force      # skip confirmation
+hydraos account ssh-keys delete <id> --force --json
 ```
 
 | Flag      | Description                |

@@ -8,10 +8,10 @@ const ORIGIN = process.env.VERIFY_BASE_URL ?? 'http://localhost:5173';
 const MAILPIT = `${process.env.VERIFY_MAILPIT_URL ?? 'http://127.0.0.1:8025'}/api/v1`;
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 
-export const OWNER_EMAIL = 'brokkr@brokkr.local';
-export const OWNER_PASSWORD = 'brokkr';
-export const SUPPLY_EMAIL = 'supply@brokkr.local';
-export const SUPPLY_PASSWORD = 'brokkr';
+export const OWNER_EMAIL = 'hydraos@hydraos.local';
+export const OWNER_PASSWORD = 'hydraos';
+export const SUPPLY_EMAIL = 'supply@hydraos.local';
+export const SUPPLY_PASSWORD = 'hydraos';
 export const TEST_PASSWORD = 'verify-user-password';
 export const RESET_PASSWORD = 'verify-reset-password';
 export const WRONG_PASSWORD = 'wrong-password-value';

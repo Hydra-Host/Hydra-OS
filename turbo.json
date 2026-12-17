@@ -14,7 +14,7 @@
   // every task; without SSL_CERT_FILE the nix node has no CA roots, so pnpm's registry lookup of
   // its own version fails and retries for 142 s before every cache-miss task starts.
   // per-checkout paths: hashing an absolute path gives every worktree its own cache keys.
-  // VITEST_MAX_WORKERS: set by the Unit Tests and Integration Tests jobs in .gitlab-ci.yml; caps the
+  // VITEST_MAX_WORKERS: set by the Unit Tests and Integration Tests jobs in the CI config; caps the
   // vitest fork pool. Pass-through, not globalEnv, so a change never re-keys cached test outputs.
   // CI: the executed install suites fail instead of skip when a tool is missing and CI is set.
   "globalPassThroughEnv": [
@@ -70,8 +70,22 @@
       "dependsOn": ["^build", "gen"],
       "outputs": []
     },
+    // A test edit invalidates its own suite, not every consumer of ^build. Only exclude
+    // specs outside the runtime tsconfigs. Test helpers can be inputs of other suites.
     "build": {
       "dependsOn": ["^build", "gen"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!$TURBO_ROOT$/packages/{api-client,console-protocol,crypto,hub-zctrl-protocol,ipam,local-lab-contract,sso,stack-core,telemetry,utils,zctrl-agent-protocol}/src/**/*.test.ts",
+        "!$TURBO_ROOT$/packages/utils/src/**/*.test-d.ts",
+        "!$TURBO_ROOT$/packages/auth/src/*.test.ts",
+        "!$TURBO_ROOT$/packages/auth/src/__test__/**/*.test.ts",
+        "!$TURBO_ROOT$/packages/{ip-country,managed-edition,plugin-runtime}/src/**/*.spec.ts",
+        "!$TURBO_ROOT$/packages/{forge-registry-contract,ipmi,monitoring-common,registry}/src/**/*.{test,spec}.ts",
+        "!$TURBO_ROOT$/packages/{active-record,dcim-domain,device-domain,domain-ui,global-catalogs,layers,lifecycle,tags,ui}/src/**/*.{test,spec}.{ts,tsx}",
+        "!$TURBO_ROOT$/packages/{agent-channel-server,plugin-sdk}/src/**/__test__/**/*.spec.ts",
+        "!$TURBO_ROOT$/packages/plugins/*/**/__test__/**/*.spec.{ts,tsx}"
+      ],
       "outputs": ["dist/**"],
       "env": ["AGENT_VERSION"]
     },
@@ -136,6 +150,7 @@
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/eslint.config.mjs",
         "$TURBO_ROOT$/apps/api/package.json",
         "$TURBO_ROOT$/packages/plugins/*/package.json",
         "$TURBO_ROOT$/packages/preset-recommended/preset.json"
@@ -148,6 +163,7 @@
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/architecture/staff-policy.md",
         "$TURBO_ROOT$/packages/plugins-config/src/**",
         "$TURBO_ROOT$/packages/plugins/*/package.json",
         "$TURBO_ROOT$/packages/preset-recommended/preset.json"
@@ -169,6 +185,7 @@
     },
     "@repo/database#build": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.ts"],
       "outputs": ["dist/**"]
     },
     "local-lab#build": {
@@ -192,9 +209,16 @@
     "db:migrate": {
       "cache": false
     },
+    // Type-aware lint reads workspace types. Propagate those hashes without running upstream linters.
+    "lint:inputs": {
+      "dependsOn": ["^lint:inputs"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.{spec,test,test-d}.{ts,tsx}"]
+    },
     "lint": {
+      "dependsOn": ["^lint:inputs"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/eslint.config.mjs",
         "eslint.config.mjs",
         "src/**",
         "{backend,frontend}/**/*.{ts,tsx}",
@@ -206,11 +230,44 @@
       ],
       "outputs": []
     },
-    "typecheck": {
-      "dependsOn": ["^build", "gen", "@repo/database#db:generate"]
+    // Consumers get the generated client through @repo/database#build. Only the package itself lacks that edge.
+    "@repo/database#typecheck": {
+      "dependsOn": ["^build", "gen", "db:generate"]
     },
+    "typecheck": {
+      "dependsOn": ["^build", "gen"]
+    },
+    // Check the complete solution after the runtime build so tsc6 reuses its outputs and checks the test project once.
+    "@hydrahost/plugin-analytics#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-bid-ask#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-commerce#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-device-monitoring#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-google-maps-geocoding#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-hello-world#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-helpdesk-pylon#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-hubspot-leads#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-hydra-connect#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-hydra-infra#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-hydra-ops#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-lender-device-associations#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-netbird-zone-access#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-operator-hub#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-operator-inventory#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-operator-lifecycle#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-operator-observability#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-platform-hosts#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-radar-geocoding#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-rediscloud-zone-acl#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-salesforce-leads#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-webvm-terminal#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-zone-init#typecheck": { "dependsOn": ["build"] },
     "test": {
-      "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"]
+    },
+    "@repo/cli#test": {
+      "dependsOn": ["^build", "gen", "@repo/cli#build"],
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"]
     },
@@ -219,15 +276,55 @@
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"]
     },
-    // the deploy drift specs under apps/api/src/common/__test__ read the job specs and env templates of nomad/, the lint scripts of scripts/ci,
+    "@repo/utils#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/secretspec.toml"]
+    },
+    "telegraf-manager#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/zctrl/src/monitoring/telegraf/pdu-snmp-profiles.ts"]
+    },
+    "admin-api#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/nomad/{admin,brokkr,sandbox,staff}.env.tpl",
+        "$TURBO_ROOT$/nomad/{hub,instance}.hcl",
+        "$TURBO_ROOT$/scripts/ci/hub-vault-paths.sh",
+        "$TURBO_ROOT$/secretspec.toml",
+        "$TURBO_ROOT$/terraform/{admin-oidc,nomad-ca-kek}.tf",
+        "$TURBO_ROOT$/apps/admin-web/src/lib/env.ts",
+        "$TURBO_ROOT$/apps/telegraf-manager/Dockerfile",
+        "$TURBO_ROOT$/apps/telegraf-manager/telegraf/Dockerfile",
+        "$TURBO_ROOT$/apps/zctrl-agent/systemd/brokkr-bridge-agent.service",
+        "$TURBO_ROOT$/packages/domain-ui/src/device-role-label.ts"
+      ]
+    },
+    // the deploy drift specs under apps/api/src/common/__test__ read the job specs and env templates of the deploy tree, the lint scripts of scripts/ci,
     // the terraform files that name the same values (load-balancer.tf, variables.tf, zone-secrets.tf, tfvars/, admin-oidc.tf), the ops and common-stub taskfiles and one deploy guide;
-    // without these inputs a change there replays a cached pass. .gitlab-ci.yml derives the affected filter from this list (.turbo-root-inputs).
+    // without these inputs a change there replays a cached pass. test:affected derives the reader from these globs.
     "api#test": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/.gitlab-ci.yml",
+        "$TURBO_ROOT$/turbo.json",
+        "$TURBO_ROOT$/secretspec.toml",
+        "$TURBO_ROOT$/CONTRIBUTING-PLUGINS.md",
+        "$TURBO_ROOT$/docs/sso.md",
+        "$TURBO_ROOT$/docs/architecture/{admin-domain-move,admin-path-aliases,boot-seeds}.md",
+        "$TURBO_ROOT$/devenv/modules/hub.nix",
+        "$TURBO_ROOT$/apps/admin-api/{docker-entrypoint.sh,src/permissions/permissions.constants.ts,src/common/bootstrap/seed-hydra-roles.ts}",
+        "$TURBO_ROOT$/apps/admin-web/src/lib/{env,admin-nav}.ts",
+        "$TURBO_ROOT$/apps/zctrl/src/{bullmq/bullmq.types,dhcp/dhcp-atom-value.schema,dns/dns-atom-value.schema,dns/dns-records-reader.schema,logger/job-log-sink-registry,logger/logger.service}.ts",
         "$TURBO_ROOT$/nomad/**",
         "$TURBO_ROOT$/scripts/ci/nomad-lint.sh",
         "$TURBO_ROOT$/scripts/ci/hub-sourced-vars.sh",
@@ -273,7 +370,7 @@
     "test:e2e": {
       "dependsOn": ["^build"],
       "cache": false,
-      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"]
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "E2E_REDIS_URL"]
     }
   }
 }

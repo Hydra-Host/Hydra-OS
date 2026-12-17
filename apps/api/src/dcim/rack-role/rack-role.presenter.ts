@@ -1,8 +1,8 @@
 import type { DcimRackRole } from '@repo/api-client';
-import type { RackRoleRecord } from './rack-role.record';
+import type { RackRoleRecord } from '@repo/global-catalogs';
 
 export class RackRolePresenter {
-  static toResponse(record: RackRoleRecord): DcimRackRole {
+  static toResponse(record: RackRoleRecord, rackCount: number): DcimRackRole {
     const data = record.data;
     return {
       id: data.id,
@@ -10,7 +10,7 @@ export class RackRolePresenter {
       slug: data.slug,
       color: data.color,
       description: data.description,
-      rackCount: data._count?.racks ?? 0,
+      rackCount,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };

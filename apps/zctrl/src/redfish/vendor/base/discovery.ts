@@ -3,6 +3,7 @@ import {
   asArray,
   asRecord,
   asString,
+  attributeRegistryName,
   isEmptyRecord,
   JsonRecord,
   logger,
@@ -282,7 +283,7 @@ export class RedfishDiscoveryHandler extends RedfishBaseHandler {
       if (!this.device.biosGetEndpoint) {
         logger.error('failed to determine the bios endpoint', { jobId: this.jobId, appClassName: APP_CLASS });
       } else {
-        let biosResponse = await this.fetch('GET', this.device.biosGetEndpoint, {});
+        const biosResponse = await this.fetch('GET', this.device.biosGetEndpoint, {});
         this.device.biosParams = asRecord(biosResponse['Attributes']);
 
         if ('AMITSESetup' in this.device.biosParams) {
@@ -295,16 +296,17 @@ export class RedfishDiscoveryHandler extends RedfishBaseHandler {
 
         this.device.biosPatchEndpoint =
           this.extractString(biosResponse, '@Redfish.Settings_SettingsObject_@odata.id') ?? '';
+        let settingsResponse: JsonRecord = {};
         if (this.device.biosPatchEndpoint) {
-          biosResponse = await this.fetch('GET', this.device.biosPatchEndpoint, {});
-          this.device.biosPendingParams = asRecord(biosResponse['Attributes']);
+          settingsResponse = await this.fetch('GET', this.device.biosPatchEndpoint, {});
+          this.device.biosPendingParams = asRecord(settingsResponse['Attributes']);
           if (!isEmptyRecord(this.device.biosPendingParams)) {
             this.device.rebootNeeded = true;
           }
         }
 
-        if ('AttributeRegistry' in biosResponse) {
-          const nullAttributeRegistry = String(biosResponse['AttributeRegistry']);
+        const nullAttributeRegistry = attributeRegistryName(biosResponse, settingsResponse);
+        if (nullAttributeRegistry !== null) {
           const biosRegistryResponse = await this.fetch(
             'GET',
             `/redfish/v1/Registries/${nullAttributeRegistry}.json`,

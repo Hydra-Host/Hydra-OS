@@ -1,6 +1,6 @@
 import type { ProviderNetwork } from '@repo/api-client';
+import type { ProviderNetworkRecord } from '@repo/global-catalogs';
 import { nameSummary } from 'src/common/summary-select';
-import type { ProviderNetworkRecord } from './provider-network.record';
 
 export class ProviderNetworkPresenter {
   static toResponse(record: ProviderNetworkRecord, circuitCount: number): ProviderNetwork {

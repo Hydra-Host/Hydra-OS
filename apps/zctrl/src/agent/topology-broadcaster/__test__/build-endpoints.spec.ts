@@ -18,7 +18,7 @@ interface TopologyEndpointsCorpus {
 
 const corpus = loadCorpus<TopologyEndpointsCorpus>({
   name: 'topology-endpoints-build-v1',
-  sha256: 'b45a4c044580326a55636c1e5790767e393991fb2e9d5a91cff882c36a454d14',
+  sha256: '0d06baa0f1a1186635bc0adebf457afea833813d71ff2a93153f660f4d22f087',
   minVectors: { vectors: 57 },
 });
 

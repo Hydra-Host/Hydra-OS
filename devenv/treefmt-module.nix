@@ -18,7 +18,7 @@
   # treefmt walks the whole tree and dispatches by glob, so global excludes must cover everything
   # no enabled formatter should touch — generated/vendored files, lockfiles, build output, the
   # .git/.devenv working dirs, byte-compared test fixtures, and the CI-sensitive YAML. Keep the
-  # prettier-owned globs in sync with .prettierignore.
+  # Oxfmt globs in sync with .oxfmtrc.json.
   settings.excludes = [
     ".git/*"
     ".devenv/*"
@@ -32,7 +32,7 @@
     "pnpm-lock.yaml"
     "devenv.lock"
     "devenv/flake.lock"
-    # generated / drift-checked artifacts (mirror .prettierignore)
+    # generated / drift-checked artifacts
     "**/routeTree.gen.ts"
     "apps/api/config/regions.json"
     "THIRD-PARTY-LICENSES.md"
@@ -48,6 +48,7 @@
     "apps/**/fixtures/**"
     "packages/**/fixtures/**"
     "**/test-vectors/**"
+    "**/test-corpus/**"
     "**/__test__/**"
     "**/__tests__/**"
     # CI-sensitive YAML: GitLab !reference custom tags
@@ -103,24 +104,13 @@
     ];
   };
 
-  # *.{ts,tsx,js,mjs,cjs,json,md,mdx,css,scss,yaml,yml} — the PROJECT prettier, NOT a nixpkgs
-  # prettier. Execs the repo's node_modules/.bin/prettier so .prettierrc.mjs's plugins
-  # (organize-imports, tailwindcss) AND .prettierignore are honored — a nixpkgs prettier lacks
-  # the plugins and would reflow imports/Tailwind classes, producing spurious diffs vs `pnpm
-  # format`. treefmt passes matched files as positional args; prettier resolves config per file.
-  settings.formatter.prettier = {
+  # Use the workspace version so editors, hooks and CI agree on the output.
+  settings.formatter.oxfmt = {
     command = "${lib.getExe pkgs.bash}";
     options = [
       "-euc"
       ''
-        # PRJ_ROOT is exported by treefmt (the resolved project root); fall back to cwd. Use the
-        # repo-local prettier so config + plugins resolve regardless of treefmt's invocation cwd.
-        bin="''${PRJ_ROOT:-.}/node_modules/.bin/prettier"
-        if [ ! -x "$bin" ]; then
-          echo "treefmt prettier: $bin not found — run pnpm install" >&2
-          exit 1
-        fi
-        exec "$bin" --write "$@"
+        exec "''${PRJ_ROOT:-.}/node_modules/.bin/oxfmt" --write --no-error-on-unmatched-pattern "$@"
       ''
       "--" # terminate bash options so treefmt's file args land in $@
     ];
@@ -137,11 +127,6 @@
       "*.scss"
       "*.yaml"
       "*.yml"
-    ];
-    # prettier reads .prettierignore itself; kept here so the prettier-owned intent is local too.
-    excludes = [
-      "**/routeTree.gen.ts"
-      "THIRD-PARTY-LICENSES.md"
     ];
   };
 }

@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import type { DevicePrimaryIps, SetDevicePrimaryIpsRequest } from '@repo/api-client';
 import {
   devicePrimaryIps,
@@ -8,7 +8,6 @@ import {
   PRIMARY_IP_TAKEN,
   primaryIpsError,
 } from '@repo/device-domain';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { z } from 'zod';
 
 const DevicePrimaryIpsPersistenceSchema = DevicePrimaryIpsRowSchema.extend({

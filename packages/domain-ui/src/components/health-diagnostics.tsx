@@ -25,20 +25,18 @@ const historyColumns = (deployedOs: boolean): ServerColumnDef<DeviceHealthCheck>
     sortField: 'testedAt',
     cell: ({ row }) => <span className="text-sm">{new Date(row.original.testedAt).toLocaleString()}</span>,
   },
-  ...HEALTH_CHECK_COLUMNS.map(
-    (column): ServerColumnDef<DeviceHealthCheck> => ({
-      id: column.key,
-      accessorKey: column.key,
-      header: column.label,
-      cell: ({ row }) => (
-        <HealthCheckStatusIcon
-          value={row.original[column.key]}
-          label={column.label}
-          dormant={isDormantCheck(column.key, deployedOs)}
-        />
-      ),
-    }),
-  ),
+  ...HEALTH_CHECK_COLUMNS.map((column): ServerColumnDef<DeviceHealthCheck> => ({
+    id: column.key,
+    accessorKey: column.key,
+    header: column.label,
+    cell: ({ row }) => (
+      <HealthCheckStatusIcon
+        value={row.original[column.key]}
+        label={column.label}
+        dormant={isDormantCheck(column.key, deployedOs)}
+      />
+    ),
+  })),
   {
     id: 'reachability',
     accessorKey: 'reachability',

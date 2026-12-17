@@ -64,6 +64,22 @@ describe('ContextService operator audience', () => {
     });
   });
 
+  it('reports the operator scope that the identity resolved with, and leaves staff and the audience to their own facts', () => {
+    const svc = makeService();
+    svc.run({ requestId: 'r', identity: { ...apiKeyIdentity(), resolvesOperatorScope: true } }, () => {
+      expect(svc.resolvesOperatorScope).toBe(true);
+      expect(svc.isStaff).toBe(false);
+      expect(svc.isOperatorAudience).toBe(false);
+    });
+    svc.run({ requestId: 'r', identity: { ...apiKeyIdentity(), resolvesOperatorScope: false } }, () =>
+      expect(svc.resolvesOperatorScope).toBe(false),
+    );
+  });
+
+  it('throws 401 for the operator scope read when no identity is bound', () => {
+    expect(() => makeService().resolvesOperatorScope).toThrow(UnauthorizedException);
+  });
+
   it('hands the staff policy the session start of a session caller and null for an API key', () => {
     const isStaff = vi.fn((candidate: StaffCandidate) => candidate.sessionCreatedAt !== null);
     const svc = new ContextService(new DesignationOperatorPolicy(), { staffOrganizationId: () => null, isStaff });

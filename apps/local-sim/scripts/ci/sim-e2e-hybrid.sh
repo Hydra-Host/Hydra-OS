@@ -109,7 +109,7 @@ export PATH="${HOME}/.nix-profile/bin:${PATH}"
 # must use this host's local docker daemon (libvirt VMs + local containers).
 export DOCKER_HOST="unix:///var/run/docker.sock"
 # Sim/dev posture for the HOST-run devenv scripts (mint:sim-token, seed:sim-bmc). CI injects
-# NODE_ENV=production (a group/runner-level default, not in .gitlab-ci.yml) into the job env, and
+# NODE_ENV=production (a group/runner-level default, not in the CI config) into the job env, and
 # devenv propagates it — tripping isLocalSimulationEnabled's NODE_ENV!==production gate so those
 # scripts refuse to run and emit no token/secret. Force the dev posture here; the hub/bridge
 # containers set their own env via compose env_file, so this governs only the host commands.
@@ -159,7 +159,7 @@ stop_stack() {
     done
   fi
   (cd "${BRIDGE_DIR}" && docker compose down -v) >/dev/null 2>&1 || true
-  (cd "${HUB_DIR}" && docker compose down -v) >/dev/null 2>&1 || true
+  (cd "${HUB_DIR}" && docker compose down -v --remove-orphans) >/dev/null 2>&1 || true
 }
 
 # Post-run only (exit trap + after_script): stop the stack, then scrub this run's built images and
@@ -400,8 +400,8 @@ main() {
     err "hub compose up failed"
     return 1
   }
-  wait_healthy "${HUB_DIR}" brokkr-hub || {
-    err "hub not healthy — migrate logs (a failed migration leaves brokkr-hub stuck in Created):"
+  wait_healthy "${HUB_DIR}" hydraos-hub || {
+    err "hub not healthy — migrate logs (a failed migration leaves hydraos-hub stuck in Created):"
     (cd "${HUB_DIR}" && docker compose logs migrate --tail 40) 2>/dev/null
     return 1
   }

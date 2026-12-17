@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { LEGACY_THEME_AXES } from './components/theme-provider';
+import { LEGACY_THEME_AXES, RENAMED_STORAGE_KEYS, STORAGE_KEYS } from './components/theme-provider';
 import { THEME_COLOR_VALUES, THEME_MODE_VALUES, THEME_STYLE_VALUES } from './lib/theme-axes';
 
 const source = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'theme-init.js'), 'utf8');
@@ -26,5 +26,13 @@ describe('theme-init.js mirrors the provider tables', () => {
     expect(literal<string[]>('STYLES')).toEqual([...THEME_STYLE_VALUES]);
     expect(literal<string[]>('COLORS')).toEqual([...THEME_COLOR_VALUES]);
     expect(literal<string[]>('MODES')).toEqual([...THEME_MODE_VALUES]);
+  });
+
+  it('reads each provider storage key first and its old key second', () => {
+    const reads = [...source.matchAll(/localStorage\.getItem\('([^']+)'\) \|\| localStorage\.getItem\('([^']+)'\)/g)];
+    const oldKeyOf = Object.fromEntries(Object.entries(RENAMED_STORAGE_KEYS).map(([oldKey, key]) => [key, oldKey]));
+    expect(reads.map(([, key, oldKey]) => [key, oldKey])).toEqual(
+      Object.values(STORAGE_KEYS).map((key) => [key, oldKeyOf[key]]),
+    );
   });
 });

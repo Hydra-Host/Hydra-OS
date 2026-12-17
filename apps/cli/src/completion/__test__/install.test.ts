@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installCompletion, rcPath, uninstallCompletion } from '../install.js';
 
@@ -101,7 +101,7 @@ describe('completion install/uninstall (bash/zsh)', () => {
 
     expect(uninstallCompletion('bash').action).toBe('uninstalled');
     const restored = readFileSync(path, 'utf-8');
-    expect(restored).not.toContain('brokkr completion');
+    expect(restored).not.toContain('# >>> brokkr completion >>>');
     expect(restored.replace(/\n+$/, '')).toBe('export FOO=1');
   });
 });
@@ -125,22 +125,36 @@ describe('completion install/uninstall (fish)', () => {
     else process.env.USERPROFILE = originalUserProfile;
   });
 
-  it('install -> already-installed -> uninstall -> not-found round-trip', () => {
-    const path = rcPath('fish');
-    expect(existsSync(path)).toBe(false);
+  const fishFile = (command: string) => join(home, '.config', 'fish', 'completions', `${command}.fish`);
 
-    const first = installCompletion('fish');
-    expect(first.action).toBe('installed');
-    expect(existsSync(path)).toBe(true);
-    expect(readFileSync(path, 'utf-8')).toContain('complete -c brokkr');
+  it('install -> already-installed -> uninstall -> not-found round-trip, one file per command name', () => {
+    expect(rcPath('fish')).toBe(fishFile('hydraos'));
 
-    const second = installCompletion('fish');
-    expect(second.action).toBe('already-installed');
+    expect(installCompletion('fish').action).toBe('installed');
+    for (const command of ['hydraos', 'brokkr']) {
+      const script = readFileSync(fishFile(command), 'utf-8');
+      expect(script).toContain('complete -c hydraos');
+      expect(script).toContain('complete -c brokkr');
+    }
 
-    const removed = uninstallCompletion('fish');
-    expect(removed.action).toBe('uninstalled');
-    expect(existsSync(path)).toBe(false);
+    expect(installCompletion('fish').action).toBe('already-installed');
+
+    expect(uninstallCompletion('fish').action).toBe('uninstalled');
+    expect(existsSync(fishFile('hydraos'))).toBe(false);
+    expect(existsSync(fishFile('brokkr'))).toBe(false);
 
     expect(uninstallCompletion('fish').action).toBe('not-found');
+  });
+
+  it('replaces and removes a brokkr.fish written before the hydraos command', () => {
+    mkdirSync(dirname(fishFile('brokkr')), { recursive: true });
+    writeFileSync(fishFile('brokkr'), '# brokkr fish completion\n');
+
+    expect(installCompletion('fish').action).toBe('installed');
+    expect(readFileSync(fishFile('brokkr'), 'utf-8')).toContain('complete -c hydraos');
+
+    writeFileSync(fishFile('brokkr'), '# brokkr fish completion\n');
+    expect(uninstallCompletion('fish').action).toBe('uninstalled');
+    expect(existsSync(fishFile('brokkr'))).toBe(false);
   });
 });

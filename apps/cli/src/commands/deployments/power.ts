@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -27,10 +28,10 @@ Actions:
   cycle  Hard power cycle (equivalent to unplug + replug)
 
 Examples:
-  brokkr deployments:power                                 Interactive mode
-  brokkr deployments:power <id> --action on                One-shot: power on
-  brokkr deployments:power <id> --action cycle --force     Power cycle without confirmation
-  brokkr deployments:power <id> --action cycle --json      Power cycle with JSON`,
+  ${cliName()} deployments:power                                 Interactive mode
+  ${cliName()} deployments:power <id> --action on                One-shot: power on
+  ${cliName()} deployments:power <id> --action cycle --force     Power cycle without confirmation
+  ${cliName()} deployments:power <id> --action cycle --json      Power cycle with JSON`,
     )
     .action(async (idArg: string | undefined, flags: { action?: string; force: boolean; json: boolean }) => {
       requireManagePermission('device:power-control');

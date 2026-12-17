@@ -33,8 +33,9 @@ export interface ApiKeyMintDeps<TMinted extends MintedApiKeySummary = MintedApiK
   logger: { warn(message: string): void; error(message: string): void };
 }
 
-export interface MintApiKeyWithOrgScopeInput<TMinted extends MintedApiKeySummary = MintedApiKeySummary>
-  extends ApiKeyMintDeps<TMinted> {
+export interface MintApiKeyWithOrgScopeInput<
+  TMinted extends MintedApiKeySummary = MintedApiKeySummary,
+> extends ApiKeyMintDeps<TMinted> {
   body: MintApiKeyBody;
   organizationId: string;
   /** Whether a caller in the operator audience makes the key. Never a value from a request body. */

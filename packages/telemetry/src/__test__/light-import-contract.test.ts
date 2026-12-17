@@ -18,18 +18,15 @@ function valueImports(file: string): string[] {
 describe('light-import contract (disabled boots stay cheap)', () => {
   it('index.ts statically imports only the vetted light modules', () => {
     expect(valueImports('index.ts').sort()).toEqual(
-      [
-        '@opentelemetry/api',
-        '@opentelemetry/api-logs',
-        'bullmq-otel',
-        './enablement',
-        './load-sdk',
-        './status',
-      ].sort(),
+      ['@opentelemetry/api', '@opentelemetry/api-logs', 'bullmq-otel', './enablement', './load-sdk', './status'].sort(),
     );
   });
 
   it('load-sdk.ts keeps the heavy half behind the lazy require', () => {
     expect(valueImports('load-sdk.ts')).toEqual([]);
+  });
+
+  it('queue-jobs-gauge.ts, re-exported by index.ts, loads no module at runtime', () => {
+    expect(valueImports('queue-jobs-gauge.ts')).toEqual([]);
   });
 });

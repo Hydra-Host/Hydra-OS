@@ -31,12 +31,12 @@ Deploy in this order:
 
 The hub unit runs five services on one machine:
 
-| Service      | Image                    | Role                                        |
-| ------------ | ------------------------ | ------------------------------------------- |
-| `postgres`   | `postgres:16-alpine`     | Hub database, the source of truth           |
-| `redis`      | `redis:7-alpine`         | Cache and the hub to zone controller bus    |
-| `brokkr-hub` | `hydrahost/hydra-os-hub` | Operator and customer app and API (`:3000`) |
-| `nginx`      | `nginx:1.27-alpine`      | TLS termination at the edge (`80`/`443`)    |
+| Service       | Image                    | Role                                        |
+| ------------- | ------------------------ | ------------------------------------------- |
+| `postgres`    | `postgres:16-alpine`     | Hub database, the source of truth           |
+| `redis`       | `redis:7-alpine`         | Cache and the hub to zone controller bus    |
+| `hydraos-hub` | `hydrahost/hydra-os-hub` | Operator and customer app and API (`:3000`) |
+| `nginx`       | `nginx:1.27-alpine`      | TLS termination at the edge (`80`/`443`)    |
 
 The zone controller unit is a single container, `brokkr-bridge` (`hydrahost/hydra-os-bridge`). It uses host networking with `CAP_NET_ADMIN` because DHCP, TFTP, and VRRP need the machine's real NICs. The machine must be attached to both the BMC network and the provisioning network the servers boot on.
 

@@ -6,6 +6,7 @@ import { ConfigAtomWriter, TTL_IPXE_URL_SECONDS, ipxeUrl } from 'src/common/redi
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { Mock, vi } from 'vitest';
+import { provisionSagaPayloadSchema } from '../../../../../zctrl/src/provision/provision.schema';
 import { DeviceContextService } from '../../device-context.service';
 import { NetplanPublisherService } from '../../netplan/netplan-publisher.service';
 import { ZctrlQueueService } from '../../queue/zctrl-queue.service';
@@ -24,6 +25,17 @@ const GPU_MODEL = 'NVIDIA H100 80GB HBM3';
 const DEVICE_MODEL_SLUG = 'gigabyte-g593-sd1';
 const OPTIMAL_SERIAL_PORT = 'ttyS1';
 const NETWORK_TYPE = 'roce';
+const SEALED_BMC_SECRET = {
+  zoneId: ZONE_ID,
+  zoneKeyId: 'zone-key-1',
+  deviceId: DEVICE_UUID,
+  purpose: 'BMC',
+  kind: 'USER',
+  keyGen: 1,
+  ephPub: 'ZXBoUHVi',
+  ciphertext: 'Y2lwaGVydGV4dA==',
+  tag: 'dGFn',
+};
 
 interface ProvisionDeviceFactsRow {
   gpus: { model: string }[];
@@ -1047,4 +1059,26 @@ describe('ZctrlProvisionService', () => {
 
     expect(mockEnqueueSagaJob).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { label: 'an OS deploy', lifecycleData: LIFECYCLE_DATA },
+    { label: 'a custom iPXE boot', lifecycleData: { ...LIFECYCLE_DATA, ipxeUrl: 'https://boot.example/custom.ipxe' } },
+  ])(
+    'builds $label payload that the zone controller provision schema parses to an identical value',
+    async ({ lifecycleData }) => {
+      mockResolveDeviceContext.mockResolvedValue({
+        device: makeDevice(),
+        zoneId: ZONE_ID,
+        bmcIp: '10.0.0.1',
+        bmcSecret: SEALED_BMC_SECRET,
+      });
+
+      await service.provisionDevice(DEVICE_UUID, JOB_ID, 'provisioning', lifecycleData, OS_SLUG);
+
+      const [, sagaName, , payload] = mockEnqueueSagaJob.mock.calls[0];
+      const wire: unknown = JSON.parse(JSON.stringify(payload));
+      expect(sagaName).toBe('provision');
+      expect(provisionSagaPayloadSchema.parse(wire)).toEqual(wire);
+    },
+  );
 });

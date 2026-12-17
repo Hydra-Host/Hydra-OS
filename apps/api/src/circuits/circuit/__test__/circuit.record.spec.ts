@@ -13,6 +13,7 @@ describe('CircuitRecord', () => {
     update: vi.fn(),
     delete: vi.fn(),
     count: vi.fn(),
+    groupBy: vi.fn(),
   };
 
   const orgId = 'org-1';
@@ -346,6 +347,32 @@ describe('CircuitRecord', () => {
         select: { id: true },
       });
       expect(mockDelegate.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('countByCircuitTypeIds', () => {
+    it('pins the count to the caller organization and maps each type to its circuits', async () => {
+      mockDelegate.groupBy.mockResolvedValue([
+        { circuitTypeId: 'ct-1', _count: { _all: 2 } },
+        { circuitTypeId: 'ct-2', _count: { _all: 1 } },
+      ]);
+
+      const counts = await CircuitRecord.countByCircuitTypeIds(['ct-1', 'ct-2', 'ct-3']);
+
+      expect(mockDelegate.groupBy).toHaveBeenCalledWith({
+        by: ['circuitTypeId'],
+        where: { circuitTypeId: { in: ['ct-1', 'ct-2', 'ct-3'] }, organizationId: orgId },
+        _count: { _all: true },
+      });
+      expect([...counts]).toEqual([
+        ['ct-1', 2],
+        ['ct-2', 1],
+      ]);
+    });
+
+    it('skips the query for an empty id list', async () => {
+      await expect(CircuitRecord.countByCircuitTypeIds([])).resolves.toEqual(new Map());
+      expect(mockDelegate.groupBy).not.toHaveBeenCalled();
     });
   });
 });

@@ -256,7 +256,7 @@ The hub applies an operator scope in these places:
 - A request outside the operator audience has no operator-scope key in its permission set, even when its role holds the key. For that request `requirePermission` throws and `hasPermission` returns `false`. The one exception is an API key of the staff organization.
 - An API key follows the same rule as a session. Its permissions are its own scope, limited to what the role of its owner holds for the audience of the key.
 - An API key of the staff organization of a bound staff policy is not staff and is outside the operator audience, but the role of its owner resolves with the operator-scope keys when the key has an operator-scope grant. The key then holds the ones that its owner holds and that its own scope includes.
-- The hub stores the grant when a request in the operator audience creates the key or changes its scope. A key that another request creates has no grant, and a scope change from another request removes it. A key from before the grant existed keeps the operator-scope keys until its scope changes.
+- The hub stores the grant when a request in the operator audience creates the key or changes its scope. A key that another request creates has no grant, and a scope change from another request removes it. A key from before the grant existed has no grant, so it holds no operator-scope key until a request in the operator audience changes its scope.
 - The permission picker of the role editor lists operator-scope keys only to a caller in the operator audience.
 
 <Warning>

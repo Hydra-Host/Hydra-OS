@@ -1,7 +1,7 @@
 import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { type Aad } from '@repo/crypto';
 import { validateCoreSagaPayload } from '@repo/hub-zctrl-protocol';
-import { type ObservableGaugeCallback, getBullMqTelemetry, getTelemetryMeter } from '@repo/telemetry';
+import { type QueueJobsSource, getBullMqTelemetry, getTelemetryMeter, registerQueueJobsGauge } from '@repo/telemetry';
 import { type JobsOptions, type JobType, Job, Queue } from 'bullmq';
 import { Buffer } from 'node:buffer';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -11,11 +11,13 @@ import { type RedisTransportConnectionConfig, REDIS_CONFIG } from 'src/common/re
 import { type EnvelopeJson, SealedEnvelopeService } from 'src/crypto/sealed-envelope.service';
 import { isSealedEnvelope } from 'src/crypto/sealed-envelope.types';
 import { LoggerService } from 'src/logger/logger.service';
-import { COLLECTION_QUEUE_NAME, LIFECYCLE_QUEUE_NAME, QUEUE_JOB_STATES } from '../constants/queue.constants';
+import { COLLECTION_QUEUE_NAME, LIFECYCLE_QUEUE_NAME } from '../constants/queue.constants';
 import { JobLogWriterService } from '../job-logs/job-log-writer.service';
 import { type SagaJobData, type ZctrlSagaName, JOB_NAME } from './zctrl-queue.types';
 
 export type LifecycleJobData = SagaJobData | EnvelopeJson;
+
+const ZONE_QUEUE_LABEL = 'zone:';
 
 // Every state before completed/failed, including the delayed retries of a saga waiting on the device lock.
 const LIVE_JOB_STATES: JobType[] = ['active', 'waiting', 'paused', 'delayed', 'prioritized', 'waiting-children'];
@@ -50,36 +52,33 @@ export class ZctrlQueueService implements OnModuleDestroy {
   private readonly queues = new Map<string, Queue<LifecycleJobData>>();
   private readonly collectionQueues = new Map<string, Queue>();
 
-  private readonly queueJobs = getTelemetryMeter('brokkr-hub').createObservableGauge('brokkr.queue.jobs', {
-    description: 'BullMQ job counts by queue and state',
-  });
+  private readonly trackedQueueJobsSources = new Map<
+    string,
+    { source: QueueJobsSource; onReadError: (error: unknown) => void }
+  >();
+  private zoneQueueJobsStopped = false;
 
-  // Stored so onModuleDestroy can unregister it before the queues close.
-  private readonly observeQueueJobs: ObservableGaugeCallback = async (observable) => {
-    await Promise.all(
-      [...this.queues.entries()].map(async ([zoneId, queue]) => {
-        try {
-          const counts = await queue.getJobCounts(...QUEUE_JOB_STATES);
-          for (const state of QUEUE_JOB_STATES) {
-            observable.observe(counts[state] ?? 0, { queue: `zone:${zoneId}`, state });
-          }
-        } catch (error) {
-          // Per-queue isolation: one unreachable zone queue must not drop the
-          // others' counts or fail the collection cycle.
-          this.logger.debug(`queue.jobs gauge: failed to read counts for zone ${zoneId}: ${getErrorMessage(error)}`);
-        }
-      }),
-    );
-  };
+  // The hub's only brokkr.queue.jobs registration; the results inbox joins it through trackQueueJobsSource.
+  private readonly queueJobs = registerQueueJobsGauge({
+    meter: getTelemetryMeter('brokkr-hub'),
+    description: 'BullMQ job counts by queue and state',
+    sources: () => this.queueJobsSources(),
+    onReadError: (queue, error) => {
+      if (!queue.startsWith(ZONE_QUEUE_LABEL)) {
+        this.trackedQueueJobsSources.get(queue)?.onReadError(error);
+        return;
+      }
+      const zoneId = queue.slice(ZONE_QUEUE_LABEL.length);
+      this.logger.debug(`queue.jobs gauge: failed to read counts for zone ${zoneId}: ${getErrorMessage(error)}`);
+    },
+  });
 
   constructor(
     @Inject(REDIS_CONFIG) private readonly redisConfig: RedisTransportConnectionConfig,
     private readonly sealedEnvelope: SealedEnvelopeService,
     @Logger(ZctrlQueueService.name) private readonly logger: LoggerService,
     private readonly jobLogWriter: JobLogWriterService,
-  ) {
-    this.queueJobs.addCallback(this.observeQueueJobs);
-  }
+  ) {}
 
   isZoneEnrolled(zoneId: string): Promise<boolean> {
     return this.sealedEnvelope.isZoneEnrolled(zoneId);
@@ -247,17 +246,34 @@ export class ZctrlQueueService implements OnModuleDestroy {
     return envelope;
   }
 
-  // The hub's only brokkr.queue.jobs instrument; other queue sources (the results inbox) feed it through these.
-  addQueueJobsCallback(callback: ObservableGaugeCallback): void {
-    this.queueJobs.addCallback(callback);
+  trackQueueJobsSource(label: string, source: QueueJobsSource, onReadError: (error: unknown) => void): void {
+    // Zone queue labels are reserved: an overlapping source would observe the same series twice.
+    if (label.startsWith(ZONE_QUEUE_LABEL)) {
+      throw new Error(`queue.jobs source label is reserved for zone queues: ${label}`);
+    }
+    this.trackedQueueJobsSources.set(label, { source, onReadError });
   }
 
-  removeQueueJobsCallback(callback: ObservableGaugeCallback): void {
-    this.queueJobs.removeCallback(callback);
+  untrackQueueJobsSource(label: string): void {
+    this.trackedQueueJobsSources.delete(label);
+    this.releaseQueueJobsIfIdle();
+  }
+
+  private *queueJobsSources(): Iterable<readonly [string, QueueJobsSource]> {
+    if (!this.zoneQueueJobsStopped) {
+      for (const [zoneId, queue] of this.queues) yield [`${ZONE_QUEUE_LABEL}${zoneId}`, queue];
+    }
+    for (const [label, { source }] of this.trackedQueueJobsSources) yield [label, source];
+  }
+
+  // The results consumer may shut down after this service, so its source keeps reporting until it untracks.
+  private releaseQueueJobsIfIdle(): void {
+    if (this.zoneQueueJobsStopped && this.trackedQueueJobsSources.size === 0) this.queueJobs.unregister();
   }
 
   async onModuleDestroy() {
-    this.queueJobs.removeCallback(this.observeQueueJobs);
+    this.zoneQueueJobsStopped = true;
+    this.releaseQueueJobsIfIdle();
     await Promise.all(
       [...this.queues.entries()].map(async ([prefix, queue]) => {
         await queue.close();

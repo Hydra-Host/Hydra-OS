@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -20,10 +21,10 @@ export function registerDeleteWebhookCommand(parent: Command): void {
 Deleting a webhook stops delivery of events to its endpoint and is irreversible.
 
 Examples:
-  brokkr org delete-webhook                         Interactive: pick from webhooks
-  brokkr org delete-webhook <id>                    Prompts for confirmation
-  brokkr org delete-webhook <id> --force            Skip confirmation
-  brokkr org delete-webhook <id> --force --json     Scripted mode`,
+  ${cliName()} org delete-webhook                         Interactive: pick from webhooks
+  ${cliName()} org delete-webhook <id>                    Prompts for confirmation
+  ${cliName()} org delete-webhook <id> --force            Skip confirmation
+  ${cliName()} org delete-webhook <id> --force --json     Scripted mode`,
     )
     .action(async (idArg: string | undefined, flags: { force: boolean; json: boolean }) => {
       const client = getAuthenticatedClient();

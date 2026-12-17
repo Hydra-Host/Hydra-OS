@@ -1,5 +1,5 @@
 // Proves: a supplier creates a rack in a zone, edits its name and height, and deletes it.
-// Setup: seeded owner brokkr@brokkr.local in sim-zone; the rack is made in the UI and removed by the lab if the test stops early.
+// Setup: seeded owner hydraos@hydraos.local in sim-zone; the rack is made in the UI and removed by the lab if the test stops early.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

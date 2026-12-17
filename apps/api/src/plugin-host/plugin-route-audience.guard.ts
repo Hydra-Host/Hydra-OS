@@ -4,7 +4,7 @@ import { ContextService } from 'src/common/context/context.service';
 
 import { PLUGIN_ROUTE_TABLE, type PluginRouteLookup } from './plugin-route-table';
 
-type AudienceCaller = Pick<ContextService, 'isOperatorAudience' | 'isStaff'>;
+type AudienceCaller = Pick<ContextService, 'resolvesOperatorScope' | 'isStaff'>;
 
 interface AudienceRule {
   passes(caller: AudienceCaller): boolean;
@@ -15,7 +15,7 @@ interface AudienceRule {
 const AUDIENCE_RULES: Record<RouteAudience, AudienceRule | null> = {
   public: null,
   tenant: null,
-  operator: { passes: (caller) => caller.isOperatorAudience, refusal: 'Operator access required' },
+  operator: { passes: (caller) => caller.resolvesOperatorScope, refusal: 'Operator access required' },
   staff: { passes: (caller) => caller.isStaff, refusal: 'Staff access required' },
 };
 

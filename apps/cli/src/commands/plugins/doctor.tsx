@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import React from 'react';
 import { getApiUrl } from '../../config/env.js';
@@ -20,8 +21,8 @@ package and the source of each setting. It never prints a setting value. Only th
 operator and staff can read the hub plugin status.
 
 Examples:
-  brokkr plugins doctor              Render the hub plugin status
-  brokkr plugins doctor --json       Print the GET /api/v1/plugins/status body`,
+  ${cliName()} plugins doctor              Render the hub plugin status
+  ${cliName()} plugins doctor --json       Print the GET /api/v1/plugins/status body`,
     )
     .action(async (flags: { json: boolean }) => {
       const hubUrl = getApiUrl();

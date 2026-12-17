@@ -56,7 +56,7 @@ function catalogRows(root) {
   return rows.sort((a, b) => a[0].localeCompare(b[0]));
 }
 
-// pads like prettier does, so the formatter leaves the generated table unchanged.
+// Match the formatter's column padding so the catalog drift check stays clean.
 function renderTable(rows) {
   const header = ['Plugin', 'Package', 'Default', 'Override'];
   const widths = header.map((_, column) => Math.max(...[header, ...rows].map((row) => row[column].length)));

@@ -11,20 +11,6 @@ export const ContactRowSchema = z.object({
 });
 export type ContactRow = z.infer<typeof ContactRowSchema>;
 
-// Prisma `include` entry for a parent's live support contacts, in the shape `ContactRowSchema` parses.
-export const supportContactsInclude = {
-  where: { deletedAt: null },
-  orderBy: { name: 'asc' as const },
-  select: {
-    id: true,
-    name: true,
-    title: true,
-    email: true,
-    phone: true,
-    tags: { where: { archivedAt: null }, select: { label: true } },
-  },
-};
-
 export function toSupportContact(row: ContactRow): SupportContact {
   return {
     id: row.id,

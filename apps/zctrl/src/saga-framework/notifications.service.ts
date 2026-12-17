@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
 import { isRecord } from '@repo/utils';
 import { z } from 'zod';
 import { getErrorMessage } from '../common/error-utils';
@@ -30,7 +31,7 @@ function defaultLogger(name: string): SagaLoggerLike {
 
 export const LOCK_WAIT_STEP_NAME = 'lock_wait';
 export const AGENT_WAIT_STEP_NAME = 'agent_wait';
-export type EventType = 'job_failed' | 'job_completed' | 'job_blocked' | 'stage_changed';
+export type EventType = JobResultEnvelopeInput['event_type'];
 type NotificationStatus = JobStatus | `${JobStatus}`;
 
 export function classifyEventType(status: NotificationStatus, stepName: string): EventType {
@@ -66,6 +67,7 @@ export interface StepTransitionEvent {
   warning?: StepWarning | null;
   durationSeconds?: number | null;
   metadata: Record<string, unknown>;
+  hardwareTouched?: boolean;
 }
 
 export interface ResultsQueueProducer {
@@ -83,6 +85,7 @@ export interface ResultsQueueProducer {
     deadline?: StepDeadline | null;
     warning?: StepWarning | null;
     metadata: Record<string, unknown>;
+    hardwareTouched?: boolean;
   }): Promise<boolean>;
   enqueueJobCompleted(args: {
     planId: string;
@@ -147,6 +150,7 @@ export class NotificationsService {
           deadline: event.deadline ?? null,
           warning: event.warning ?? null,
           metadata: meta,
+          ...(event.hardwareTouched === undefined ? {} : { hardwareTouched: event.hardwareTouched }),
         });
       }
     } catch (error) {

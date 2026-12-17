@@ -8,10 +8,10 @@ vars:
   SIM_DIR:
     sh: echo "$DEVENV_ROOT/apps/local-sim"
 
-# Deploy/ops and release-hygiene verbs live in taskfiles/, which is stripped from the public
+# Deploy/ops and release-hygiene verbs live in the taskfile directory, which is stripped from the public
 # mirror. `optional` keeps the root Taskfile parseable where they are absent; `flatten` keeps
-# the included task names bare (.gitlab-ci.yml invokes several of them unprefixed) and `dir`
-# anchors each task's own relative `dir:` at the repo root rather than at taskfiles/.
+# the included task names bare (the CI config invokes several of them unprefixed) and `dir`
+# anchors each task's own relative `dir:` at the repo root rather than at the included taskfile directory.
 includes:
   ops:
     taskfile: ./taskfiles/ops.yml
@@ -356,12 +356,9 @@ tasks:
       - gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --log-opts=--all
 
   check:format:
-    desc: 'fail if any file is mis-formatted or fails a lint gate (treefmt --ci: prettier + nix + shell + toml). repo-wide format/lint authority.'
-    # treefmt's prettier formatter execs the repo-local binary, so a checkout that has never been
-    # installed fails from inside the formatter. Name the missing install here instead. No
-    # devenv_guard: the CI toolchain image runs this task with no devenv shell.
+    desc: 'Check formatting and lint rules with treefmt (Oxfmt, Nix, shell, Python, Docker and TOML).'
     preconditions:
-      - sh: 'test -x node_modules/.bin/prettier'
+      - sh: 'test -x node_modules/.bin/oxfmt'
         msg: 'workspace dependencies are missing — run "hydraos-pnpm-install", then retry.'
     cmds:
       - treefmt --ci --no-cache

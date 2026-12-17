@@ -1,4 +1,4 @@
-# Brokkr bridge (the "spoke"). Runs on each SITE machine, next to the bare metal.
+# Hydra OS bridge (the "spoke"). Runs on each SITE machine, next to the bare metal.
 #
 # Connects back to the HUB machine's Redis bus (set REDIS_URL in .env) and
 # registers under this site's zone (BROKKR_ZONE_ID). It needs ONLY network
@@ -54,7 +54,7 @@ services:
       BROKKR_ZONE_ID: ${BROKKR_ZONE_ID}
       BRIDGE_SYNC_ENABLED: ${BRIDGE_SYNC_ENABLED:-false}
       # --- Discovery-image sync sources (required when BRIDGE_SYNC_ENABLED=true) ---
-      # Where the bridge fetches the brokkr-live discovery OS + OS-customization
+      # Where the bridge fetches the discovery OS + OS-customization
       # layers to PXE-boot/provision real metal. The built-in defaults point at a
       # non-resolving *.example.com placeholder, so a real sync deployment MUST set
       # these. The discovery URL is built as

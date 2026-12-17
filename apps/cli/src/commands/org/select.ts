@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getEnvApiKey, getProcessApiKey, initConfigIfNeeded } from '../../config/env.js';
@@ -18,9 +19,9 @@ export function registerOrgSelectCommand(parent: Command, opts?: { isBridge?: bo
       'after',
       `
 Examples:
-  brokkr org select                       Interactive mode
-  brokkr org select <orgId>               One-shot mode
-  brokkr org select <orgId> --json`,
+  ${cliName()} org select                       Interactive mode
+  ${cliName()} org select <orgId>               One-shot mode
+  ${cliName()} org select <orgId> --json`,
     )
     .action(async (orgIdArg: string | undefined, flags: { json: boolean }, cmd: Command) => {
       if (orgIdArg?.startsWith('-')) {

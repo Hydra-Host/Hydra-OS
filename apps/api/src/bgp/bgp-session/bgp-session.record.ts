@@ -1,10 +1,9 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import { BgpSessionStatus } from '@repo/database';
 import type { PaginatedResult, PaginationQuery } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
 import { countDistinctAcrossPairs } from '@repo/utils';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import {
   AsnSummaryRowSchema,
   CircuitSummaryRowSchema,

@@ -93,7 +93,7 @@ INSERT INTO "ZoneMaintenance" (
 SELECT {q(historical_maintenance_id)}, {q(zone_id)}, 'Quarterly generator service',
        'Generator testing completed successfully.', NULL, NOW() - INTERVAL '30 days', u.id,
        NOW() - INTERVAL '29 days', u.id, NOW() - INTERVAL '30 days', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message, "expectedEndAt" = EXCLUDED."expectedEndAt",
     "enabledAt" = EXCLUDED."enabledAt", "enabledBy" = EXCLUDED."enabledBy",
@@ -107,7 +107,7 @@ SELECT {q(network_maintenance_id)}, {q(zone_id)}, 'Network fabric upgrade',
        'Network fabric upgrade completed successfully.',
        NOW() - INTERVAL '6 days', NOW() - INTERVAL '7 days', u.id,
        NOW() - INTERVAL '6 days', u.id, NOW() - INTERVAL '7 days', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message,
     "expectedEndAt" = EXCLUDED."expectedEndAt", "enabledAt" = EXCLUDED."enabledAt",
@@ -227,7 +227,7 @@ SELECT {q(maintenance_id)}, {q(zone_id)}, 'Cooling plant outage',
        'Zone offline for cooling plant repairs. ETA tomorrow.',
        NOW() + INTERVAL '1 day', NOW() - INTERVAL '2 hours', u.id,
        NULL, NULL, NOW() - INTERVAL '2 hours', NOW()
-FROM "User" u WHERE u.email = 'brokkr@brokkr.local'
+FROM "User" u WHERE u.email = 'hydraos@hydraos.local'
 ON CONFLICT (id) DO UPDATE SET
     reason = EXCLUDED.reason, message = EXCLUDED.message,
     "expectedEndAt" = EXCLUDED."expectedEndAt", "enabledAt" = EXCLUDED."enabledAt",

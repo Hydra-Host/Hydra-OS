@@ -74,6 +74,29 @@ describe('ResolveDeployTargetStep', () => {
     });
   });
 
+  it.each([{ value: null }, { value: [] }, { value: 'not-an-object' }, { value: undefined }])(
+    'treats a $value platform and lifecycle_data as an empty mapping',
+    async ({ value }) => {
+      const { step, resolveDeployTarget } = makeStep();
+      await step.execute(makeCtx({ payload: { platform: value, lifecycle_data: value } }));
+      expect(resolveDeployTarget).toHaveBeenCalledWith({
+        deviceId: 'dev-1',
+        platform: {},
+        lifecycleData: {},
+        bootDevice: 'pxe',
+      });
+    },
+  );
+
+  it('passes object platform and lifecycle_data through as-is', async () => {
+    const { step, resolveDeployTarget } = makeStep();
+    const platform = { kind: 'oci' };
+    const lifecycleData = { os: 'ubuntu' };
+    await step.execute(makeCtx({ payload: { platform, lifecycle_data: lifecycleData } }));
+    expect(resolveDeployTarget.mock.lastCall?.[0].platform).toBe(platform);
+    expect(resolveDeployTarget.mock.lastCall?.[0].lifecycleData).toBe(lifecycleData);
+  });
+
   it('passes through a string boot_device and defaults non-strings to pxe', async () => {
     const { step, resolveDeployTarget } = makeStep();
     await step.execute(makeCtx({ payload: { boot_device: 'disk', platform: { os_distro: 'ubuntu' } } }));

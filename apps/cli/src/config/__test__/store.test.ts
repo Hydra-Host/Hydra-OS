@@ -32,7 +32,7 @@ describe('saveSession', () => {
     const store = await loadStoreWithHome(home);
     store.saveSession({ cookie: 'session=abc', email: 'u@x.com', userId: 'user_1' });
 
-    const sessionFile = join(home, '.config', 'brokkr', 'session-local.json');
+    const sessionFile = join(home, '.config', 'hydraos', 'session-local.json');
     const mode = statSync(sessionFile).mode & 0o777;
     expect(mode).toBe(0o600);
   });

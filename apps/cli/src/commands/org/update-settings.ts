@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -22,10 +23,10 @@ export function registerUpdateSettingsCommand(parent: Command): void {
 In one-shot mode, only provided flags are changed.
 
 Examples:
-  brokkr org update-settings                                         Interactive mode
-  brokkr org update-settings --name "My Org"                         Update name only
-  brokkr org update-settings --email support@example.com             Update email only
-  brokkr org update-settings --name "My Org" --email "" --json       Update name, clear email`,
+  ${cliName()} org update-settings                                         Interactive mode
+  ${cliName()} org update-settings --name "My Org"                         Update name only
+  ${cliName()} org update-settings --email support@example.com             Update email only
+  ${cliName()} org update-settings --name "My Org" --email "" --json       Update name, clear email`,
     )
     .action(async (flags: { name?: string; email?: string; country?: string; json: boolean }) => {
       requireManagePermission('organization:update');

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { contract, ReportWebVitalsRequestSchema, type ReportWebVitalsRequest } from '@repo/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import reportWebVitals from './reportWebVitals';

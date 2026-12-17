@@ -122,6 +122,7 @@ function makeService(overrides: {
     logger as never,
     new DiscoveryPendingReader(redis as never, logger as never),
     createDeviceTelemetrySyncMock(),
+    { recordPlanCancelled: vi.fn(async () => true) },
   );
 
   return { service, contextService };
@@ -622,6 +623,7 @@ function makeMutationService(
   };
   const zctrlNetworkScanService = { startScan: vi.fn(async () => ({ planId: 'scan-plan-1' })) };
   const eventBus = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
+  const lifecycleInbound = { recordPlanCancelled: vi.fn(async () => true) };
 
   const Service = overrides.operator ? OperatorCommissioningService : CommissioningService;
   const service = new Service(
@@ -648,6 +650,7 @@ function makeMutationService(
     logger as never,
     new DiscoveryPendingReader(redis as never, logger as never),
     createDeviceTelemetrySyncMock(),
+    lifecycleInbound,
     eventBus as never,
   );
 
@@ -667,6 +670,7 @@ function makeMutationService(
     zctrlNetworkScanService,
     zctrlQueueService,
     commissionDevice,
+    lifecycleInbound,
     logger,
     redis,
   };
@@ -1732,7 +1736,6 @@ describe('CommissioningService cancelEnrichment', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(enrichmentJob());
-    vi.spyOn(LifecycleJobRecord, 'claimTransition').mockResolvedValue(true);
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -1800,39 +1803,23 @@ describe('CommissioningService cancelEnrichment', () => {
   });
 
   it('records the cancel as an aborted lifecycle job so the attempts list settles it', async () => {
-    const { service, eventBus } = makeMutationService();
+    const { service, eventBus, lifecycleInbound } = makeMutationService();
 
     await service.cancelEnrichment(ZONE_ID, PLAN_ID);
 
-    expect(LifecycleJobRecord.claimTransition).toHaveBeenCalledWith(
-      PLAN_ID,
-      LifecycleJobPhase.DISPATCHED,
-      LifecycleJobPhase.ABORTED,
-      'Cancelled by operator',
-    );
-    expect(eventBus.emit.mock.calls).toEqual([
-      [
-        'lifecycle.failed',
-        expect.objectContaining({
-          jobId: PLAN_ID,
-          jobType: JobType.Enrichment,
-          aborted: true,
-          error: 'Cancelled by operator',
-        }),
-      ],
-    ]);
+    expect(lifecycleInbound.recordPlanCancelled).toHaveBeenCalledWith(PLAN_ID, 'Cancelled by operator');
+    expect(eventBus.emit).not.toHaveBeenCalled();
   });
 
-  it('leaves a settled lifecycle job alone on cancel', async () => {
+  it('records the cancel of an enrichment job that has not dispatched yet', async () => {
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(
-      enrichmentJob({ phase: LifecycleJobPhase.COMPLETED }),
+      enrichmentJob({ phase: LifecycleJobPhase.REQUESTED }),
     );
-    const { service, eventBus } = makeMutationService();
+    const { service, lifecycleInbound } = makeMutationService();
 
     await service.cancelEnrichment(ZONE_ID, PLAN_ID);
 
-    expect(LifecycleJobRecord.claimTransition).not.toHaveBeenCalled();
-    expect(eventBus.emit).not.toHaveBeenCalled();
+    expect(lifecycleInbound.recordPlanCancelled).toHaveBeenCalledWith(PLAN_ID, 'Cancelled by operator');
   });
 
   it('marks a live Redis enrich plan cancelled with KEEPTTL', async () => {

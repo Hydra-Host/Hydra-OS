@@ -1,12 +1,11 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
+import { ColocationRecord, FacilityRecord } from '@repo/global-catalogs';
 import type { ContextService } from 'src/common/context/context.service';
 import type { LoggerService } from 'src/logger/logger.service';
 import { ZoneRecord } from 'src/zones/zone.record';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ColocationRecord } from '../colocation.record';
 import { ColocationsService } from '../colocations.service';
-import { FacilityRecord } from '../facility.record';
 
 const facilityRow = {
   id: 'f-1',
@@ -60,7 +59,7 @@ function build(options: { operator?: boolean } = {}) {
 
 describe('ColocationsService', () => {
   const zone = { findFirst: vi.fn(), update: vi.fn() };
-  const colocation = { findFirst: vi.fn() };
+  const colocation = { findUnique: vi.fn() };
   const tx = { zone, colocation, $executeRaw: vi.fn() };
 
   beforeEach(() => {
@@ -83,9 +82,10 @@ describe('ColocationsService', () => {
       .spyOn(FacilityRecord, 'findByIdOrThrow')
       .mockResolvedValue(FacilityRecord.fromRow(facilityRow));
     vi.spyOn(ColocationRecord, 'listPaginatedByFacility').mockResolvedValue({
-      data: [ColocationRecord.fromRow({ ...colocationRow, _count: { contacts: 2 } })],
+      data: [ColocationRecord.fromRow(colocationRow)],
       meta,
     });
+    vi.spyOn(ColocationRecord, 'contactCounts').mockResolvedValue(new Map([['c-1', 2]]));
     const countByColocationIds = vi.spyOn(ZoneRecord, 'countByColocationIds').mockResolvedValue(new Map([['c-1', 4]]));
 
     const result = await service.list('f-1', { page: 1 });
@@ -118,7 +118,7 @@ describe('ColocationsService', () => {
 
   it('stops writes at the operator gate before touching any record', async () => {
     const { service } = build({ operator: false });
-    const createOne = vi.spyOn(ColocationRecord, 'createOne');
+    const createInFacility = vi.spyOn(ColocationRecord, 'createInFacility');
     const deleteGuarded = vi.spyOn(ColocationRecord, 'deleteGuarded');
     const findZone = vi.spyOn(ZoneRecord, 'findActiveById');
 
@@ -127,26 +127,21 @@ describe('ColocationsService', () => {
     await expect(service.attachZone('f-1', 'c-1', { zoneId: 'z-1' })).rejects.toThrow(ForbiddenException);
     await expect(service.detachZone('f-1', 'c-1', 'z-1')).rejects.toThrow(ForbiddenException);
 
-    expect(createOne).not.toHaveBeenCalled();
+    expect(createInFacility).not.toHaveBeenCalled();
     expect(deleteGuarded).not.toHaveBeenCalled();
     expect(findZone).not.toHaveBeenCalled();
     expect(tx.$executeRaw).not.toHaveBeenCalled();
   });
 
-  it('creates under the facility lock after re-reading the facility in the same transaction', async () => {
+  it('creates through the shared facility-locked create and reports no zones yet', async () => {
     const { service } = build();
-    const findFacility = vi
-      .spyOn(FacilityRecord, 'findByIdOrThrow')
-      .mockResolvedValue(FacilityRecord.fromRow(facilityRow));
-    const createOne = vi
-      .spyOn(ColocationRecord, 'createOne')
+    const createInFacility = vi
+      .spyOn(ColocationRecord, 'createInFacility')
       .mockResolvedValue(ColocationRecord.fromRow(colocationRow));
 
     const created = await service.create('f-1', { name: 'Building A' });
 
-    expect(tx.$executeRaw.mock.calls[0][1]).toBe('facility-colocations:f-1');
-    expect(findFacility).toHaveBeenCalledWith('f-1', tx);
-    expect(createOne).toHaveBeenCalledWith('f-1', { name: 'Building A' }, tx);
+    expect(createInFacility).toHaveBeenCalledWith('f-1', { name: 'Building A' });
     expect(created.zoneCount).toBe(0);
   });
 
@@ -195,7 +190,7 @@ describe('ColocationsService', () => {
 
       await service.attachZone('f-1', 'c-1', { zoneId: 'z-1' });
 
-      expect(colocation.findFirst).not.toHaveBeenCalled();
+      expect(colocation.findUnique).not.toHaveBeenCalled();
       expect(zone.update).not.toHaveBeenCalled();
       expect(logger.log).not.toHaveBeenCalled();
     });
@@ -203,7 +198,7 @@ describe('ColocationsService', () => {
     it('409s with the current owner, withholding a tombstoned facility', async () => {
       const { service } = build();
       zone.findFirst.mockResolvedValue({ ...zoneRow, colocationId: 'c-0' });
-      colocation.findFirst.mockResolvedValue({
+      colocation.findUnique.mockResolvedValue({
         id: 'c-0',
         name: 'Old Hall',
         facility: { id: 'f-0', name: 'Gone', deletedAt: new Date() },
@@ -212,7 +207,7 @@ describe('ColocationsService', () => {
       const error = await service.attachZone('f-1', 'c-1', { zoneId: 'z-1' }).catch((caught: unknown) => caught);
 
       expect(error).toBeInstanceOf(ConflictException);
-      expect(colocation.findFirst).toHaveBeenCalledWith({
+      expect(colocation.findUnique).toHaveBeenCalledWith({
         where: { id: 'c-0', deletedAt: null },
         select: { id: true, name: true, facility: { select: { id: true, name: true, deletedAt: true } } },
       });
@@ -230,7 +225,7 @@ describe('ColocationsService', () => {
     it('names a live facility in the conflict body', async () => {
       const { service } = build();
       zone.findFirst.mockResolvedValue({ ...zoneRow, colocationId: 'c-0' });
-      colocation.findFirst.mockResolvedValue({
+      colocation.findUnique.mockResolvedValue({
         id: 'c-0',
         name: 'Old Hall',
         facility: { id: 'f-0', name: 'Other', deletedAt: null },
@@ -244,7 +239,7 @@ describe('ColocationsService', () => {
     it('moves without asking when the current colocation is tombstoned', async () => {
       const { service } = build();
       zone.findFirst.mockResolvedValue({ ...zoneRow, colocationId: 'c-0' });
-      colocation.findFirst.mockResolvedValue(null);
+      colocation.findUnique.mockResolvedValue(null);
       zone.update.mockResolvedValue({ ...zoneRow, colocationId: 'c-1' });
 
       await service.attachZone('f-1', 'c-1', { zoneId: 'z-1' });
@@ -259,7 +254,7 @@ describe('ColocationsService', () => {
 
       await service.attachZone('f-1', 'c-1', { zoneId: 'z-1', confirmMove: true });
 
-      expect(colocation.findFirst).not.toHaveBeenCalled();
+      expect(colocation.findUnique).not.toHaveBeenCalled();
       expect(zone.update).toHaveBeenCalledWith(expect.objectContaining({ data: { colocationId: 'c-1' } }));
     });
   });

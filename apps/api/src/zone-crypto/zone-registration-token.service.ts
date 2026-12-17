@@ -18,6 +18,7 @@ const TOKEN_TTL_HOURS = 24;
 
 type MintResponse = z.infer<(typeof contract.mintZoneRegistrationToken.responses)[201]>;
 type ListResponse = z.infer<(typeof contract.listZoneRegistrationTokens.responses)[200]>;
+type EnrollmentResponse = z.infer<(typeof contract.getZoneEnrollment.responses)[200]>;
 
 @Injectable()
 export class ZoneRegistrationTokenService {
@@ -50,6 +51,26 @@ export class ZoneRegistrationTokenService {
       consumedAt: row.consumedAt,
       status: row.consumedAt !== null ? 'consumed' : row.expiresAt.getTime() <= now ? 'expired' : 'unused',
     }));
+  }
+
+  /** The key fingerprint, generation and time only: never the key, the backup blob or private material. */
+  async getEnrollment(zoneId: string): Promise<EnrollmentResponse> {
+    this.assertInteractiveAdmin('Reading a zone enrollment');
+
+    const zone = await this.prisma.zone.findUnique({ where: { id: zoneId } });
+    if (!zone || zone.deletedAt) {
+      throw new NotFoundException('Zone not found');
+    }
+
+    const enrollment = await this.repository.findEnrollmentByZoneId(zoneId);
+    if (!enrollment) return { enrollment: null };
+    return {
+      enrollment: {
+        zonePubFingerprint: createHash('sha256').update(enrollment.zonePub).digest('hex'),
+        generation: enrollment.generation,
+        enrolledAt: enrollment.enrolledAt,
+      },
+    };
   }
 
   async mintRegistrationToken(zoneId: string): Promise<MintResponse> {

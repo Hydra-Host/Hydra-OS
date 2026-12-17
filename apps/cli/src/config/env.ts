@@ -1,11 +1,8 @@
+import { cliName } from '@repo/cli-core/cli-name';
+import { ensureConfigDir, getConfigFile, validateEnvName } from '@repo/cli-core/paths';
 import { isRecord } from '@repo/utils/type-guards';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
-
-const CONFIG_DIR = join(homedir(), '.config', 'brokkr');
-const CONFIG_FILE = join(CONFIG_DIR, 'config.json');
 
 const EnvironmentProfileSchema = z
   .object({
@@ -34,26 +31,16 @@ const DEFAULT_CONFIG: HydraOsConfig = {
 
 let cached: HydraOsConfig | null = null;
 
-export function ensureConfigDir(): void {
-  if (!existsSync(CONFIG_DIR)) {
-    mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-  }
-}
-
-export function getConfigDir(): string {
-  return CONFIG_DIR;
-}
-
 export function getConfig(): HydraOsConfig {
   if (cached) return cached;
 
-  if (!existsSync(CONFIG_FILE)) {
+  if (!existsSync(getConfigFile())) {
     cached = DEFAULT_CONFIG;
     return cached;
   }
 
   try {
-    const parsed: unknown = JSON.parse(readFileSync(CONFIG_FILE, 'utf-8'));
+    const parsed: unknown = JSON.parse(readFileSync(getConfigFile(), 'utf-8'));
     if (!isRecord(parsed)) throw new Error('config is not an object');
     const rawEnvironments = isRecord(parsed.environments) ? parsed.environments : {};
     const environments = validProfiles(rawEnvironments);
@@ -84,28 +71,21 @@ function validProfiles(raw: Record<string, unknown>): Record<string, Environment
 }
 
 function warnCorruptConfig(): void {
-  console.error('  Warning: config file corrupted, using defaults. Run: brokkr env use <env>');
+  console.error(`  Warning: config file corrupted, using defaults. Run: ${cliName()} env use <env>`);
 }
 
 export function saveConfig(config: HydraOsConfig): void {
   ensureConfigDir();
-  writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2) + '\n', { mode: 0o600, encoding: 'utf-8' });
+  writeFileSync(getConfigFile(), JSON.stringify(config, null, 2) + '\n', { mode: 0o600, encoding: 'utf-8' });
   cached = config;
 }
 
 /** Checks the file, not the cache: program startup reads the config (getConnectionMode) before any action runs, which caches the in-memory defaults. */
 export function initConfigIfNeeded(): HydraOsConfig {
-  if (!existsSync(CONFIG_FILE)) {
+  if (!existsSync(getConfigFile())) {
     saveConfig(DEFAULT_CONFIG);
   }
   return getConfig();
-}
-
-function validateEnvName(name: string): string {
-  if (!/^[a-zA-Z0-9_-]+$/.test(name)) {
-    throw new Error(`Invalid environment name: "${name}". Must be alphanumeric, hyphens, or underscores.`);
-  }
-  return name;
 }
 
 export function getActiveEnv(): string {
@@ -180,7 +160,7 @@ export function clearEnvApiKey(): void {
   saveConfig(config);
 }
 
-/** Needed by the long-running MCP server to pick up external `brokkr env use` / `brokkr login` changes. */
+/** Needed by the long-running MCP server to pick up external `hydraos env use` / `hydraos login` changes. */
 export function invalidateConfigCache(): void {
   cached = null;
 }

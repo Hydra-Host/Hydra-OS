@@ -7,9 +7,10 @@ import { emitZctrlPluginEvent } from '../plugin-host/zctrl-plugin-event-holder';
 
 import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-server';
 import { NotificationsService, SagaLoggerLike } from './notifications.service';
-import { PlanManagerService } from './plan-manager.service';
+import { PlanManagerService, planHardwareTouched } from './plan-manager.service';
 import type { LifecyclePlan, LifecyclePlanStep } from './plan.types';
-import type { SagaContext, SagaDef, SagaStepDef, StepDeadline, StepWarning } from './saga.types';
+import type { SagaContext, SagaStepDef, SagaSteps, StepDeadline, StepWarning } from './saga.types';
+import { stepEffect } from './saga.types';
 import { JobStatus, TERMINAL_STATUSES } from './state.types';
 import { buildPlanManifest } from './step-groups';
 import { pythonTruthy } from './truthiness';
@@ -161,7 +162,7 @@ async function raceStepAgainstLockLoss(
   return settlement.value;
 }
 
-export function findStepDef(saga: SagaDef, stepName: string): SagaStepDef | null {
+export function findStepDef(saga: SagaSteps, stepName: string): SagaStepDef | null {
   return saga.steps.find((s) => s.name === stepName) ?? null;
 }
 
@@ -232,6 +233,7 @@ export class SagaRunnerService {
       deadline?: StepDeadline;
       warning?: StepWarning;
       durationSeconds?: number | null;
+      hardwareTouched?: boolean;
     } = {},
   ): Promise<void> {
     // the plan manager writes '' for a step declared without a label
@@ -250,6 +252,7 @@ export class SagaRunnerService {
         warning: opts.warning ?? null,
         durationSeconds: opts.durationSeconds ?? null,
         metadata: plan.metadata,
+        ...(opts.hardwareTouched === undefined ? {} : { hardwareTouched: opts.hardwareTouched }),
       });
     } catch (error) {
       this.logger.error(`Notification failed for plan ${plan.plan_id} step ${stepName}: ${getErrorMessage(error)}`);
@@ -260,7 +263,7 @@ export class SagaRunnerService {
   }
 
   async execute(
-    saga: SagaDef,
+    saga: SagaSteps,
     args: {
       planId: string;
       payload: Record<string, unknown>;
@@ -345,6 +348,11 @@ export class SagaRunnerService {
           attachWarning: (warning) => {
             attached.warning = warning;
           },
+          // a step that outlives its lock must not rewrite a plan another worker now owns
+          recordHostReset: async (record) => {
+            if (stepAbort.signal.aborted) return;
+            await this.planManager.recordHostReset({ planId: args.planId, stepName: step.step_name, record });
+          },
         };
 
         // the plan's started_at clears whenever no step is running, so it cannot tell a first run from a resume.
@@ -356,10 +364,13 @@ export class SagaRunnerService {
         }
 
         hasRunStep = true;
+        const mutating = stepEffect(stepDef) === 'mutating';
+        const hardwareTouched = mutating || planHardwareTouched(current);
         await this.planManager.updateStepStatus({
           planId: args.planId,
           stepName: step.step_name,
           status: JobStatus.RUNNING,
+          ...(mutating ? { hardwareTouched: true } : {}),
         });
         await this.fireNotification(current, step.step_name, JobStatus.RUNNING, {
           attempt: step.attempt,
@@ -383,6 +394,7 @@ export class SagaRunnerService {
               error: errorMsg,
               result: stepResultFromError(error),
               attempt: step.attempt,
+              hardwareTouched,
             });
             plan = await this.planManager.getPlan(args.planId);
             break;
@@ -424,7 +436,7 @@ export class SagaRunnerService {
           }
 
           // the hub cancelled the plan itself, so no step notification is owed; the step ends CANCELLED locally
-          if (error instanceof PlanCancelled) {
+          if (error instanceof PlanCancelled && !mutating) {
             const errorMsg = getErrorMessage(error);
             this.logger.warn(`Saga '${saga.name}' step '${step.step_name}' ended: ${errorMsg}`);
             await this.planManager.updateStepStatus({
@@ -435,6 +447,12 @@ export class SagaRunnerService {
             });
             plan = await this.planManager.getPlan(args.planId);
             break;
+          }
+
+          if (error instanceof PlanCancelled) {
+            this.logger.error(
+              `Saga '${saga.name}' step '${step.step_name}' raised PlanCancelled while mutating hardware; the cancel is refused and the step fails`,
+            );
           }
 
           const errorMsg = getErrorMessage(error);
@@ -451,6 +469,7 @@ export class SagaRunnerService {
             error: errorMsg,
             result: stepResultFromError(error),
             attempt: step.attempt,
+            hardwareTouched,
           });
 
           const afterFailure = await this.planManager.getPlan(args.planId);
@@ -495,6 +514,7 @@ export class SagaRunnerService {
       } else if (finalPlan !== null && finalPlan.status === JobStatus.FAILED) {
         await this.fireNotification(finalPlan, '__plan__', JobStatus.FAILED, {
           error: finalPlan.error,
+          hardwareTouched: planHardwareTouched(finalPlan),
         });
         this.logger.info(`Saga '${saga.name}' failed for plan ${args.planId}`);
         emitZctrlPluginEvent('bridge.saga.failed', {
@@ -511,7 +531,7 @@ export class SagaRunnerService {
   }
 
   private async handleFailure(
-    saga: SagaDef,
+    saga: SagaSteps,
     args: {
       plan: LifecyclePlan;
       stepName: string;

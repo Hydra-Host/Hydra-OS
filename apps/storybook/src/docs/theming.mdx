@@ -67,7 +67,7 @@ Each color contributes three seeds (from `THEME_COLORS` in `@repo/ui/theme-provi
 
 ## How the CSS is organized
 
-`@repo/ui/styles/brokkr.css` is an aggregator over `packages/ui/src/styles/`:
+`@repo/ui/styles/hydraos.css` is an aggregator over `packages/ui/src/styles/`. The old name `brokkr.css` still imports it:
 
 - `theme-base.css` — the Tailwind `@theme` block (declares every token and generates the
   utilities) plus the shared re-binding rule for `var()`-composed aliases.
@@ -100,7 +100,8 @@ One seed block in `colors.css` plus one `THEME_COLORS` entry in `theme-provider.
 ## ThemeProvider
 
 `ThemeProvider` owns the axis attributes on `<html>` and persists three localStorage keys:
-`brokkr-style`, `brokkr-color`, and `brokkr-mode` (`dark`, `light`, or `system`). Pre-axis keys
+`hydraos-style`, `hydraos-color`, and `hydraos-mode` (`dark`, `light`, or `system`). Values under
+the old `brokkr-style`, `brokkr-color` and `brokkr-mode` keys move to the new keys. Pre-axis keys
 (`brokkr-theme`, `brokkr-preferred-dark/light`) are migrated on first load and removed — the
 old `solarized-light` theme becomes retro / solarized / light.
 
@@ -144,3 +145,18 @@ Two rules:
 
 The [Themes gallery](?path=/story/foundations-themes--gallery) story uses exactly this
 technique to render every combination side by side.
+
+### Pinning a whole page
+
+Dialogs, menus, selects and popovers render in portals on `<body>`, outside any `ThemeScope`, so
+on a pinned page they would show the visitor's theme. `usePinnedBodyTheme`
+(`@repo/ui/hooks/use-pinned-body-theme`) puts the same triple on `<body>` while the page is
+mounted and restores what was there on unmount. Spread the attributes it returns on the page
+wrapper:
+
+```tsx
+function HostedInvoicePage() {
+  const themeAttributes = usePinnedBodyTheme({ style: 'modern', color: 'violet', mode: 'light' });
+  return <main {...themeAttributes}>…</main>;
+}
+```

@@ -1,8 +1,9 @@
+import { ProviderNetworkRecord } from '@repo/global-catalogs';
 import type { ContextService } from 'src/common/context/context.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import * as providerCounts from '../../provider-counts';
 import { ProviderNetworkPresenter } from '../provider-network.presenter';
-import { ProviderNetworkRecord } from '../provider-network.record';
 import { ProviderNetworkService } from '../provider-network.service';
 
 const row = {
@@ -26,7 +27,7 @@ describe('ProviderNetworkService', () => {
   describe('list', () => {
     it('forwards the whole query to listPaginated, keeps meta and presents every row', async () => {
       const record: ProviderNetworkRecord = ProviderNetworkRecord.fromRow(row);
-      vi.spyOn(ProviderNetworkRecord, 'circuitCounts').mockResolvedValue(new Map([['pn-1', 3]]));
+      vi.spyOn(providerCounts, 'providerNetworkCircuitCountsForCaller').mockResolvedValue(new Map([['pn-1', 3]]));
       const listPaginated = vi
         .spyOn(ProviderNetworkRecord, 'listPaginated')
         .mockResolvedValue({ data: [record], meta });
@@ -45,7 +46,7 @@ describe('ProviderNetworkService', () => {
         data: [ProviderNetworkRecord.fromRow(row)],
         meta,
       });
-      vi.spyOn(ProviderNetworkRecord, 'circuitCounts').mockResolvedValue(new Map());
+      vi.spyOn(providerCounts, 'providerNetworkCircuitCountsForCaller').mockResolvedValue(new Map());
 
       const result = await build().list({ page: 1 });
 
@@ -53,7 +54,7 @@ describe('ProviderNetworkService', () => {
     });
 
     it('returns an empty page untouched', async () => {
-      vi.spyOn(ProviderNetworkRecord, 'circuitCounts').mockResolvedValue(new Map());
+      vi.spyOn(providerCounts, 'providerNetworkCircuitCountsForCaller').mockResolvedValue(new Map());
       vi.spyOn(ProviderNetworkRecord, 'listPaginated').mockResolvedValue({
         data: [],
         meta: { ...meta, totalItems: 0, totalPages: 0 },
@@ -68,7 +69,7 @@ describe('ProviderNetworkService', () => {
   describe('findById', () => {
     it('presents the network with its provider and circuit count', async () => {
       vi.spyOn(ProviderNetworkRecord, 'findByIdOrThrow').mockResolvedValue(ProviderNetworkRecord.fromRow(row));
-      const circuitCounts = vi.spyOn(ProviderNetworkRecord, 'circuitCounts').mockResolvedValue(new Map([['pn-1', 2]]));
+      const circuitCounts = vi.spyOn(providerCounts, 'providerNetworkCircuitCountsForCaller').mockResolvedValue(new Map([['pn-1', 2]]));
 
       const result = await build().findById('pn-1');
 
@@ -82,7 +83,7 @@ describe('ProviderNetworkService', () => {
       const updateById = vi
         .spyOn(ProviderNetworkRecord, 'updateById')
         .mockResolvedValue(ProviderNetworkRecord.fromRow({ ...row, name: 'Cogent Metro' }));
-      vi.spyOn(ProviderNetworkRecord, 'circuitCounts').mockResolvedValue(new Map([['pn-1', 4]]));
+      vi.spyOn(providerCounts, 'providerNetworkCircuitCountsForCaller').mockResolvedValue(new Map([['pn-1', 4]]));
 
       const result = await build().update('pn-1', { name: 'Cogent Metro' });
 

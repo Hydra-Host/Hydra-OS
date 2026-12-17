@@ -1,5 +1,5 @@
 import { permissionKey, roleBelongsToCatalog, type RolePermissionSource } from '@repo/auth/rbac';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   HUB_APP_PERMISSIONS,
@@ -7,6 +7,11 @@ import {
   OPERATOR_APP_PERMISSIONS,
   roleVisibleToTenant,
 } from '../permissions.constants';
+
+vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
+  const { withOperatorScopeFixture } = await import('../../../test/support/operator-scope-fixture');
+  return withOperatorScopeFixture(await importOriginal<typeof import('@hydrahost/plugins-config')>());
+});
 
 function roleWithKeys(...keys: string[]): RolePermissionSource {
   return {
@@ -19,12 +24,12 @@ function roleWithKeys(...keys: string[]): RolePermissionSource {
 
 describe('roleVisibleToTenant', () => {
   it('shows mixed tenant and operator roles while hiding pure operator and unknown roles', () => {
-    const mixed = roleWithKeys('device:read', 'admin.users:read');
+    const mixed = roleWithKeys('device:read', 'fixture-ops:read');
     expect(roleVisibleToTenant(mixed)).toBe(true);
     expect(roleBelongsToCatalog(MAIN_APP_PERMISSIONS, mixed)).toBe(false);
     expect(roleBelongsToCatalog(HUB_APP_PERMISSIONS, mixed)).toBe(true);
 
-    const operatorOnly = roleWithKeys('admin.users:read');
+    const operatorOnly = roleWithKeys('fixture-ops:read');
     expect(roleVisibleToTenant(operatorOnly)).toBe(false);
 
     expect(roleVisibleToTenant(roleWithKeys())).toBe(true);
@@ -48,7 +53,11 @@ describe('roleVisibleToTenant', () => {
     );
     expect(coreOperator.sort()).toEqual([
       'admin.organizations:read',
+      'admin.servers:create',
+      'admin.servers:maintenance',
       'admin.servers:read',
+      'admin.zones:maintenance',
+      'admin.zones:read',
       'device-model:create',
       'device-model:delete',
       'device-model:update',

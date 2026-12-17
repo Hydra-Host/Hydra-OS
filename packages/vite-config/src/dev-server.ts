@@ -3,7 +3,7 @@ import type { Plugin, ProxyOptions } from 'vite';
 
 // Vite passes bare IPs through its host check, so only names need listing; `true` disables the check outright.
 export function devAllowedHosts(): string[] {
-  // '.localhost' keeps Vite 7's own default: the leading dot admits every *.localhost subdomain
+  // The leading dot admits every *.localhost subdomain.
   const hosts = new Set(['localhost', '.localhost', '127.0.0.1', '::1']);
   const bind = process.env.HOST?.trim();
   if (bind && bind !== '0.0.0.0' && bind !== '::') hosts.add(bind);

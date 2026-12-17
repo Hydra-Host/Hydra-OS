@@ -1,12 +1,15 @@
+import { defineSaga } from '../saga-framework/define-saga';
 import type { SagaContext, SagaDef, SagaStepExecutor } from '../saga-framework/saga.types';
+import { deviceHealthCheckSagaPayloadSchema } from './device-health-check.schema';
 
 export interface DeviceHealthCheckSagaStepServices {
   checkDevice: SagaStepExecutor;
 }
 
 export function buildDeviceHealthCheckSaga(steps: DeviceHealthCheckSagaStepServices): SagaDef {
-  return {
+  return defineSaga({
     name: 'device_health_check',
+    payloadSchema: deviceHealthCheckSagaPayloadSchema,
     steps: [
       {
         name: 'check_device',
@@ -14,5 +17,5 @@ export function buildDeviceHealthCheckSaga(steps: DeviceHealthCheckSagaStepServi
         execute: (ctx: SagaContext) => steps.checkDevice.execute(ctx),
       },
     ],
-  };
+  });
 }

@@ -13,8 +13,8 @@ import urllib.request
 
 from local.config import get_settings
 
-SIM_ADMIN_EMAIL = "brokkr@brokkr.local"
-SIM_ADMIN_PASSWORD = "brokkr"
+SIM_ADMIN_EMAIL = "hydraos@hydraos.local"
+SIM_ADMIN_PASSWORD = "hydraos"
 SIM_ORG_ID = "00000000-0000-0000-0000-000000000000"
 
 

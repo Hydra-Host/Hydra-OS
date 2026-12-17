@@ -16,7 +16,7 @@ export const SEEDED = {
 
 const SEEDED_ORGS = {
   operator: { id: '00000000-0000-0000-0000-000000000000', ownerEmail: OWNER_EMAIL },
-  supplier: { id: '00000000-0000-0000-0000-000000000002', ownerEmail: 'supply@brokkr.local' },
+  supplier: { id: '00000000-0000-0000-0000-000000000002', ownerEmail: 'supply@hydraos.local' },
 };
 
 const NamedBody = z.object({ id: z.string(), name: z.string() });

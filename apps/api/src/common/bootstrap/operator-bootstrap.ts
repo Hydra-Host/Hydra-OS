@@ -7,11 +7,11 @@ import { BRAND_NAME } from '../branding';
 import { operatorEmail, operatorOrgId, operatorOrgName, operatorPassword } from './operator-env';
 import { seedAccount } from './seed-account';
 
-// SECURITY: the default credential is a well-known first-boot login — set HYDRAOS_OPERATOR_PASSWORD or rotate after first login on any internet-reachable deployment.
 const DEFAULT_ORG_ID = '00000000-0000-0000-0000-000000000000';
 const DEFAULT_ORG_NAME = BRAND_NAME;
-const DEFAULT_ADMIN_EMAIL = 'admin@brokkr.local';
-const DEFAULT_ADMIN_PASSWORD = 'brokkr';
+// SECURITY: a well-known login, created only on an operator org with no member, so an install that already has an operator never gains it.
+const DEFAULT_ADMIN_EMAIL = 'admin@hydraos.local';
+const DEFAULT_ADMIN_PASSWORD = 'hydraos';
 const OPERATOR_TENANT_TYPE = TenantType.SupplyCustomer;
 const DENIED_DESIGNATION = 'Operator policy denies designation (managed edition)';
 
@@ -29,10 +29,17 @@ export async function bootstrapInstanceOperator(app: INestApplicationContext): P
 
   const orgId = operatorOrgId(process.env) ?? DEFAULT_ORG_ID;
   const orgName = operatorOrgName(process.env) ?? DEFAULT_ORG_NAME;
-  const email = operatorEmail(process.env) ?? DEFAULT_ADMIN_EMAIL;
+  const configuredEmail = operatorEmail(process.env);
   const password = operatorPassword(process.env) ?? DEFAULT_ADMIN_PASSWORD;
 
   const prisma = app.get(PrismaClient);
+  // Read before the transaction below demotes a previous operator org whose members still count.
+  const operatorMember = configuredEmail
+    ? null
+    : await prisma.member.findFirst({
+        where: { deletedAt: null, organization: { OR: [{ isInstanceOperator: true }, { id: orgId }] } },
+        select: { organizationId: true },
+      });
 
   // Partial-unique index allows one operator org — demote any prior holder in the same transaction in case HYDRAOS_OPERATOR_ORG_ID changed between boots.
   const org = await prisma.$transaction(async (tx) => {
@@ -52,6 +59,14 @@ export async function bootstrapInstanceOperator(app: INestApplicationContext): P
     });
   });
 
+  if (operatorMember) {
+    logger.log(
+      `Instance operator ready: org "${orgName}" (${org.id}), default admin not created because operator org ${operatorMember.organizationId} has a member`,
+    );
+    return;
+  }
+
+  const email = configuredEmail ?? DEFAULT_ADMIN_EMAIL;
   await seedAccount(prisma, {
     email,
     name: 'Admin',

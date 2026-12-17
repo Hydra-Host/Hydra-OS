@@ -18,6 +18,8 @@ const COLOR_TOKENS = [
   '--color-status-price',
   '--color-status-info',
   '--color-status-purple',
+  '--color-operator',
+  '--color-operator-text',
 ];
 
 const RADIUS_TOKENS = ['--radius-sm', '--radius-md', '--radius-lg', '--radius-xl'];

@@ -1,4 +1,5 @@
 import type { PaginationMeta } from '@repo/api-client';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import type { Command } from 'commander';
 import { fail, getErrorMessage } from './format.js';
@@ -110,7 +111,7 @@ export async function fetchPage<T>(
 export function paginationFooter(meta: PaginationMeta | undefined, nextCommand: string): string | undefined {
   if (!meta) return undefined;
   if (meta.totalPages <= 1) return `${meta.totalItems} total`;
-  return `Page ${meta.page}/${meta.totalPages} (${meta.totalItems} total) — next: ${nextCommand} --page ${meta.page + 1}`;
+  return `Page ${meta.page}/${meta.totalPages} (${meta.totalItems} total) — next: ${cliName()} ${nextCommand} --page ${meta.page + 1}`;
 }
 
 export async function withSpinner<T>(

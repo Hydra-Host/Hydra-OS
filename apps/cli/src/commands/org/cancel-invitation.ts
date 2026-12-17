@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -19,10 +20,10 @@ export function registerCancelInvitationCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr org cancel-invitation                         Interactive: pick from pending invitations
-  brokkr org cancel-invitation <id>                    Prompts for confirmation
-  brokkr org cancel-invitation <id> --force            Skip confirmation
-  brokkr org cancel-invitation <id> --force --json     Scripted mode`,
+  ${cliName()} org cancel-invitation                         Interactive: pick from pending invitations
+  ${cliName()} org cancel-invitation <id>                    Prompts for confirmation
+  ${cliName()} org cancel-invitation <id> --force            Skip confirmation
+  ${cliName()} org cancel-invitation <id> --force --json     Scripted mode`,
     )
     .action(async (idArg: string | undefined, flags: { force: boolean; json: boolean }) => {
       requireManagePermission('invitation:delete');

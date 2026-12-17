@@ -66,14 +66,14 @@ describe('subnetMatchEntries', () => {
   it('returns subnet matched ips for both zctrls', () => {
     const snapshot: ZctrlRegistrySnapshot = [
       [
-        'zctrl-9-57-16-231',
+        'zctrl-0-0-1-231',
         [
           { iface: 'eth0', mac: 'aa', subnet: '10.0.0.0/24', ip: '10.0.0.231' },
           { iface: 'eth1', mac: 'bb', subnet: '172.16.0.0/16', ip: '172.16.0.231' },
         ],
       ],
       [
-        'zctrl-9-57-16-232',
+        'zctrl-0-0-1-232',
         [
           { iface: 'eth0', mac: 'cc', subnet: '10.0.0.0/24', ip: '10.0.0.232' },
           { iface: 'eth1', mac: 'dd', subnet: '172.16.0.0/16', ip: '172.16.0.232' },
@@ -81,8 +81,8 @@ describe('subnetMatchEntries', () => {
       ],
     ];
     expect(subnetMatchEntries(snapshot, '10.0.0.50')).toEqual([
-      ['10.0.0.231', 'zctrl-9-57-16-231'],
-      ['10.0.0.232', 'zctrl-9-57-16-232'],
+      ['10.0.0.231', 'zctrl-0-0-1-231'],
+      ['10.0.0.232', 'zctrl-0-0-1-232'],
     ]);
   });
 

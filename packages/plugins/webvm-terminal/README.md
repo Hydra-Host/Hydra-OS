@@ -1,6 +1,6 @@
 # @hydrahost/plugin-webvm-terminal
 
-A browser Linux terminal for BOSS, powered by [WebVM](https://webvm.io) / [CheerpX](https://cheerpx.io). Adds a **Linux Terminal** entry to the app sidebar that boots a full Debian VM entirely in the browser, in a popup window. The VM ships with a `brokkr` shell command that runs the Hydra OS CLI in the browser and forwards its API calls to the host, using the session of the logged-in user.
+A browser Linux terminal for BOSS, powered by [WebVM](https://webvm.io) / [CheerpX](https://cheerpx.io). Adds a **Linux Terminal** entry to the app sidebar that boots a full Debian VM entirely in the browser, in a popup window. The VM ships with a `hydraos` shell command that runs the Hydra OS CLI in the browser and forwards its API calls to the host, using the session of the logged-in user.
 
 ## Why a popup window
 
@@ -10,7 +10,7 @@ CheerpX needs `SharedArrayBuffer`, which browsers only expose to **cross-origin-
 
 - `frontend/index.ts` — the sidebar-nav contribution (`popup: true`).
 - `frontend/terminal.ts` — the `TerminalWindow` component the host's `/webvm-terminal` document renders. Kept on a separate subpath so the main app bundle never pulls the terminal engine.
-- `frontend/use-linux-vm.ts` — the CheerpX bootstrap: loads the CheerpX runtime from `cxrtnc.leaningtech.com`, streams a Debian disk image from `disks.webvm.io` (persisted locally in IndexedDB as an overlay), wires an xterm.js terminal, and installs the `brokkr` API transport.
+- `frontend/use-linux-vm.ts` — the CheerpX bootstrap: loads the CheerpX runtime from `cxrtnc.leaningtech.com`, streams a Debian disk image from `disks.webvm.io` (persisted locally in IndexedDB as an overlay), wires an xterm.js terminal, and installs the `hydraos` API transport.
 - `plugin.ts` — frontend-only backend manifest (no NestJS module, no contract, no database schema); exists so the plugin participates in the enabled-plugins registry.
 
 ## Host requirements
@@ -29,4 +29,4 @@ Manual testing steps live in [`TESTING.md`](./TESTING.md).
 
 ## Privacy / network
 
-The terminal document loads the CheerpX runtime from Leaning Technologies' CDN and streams the disk image from `disks.webvm.io` at boot. Nothing else leaves the browser; `brokkr` CLI API calls go to the host's own API with the user's session.
+The terminal document loads the CheerpX runtime from Leaning Technologies' CDN and streams the disk image from `disks.webvm.io` at boot. Nothing else leaves the browser; `hydraos` CLI API calls go to the host's own API with the user's session.

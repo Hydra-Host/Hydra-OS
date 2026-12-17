@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { EnrollmentParamsSchema, EnrollmentRequestSchema } from '../zone-crypto';
+import { contract } from '../../contract';
+import {
+  EnrollmentParamsSchema,
+  EnrollmentRequestSchema,
+  ZoneEnrollmentParamsSchema,
+  ZoneEnrollmentResponseSchema,
+} from '../zone-crypto';
 
 const VALID_HEX_64 = 'a'.repeat(64);
 const VALID_UUID = '11111111-1111-4111-8111-111111111111';
@@ -72,5 +78,36 @@ describe('EnrollmentParamsSchema', () => {
     ['numeric', '12345'],
   ])('rejects zoneId: %s', (_label, value) => {
     expect(EnrollmentParamsSchema.safeParse({ zoneId: value }).success).toBe(false);
+  });
+});
+
+describe('getZoneEnrollment', () => {
+  it('is a GET on the enrollment of one zone with the operator answers documented', () => {
+    expect(contract.getZoneEnrollment.method).toBe('GET');
+    expect(contract.getZoneEnrollment.path).toBe('/api/v1/zones/:zoneId/enrollment');
+    expect(Object.keys(contract.getZoneEnrollment.responses)).toEqual(['200', '401', '403', '404']);
+  });
+
+  it('takes a UUID zoneId', () => {
+    expect(ZoneEnrollmentParamsSchema.safeParse({ zoneId: VALID_UUID }).success).toBe(true);
+    expect(ZoneEnrollmentParamsSchema.safeParse({ zoneId: 'nope' }).success).toBe(false);
+  });
+
+  it('answers a null enrollment or a fingerprint with its generation and time', () => {
+    expect(ZoneEnrollmentResponseSchema.parse({ enrollment: null })).toEqual({ enrollment: null });
+    const parsed = ZoneEnrollmentResponseSchema.parse({
+      enrollment: { zonePubFingerprint: VALID_HEX_64, generation: 2, enrolledAt: '2026-12-01T10:00:00.000Z' },
+    });
+    expect(parsed.enrollment?.enrolledAt).toBeInstanceOf(Date);
+  });
+
+  it('rejects a fingerprint that is not 64 lowercase hex characters', () => {
+    for (const zonePubFingerprint of ['A'.repeat(64), 'a'.repeat(63), '']) {
+      expect(
+        ZoneEnrollmentResponseSchema.safeParse({
+          enrollment: { zonePubFingerprint, generation: 1, enrolledAt: new Date() },
+        }).success,
+      ).toBe(false);
+    }
   });
 });

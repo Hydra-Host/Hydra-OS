@@ -5,12 +5,14 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./cli-name": "./src/cli-name.ts",
+    "./paths": "./src/paths.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
   },
   "dependencies": {
     "@clack/prompts": "^0.9.0",

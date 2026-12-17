@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getApiUrl, getConnectionMode, initConfigIfNeeded } from '../../config/env.js';
@@ -14,7 +15,7 @@ async function resolveCurrentOrg(): Promise<StoredOrg | null> {
   if (!credential || !('apiKey' in credential)) return getActiveOrg();
 
   const org = await withSpinner('Checking API key...', () => verifyApiKey(getApiUrl(), credential.apiKey), {
-    onError: () => fail(`API key invalid or expired. Run: ${chalk.bold('brokkr login --api-key')}`),
+    onError: () => fail(`API key invalid or expired. Run: ${chalk.bold(`${cliName()} login --api-key`)}`),
   });
   return { id: org.organizationId, name: org.organizationName, tenantType: org.tenantType };
 }
@@ -37,14 +38,14 @@ export function registerOrgCurrentCommand(parent: Command): void {
           }
           console.log(`\n  Organization: ${chalk.bold(session.activeOrganizationId)} ${dim('(bridge)')}\n`);
         } else {
-          fail(`No organization selected. Run: ${chalk.bold('brokkr org select')}`);
+          fail(`No organization selected. Run: ${chalk.bold(`${cliName()} org select`)}`);
         }
         return;
       }
 
       const current = await resolveCurrentOrg();
       if (!current) {
-        fail(`No organization selected. Run: ${chalk.bold('brokkr org select')}`);
+        fail(`No organization selected. Run: ${chalk.bold(`${cliName()} org select`)}`);
       }
 
       if (flags.json) {

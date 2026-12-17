@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import React from 'react';
@@ -32,11 +33,11 @@ export function registerAccountSshKeysCommands(account: Command): void {
 List your SSH public keys. With an ID, shows full key details including fingerprint.
 
 Examples:
-  brokkr account ssh-keys                  List all SSH keys
-  brokkr account ssh-keys --json           List as JSON
-  brokkr account ssh-keys --page-size 50   Larger page
-  brokkr account ssh-keys <id>             Show key details
-  brokkr account ssh-keys <id> --json      Show key details as JSON`,
+  ${cliName()} account ssh-keys                  List all SSH keys
+  ${cliName()} account ssh-keys --json           List as JSON
+  ${cliName()} account ssh-keys --page-size 50   Larger page
+  ${cliName()} account ssh-keys <id>             Show key details
+  ${cliName()} account ssh-keys <id> --json      Show key details as JSON`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -62,9 +63,9 @@ Examples:
 Registers a new SSH public key for your account. The key must be in OpenSSH format.
 
 Examples:
-  brokkr account ssh-keys add                                         Interactive mode
-  brokkr account ssh-keys add --name "My Key" --key "ssh-ed25519 AAAA..."
-  brokkr account ssh-keys add --name "My Key" --key "ssh-ed25519 AAAA..." --json`,
+  ${cliName()} account ssh-keys add                                         Interactive mode
+  ${cliName()} account ssh-keys add --name "My Key" --key "ssh-ed25519 AAAA..."
+  ${cliName()} account ssh-keys add --name "My Key" --key "ssh-ed25519 AAAA..." --json`,
     )
     .action(async (flags: { name?: string; key?: string; json: boolean }) => {
       let name = flags.name;
@@ -122,9 +123,9 @@ Examples:
 Soft-deletes an SSH key. The key will no longer be available for new provisioning.
 
 Examples:
-  brokkr account ssh-keys delete <id>              Interactive (prompts for confirmation)
-  brokkr account ssh-keys delete <id> --force      Skip confirmation
-  brokkr account ssh-keys delete <id> --force --json`,
+  ${cliName()} account ssh-keys delete <id>              Interactive (prompts for confirmation)
+  ${cliName()} account ssh-keys delete <id> --force      Skip confirmation
+  ${cliName()} account ssh-keys delete <id> --force --json`,
     )
     .action(async (id: string, flags: { force: boolean; json: boolean }) => {
       const client = getAuthenticatedClient();
@@ -172,7 +173,7 @@ async function listSshKeysAction(flags: PaginationFlags): Promise<void> {
       title="SSH Keys"
       columns={sshKeyListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr account ssh-keys')}
+      footer={paginationFooter(result.meta, 'account ssh-keys')}
     />,
   );
 }

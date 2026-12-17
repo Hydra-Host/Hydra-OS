@@ -562,10 +562,9 @@ export interface RunLogSize {
 // oldest first so the byte budget evicts in the same age order as the count cap
 export function listTerminalRunLogSizes(): RunLogSize[] {
   return getDb()
-    .prepare<
-      [],
-      RunLogSize
-    >(`SELECT run_id, section, log_bytes FROM runs WHERE status <> 'running' ORDER BY started_at ASC, run_id ASC`)
+    .prepare<[], RunLogSize>(
+      `SELECT run_id, section, log_bytes FROM runs WHERE status <> 'running' ORDER BY started_at ASC, run_id ASC`,
+    )
     .all();
 }
 

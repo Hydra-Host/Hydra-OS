@@ -13,6 +13,7 @@ import {
   ENRICH_VIA_PXE_SAGA,
   PROVISION_SAGA,
 } from './builtin-sagas.fixture';
+import { CORE_WIRE_SAMPLES } from './core-wire-samples.fixture';
 import { stubSagaStep } from './stub-saga-steps';
 
 const stepNames = (saga: { steps: ReadonlyArray<{ name: string }> }): string[] => saga.steps.map((step) => step.name);
@@ -94,11 +95,11 @@ const FATAL_ENRICH_SAGA = buildEnrichViaPxeSaga({
   waitForLiveContact: stubSagaStep,
 });
 
-const stepCtx = (stepName: string): SagaContext => ({
+const stepCtx = (stepName: string, payload: Record<string, unknown>): SagaContext => ({
   planId: 'plan-1',
   stepName,
   deviceId: 'device-1',
-  payload: {},
+  payload,
   jobId: 'job-1',
   attempt: 0,
   metadata: {},
@@ -192,14 +193,14 @@ describe('destructive saga step-name sequences', () => {
   });
 
   it.each([
-    ['commission', ADVISED_COMMISSION_SAGA],
-    ['provision', ADVISED_PROVISION_SAGA],
-  ])('%s runs both boot waits through their advisory wrapper', async (_name, saga) => {
+    ['commission', ADVISED_COMMISSION_SAGA, CORE_WIRE_SAMPLES.commission],
+    ['provision', ADVISED_PROVISION_SAGA, CORE_WIRE_SAMPLES.provision],
+  ])('%s runs both boot waits through their advisory wrapper', async (_name, saga, payload) => {
     const dhcp = saga.steps.find((step) => step.name === 'wait_for_dhcp_offer');
     const ipxe = saga.steps.find((step) => step.name === 'wait_for_ipxe_chain');
 
-    expect(await dhcp?.execute(stepCtx('wait_for_dhcp_offer'))).toBe(ADVISED_DHCP);
-    expect(await ipxe?.execute(stepCtx('wait_for_ipxe_chain'))).toBe(ADVISED_IPXE);
+    expect(await dhcp?.execute(stepCtx('wait_for_dhcp_offer', payload))).toBe(ADVISED_DHCP);
+    expect(await ipxe?.execute(stepCtx('wait_for_ipxe_chain', payload))).toBe(ADVISED_IPXE);
   });
 
   it('commission retries the disk wipe once via a reboot cycle rewind', () => {
@@ -271,9 +272,10 @@ describe('enrich saga boot watch', () => {
   it('keeps both boot waits fatal by running execute rather than the advisory wrapper', async () => {
     const dhcp = FATAL_ENRICH_SAGA.steps.find((step) => step.name === 'wait_for_dhcp_offer');
     const ipxe = FATAL_ENRICH_SAGA.steps.find((step) => step.name === 'wait_for_ipxe_chain');
+    const payload = CORE_WIRE_SAMPLES.enrich_via_pxe;
 
-    await expect(dhcp?.execute(stepCtx('wait_for_dhcp_offer'))).rejects.toBeInstanceOf(BootWaitFailed);
-    await expect(ipxe?.execute(stepCtx('wait_for_ipxe_chain'))).rejects.toBeInstanceOf(BootWaitFailed);
+    await expect(dhcp?.execute(stepCtx('wait_for_dhcp_offer', payload))).rejects.toBeInstanceOf(BootWaitFailed);
+    await expect(ipxe?.execute(stepCtx('wait_for_ipxe_chain', payload))).rejects.toBeInstanceOf(BootWaitFailed);
   });
 });
 

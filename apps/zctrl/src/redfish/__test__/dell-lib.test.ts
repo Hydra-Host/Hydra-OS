@@ -216,12 +216,29 @@ describe('runBiosConfigLifecycle', () => {
         }),
       );
 
-    await handler.runBiosConfigLifecycle();
+    const outcome = await handler.runBiosConfigLifecycle();
 
+    expect(outcome).toBe('lifecycleRan');
     expect(handler.device.rebootNeeded).toBe(false);
     const postParams = requester.mock.calls[1]?.[0];
     expect(postParams?.method).toBe('POST');
     expect(postParams?.body).toBe(JSON.stringify({ ResetType: 'GracefulRestart' }));
+  });
+
+  it('returns jobRefused and keeps rebootNeeded when iDRAC refuses the BIOS config job', async () => {
+    const { handler, requester } = makeHandler();
+    handler.device.rebootNeeded = true;
+    handler.device.biosPendingParams = { EnableTdx: 'Enabled' };
+    requester
+      .mockResolvedValueOnce(jsonResponse({ LastResetTime: '2024-01-01T00:00:00+00:00' }))
+      .mockResolvedValueOnce(jsonResponse({ Members: [] }))
+      .mockResolvedValueOnce(jsonResponse({ error: { '@Message.ExtendedInfo': [{ Message: 'job already queued' }] } }));
+
+    const outcome = await handler.runBiosConfigLifecycle();
+
+    expect(outcome).toBe('jobRefused');
+    expect(handler.device.rebootNeeded).toBe(true);
+    expect(requester).toHaveBeenCalledTimes(3);
   });
 });
 

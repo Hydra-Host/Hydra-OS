@@ -13,6 +13,7 @@ const rackInclude = {
 describe('RackRecord', () => {
   const mockDelegate = {
     findMany: vi.fn(),
+    groupBy: vi.fn(),
     findFirst: vi.fn(),
     findUnique: vi.fn(),
     create: vi.fn(),
@@ -78,6 +79,66 @@ describe('RackRecord', () => {
         orderBy: { name: 'asc' },
         include: rackInclude,
       });
+    });
+  });
+
+  describe('countByRoleIds', () => {
+    const racks = [
+      { roleId: 'role-1', organizationId: orgId },
+      { roleId: 'role-1', organizationId: orgId },
+      { roleId: 'role-2', organizationId: orgId },
+      { roleId: 'role-1', organizationId: 'other-tenant' },
+      { roleId: 'role-2', organizationId: 'other-tenant' },
+      { roleId: 'role-2', organizationId: 'other-tenant' },
+      { roleId: 'role-3', organizationId: 'other-tenant' },
+    ];
+
+    beforeEach(() => {
+      mockDelegate.groupBy.mockImplementation(
+        (args: { where: { roleId: { in: string[] }; organizationId?: string } }) => {
+          const matching = racks.filter(
+            (rack) =>
+              args.where.roleId.in.includes(rack.roleId) &&
+              (args.where.organizationId === undefined || rack.organizationId === args.where.organizationId),
+          );
+          const byRole = new Map<string, number>();
+          for (const rack of matching) byRole.set(rack.roleId, (byRole.get(rack.roleId) ?? 0) + 1);
+          return Promise.resolve([...byRole].map(([roleId, count]) => ({ roleId, _count: { _all: count } })));
+        },
+      );
+    });
+
+    it('counts the racks of each role', async () => {
+      const counts = await RackRecord.countByRoleIds(['role-1', 'role-2']);
+
+      expect(counts.get('role-1')).toBe(2);
+      expect(counts.get('role-2')).toBe(1);
+    });
+
+    it('has no entry for a role without racks', async () => {
+      const counts = await RackRecord.countByRoleIds(['role-1', 'role-empty']);
+
+      expect(counts.get('role-1')).toBe(2);
+      expect(counts.get('role-empty') ?? 0).toBe(0);
+    });
+
+    it('pins the count to the caller organization so another tenant racks do not inflate it', async () => {
+      const counts = await RackRecord.countByRoleIds(['role-1', 'role-2', 'role-3']);
+
+      expect(mockDelegate.groupBy).toHaveBeenCalledWith({
+        by: ['roleId'],
+        where: { roleId: { in: ['role-1', 'role-2', 'role-3'] }, organizationId: orgId },
+        _count: { _all: true },
+      });
+      expect([...counts]).toEqual([
+        ['role-1', 2],
+        ['role-2', 1],
+      ]);
+    });
+
+    it('skips the query when no role ids are given', async () => {
+      await expect(RackRecord.countByRoleIds([])).resolves.toEqual(new Map());
+      expect(mockDelegate.groupBy).not.toHaveBeenCalled();
     });
   });
 

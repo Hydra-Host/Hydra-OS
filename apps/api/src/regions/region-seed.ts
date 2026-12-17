@@ -1,8 +1,8 @@
+import { MultiPolygonGeometrySchema } from '@repo/global-catalogs';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { getErrorMessage } from 'src/common/error-utils';
 import { z } from 'zod';
-import { MultiPolygonGeometrySchema } from './geo';
 
 const RegionSeedSchema = z.object({
   slug: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'slug must be kebab-case'),

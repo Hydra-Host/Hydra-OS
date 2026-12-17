@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LifecyclePlan, LifecyclePlanStep } from '../plan.types';
 import { SagaRunnerService, isUnstartedPlan } from '../saga-runner.service';
-import type { SagaDef } from '../saga.types';
+import type { SagaSteps } from '../saga.types';
 import { JobStatus } from '../state.types';
 import { buildPlanManifest, inGroup } from '../step-groups';
 import { ENRICH_VIA_PXE_SAGA, PROVISION_SAGA } from './builtin-sagas.fixture';
@@ -20,7 +20,7 @@ import {
 const silentLogger = { info: () => undefined, warn: () => undefined, error: () => undefined };
 const idle = async () => ({});
 
-const GROUPED: SagaDef = {
+const GROUPED: SagaSteps = {
   name: 'provision',
   steps: [
     ...inGroup('prepare', [{ name: 'check', operation: 'Check readiness', execute: idle }]),
@@ -29,14 +29,14 @@ const GROUPED: SagaDef = {
 };
 
 async function run(
-  saga: SagaDef,
+  saga: SagaSteps,
   outcomes: ScriptedOutcome[],
   plan: Partial<LifecyclePlan> = {},
   steps: Record<string, Partial<LifecyclePlanStep>> = {},
 ): Promise<NotificationEvent[]> {
   const notifications: NotificationEvent[] = [];
   const execute = makeScriptedStep(new ScriptedOutcomeQueue(outcomes), []);
-  const scripted: SagaDef = { ...saga, steps: saga.steps.map((step) => ({ ...step, execute })) };
+  const scripted: SagaSteps = { ...saga, steps: saga.steps.map((step) => ({ ...step, execute })) };
   const initial = makePlan(
     saga.steps.map((step) => makeStep(step.name, { operation: step.operation ?? '', ...steps[step.name] })),
     { plan_id: 'plan-1', ...plan },

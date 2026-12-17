@@ -72,7 +72,7 @@ def test_zone_generator_emits_zone_and_bridge(fixture_fleet):
     assert sql.count('"disabledAt" = EXCLUDED."disabledAt"') == 3
     assert "NULL, NULL, NOW() - INTERVAL '2 hours', NOW()" in sql
     assert "Cooling plant outage" in sql
-    assert "brokkr@brokkr.local" in sql
+    assert "hydraos@hydraos.local" in sql
     assert 'INSERT INTO "Bridge"' in sql
     assert "'sim-bridge'" in sql
     assert "00000000-0000-0000-0000-000000008000" in sql
@@ -1340,7 +1340,7 @@ def test_device_documents_generator_emits_sample_documents(fixture_fleet):
     assert "Rack layout" in sql
     assert "Warranty certificate" in sql
     assert 'JOIN "User" u ON u.email' in sql
-    assert "brokkr@brokkr.local" in sql
+    assert "hydraos@hydraos.local" in sql
     assert sim_device_uuid(0) in sql
     assert sim_device_uuid(1) in sql
     assert "d.role = 'Server'::\"DeviceRole\"" in sql

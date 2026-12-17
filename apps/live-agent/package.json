@@ -15,7 +15,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "rm -rf dist src/gen *.tsbuildinfo",
-    "lint": "eslint ."
+    "lint": "oxlint --type-aware -c ../../packages/eslint-config/oxlint-nest.json --ignore-pattern 'src/gen/**' ."
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.11.0",
@@ -32,6 +32,7 @@
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
+    "@repo/vite-config": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.9.0",
     "@types/nunjucks": "^3.2.6",

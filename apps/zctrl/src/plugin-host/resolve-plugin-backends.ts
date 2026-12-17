@@ -9,7 +9,6 @@ import type { z } from 'zod';
 
 import { Dispatcher } from '@repo/agent-channel-server';
 
-import { registerPluginSagaPayloadSchema } from '../bullmq/saga-payload-schema-registry.provider.js';
 import { RedisService } from '../common/redis/redis.service.js';
 import { registerSagaDef } from '../saga-framework/saga-registry.js';
 
@@ -45,11 +44,7 @@ function scopedZctrlPluginModule(moduleClass: Type<unknown>, pluginId: string): 
       },
       {
         provide: ZONE_CONTROLLER_PLUGIN_SAGAS,
-        useFactory: () =>
-          new PrefixedZctrlPluginSagas(
-            { registerSagaDef, registerPayloadSchema: registerPluginSagaPayloadSchema },
-            pluginId,
-          ),
+        useFactory: () => new PrefixedZctrlPluginSagas({ registerSagaDef }, pluginId),
       },
     ],
     exports: [ZONE_CONTROLLER_PLUGIN_KV, ZONE_CONTROLLER_AGENT_DISPATCH, ZONE_CONTROLLER_PLUGIN_SAGAS],

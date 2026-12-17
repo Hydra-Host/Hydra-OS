@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -18,9 +19,9 @@ export function registerRemoveMemberCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr org remove-member                         Interactive: pick from members
-  brokkr org remove-member <id>                    One-shot: remove by ID
-  brokkr org remove-member <id> --json             One-shot with JSON output`,
+  ${cliName()} org remove-member                         Interactive: pick from members
+  ${cliName()} org remove-member <id>                    One-shot: remove by ID
+  ${cliName()} org remove-member <id> --json             One-shot with JSON output`,
     )
     .action(async (idArg: string | undefined, flags: { json: boolean }) => {
       requireManagePermission('member:delete');

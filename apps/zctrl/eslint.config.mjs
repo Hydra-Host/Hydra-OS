@@ -1,4 +1,4 @@
-import { nestJsConfig } from '@repo/eslint-config/nest-js';
+import { nestSyntaxConfig } from '@repo/eslint-config/nest-js';
 
 const noLocalErrorMessageHelper = {
   selector:
@@ -7,7 +7,7 @@ const noLocalErrorMessageHelper = {
 };
 
 export default [
-  ...nestJsConfig,
+  ...nestSyntaxConfig,
   {
     files: ['src/**/*.ts'],
     rules: {

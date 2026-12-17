@@ -167,6 +167,15 @@ export function asStringArray(value: unknown): string[] {
   return asArray(value).filter((item): item is string => typeof item === 'string');
 }
 
+// a settings resource omits read-only properties, AttributeRegistry among them (DSP0266), so pass the active one first
+export function attributeRegistryName(...biosResources: JsonRecord[]): string | null {
+  for (const resource of biosResources) {
+    const name = resource['AttributeRegistry'];
+    if (typeof name === 'string' && name !== '') return name;
+  }
+  return null;
+}
+
 export function isEmptyRecord(value: JsonRecord): boolean {
   return Object.keys(value).length === 0;
 }

@@ -4,13 +4,22 @@ import type { RecordingMeterFake } from '../../__test__/telemetry-meter-fake';
 import { createQueueJobsMetrics } from '../bullmq-factories';
 
 const holder = vi.hoisted((): { fake: RecordingMeterFake | null } => ({ fake: null }));
+const logDebug = vi.hoisted(() => vi.fn());
+const getTelemetryMeter = vi.hoisted(() => vi.fn());
 
-vi.mock('@repo/telemetry', async () => {
+vi.mock('../../logger/logger.service.js', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  logDebug,
+}));
+
+vi.mock('@repo/telemetry', async (importOriginal) => {
   const { createRecordingMeterFake } = await import('../../__test__/telemetry-meter-fake');
   const fake = createRecordingMeterFake();
   holder.fake = fake;
+  getTelemetryMeter.mockImplementation(() => fake.meter);
   return {
-    getTelemetryMeter: () => fake.meter,
+    ...(await importOriginal<Record<string, unknown>>()),
+    getTelemetryMeter,
     emitTelemetryLog: vi.fn(),
     getBullMqTelemetry: () => undefined,
     isTelemetryEnabled: () => false,
@@ -30,7 +39,21 @@ describe('zone-controller brokkr.queue.jobs gauge', () => {
     if (fake === null) throw new Error('@repo/telemetry mock did not install the meter fake');
     telemetryFake = fake;
     telemetryFake.reset();
+    logDebug.mockClear();
+    getTelemetryMeter.mockClear();
     metrics = createQueueJobsMetrics();
+  });
+
+  it('registers brokkr.queue.jobs on the brokkr-bridge meter with the zone-controller description', () => {
+    const createGauge = vi.spyOn(telemetryFake.meter, 'createObservableGauge');
+    metrics.track('lifecycle', { getJobCounts: async () => ({}) });
+    metrics.track('collection', { getJobCounts: async () => ({}) });
+
+    expect(getTelemetryMeter).toHaveBeenCalledExactlyOnceWith('brokkr-bridge');
+    expect(createGauge).toHaveBeenCalledExactlyOnceWith('brokkr.queue.jobs', {
+      description: 'BullMQ job counts seen by this zone controller, by queue and state',
+    });
+    createGauge.mockRestore();
   });
 
   it('observes one point per tracked queue and state', async () => {
@@ -68,6 +91,20 @@ describe('zone-controller brokkr.queue.jobs gauge', () => {
     const observed = await telemetryFake.collect(QUEUE_JOBS);
     expect(observed).toHaveLength(4);
     expect(observed[0]).toEqual({ value: 5, attrs: { queue: 'lifecycle', state: 'waiting' } });
+  });
+
+  it('logs one debug line naming the queue whose counts cannot be read', async () => {
+    metrics.track('inbox', {
+      getJobCounts: async () => {
+        throw new Error('connection closed');
+      },
+    });
+
+    await telemetryFake.collect(QUEUE_JOBS);
+    expect(logDebug).toHaveBeenCalledTimes(1);
+    expect(logDebug).toHaveBeenCalledWith(
+      "brokkr.queue.jobs gauge: failed to read counts for 'inbox': connection closed",
+    );
   });
 
   it('a rebuilt handle replaces its predecessor and the gauge registers once', async () => {

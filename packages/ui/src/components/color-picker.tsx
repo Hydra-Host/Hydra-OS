@@ -83,7 +83,7 @@ export function hsvToHex({ h, s, v }: Hsv): string {
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = v - c;
   const sector = Math.floor(h / 60) % 6;
-  const [r, g, b] = [
+  const [r = 0, g = 0, b = 0] = [
     [c, x, 0],
     [x, c, 0],
     [0, c, x],

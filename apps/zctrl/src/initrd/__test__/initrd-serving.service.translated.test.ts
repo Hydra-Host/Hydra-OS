@@ -246,6 +246,34 @@ describe('InitrdServingService.buildDeviceInitrdOnDemand — discovery initrd ca
     expect(cache.set.mock.calls[0]?.[0]).toMatch(new RegExp(`^device:${deviceUuid}:initrd:brokkr-discovery:`));
   });
 
+  it('caches nothing and releases the lock when the build fails, so the next request builds again', async () => {
+    const builds = await mkTmpBuildsDir('discovery-build-retry');
+    const cache = makeCache();
+    const buildDiscovery = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('no zone controller for agent.yaml'))
+      .mockImplementationOnce(async () => {
+        await mkdir(builds, { recursive: true });
+        await writeFile(join(builds, buildName), Buffer.from('img-bytes'));
+      });
+    const svc = new InitrdServingService(
+      't',
+      makeDeps({
+        cache,
+        getDeviceById: async () => ({ id: deviceUuid, netplan: 'x' }),
+        buildHydraOsDiscoveryInitrd: buildDiscovery,
+      }),
+    );
+
+    expect(await svc.buildDeviceInitrdOnDemand(buildName)).toEqual({ ready: false, grant: null });
+    expect(cache.set).not.toHaveBeenCalled();
+    expect(cache.releaseLock).toHaveBeenCalledOnce();
+
+    expect(await svc.buildDeviceInitrdOnDemand(buildName)).toEqual({ ready: true, grant: null });
+    expect(buildDiscovery).toHaveBeenCalledTimes(2);
+    expect(cache.set).toHaveBeenCalledOnce();
+  });
+
   it('serves the cached discovery initrd without rebuilding', async () => {
     const builds = await mkTmpBuildsDir('discovery-cache-hit');
     const cache = makeCache({ get: vi.fn(async () => Buffer.from('cached-bytes').toString('base64')) });
@@ -608,7 +636,11 @@ describe('InitrdServingService.buildDeviceInitrdOnDemand — agent bootstrap gra
     const build = vi.fn(async () => undefined);
     const svc = new InitrdServingService(
       't',
-      makeDeps({ agentBootstrap: true, getDeviceById: async () => ({ id: deviceUuid }), buildHydraOsDiscoveryInitrd: build }),
+      makeDeps({
+        agentBootstrap: true,
+        getDeviceById: async () => ({ id: deviceUuid }),
+        buildHydraOsDiscoveryInitrd: build,
+      }),
     );
 
     expect(await svc.buildDeviceInitrdOnDemand(buildName)).toEqual({ ready: false, grant: null });

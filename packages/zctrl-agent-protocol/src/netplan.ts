@@ -60,7 +60,7 @@ function protectedNames(network: Mapping, iface: string): Set<string> {
   if (!known(iface)) return new Set();
 
   const set = new Set<string>([iface]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     const add = (name: string) => {
       if (!set.has(name) && known(name)) {

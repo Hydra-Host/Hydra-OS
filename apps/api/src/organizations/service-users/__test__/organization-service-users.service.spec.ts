@@ -26,6 +26,11 @@ import { OrganizationApiKeysService } from '../../api-keys/organization-api-keys
 import { SERVICE_USER_EVENTS } from '../organization-service-users.events';
 import { OrganizationServiceUsersService } from '../organization-service-users.service';
 
+vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
+  const { withOperatorScopeFixture } = await import('../../../../test/support/operator-scope-fixture');
+  return withOperatorScopeFixture(await importOriginal<typeof import('@hydrahost/plugins-config')>());
+});
+
 const ORG_A = 'org-a';
 const ORG_B = 'org-b';
 const ACTOR = 'actor-1';
@@ -604,7 +609,7 @@ describe('OrganizationServiceUsersService.listServiceUsers', () => {
       organizationId: ORG_A,
       isSystem: false,
       archivedAt: null,
-      permissions: ['device:read', 'admin.users:read'],
+      permissions: ['device:read', 'fixture-ops:read'],
     });
     store.roles.set('role-operator-only', {
       id: 'role-operator-only',
@@ -612,7 +617,7 @@ describe('OrganizationServiceUsersService.listServiceUsers', () => {
       organizationId: ORG_A,
       isSystem: false,
       archivedAt: null,
-      permissions: ['admin.users:read'],
+      permissions: ['fixture-ops:read'],
     });
     const member = store.members.find((entry) => entry.userId === 'su-a');
     const ownerMember = store.members.find((entry) => entry.userId === 'su-a-owner');

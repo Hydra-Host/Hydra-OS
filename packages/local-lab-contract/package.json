@@ -27,7 +27,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist *.tsbuildinfo",
-    "lint": "eslint ."
+    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
   },
   "dependencies": {
     "@marcbachmann/cel-js": "8.0.0",

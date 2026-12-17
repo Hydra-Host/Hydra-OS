@@ -344,7 +344,7 @@ class SimSettings(BaseSettings):
     def owner_emails(self) -> tuple[str, ...]:
         """Sim admin email; matches Hub's main.admin.ts bootstrap. The ``30-ssh-keys`` generator
         attaches ~/.ssh/*.pub to this user."""
-        return ("brokkr@brokkr.local",)
+        return ("hydraos@hydraos.local",)
 
     os_layers_manifest_index_url: Annotated[
         str,

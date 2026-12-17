@@ -10,8 +10,9 @@ import type { PluginDocument } from './plugin-document';
 import type { PluginPermissionDefinition, PluginRoleGrants } from './plugin-permissions';
 import type { PluginRoutePolicy } from './route-policy';
 
-export interface PluginManifest<TConfigSchema extends z.ZodTypeAny | undefined = z.ZodTypeAny | undefined>
-  extends ContractDeclarations {
+export interface PluginManifest<
+  TConfigSchema extends z.ZodTypeAny | undefined = z.ZodTypeAny | undefined,
+> extends ContractDeclarations {
   id: string;
 
   version: string;

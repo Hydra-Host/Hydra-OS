@@ -19,3 +19,4 @@ export { RedfishTeeHandler } from './vendor/base/tee.js';
 export { RedfishDellHandler } from './vendor/dell/dell.js';
 export { DellRedfishLib } from './vendor/dell/lib.js';
 export type { JobOutcome, RebootOutcome } from './vendor/dell/lib.js';
+export { SUPERMICRO_TEE_ATTRIBUTES, resolveAttributeName } from './vendor/supermicro/tee-attributes.js';

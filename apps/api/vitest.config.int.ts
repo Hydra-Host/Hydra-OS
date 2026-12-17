@@ -1,3 +1,4 @@
+import { junitReporters } from '@repo/vite-config/vitest';
 import path from 'path';
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
@@ -12,6 +13,7 @@ delete process.env.VITEST_MAX_WORKERS;
 export default defineConfig({
   test: {
     globals: true,
+    reporters: junitReporters('api', 'int'),
     root: './',
     maxWorkers: workerCap,
     retry: process.env.CI ? 2 : 0,

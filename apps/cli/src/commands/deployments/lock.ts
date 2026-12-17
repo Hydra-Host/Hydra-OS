@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -20,9 +21,9 @@ export function registerLockCommand(parent: Command): void {
       'after',
       `
 Examples:
-  brokkr deployments:lock                                  Interactive mode
-  brokkr deployments:lock <id>                             Toggle lock state
-  brokkr deployments:lock <id> --json                      Toggle with JSON output`,
+  ${cliName()} deployments:lock                                  Interactive mode
+  ${cliName()} deployments:lock <id>                             Toggle lock state
+  ${cliName()} deployments:lock <id> --json                      Toggle with JSON output`,
     )
     .action(async (idArg: string | undefined, flags: { json: boolean }) => {
       requireManagePermission('deployment:update');

@@ -1,14 +1,20 @@
 import { z } from 'zod';
 
-const HexX25519PublicKeySchema = z
-  .string()
-  .length(64, 'X25519 public key must be exactly 64 hex characters (32 bytes)')
-  .regex(/^[0-9a-f]{64}$/, 'X25519 public key must be lowercase hex');
+const hex64 = (lengthMessage: string, caseMessage: string) =>
+  z
+    .string()
+    .length(64, lengthMessage)
+    .regex(/^[0-9a-f]{64}$/, caseMessage);
 
-const HmacSha256HexSchema = z
-  .string()
-  .length(64, 'HMAC-SHA256 hex must be exactly 64 characters (32 bytes)')
-  .regex(/^[0-9a-f]{64}$/, 'HMAC-SHA256 hex must be lowercase');
+const HexX25519PublicKeySchema = hex64(
+  'X25519 public key must be exactly 64 hex characters (32 bytes)',
+  'X25519 public key must be lowercase hex',
+);
+
+const HmacSha256HexSchema = hex64(
+  'HMAC-SHA256 hex must be exactly 64 characters (32 bytes)',
+  'HMAC-SHA256 hex must be lowercase',
+);
 
 export const EnrollmentParamsSchema = z.object({
   zoneId: z
@@ -141,3 +147,30 @@ export const ListRegistrationTokensResponseSchema = z
   .array(ZoneRegistrationTokenMetadataSchema)
   .describe('All registration tokens minted for the zone, newest first. Metadata only — never the raw token.');
 export type ListRegistrationTokensResponse = z.infer<typeof ListRegistrationTokensResponseSchema>;
+
+export const ZoneEnrollmentParamsSchema = z.object({
+  zoneId: z.string().uuid('zoneId must be a valid UUID').describe('UUID of the Zone whose enrollment is read.'),
+});
+export type ZoneEnrollmentParams = z.infer<typeof ZoneEnrollmentParamsSchema>;
+
+export const ZoneEnrollmentSchema = z.object({
+  zonePubFingerprint: hex64(
+    'zonePubFingerprint must be exactly 64 hex characters (SHA-256)',
+    'zonePubFingerprint must be lowercase hex',
+  ).describe(
+    'SHA-256 hex of the X25519 public key the zone controller enrolled with, to match against the zone controller key.',
+  ),
+  generation: z
+    .number()
+    .int()
+    .describe('Enrollment generation; increments on each re-enrollment and is stamped onto sealed secrets.'),
+  enrolledAt: z.coerce.date().describe('When the zone last enrolled.'),
+});
+export type ZoneEnrollment = z.infer<typeof ZoneEnrollmentSchema>;
+
+export const ZoneEnrollmentResponseSchema = z.object({
+  enrollment: ZoneEnrollmentSchema.nullable().describe(
+    "The zone's current enrollment, or null when no zone controller has enrolled it yet.",
+  ),
+});
+export type ZoneEnrollmentResponse = z.infer<typeof ZoneEnrollmentResponseSchema>;

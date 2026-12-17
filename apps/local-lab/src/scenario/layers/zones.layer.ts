@@ -77,28 +77,24 @@ export class ZonesLayer implements BaselineLayer {
     return [
       ...want
         .filter((zone) => !haveKeys.has(key(zone)))
-        .map(
-          (zone): LayerDiff => ({
-            layer: 'zones',
-            kind: 'missing',
-            key: zone.name,
-            field: null,
-            expected: zone,
-            actual: null,
-          }),
-        ),
+        .map((zone): LayerDiff => ({
+          layer: 'zones',
+          kind: 'missing',
+          key: zone.name,
+          field: null,
+          expected: zone,
+          actual: null,
+        })),
       ...have
         .filter((zone) => !wantKeys.has(key(zone)))
-        .map(
-          (zone): LayerDiff => ({
-            layer: 'zones',
-            kind: 'unexpected',
-            key: zone.name,
-            field: null,
-            expected: null,
-            actual: zone,
-          }),
-        ),
+        .map((zone): LayerDiff => ({
+          layer: 'zones',
+          kind: 'unexpected',
+          key: zone.name,
+          field: null,
+          expected: null,
+          actual: zone,
+        })),
     ];
   }
 

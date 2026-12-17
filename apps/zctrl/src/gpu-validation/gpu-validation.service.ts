@@ -1,3 +1,4 @@
+import type { JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
 import {
   GPU_VALIDATION_RESULT_STEP,
   GPUVAL_TIERS,
@@ -32,7 +33,7 @@ export interface GpuValidationResultProducer {
     stepName: string;
     status: string;
     deviceId: unknown;
-    eventType: string;
+    eventType: JobResultEnvelopeInput['event_type'];
     actionType: string;
     result: Record<string, unknown>;
   }): Promise<boolean>;

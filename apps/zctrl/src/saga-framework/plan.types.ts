@@ -14,6 +14,8 @@ export interface LifecyclePlanStep {
   job_id: string | null;
   queue_name: string | null;
   attempt: number;
+  // fields a newer zone controller wrote; a resume here writes them back unchanged
+  extraFields?: Readonly<Record<string, unknown>>;
 }
 
 export interface LifecyclePlan {
@@ -27,4 +29,5 @@ export interface LifecyclePlan {
   error: string | null;
   metadata: Record<string, unknown>;
   steps: LifecyclePlanStep[];
+  extraFields?: Readonly<Record<string, unknown>>;
 }

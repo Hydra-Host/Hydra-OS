@@ -16,13 +16,13 @@ The root entry point names types from `@nestjs/common`, `react` and `@tanstack/r
 
 ## Entry points
 
-| Import                          | Contents                                                                                                |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `@hydrahost/plugin-sdk`         | `definePlugin`, `defineFrontendPlugin`, `defineBrand`, the manifest and slot types, host service tokens |
-| `@hydrahost/plugin-sdk/nest`    | NestJS helpers: `PublicRoute`, `PluginRateLimit`, `PluginOperatorGuard`, `requireOperatorPermission`    |
-| `@hydrahost/plugin-sdk/react`   | `useSlotContributions` and `usePluginPermissions` for plugin UI, with the contexts the host provides    |
-| `@hydrahost/plugin-sdk/router`  | `createPluginRoutes` and `createPluginLinks` for the nested routes of a plugin UI                       |
-| `@hydrahost/plugin-sdk/testing` | Helpers for plugin specs only                                                                           |
+| Import                          | Contents                                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `@hydrahost/plugin-sdk`         | `definePlugin`, `defineFrontendPlugin`, `defineBrand`, the manifest and slot types, host service tokens                   |
+| `@hydrahost/plugin-sdk/nest`    | NestJS helpers: `PublicRoute`, `PluginRateLimit`, `PluginOperatorGuard`, `requireOperatorPermission`, `logPluginMutation` |
+| `@hydrahost/plugin-sdk/react`   | `useSlotContributions` and `usePluginPermissions` for plugin UI, with the contexts the host provides                      |
+| `@hydrahost/plugin-sdk/router`  | `createPluginRoutes` and `createPluginLinks` for the nested routes of a plugin UI                                         |
+| `@hydrahost/plugin-sdk/testing` | Helpers for plugin specs only                                                                                             |
 
 ## Example
 
@@ -90,6 +90,7 @@ These exports are `@experimental`. A minor release can change or remove them, an
 - `StaffCandidate`, `StaffPolicy` and `organizationSsoProviderId`
 - `PluginAuditPayload`, `PluginRequestEvidence`, `formatAuditActor`, and `requestId`, `isStaff`, `isOperatorAudience`, `permissions`, `hasPermission`, `requireStaff`, `buildAuditPayload` and the optional `requestEvidence` on `PluginRequestContext`. `PluginRequestContext` is stable, and these eight members are `@experimental`
 - `PLUGIN_AUDIT`, `PluginAudit`, `PluginAuditEntry` and `PluginAuditJsonValue`
+- `PLUGIN_DEVICE_TELEMETRY`, `PluginDeviceTelemetry` and `PluginDeviceTelemetryMarkOptions`: `markDirty` marks devices whose telemetry atom changed, and `markManufacturerDirty` marks the devices of a renamed manufacturer. An implementer or test double must add the member, and a caller needs a hub whose SDK has it
 - `PLUGIN_DEVICE_FACTS`, `PluginDeviceFacts` and `DeviceFacts`: read the device an event names. `DeviceFacts` is empty: a plugin declares the fields it reads, as for `HydraOsEventMap`
 - `PluginRenderFirewallApplyPayloadRequest`, `PluginFirewallApplyRule`, `PluginFirewallApplyPayload`, `PluginFirewallApplyMissingCode`, `PluginFirewallApplyMissingInput` and `PluginRenderFirewallApplyPayloadResult`, and `renderApplyPayloadForDevice` on `PluginFirewallRenderer`. `PluginFirewallRenderer` is stable, and this member is `@experimental`. An implementer or test double must add the member, and a caller needs a hub whose SDK has it. The payload mirrors the `setup.applyFirewall` input of the zone controller agent protocol without a dependency on it. A rule action `pass` returns to the host chains and is not an accept. `apply` is `false` in the rendered payload, and the caller sets it with `trial_timeout_s`. `protected_interface` is the interface that the agent probes during the trial, and the rules do not exempt it. `renderApplyPayloadForDevice` rejects with a 400 `HttpException` for a device that is not a zone controller or has no zone, and with a 404 for an unknown device. The host checks no permission, so the plugin must gate its callers
 

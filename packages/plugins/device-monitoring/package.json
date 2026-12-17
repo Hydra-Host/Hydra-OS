@@ -73,7 +73,7 @@
     "frontend"
   ],
   "scripts": {
-    "build": "tsc6 --build",
+    "build": "tsc6 --build tsconfig.backend.json tsconfig.frontend.json",
     "dev": "tsc6 --build --watch",
     "typecheck": "tsc6 --build",
     "test": "vitest run",

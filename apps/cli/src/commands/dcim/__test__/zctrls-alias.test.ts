@@ -58,7 +58,7 @@ async function run(words: string[]): Promise<{ stdout: string; stderr: string }>
     out.stdout += args.join(' ') + '\n';
   });
 
-  const program = new Command().name('brokkr');
+  const program = new Command().name('hydraos');
   program.exitOverride();
   const dcim = program.command('dcim');
   registerZctrlsCommand(dcim);
@@ -108,7 +108,7 @@ describe('dcim zctrls', () => {
     const retired = await run(['dcim', 'bridges', '--json']);
 
     expect(retired.stdout).toBe(canonical.stdout);
-    expect(retired.stderr).toBe('  Deprecated: "brokkr dcim bridges" is retired. Use "brokkr dcim zctrls".\n');
+    expect(retired.stderr).toBe('  Deprecated: "hydraos dcim bridges" is retired. Use "hydraos dcim zctrls".\n');
   });
 
   it('keeps the detail output identical through both names', async () => {
@@ -118,7 +118,7 @@ describe('dcim zctrls', () => {
 
     expect(retired.stdout).toBe(canonical.stdout);
     expect(JSON.parse(retired.stdout)).toEqual(DETAIL_BODY);
-    expect(retired.stderr).toContain('"brokkr dcim bridges" is retired');
+    expect(retired.stderr).toContain('"hydraos dcim bridges" is retired');
   });
 
   it('prints the notice once when the retired name is used with a positional', async () => {

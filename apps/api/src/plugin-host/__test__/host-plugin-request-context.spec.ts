@@ -54,7 +54,11 @@ function sessionIdentity(
   } as unknown as IdentityContext;
 }
 
-function apiKeyIdentity(orgId = 'org-1', name: string | null = null): IdentityContext {
+function apiKeyIdentity(
+  orgId = 'org-1',
+  name: string | null = null,
+  extra: { resolvesOperatorScope?: boolean } = {},
+): IdentityContext {
   return {
     authType: AuthType.ApiKey,
     role: 'Admin' as IdentityContext['role'],
@@ -62,6 +66,7 @@ function apiKeyIdentity(orgId = 'org-1', name: string | null = null): IdentityCo
     organization: { id: orgId } as IdentityContext['organization'],
     apiKey: { id: 'ak-1', name, userId: 'user-1' },
     user: { id: 'user-1', email: 'apikey@example.com', firstName: 'Api', lastName: 'Key' },
+    ...extra,
   } as unknown as IdentityContext;
 }
 
@@ -216,6 +221,19 @@ describe('HostPluginRequestContext', () => {
         expect(() => ctx.requireStaff()).not.toThrow();
       },
       { staffPolicy: new StaffPolicyStub({ bound: true, staff: true }) },
+    );
+  });
+
+  it('keeps a key that resolves the operator scope outside staff: requireStaff refuses it and the audit flag is false', () => {
+    runWith(
+      apiKeyIdentity('staff-org', 'admin client', { resolvesOperatorScope: true }),
+      (ctx) => {
+        expect(ctx.isStaff).toBe(false);
+        expect(ctx.isOperatorAudience).toBe(false);
+        expect(() => ctx.requireStaff()).toThrow(new ForbiddenException('This action is restricted to staff'));
+        expect(ctx.buildAuditPayload().isStaff).toBe(false);
+      },
+      { staffPolicy: new StaffPolicyStub({ bound: true }) },
     );
   });
 

@@ -4,7 +4,7 @@ _:
 # the hermetic local loop. The former dev/stg real-infra postures (a developer's
 # LOCAL hub pointed at the SHARED dev/stg Postgres+Redis) have been removed — they caused
 # read/write contention on shared datastores and risked seeding an auth-bypass Owner into the
-# remote DB. The deploy pipeline (nomad/terraform/backup) still talks to real infra via its own
+# remote DB. The deploy pipeline (Nomad, Terraform and backup) still talks to real infra via its own
 # ops tasks; that path is unchanged.
 #
 # NOTE: the `remoteInfra.enable` / `fleet.autoStart` options (modules/overrides.nix) are still

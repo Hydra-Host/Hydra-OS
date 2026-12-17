@@ -1,3 +1,4 @@
+import { CLI_NAMES } from '@repo/cli-core/cli-name';
 import { z } from 'zod';
 
 // Protocol markers for the browser-to-host API transport: null-delimited JSON payloads in the VM
@@ -10,9 +11,11 @@ export const RESPONSE_START = '\x00BROKKR_RES:';
 export const RESPONSE_END = '\x00';
 
 /** BROKKR_CMD payload from the guest shell wrapper. Args are base64 per element (bash
- * can't JSON-escape arbitrary control characters portably); `id` names the result files. */
+ * can't JSON-escape arbitrary control characters portably); `id` names the result files and
+ * `name` is the command the guest typed. */
 export const CommandPayloadSchema = z.object({
   id: z.string().regex(/^[A-Za-z0-9]{1,64}$/),
+  name: z.enum(CLI_NAMES),
   args64: z.array(z.string()),
   tty: z.object({ stdout: z.boolean(), stderr: z.boolean() }),
 });

@@ -1,8 +1,8 @@
 import type { Provider } from '@repo/api-client';
-import type { ProviderRecord } from './provider.record';
+import type { ProviderRecord } from '@repo/global-catalogs';
 
 export class ProviderPresenter {
-  static toResponse(record: ProviderRecord): Provider {
+  static toResponse(record: ProviderRecord, counts: { circuitCount: number; networkCount: number }): Provider {
     const data = record.data;
     return {
       id: data.id,
@@ -10,8 +10,8 @@ export class ProviderPresenter {
       slug: data.slug,
       description: data.description,
       comments: data.comments,
-      circuitCount: data._count?.circuits ?? 0,
-      networkCount: data._count?.networks ?? 0,
+      circuitCount: counts.circuitCount,
+      networkCount: counts.networkCount,
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };

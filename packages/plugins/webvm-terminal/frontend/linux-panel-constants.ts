@@ -1,8 +1,9 @@
 // Private constants for the useLinuxVM hook (its sole importer): the bash
 // scripts written into the VM's DataDevice and the terminal's UI text/steps.
+import { CLI_NAMES } from '@repo/cli-core/cli-name';
 import type { LoadingStep } from './linux-panel-types';
 
-// The `brokkr` wrapper sends a BROKKR_CMD marker to the terminal, then waits for the browser
+// The wrapper behind `hydraos` and `brokkr` sends a BROKKR_CMD marker to the terminal, then waits for the browser
 // to leave the command's stdout, stderr and exit status as files on the /brokkr DataDevice.
 export const CLI_WRAPPER_SCRIPT = `#!/bin/bash
 # Each argument is base64-encoded: the base64 alphabet needs no JSON escaping, so
@@ -33,8 +34,8 @@ ERR_TTY=false; [ -t 2 ] && ERR_TTY=true
 
 # The marker goes to the terminal, never to stdout: a redirect or pipe must
 # receive the command's output, not the request.
-printf '\\0BROKKR_CMD:{"id":"%s","args64":%s,"tty":{"stdout":%s,"stderr":%s}}\\0' \\
-  "$ID" "$ARGS_JSON" "$OUT_TTY" "$ERR_TTY" > "$BROKKR_TTY"
+printf '\\0BROKKR_CMD:{"id":"%s","name":"%s","args64":%s,"tty":{"stdout":%s,"stderr":%s}}\\0' \\
+  "$ID" "\${CLI_NAME:-${CLI_NAMES[0]}}" "$ARGS_JSON" "$OUT_TTY" "$ERR_TTY" > "$BROKKR_TTY"
 
 # The browser writes .rc last, so both streams are complete once it exists.
 while [ ! -e "$BROKKR_RESULT_DIR/$ID.rc" ]; do sleep 0.1; done
@@ -46,22 +47,19 @@ exit "$(cat "$BROKKR_RESULT_DIR/$ID.rc")"
 export const BROKKR_BASHRC = `export PS1='\\[\\e[32m\\]user\\[\\e[0m\\]@\\[\\e[34m\\]webvm\\[\\e[0m\\]:\\[\\e[33m\\]\\w\\[\\e[0m\\]\\$ '
 export BROKKR_BRIDGE=1
 
-# DataDevice files aren't executable — wrap as a function
-brokkr() {
-  bash /brokkr/brokkr "$@"
-}
-export -f brokkr
+# DataDevice files aren't executable — wrap as functions; CLI_NAME tells the CLI which name was typed
+${CLI_NAMES.map((name) => `${name}() {\n  CLI_NAME=${name} bash /brokkr/brokkr "$@"\n}\n`).join('')}export -f ${CLI_NAMES.join(' ')}
 
 export HISTFILE=/home/user/.bash_history
 # Seed history once so the up-arrow suggests the CLI on first launch. Guarded:
 # the IDB overlay persists the home dir across sessions, so an unconditional
 # append would stack a duplicate entry on every login.
-[ -f "$HISTFILE" ] || echo "brokkr" > "$HISTFILE"
+[ -f "$HISTFILE" ] || echo "hydraos" > "$HISTFILE"
 
 if [ -z "$BROKKR_WELCOMED" ]; then
   export BROKKR_WELCOMED=1
   echo ""
-  echo "  CLI is ready. Type 'brokkr --help' for commands."
+  echo "  CLI is ready. Type 'hydraos --help' for commands."
   echo ""
 fi
 `;

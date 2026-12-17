@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -23,10 +24,10 @@ Marks a server as decommissioned, removing it from active inventory.
 The server record is retained for historical reporting.
 
 Examples:
-  brokkr dcim servers:decommission                              Interactive mode
-  brokkr dcim servers:decommission <id>                         Prompts for confirmation
-  brokkr dcim servers:decommission <id> --force                 Skip confirmation
-  brokkr dcim servers:decommission <id> --force --json          Scripted mode`,
+  ${cliName()} dcim servers:decommission                              Interactive mode
+  ${cliName()} dcim servers:decommission <id>                         Prompts for confirmation
+  ${cliName()} dcim servers:decommission <id> --force                 Skip confirmation
+  ${cliName()} dcim servers:decommission <id> --force --json          Scripted mode`,
     )
     .action(async (idArg: string | undefined, flags: { force: boolean; json: boolean }) => {
       const client = getAuthenticatedClient();

@@ -16,6 +16,11 @@ import type { ContextService } from '../../../common/context/context.service';
 import { SERVICE_USER_SESSION_REQUIRED_MESSAGE } from '../../service-users/service-user-manage-session';
 import { OrganizationApiKeysService } from '../organization-api-keys.service';
 
+vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
+  const { withOperatorScopeFixture } = await import('../../../../test/support/operator-scope-fixture');
+  return withOperatorScopeFixture(await importOriginal<typeof import('@hydrahost/plugins-config')>());
+});
+
 const { Admin, Member } = OrganizationMembershipRole;
 const ORGANIZATION = { id: 'org-1', isInstanceOperator: false };
 
@@ -897,7 +902,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
         AuthType.Session,
         staffSession(resolverForRole(OWNER_CAPABLE_ROLE)),
       );
-      findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: null });
+      findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: true });
       prismaUpdate.mockRejectedValue(new Error('database down'));
 
       await expect(service.updateApiKey('key-1', ['scope-probe:read'])).rejects.toThrow('database down');
@@ -906,7 +911,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
       expect(eventLogRecord.mock.calls[0][0].metadata).toEqual({
         scope: 'explicit',
         grantedKeys: ['scope-probe:read'],
-        operatorScopeGranted: null,
+        operatorScopeGranted: true,
       });
     });
 
@@ -939,7 +944,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
           AuthType.Session,
           sessionThatIsNotStaff(resolverForRole(OWNER_CAPABLE_ROLE)),
         );
-        findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: null });
+        findFirst.mockResolvedValue({ ...otherMemberKey, operatorScopeGranted: true });
         fail(updateApiKey);
 
         const request = service.updateApiKey('key-1', ['device:read']);
@@ -949,7 +954,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
         expect(prismaUpdate).toHaveBeenCalledTimes(1);
         expect(prismaUpdate).toHaveBeenCalledWith({ where: { id: 'key-1' }, data: { operatorScopeGranted: false } });
         expect(prismaUpdate.mock.invocationCallOrder[0]).toBeLessThan(updateApiKey.mock.invocationCallOrder[0]);
-        expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('operator scope grant null -> false id=key-1'));
+        expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('operator scope grant true -> false id=key-1'));
         expect(logger.warn).toHaveBeenCalledWith(
           expect.stringContaining('operator scope grant stays cleared after a failed scope write id=key-1 org=org-1'),
         );
@@ -1461,7 +1466,7 @@ describe('OrganizationApiKeysService.listApiKeys stored scope projection', () =>
         name: 'ops',
         userId: 'u1',
         organizationId: 'org-1',
-        permissions: '{"device":["read"],"admin.users":["read"]}',
+        permissions: '{"device":["read"],"fixture-ops":["read"]}',
         user: { name: 'A', email: 'a@example.com', members: [] },
       },
     ]);
@@ -1469,6 +1474,6 @@ describe('OrganizationApiKeysService.listApiKeys stored scope projection', () =>
 
     const result = await service.listApiKeys({});
 
-    expect([...(result.data[0].permissions ?? [])].sort()).toEqual(['admin.users:read', 'device:read']);
+    expect([...(result.data[0].permissions ?? [])].sort()).toEqual(['device:read', 'fixture-ops:read']);
   });
 });

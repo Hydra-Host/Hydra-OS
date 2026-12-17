@@ -1,8 +1,9 @@
+import { ForbiddenException } from '@nestjs/common';
+import { CircuitTypeRecord } from '@repo/global-catalogs';
 import type { ContextService } from 'src/common/context/context.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CircuitTypePresenter } from '../circuit-type.presenter';
-import { CircuitTypeRecord } from '../circuit-type.record';
+import { CircuitRecord } from '../../circuit/circuit.record';
 import { CircuitTypeService } from '../circuit-type.service';
 
 const row = {
@@ -23,36 +24,51 @@ describe('CircuitTypeService', () => {
   afterEach(() => vi.restoreAllMocks());
 
   describe('list', () => {
-    it('forwards the whole query to listPaginated, keeps meta and presents every row', async () => {
-      const record: CircuitTypeRecord = CircuitTypeRecord.fromRow(row);
-      const listPaginated = vi.spyOn(CircuitTypeRecord, 'listPaginated').mockResolvedValue({ data: [record], meta });
+    it('forwards the query, keeps meta and presents each row with its tenant-scoped circuit count', async () => {
+      vi.spyOn(CircuitRecord, 'requireAction').mockImplementation(() => undefined);
+      const listPaginated = vi
+        .spyOn(CircuitTypeRecord, 'listPaginated')
+        .mockResolvedValue({ data: [CircuitTypeRecord.fromRow(row)], meta });
+      const counts = vi.spyOn(CircuitRecord, 'countByCircuitTypeIds').mockResolvedValue(new Map([['ct-1', 44]]));
       const query = { page: 2, pageSize: 25, sort: 'name:desc', search: 'cross' };
 
       const result = await build().list(query);
 
+      expect(CircuitRecord.requireAction).toHaveBeenCalledWith('read');
       expect(listPaginated).toHaveBeenCalledWith(query);
-      expect(result.meta).toEqual(meta);
-      expect(result.data).toEqual([CircuitTypePresenter.toResponse(record)]);
-      expect(result.data[0]?.id).toBe(row.id);
+      expect(counts).toHaveBeenCalledWith(['ct-1']);
+      expect(result).toEqual({ data: [{ ...row, circuitCount: 44 }], meta });
     });
 
-    it('presents circuitCount from the row _count and defaults to 0', () => {
-      const counted: CircuitTypeRecord = CircuitTypeRecord.fromRow({ ...row, _count: { circuits: 44 } });
-      const uncounted: CircuitTypeRecord = CircuitTypeRecord.fromRow(row);
-
-      expect(CircuitTypePresenter.toResponse(counted).circuitCount).toBe(44);
-      expect(CircuitTypePresenter.toResponse(uncounted).circuitCount).toBe(0);
-    });
-
-    it('returns an empty page untouched', async () => {
-      vi.spyOn(CircuitTypeRecord, 'listPaginated').mockResolvedValue({
-        data: [],
-        meta: { ...meta, totalItems: 0, totalPages: 0 },
-      });
+    it('reads 0 circuits for a type the count does not name', async () => {
+      vi.spyOn(CircuitRecord, 'requireAction').mockImplementation(() => undefined);
+      vi.spyOn(CircuitTypeRecord, 'listPaginated').mockResolvedValue({ data: [CircuitTypeRecord.fromRow(row)], meta });
+      vi.spyOn(CircuitRecord, 'countByCircuitTypeIds').mockResolvedValue(new Map());
 
       const result = await build().list({ page: 1 });
 
-      expect(result).toEqual({ data: [], meta: { ...meta, totalItems: 0, totalPages: 0 } });
+      expect(result.data[0]?.circuitCount).toBe(0);
     });
+
+    it('refuses a caller without network:read before it reads', async () => {
+      vi.spyOn(CircuitRecord, 'requireAction').mockImplementation(() => {
+        throw new ForbiddenException('network:read');
+      });
+      const listPaginated = vi.spyOn(CircuitTypeRecord, 'listPaginated');
+      const find = vi.spyOn(CircuitTypeRecord, 'findByIdOrThrow');
+
+      await expect(build().list({ page: 1 })).rejects.toThrow(ForbiddenException);
+      await expect(build().findById('ct-1')).rejects.toThrow(ForbiddenException);
+      expect(listPaginated).not.toHaveBeenCalled();
+      expect(find).not.toHaveBeenCalled();
+    });
+  });
+
+  it('findById presents the record with its circuit count', async () => {
+    vi.spyOn(CircuitRecord, 'requireAction').mockImplementation(() => undefined);
+    vi.spyOn(CircuitTypeRecord, 'findByIdOrThrow').mockResolvedValue(CircuitTypeRecord.fromRow(row));
+    vi.spyOn(CircuitRecord, 'countByCircuitTypeIds').mockResolvedValue(new Map([['ct-1', 2]]));
+
+    await expect(build().findById('ct-1')).resolves.toEqual({ ...row, circuitCount: 2 });
   });
 });

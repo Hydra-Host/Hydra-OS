@@ -58,7 +58,7 @@ async function runInventory(argv: string[]): Promise<unknown> {
   return JSON.parse(logged.join('\n'));
 }
 
-describe('brokkr inventory', () => {
+describe('hydraos inventory', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     getInventory.mockReset().mockResolvedValue({ status: 200, body: listingBody(1.25) });

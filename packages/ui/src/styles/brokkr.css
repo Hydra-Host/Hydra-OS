@@ -1,10 +1,2 @@
-/* Hydra OS design system — aggregator. See theme-base.css for the axis model. */
-@import './terminal-theme.css';
-@import './fonts.css';
-@import './theme-base.css';
-@import './modes.css';
-@import './colors.css';
-@import './style-retro.css';
-@import './style-modern.css';
-@import './palette-solarized.css';
-@import './base.css';
+/* Old name of hydraos.css, kept for copies of this package that still import it. */
+@import './hydraos.css';

@@ -36,15 +36,13 @@ const OutboundEmailMessageSchema = z
     text: z.string().optional(),
     from: z.string().optional(),
   })
-  .transform(
-    ({ to, subject, html, text, from }): EmailMessage => ({
-      to,
-      subject,
-      html,
-      ...(text !== undefined ? { text } : {}),
-      ...(from !== undefined ? { from } : {}),
-    }),
-  );
+  .transform(({ to, subject, html, text, from }): EmailMessage => ({
+    to,
+    subject,
+    html,
+    ...(text !== undefined ? { text } : {}),
+    ...(from !== undefined ? { from } : {}),
+  }));
 
 const RawOutboundEmailJobSchema = z.object({
   kind: z.literal('raw'),

@@ -103,7 +103,7 @@ To route the hub through an ingress your cluster already runs instead of the ngi
 
 ## First boot: rotate the admin credential
 
-On every boot, Hydra OS ensures an operator organization and an admin Owner exist. This step is idempotent. The defaults are well known: `admin@brokkr.local` / `brokkr`. The password is written only on first creation. Changing `HYDRAOS_OPERATOR_PASSWORD` in the Variable after that does nothing. If you booted with the default, log in at `https://<your-FQDN>`. Rotate the password in the app immediately.
+On every boot, Hydra OS ensures an operator organization exists, and an admin Owner for `HYDRAOS_OPERATOR_EMAIL` when you set it. Without that variable, it creates the well-known default login `admin@hydraos.local` / `hydraos`, and only while no operator organization, current or previous, has a member. The password is written only on first creation. Changing `HYDRAOS_OPERATOR_PASSWORD` in the Variable after that does nothing. If you booted with the default, log in at `https://<your-FQDN>`. Rotate the password in the app immediately.
 
 ## Create a zone, mint a token
 

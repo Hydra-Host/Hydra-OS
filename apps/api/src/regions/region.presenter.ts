@@ -1,5 +1,5 @@
 import { GeoJsonMultiPolygonSchema, type DcimRegion } from '@repo/api-client';
-import type { RegionRecord } from './region.record';
+import type { RegionRecord } from '@repo/global-catalogs';
 
 export class RegionPresenter {
   static toResponse(record: RegionRecord, zoneCount: number, onInvalidBoundary: () => void): DcimRegion {

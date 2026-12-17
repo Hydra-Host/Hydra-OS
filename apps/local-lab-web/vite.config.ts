@@ -1,5 +1,6 @@
 import { REACT_SINGLETON_DEDUPE } from '@repo/vite-config/dedupe';
 import { DEV_PROXY_FORWARDING, devAllowedHosts, devBindHost } from '@repo/vite-config/dev-server';
+import { junitReporters } from '@repo/vite-config/vitest';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
 import react from '@vitejs/plugin-react';
@@ -13,6 +14,8 @@ export default defineConfig({
     dedupe: REACT_SINGLETON_DEDUPE,
   },
   test: {
+    reporters: junitReporters('local-lab-web'),
+    pool: 'threads',
     // the heavier jsdom page specs run in about a second locally and past five on the shared ci runner
     testTimeout: 15_000,
   },

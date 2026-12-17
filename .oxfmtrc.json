@@ -1,0 +1,38 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 120,
+  "singleQuote": true,
+  "trailingComma": "all",
+  "sortPackageJson": false,
+  "sortTailwindcss": true,
+  "overrides": [
+    {
+      "files": ["**/*.{ts,tsx,js,jsx,cjs,mjs}"],
+      "options": {
+        "sortImports": {
+          "groups": [["builtin", "external", "internal", "subpath"], ["parent", "sibling", "index"], "unknown"],
+          "partitionByNewline": true,
+          "partitionByComment": true,
+          "newlinesBetween": false
+        }
+      }
+    }
+  ],
+  "ignorePatterns": [
+    ".gitlab-ci.yml",
+    "pnpm-lock.yaml",
+    "THIRD-PARTY-LICENSES.md",
+    "**/routeTree.gen.ts",
+    "apps/api/config/regions.json",
+    "fixtures/helm/*/templates/**",
+    "**/test-vectors/**",
+    "**/test-corpus/**",
+    "**/__fixtures__/**",
+    "apps/**/fixtures/**",
+    "packages/**/fixtures/**",
+    "**/__test__/**",
+    "**/__tests__/**",
+    "**/sql-seed/_generated/**",
+    "packages/database/prisma/migrations/**"
+  ]
+}

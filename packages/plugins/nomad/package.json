@@ -51,7 +51,7 @@
     "dev": "tsc6 --watch -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "eslint .",
+    "lint": "oxlint --type-aware -c ../../eslint-config/oxlint-nest.json .",
     "smoke": "bash ./scripts/smoke.sh"
   },
   "dependencies": {

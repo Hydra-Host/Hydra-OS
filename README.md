@@ -98,7 +98,7 @@ One **hub** runs the control plane. A **zone controller** runs on site in each z
 | Hub             | Central site                  | API and web UI; owns the database, auth, and the provisioning sagas    | [`apps/api`](./apps/api/)                                           | [How the hub works](https://brokkr.hydrahost.com/docs/brokkr-components)                                                         |
 | Zone controller | On site, one or more per zone | Runs each saga step; drives BMCs; serves DHCP, PXE, and DNS            | [`apps/zctrl`](./apps/zctrl/)                                       | [Zone controller guide](./apps/zctrl/README.md) · [High availability](https://brokkr.hydrahost.com/docs/zones/high-availability) |
 | Device agent    | Discovery and rescue OS       | Holds a gRPC session to the zone controllers and runs named operations | [`apps/live-agent`](./apps/live-agent/)                             | [Device agent guide](https://brokkr.hydrahost.com/docs/infrastructure/host-agent)                                                |
-| Shared protocol | Library                       | Zod schemas for every core zone controller↔agent operation            | [`packages/zctrl-agent-protocol`](./packages/zctrl-agent-protocol/) | [Operation schemas](./packages/zctrl-agent-protocol/src/operations/)                                                             |
+| Shared protocol | Library                       | Zod schemas for every core zone controller↔agent operation             | [`packages/zctrl-agent-protocol`](./packages/zctrl-agent-protocol/) | [Operation schemas](./packages/zctrl-agent-protocol/src/operations/)                                                             |
 
 Results flow hub-ward through a shared `results:inbox` queue.
 
@@ -288,13 +288,13 @@ Ports are declared once in `devenv/modules/ports.nix`. By default the control-ce
 
 ### First-time login
 
-The local stack seeds three accounts in its test organization for capability testing (the seed adds a few more test organizations too). All three use the local-only password `brokkr`.
+The local stack seeds three accounts in its test organization for capability testing (the seed adds a few more test organizations too). All three use the local-only password `hydraos`.
 
-| Account                 | Role   |
-| ----------------------- | ------ |
-| `brokkr@brokkr.local`   | Owner  |
-| `brokkr-2@brokkr.local` | Admin  |
-| `brokkr-1@brokkr.local` | Member |
+| Account                   | Role   |
+| ------------------------- | ------ |
+| `hydraos@hydraos.local`   | Owner  |
+| `hydraos-2@hydraos.local` | Admin  |
+| `hydraos-1@hydraos.local` | Member |
 
 The **control center** (http://localhost:5175) is the main entry point — power VMs, watch consoles, run the test suite. The **hub web** (http://localhost:5173) is where that login lands for the customer-facing app.
 
@@ -423,6 +423,8 @@ For how the zone controller talks to the hardware, see [out-of-band management](
 | `pnpm format`                     | Format the repo with treefmt (run inside the devenv shell)                              |
 | `pnpm typecheck`                  | Type-check all packages (run before committing — the SWC dev build does not type-check) |
 | `pnpm test`                       | Run tests (Vitest)                                                                      |
+| `pnpm test:affected`              | Run tests for changes since the merge base with `origin/master`                         |
+| `pnpm check:affected`             | Check formatting, lint, types and tests for affected files and packages                 |
 | `pnpm brokkr <cmd>`               | Run the HydraOS CLI                                                                     |
 | `pnpm gen:record`                 | Generate an active-record class                                                         |
 | `pnpm --filter api docs:generate` | Generate the public OpenAPI spec and a static HTML page (after `pnpm build`)            |
@@ -550,11 +552,17 @@ This project uses [Vitest](https://vitest.dev/) with [SWC](https://swc.rs/) for 
 
 ```bash
 pnpm test                                                # all tests (Turborepo)
+pnpm test:affected                                       # branch and working tree
+pnpm check:affected --dry                                # preview all four checks
+TURBO_SCM_BASE=HEAD pnpm check:affected                  # only local edits, including untracked files
 cd apps/api && pnpm test:watch                           # watch mode
 cd apps/api && npx vitest run src/path/to/file.spec.ts   # a single file
 ```
 
 - Unit tests live in `__test__/` folders next to the source they cover, as `*.spec.ts` / `*.test.ts`.
+- `check:affected` runs treefmt, lint, type checks and tests. Run `format:affected`, `lint:affected`, `typecheck:affected` or `test:affected` with pnpm for one check. Run treefmt in the devenv shell. It formats changed files and exits with an error if it changes them.
+- Turbo includes packages that depend on changed code. Tests excluded from a package's build run only that package's suite. A shared input can select additional suites.
+- Use `--committed` to ignore local edits, or `--with-typecheck` to check types too. If Git cannot find the comparison base, the command runs the full graph.
 - The zone controller has a composition-root integration suite (`pnpm --filter zctrl test:integration`).
 - **Type errors don't surface in `pnpm dev`** (the API runs under SWC with type-checking off). Always run `pnpm typecheck` before committing.
 
@@ -603,7 +611,7 @@ Selected paths:
 | [`packages/active-record/`](./packages/active-record/)               | Tenant-scoped active-record pattern over Prisma                                  |
 | [`packages/api-client/`](./packages/api-client/)                     | Type-safe API client (ts-rest contracts + client)                                |
 | [`packages/auth/`](./packages/auth/)                                 | Better Auth configuration                                                        |
-| [`packages/zctrl-agent-protocol/`](./packages/zctrl-agent-protocol/) | Shared Zod schemas for zone controller↔agent operations                         |
+| [`packages/zctrl-agent-protocol/`](./packages/zctrl-agent-protocol/) | Shared Zod schemas for zone controller↔agent operations                          |
 | [`packages/crypto/`](./packages/crypto/)                             | Crypto primitives (authenticated DH, AEAD/AAD helpers)                           |
 | [`packages/database/`](./packages/database/)                         | Prisma client + schema (multi-file)                                              |
 | [`packages/ipam/`](./packages/ipam/)                                 | IP address management models                                                     |
@@ -614,24 +622,24 @@ Selected paths:
 | [`apps/docs/`](./apps/docs/)                                         | The documentation site; pages live in `apps/docs/content/`                       |
 | [`apps/telegraf-manager/`](./apps/telegraf-manager/)                 | Profiles devices and renders Telegraf hardware-telemetry config                  |
 | [`apps/local-lab-mcp/`](./apps/local-lab-mcp/)                       | The `hydraos-lab` MCP server for the local stack                                 |
-| [`packages/hub-zctrl-protocol/`](./packages/hub-zctrl-protocol/)     | Shared Zod schemas for the hub↔zone controller BullMQ wire                      |
+| [`packages/hub-zctrl-protocol/`](./packages/hub-zctrl-protocol/)     | Shared Zod schemas for the hub↔zone controller BullMQ wire                       |
 | [`packages/agent-runtime/`](./packages/agent-runtime/)               | Shared agent runtime: sessions, operation dispatch, result shipping              |
-| [`proto/`](./proto/)                                                 | Protobuf definitions for zone controller↔agent gRPC                             |
+| [`proto/`](./proto/)                                                 | Protobuf definitions for zone controller↔agent gRPC                              |
 | [`fixtures/`](./fixtures/)                                           | Starter Docker Compose, Helm, and Nomad definitions in sim posture               |
 | `turbo.json`, `pnpm-workspace.yaml`                                  | Turborepo pipeline and pnpm workspace definition                                 |
 
 ## Tech Stack
 
-| Layer                 | Technology                                                                   |
-| --------------------- | ---------------------------------------------------------------------------- |
-| **Runtime / tooling** | Node.js 24, pnpm workspaces, Turborepo, devenv/Nix for local-dev             |
-| **Backend**           | NestJS 11 — hub on Express, spoke (zone controller) on Fastify               |
-| **Frontend**          | React 19, TanStack Router + Query, Vite 7, Tailwind CSS v4, shadcn/ui        |
+| Layer                 | Technology                                                                 |
+| --------------------- | -------------------------------------------------------------------------- |
+| **Runtime / tooling** | Node.js 24, pnpm workspaces, Turborepo, devenv/Nix for local-dev           |
+| **Backend**           | NestJS 11 — hub on Express, spoke (zone controller) on Fastify             |
+| **Frontend**          | React 19, TanStack Router + Query, Vite 8, Tailwind CSS v4, shadcn/ui      |
 | **Inter-service**     | BullMQ over Redis (hub↔spoke), gRPC (spoke↔agent), Zod-validated envelopes |
-| **API client**        | ts-rest with Zod validation and `@ts-rest/react-query`                       |
-| **Database**          | Prisma 7, PostgreSQL                                                         |
-| **Auth**              | Better Auth (email/password + multi-tenant organizations)                    |
-| **Testing**           | Vitest with SWC                                                              |
+| **API client**        | ts-rest with Zod validation and `@ts-rest/react-query`                     |
+| **Database**          | Prisma 7, PostgreSQL                                                       |
+| **Auth**              | Better Auth (email/password + multi-tenant organizations)                  |
+| **Testing**           | Vitest with SWC                                                            |
 
 ## Glossary
 

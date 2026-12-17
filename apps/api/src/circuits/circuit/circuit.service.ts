@@ -1,11 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Circuit, CircuitListQuery, CircuitListResponse } from '@repo/api-client';
 import { CableTerminationType, TagObjectType } from '@repo/database';
+import { CircuitTypeRecord, ProviderRecord } from '@repo/global-catalogs';
 import { TagAssignmentRepository } from '@repo/tags';
 import { ConnectedEndpointService } from 'src/dcim/connected-endpoint/connected-endpoint.service';
 import { CircuitTerminationRecord } from '../circuit-termination/circuit-termination.record';
-import { CircuitTypeRecord } from '../circuit-type/circuit-type.record';
-import { ProviderRecord } from '../provider/provider.record';
 import { CircuitPresenter } from './circuit.presenter';
 import { CircuitRecord, CreateCircuitInput, UpdateCircuitInput } from './circuit.record';
 
@@ -63,13 +62,13 @@ export class CircuitService {
   }
 }
 
-// Lives here, not on CircuitRecord: the provider and circuit type records count circuits through
-// CircuitRecord.scopedWhere(), so a record-level import would close a module cycle.
+// Lives here, not on CircuitRecord: the provider record counts circuits through CircuitRecord.scopedWhere(), so a
+// record-level import would close a module cycle.
 async function assertCircuitFkRefsExist(providerId: string, circuitTypeId: string): Promise<void> {
-  if (!(await ProviderRecord.findById(providerId))) {
+  if (!(await ProviderRecord.findByIdUnscoped(providerId))) {
     throw new NotFoundException('Provider not found');
   }
-  if (!(await CircuitTypeRecord.findById(circuitTypeId))) {
+  if (!(await CircuitTypeRecord.findByIdUnscoped(circuitTypeId))) {
     throw new NotFoundException('Circuit type not found');
   }
 }

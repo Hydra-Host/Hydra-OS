@@ -6,7 +6,7 @@ import { Logger } from 'src/common/decorators/logger.decorator';
 import { HUB_READINESS_PATH } from 'src/common/hub-readiness.service';
 import { LoggerService } from 'src/logger/logger.service';
 
-// nomad/hub.hcl sets this user agent on the Traefik health check of hydraos-probe
+// The hub deploy job sets this user agent on the Traefik health check of hydraos-probe
 export const HUB_PROBE_USER_AGENT = 'hydraos-probe-healthcheck';
 
 const LIVENESS_PROBERS = new RegExp(`Azure Traffic Manager|Nomad/|${HUB_PROBE_USER_AGENT}`, 'i');

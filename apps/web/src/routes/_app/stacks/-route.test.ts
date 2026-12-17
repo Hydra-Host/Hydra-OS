@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { isRedirect } from '@tanstack/react-router';
 
 // loadGate resets modules per test; one import here, outside any timeout, caches the route's transform.

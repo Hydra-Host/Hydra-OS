@@ -7,7 +7,7 @@ import { isRecord } from '@repo/utils';
 import { TERMINAL_STATUSES } from '../saga-framework/state.types';
 
 import { coerceEnvelopeId, hasEnvelopeId } from '../saga-framework/dispatch-payload';
-import type { SagaDef } from '../saga-framework/saga.types';
+import type { SagaDef, SagaSteps } from '../saga-framework/saga.types';
 
 import {
   DEVICELESS_SAGAS,
@@ -20,7 +20,7 @@ import { DeviceLockUnavailable, type JobHandler, type ProcessableJob } from './h
 import { lockWaitRedisKey, parseLockWaitState } from './lock-wait';
 import { redactPayloadForLog } from './redact';
 import { resolveLockKey } from './saga-lock';
-import { validateSagaPayload, type SagaPayloadSchemaRegistry } from './saga-payload-validate';
+import { validateSagaPayload } from './saga-payload-validate';
 
 export interface SagaHandlerCache {
   acquireLock(
@@ -60,7 +60,7 @@ export interface SagaPlanManagerLike {
     planId: string;
     deviceId: unknown;
     jobClass: string;
-    sagaDef: SagaDef;
+    sagaDef: SagaSteps;
     queueName?: string | null;
     metadata?: Record<string, unknown>;
   }): Promise<unknown>;
@@ -69,7 +69,7 @@ export interface SagaPlanManagerLike {
 
 export interface SagaRunnerLike {
   execute(
-    saga: SagaDef,
+    saga: SagaSteps,
     args: {
       planId: string;
       payload: Record<string, unknown>;
@@ -148,7 +148,6 @@ export class SagaJobHandler {
     private readonly planManager: SagaPlanManagerLike,
     private readonly runner: SagaRunnerLike,
     private readonly sagaProvider: SagaDefProvider,
-    private readonly schemas: SagaPayloadSchemaRegistry,
     private readonly config: SagaHandlerConfig,
     private readonly cooldownClearer: SagaCooldownClearer,
     private readonly logger: SagaHandlerLogger,
@@ -171,15 +170,14 @@ export class SagaJobHandler {
     // A plugin saga's device_id names the host it acts on, not a host that just reported inventory.
     const clearsCooldown = parsePluginSagaName(sagaName) === null;
 
-    validateSagaPayload(sagaName, payload, this.schemas);
-
-    const redactedPayload = redactPayloadForLog(payload);
-    await this.logger.debug(`Saga '${sagaName}' payload: ${JSON.stringify(redactedPayload)}`, { jobId: planId });
-
     const sagaDef = this.sagaProvider.getSagaDef(sagaName);
     if (sagaDef === null) {
       throw new UnknownSagaWorkflow(sagaName);
     }
+    validateSagaPayload(sagaName, payload, sagaDef.payloadSchema);
+
+    const redactedPayload = redactPayloadForLog(payload);
+    await this.logger.debug(`Saga '${sagaName}' payload: ${JSON.stringify(redactedPayload)}`, { jobId: planId });
 
     await this.planManager.start();
     const existing = await this.planManager.getPlan(planId);

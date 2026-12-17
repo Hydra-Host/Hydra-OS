@@ -1,5 +1,5 @@
 // Proves: racking a device from the rack's Devices tab shows it at that unit in the Elevation, and unracking frees the unit.
-// Setup: seeded owner brokkr@brokkr.local; a fresh 42U rack and one unracked SQL-seeded device in sim-zone.
+// Setup: seeded owner hydraos@hydraos.local; a fresh 42U rack and one unracked SQL-seeded device in sim-zone.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';

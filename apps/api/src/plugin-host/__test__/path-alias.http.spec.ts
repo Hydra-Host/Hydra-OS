@@ -26,6 +26,7 @@ import { AuthRepository } from 'src/auth/auth.repo';
 import { UnifiedIdentityGuard } from 'src/auth/unified-identity.guard';
 import { OperatorAudienceService } from 'src/common/authz/operator-audience';
 import { DesignationOperatorPolicy, OPERATOR_POLICY } from 'src/common/authz/operator-policy';
+import { NoStaffPolicy } from 'src/common/authz/staff-policy';
 import { ContextMiddleware } from 'src/common/context/context.middleware';
 import { ContextService } from 'src/common/context/context.service';
 import { LoggingMiddleware } from 'src/common/logging-middleware';
@@ -244,7 +245,7 @@ describe('path aliases in front of the identity guard and the audience guard (HT
         { provide: RbacResolverService, useValue: { resolveEffectivePermissions: async () => new Set<string>() } },
         {
           provide: OperatorAudienceService,
-          useValue: { isOperatorAudience: () => false, pinnedStaffOrganizationId: () => null },
+          useValue: new OperatorAudienceService(new DesignationOperatorPolicy(), new NoStaffPolicy()),
         },
         { provide: ConfigService, useValue: { get: () => 'true' } },
         { provide: 'LoggerServiceUnifiedIdentityGuard', useValue: { error: vi.fn(), warn: vi.fn() } },

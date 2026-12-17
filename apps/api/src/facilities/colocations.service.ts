@@ -12,21 +12,22 @@ import type {
   CreateColocationRequest,
   UpdateColocationRequest,
 } from '@repo/api-client';
-import type { Prisma } from '@repo/database';
+import {
+  ColocationRecord,
+  FacilityRecord,
+  lockColocationZoneWrites,
+  lockZoneAttachment,
+  type ColocationSite,
+} from '@repo/global-catalogs';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
+import { SupportContactRecord } from 'src/common/support-contact.record';
 import { LoggerService } from 'src/logger/logger.service';
 import { ZoneRecord } from 'src/zones/zone.record';
 import { ColocationPresenter } from './colocation.presenter';
-import { ColocationRecord } from './colocation.record';
-import { lockColocationZoneWrites, lockFacilityChildWrites, lockZoneAttachment } from './facility-locks';
-import { FacilityRecord } from './facility.record';
-
-const currentOwnerSelect = { id: true, name: true, facility: { select: { id: true, name: true, deletedAt: true } } };
-type CurrentOwner = Prisma.ColocationGetPayload<{ select: typeof currentOwnerSelect }>;
 
 // A tombstoned facility is withheld, so the move dialog never names a facility the API would 404 on.
-function moveConflict(current: CurrentOwner): ColocationZoneAttachConflict {
+function moveConflict(current: ColocationSite): ColocationZoneAttachConflict {
   const facility = current.facility && !current.facility.deletedAt ? current.facility : null;
   return {
     message: `Zone is already attached to "${current.name}"; resubmit with confirmMove to move it`,
@@ -48,37 +49,49 @@ export class ColocationsService {
       FacilityRecord.findByIdOrThrow(facilityId),
       ColocationRecord.listPaginatedByFacility(facilityId, query),
     ]);
-    const zoneCounts = await ZoneRecord.countByColocationIds(page.data.map((record) => record.data.id));
+    const ids = page.data.map((record) => record.data.id);
+    const [zoneCounts, contactCounts] = await Promise.all([
+      ZoneRecord.countByColocationIds(ids),
+      ColocationRecord.contactCounts(ids),
+    ]);
     return {
       ...page,
-      data: page.data.map((record) => ColocationPresenter.toResponse(record, zoneCounts.get(record.data.id) ?? 0)),
+      data: page.data.map((record) =>
+        ColocationPresenter.toResponse(
+          record,
+          zoneCounts.get(record.data.id) ?? 0,
+          contactCounts.get(record.data.id) ?? 0,
+        ),
+      ),
     };
   }
 
   async findById(facilityId: string, colocationId: string): Promise<ColocationDetail> {
-    const [record, zoneCount] = await Promise.all([
-      ColocationRecord.findInFacilityOrThrow(facilityId, colocationId),
+    const record = await ColocationRecord.findInFacilityOrThrow(facilityId, colocationId);
+    const [zoneCount, contactCounts, contacts] = await Promise.all([
       this.zoneCount(colocationId),
+      ColocationRecord.contactCounts([colocationId]),
+      SupportContactRecord.listFor('colocationId', colocationId),
     ]);
-    return ColocationPresenter.toDetailResponse(record, zoneCount);
+    return ColocationPresenter.toDetailResponse(record, zoneCount, contactCounts.get(colocationId) ?? 0, contacts);
   }
 
   async create(facilityId: string, input: CreateColocationRequest): Promise<Colocation> {
     this.contextService.requireInstanceOperator();
-    const record = await ActiveRecordRegistry.transaction(async (tx) => {
-      await lockFacilityChildWrites(tx, facilityId);
-      await FacilityRecord.findByIdOrThrow(facilityId, tx);
-      return ColocationRecord.createOne(facilityId, input, tx);
-    });
+    const record = await ColocationRecord.createInFacility(facilityId, input);
     this.audit('created', record);
-    return ColocationPresenter.toResponse(record, 0);
+    return ColocationPresenter.toResponse(record, 0, 0);
   }
 
   async update(facilityId: string, colocationId: string, input: UpdateColocationRequest): Promise<Colocation> {
     this.contextService.requireInstanceOperator();
     const record = await ColocationRecord.updateInFacility(facilityId, colocationId, input);
     this.audit('updated', record);
-    return ColocationPresenter.toResponse(record, await this.zoneCount(colocationId));
+    const [zoneCount, contactCounts] = await Promise.all([
+      this.zoneCount(colocationId),
+      ColocationRecord.contactCounts([colocationId]),
+    ]);
+    return ColocationPresenter.toResponse(record, zoneCount, contactCounts.get(colocationId) ?? 0);
   }
 
   async delete(facilityId: string, colocationId: string): Promise<void> {
@@ -108,10 +121,7 @@ export class ColocationsService {
 
       // A link to a soft-deleted colocation is dangling, not an attachment, so it never demands confirmMove.
       if (zone.data.colocationId != null && !input.confirmMove) {
-        const current = await tx.colocation.findFirst({
-          where: { id: zone.data.colocationId, deletedAt: null },
-          select: currentOwnerSelect,
-        });
+        const current = await ColocationRecord.findLiveSiteById(zone.data.colocationId, tx);
         if (current) throw new ConflictException(moveConflict(current));
       }
 

@@ -68,6 +68,7 @@ export async function buildApiKeyIdentityContext(
     role: member.role,
     assignedRoleId: member.assignedRoleId,
     permissions: permissionResolution.permissions,
+    resolvesOperatorScope: keyHasOperatorScope,
     apiKey: { id: key.id, referenceId: key.referenceId, name: key.name, organizationId },
     user: member.user,
   };

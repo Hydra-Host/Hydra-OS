@@ -451,7 +451,7 @@ function buildNatBlock(vpc: VpcDerivations): FirewallBlock {
       rule: `-s ${cidr} ! -d ${cidr} -o ${egress} -j MASQUERADE`,
       comment: `NAT masquerade for ${cidr}`,
     });
-    // copied from datacenter-control-center tools/bridge-firewall: inserted at the FORWARD head since docker forces a
+    // copied from an internal firewall tool: inserted at the FORWARD head since docker forces a
     // DROP policy, and matched on the subnet alone since it can arrive on a non-`oob` interface via an L3 switch
     natRules.push({
       kind: 'iptables',

@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
@@ -35,9 +36,9 @@ The deployment must not be locked. In interactive mode, default disk layouts
 from the deployment are used. Use --disk-layout to override.
 
 Examples:
-  brokkr deployments:reprovision                           Interactive mode
-  brokkr deployments:reprovision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key1-uuid,key2-uuid" --force
-  brokkr deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json`,
+  ${cliName()} deployments:reprovision                           Interactive mode
+  ${cliName()} deployments:reprovision <id> --name "my-server" --os ubuntu-noble-vanilla --ssh-keys "key1-uuid,key2-uuid" --force
+  ${cliName()} deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla --ssh-keys "key-uuid" --force --json`,
     )
     .action(
       async (
@@ -61,7 +62,7 @@ Examples:
         const deployment = await withSpinner('Fetching deployment...', () => getDeployment(client, id));
 
         if (deployment.isLocked) {
-          fail(`Deployment "${deployment.name}" is locked. Unlock it first with: brokkr deployments:lock ${id}`);
+          fail(`Deployment "${deployment.name}" is locked. Unlock it first with: ${cliName()} deployments:lock ${id}`);
         }
 
         let deploymentName = flags.name;

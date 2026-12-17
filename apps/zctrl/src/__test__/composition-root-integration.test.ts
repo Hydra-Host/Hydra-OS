@@ -83,7 +83,6 @@ describe('AppModule production composition', () => {
   it.todo('IpxeModule reachable (signature provider resolvable)');
   it.todo('InitrdModule reachable (ATOM_FETCHER resolves from InitrdModule)');
   it.todo('DeviceRecordModule reachable (signature provider resolvable)');
-  it.todo('NetplanModule reachable (signature provider resolvable)');
   it.todo('AutoCollectionModule reachable (AutoCollectionService resolvable)');
   it.todo('GatewayModule reachable (GrpcServerService resolvable)');
   it.todo('DispatchModule reachable (signature provider resolvable)');

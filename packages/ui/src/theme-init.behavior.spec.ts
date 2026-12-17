@@ -29,10 +29,10 @@ describe('theme-init.js', () => {
     expect(doc.getAttribute('data-mode')).toBe('dark');
   });
 
-  it('applies a stored choice', () => {
-    localStorage.setItem('brokkr-style', 'modern');
-    localStorage.setItem('brokkr-color', 'pink');
-    localStorage.setItem('brokkr-mode', 'light');
+  it.each(['hydraos', 'brokkr'])('applies a choice stored under the %s keys', (prefix) => {
+    localStorage.setItem(`${prefix}-style`, 'modern');
+    localStorage.setItem(`${prefix}-color`, 'pink');
+    localStorage.setItem(`${prefix}-mode`, 'light');
     runThemeInit();
     const doc = document.documentElement;
     expect(doc.getAttribute('data-style')).toBe('modern');
@@ -40,8 +40,15 @@ describe('theme-init.js', () => {
     expect(doc.getAttribute('data-mode')).toBe('light');
   });
 
+  it('prefers the new key over the old key', () => {
+    localStorage.setItem('hydraos-color', 'green');
+    localStorage.setItem('brokkr-color', 'pink');
+    runThemeInit();
+    expect(document.documentElement.getAttribute('data-color')).toBe('green');
+  });
+
   it('ignores unknown stored values', () => {
-    localStorage.setItem('brokkr-color', 'teal');
+    localStorage.setItem('hydraos-color', 'teal');
     runThemeInit();
     expect(document.documentElement.getAttribute('data-color')).toBe('violet');
   });

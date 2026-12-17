@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 let defaultSuffix = 'Platform';
 let nextOrder = 0;
+let titlePrefix = '';
 let baseTitle: string | null = null;
 const registeredTitles = new Map<number, string>();
 
@@ -16,7 +17,8 @@ function applyDocumentTitle() {
     return;
   }
   const innermost = Math.max(...registeredTitles.keys());
-  document.title = registeredTitles.get(innermost) ?? document.title;
+  const title = registeredTitles.get(innermost);
+  document.title = title === undefined ? document.title : `${titlePrefix}${title}`;
 }
 
 // A parent's effect runs after its children's and would overwrite a nested page's title, so render
@@ -34,4 +36,16 @@ export function useDocumentTitle(title: string, suffix: string = defaultSuffix) 
       applyDocumentTitle();
     };
   }, [order, formatted]);
+}
+
+/** Prepends `prefix` to every title set by `useDocumentTitle` while mounted. */
+export function useDocumentTitlePrefix(prefix: string) {
+  useEffect(() => {
+    titlePrefix = prefix;
+    applyDocumentTitle();
+    return () => {
+      titlePrefix = '';
+      applyDocumentTitle();
+    };
+  }, [prefix]);
 }

@@ -27,6 +27,7 @@ import { AppSidebar } from './-components/app-sidebar';
 import { NavViewSwitch } from './-components/nav-view-switch';
 import { OrganizationMenuItems } from './-components/organization-menu-items';
 
+import { useDocumentTitlePrefix } from '@repo/ui/hooks/use-document-title';
 import { useNavigationShortcuts } from '@repo/ui/hooks/use-navigation-shortcuts';
 import { AppSearch, AppSearchProvider, AppSearchTrigger } from '~/components/app-search';
 import { NotFound } from '~/components/not-found';
@@ -42,11 +43,14 @@ import { useViewerAudienceFacts } from '~/hooks/use-viewer-audience-facts';
 import { tsr } from '~/lib/api';
 import { isLocalSimulationEnabled } from '~/lib/env';
 import { getLandingRoute } from '~/lib/landing-route';
+import { NAV_VIEW_LABELS } from '~/lib/nav-view';
 import { getDocsUrl } from '~/lib/runtime-config';
 import { sanitizeRedirect } from '~/lib/safe-redirect';
 import { PluginSlot, publicRedirectFromPluginAppMount, usePluginRegistry } from '~/plugin-host';
 import { buildPluginSections, resolvePluginNav } from '~/plugin-host/build-plugin-sections';
 import { useLocationReplace } from '~/plugin-host/use-location-replace';
+
+const OPERATOR_TITLE_PREFIX = `${NAV_VIEW_LABELS.operator} · `;
 
 export const Route = createFileRoute('/_app')({
   component: AppLayout,
@@ -124,11 +128,7 @@ function AppLayout() {
 
   return (
     <ApiMonitorContext.Provider value={apiMonitor}>
-      <SidebarProvider className="flex h-screen overflow-hidden">
-        <AppSearchProvider>
-          <AppShellContent session={session} location={location} activeOrgId={activeOrgId} />
-        </AppSearchProvider>
-      </SidebarProvider>
+      <AppShellContent session={session} location={location} activeOrgId={activeOrgId} />
     </ApiMonitorContext.Provider>
   );
 }
@@ -243,6 +243,8 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
     navViewAvailable,
     isAudiencePending || (isOperatorAudience && isLoadingPermissions),
   );
+  const operatorViewActive = navViewAvailable && navView === 'operator';
+  useDocumentTitlePrefix(operatorViewActive ? OPERATOR_TITLE_PREFIX : '');
   const pluginSections =
     navView === 'operator'
       ? operatorNav.operatorSections
@@ -256,200 +258,206 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
   });
 
   return (
-    <>
-      <AppSidebar
-        sections={sections}
-        dashboard={{ title: 'Dashboard', url: '/dashboard', icon: LayoutDashboard }}
-        view={navView}
-      />
+    <SidebarProvider
+      className="flex h-screen overflow-hidden"
+      data-nav-view={operatorViewActive ? 'operator' : 'tenant'}
+    >
+      <AppSearchProvider>
+        <AppSidebar
+          sections={sections}
+          dashboard={{ title: 'Dashboard', url: '/dashboard', icon: LayoutDashboard }}
+          view={navView}
+          operatorViewActive={operatorViewActive}
+        />
 
-      <SidebarInset className="bg-bg-primary relative flex min-w-0 flex-col">
-        {isSwitchingOrg && (
-          <div className="bg-background/80 absolute inset-0 z-50 flex items-center justify-center backdrop-blur-sm">
-            <div className="flex flex-col items-center gap-3">
-              <Loader2 className="text-muted-foreground h-8 w-8 animate-spin" />
-              <span className="text-muted-foreground text-sm">Switching organization...</span>
+        <SidebarInset className="bg-bg-primary relative flex min-w-0 flex-col">
+          {isSwitchingOrg && (
+            <div className="bg-background/80 absolute inset-0 z-50 flex items-center justify-center backdrop-blur-sm">
+              <div className="flex flex-col items-center gap-3">
+                <Loader2 className="text-muted-foreground h-8 w-8 animate-spin" />
+                <span className="text-muted-foreground text-sm">Switching organization...</span>
+              </div>
             </div>
-          </div>
-        )}
-        <header className="border-sidebar-border bg-bg-primary flex h-16 w-full shrink-0 items-center gap-3 border-b px-4">
-          <SidebarTrigger />
-          <div className="min-w-0 flex-1">
-            <AppBreadcrumbs sections={sections} />
-          </div>
-          <div className="flex items-center gap-1">
-            {navViewAvailable && <NavViewSwitch view={navView} onChange={setNavView} />}
-            {activeOrgId !== undefined && (
-              <PluginSlot name="app-header-actions" view={navView} organizationId={activeOrgId} />
-            )}
-            <NotificationsBell organizationId={activeOrgId} />
-            <ThemeSelector />
-          </div>
-          <div className="hidden lg:block">
-            <AppSearchTrigger />
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="Organization and account menu"
-                className="border-border-dim text-text-dim hover:text-text-primary hover:bg-accent/10 relative flex h-9 min-w-0 items-center gap-2.5 rounded-md border px-2.5 font-mono text-sm font-medium transition-colors"
-              >
-                <span className="hidden max-w-36 truncate sm:inline lg:max-w-56">
-                  {activeOrg?.name || 'No Organization'}
-                  {activeOrg?.role ? ` · ${activeOrg.role}` : ''}
-                </span>
-                <span className="bg-sidebar-section-bg text-accent inline-flex h-6 items-center rounded-sm px-1.5 font-mono text-xs font-bold">
-                  {firstName?.[0]?.toUpperCase() || 'U'}
-                  {lastName?.[0]?.toUpperCase() || 'U'}
-                </span>
-                {pendingInvitations.length > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-bold text-white">
-                    {pendingInvitations.length}
-                  </span>
-                )}
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="w-72" align="end" sideOffset={8}>
-              <DropdownMenuLabel className="p-0 font-normal">
-                <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                  <Avatar className="h-8 w-8">
-                    <AvatarFallback>
-                      {firstName?.[0]?.toUpperCase() || 'U'}
-                      {lastName?.[0]?.toUpperCase() || 'U'}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-medium">
-                      {firstName} {lastName}
-                    </span>
-                    <span className="truncate text-xs">{user.email || ''}</span>
-                  </div>
-                </div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-muted-foreground text-xs">Organizations</DropdownMenuLabel>
-              <OrganizationMenuItems
-                organizations={organizations?.body?.data ?? []}
-                activeOrgId={activeOrgId}
-                disabled={isSwitchingOrg}
-                onSelect={handleOrgChange}
-              />
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild className="gap-2 p-2">
-                <Link to="/onboarding/organization" search={{ create: true }}>
-                  <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
-                    <Plus className="size-4" />
-                  </div>
-                  <div className="text-muted-foreground font-medium">Create Organization</div>
-                </Link>
-              </DropdownMenuItem>
-              {pendingInvitations.length > 0 && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuLabel className="text-muted-foreground flex items-center gap-2 text-xs">
-                    Pending Invitations
-                    <Badge variant="secondary" className="px-1 py-0 text-xs">
-                      {pendingInvitations.length}
-                    </Badge>
-                  </DropdownMenuLabel>
-                  {pendingInvitations.map((invitation) => {
-                    const isBusy = acceptingInvitationId !== null || rejectingInvitationId !== null;
-                    return (
-                      <div key={invitation.id} className="px-2 py-1">
-                        <div className="bg-muted/20 rounded-lg border p-2">
-                          <div className="text-muted-foreground mb-2 text-xs">
-                            You&apos;ve been invited to join{' '}
-                            <span className="font-medium">{invitation.organizationName}</span>
-                            {' as '}
-                            <span className="capitalize">{invitation.role}</span>
-                          </div>
-                          <div className="flex gap-2">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-6 flex-1 text-xs"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleRejectInvitation(invitation);
-                              }}
-                              disabled={isBusy}
-                            >
-                              {rejectingInvitationId === invitation.id ? (
-                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                              ) : null}
-                              Decline
-                            </Button>
-                            <Button
-                              size="sm"
-                              className="h-6 flex-1 text-xs"
-                              onClick={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleAcceptInvitation(invitation);
-                              }}
-                              disabled={isBusy}
-                            >
-                              {acceptingInvitationId === invitation.id ? (
-                                <Loader2 className="mr-1 h-3 w-3 animate-spin" />
-                              ) : (
-                                <Check className="mr-1 h-3 w-3" />
-                              )}
-                              Accept
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
+          )}
+          <header className="border-sidebar-border bg-bg-primary flex h-16 w-full shrink-0 items-center gap-3 border-b px-4">
+            <SidebarTrigger />
+            <div className="min-w-0 flex-1">
+              <AppBreadcrumbs sections={sections} />
+            </div>
+            <div className="flex items-center gap-1">
+              {navViewAvailable && <NavViewSwitch view={navView} onChange={setNavView} />}
+              {activeOrgId !== undefined && (
+                <PluginSlot name="app-header-actions" view={navView} organizationId={activeOrgId} />
               )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem className="gap-2 p-2" asChild>
-                <Link to="/account/profile">
-                  <BadgeCheck className="size-4" />
-                  Account Settings
-                </Link>
-              </DropdownMenuItem>
-              {activeOrg && (
-                <DropdownMenuItem className="gap-2 p-2" asChild>
-                  <Link to="/organizations">
-                    <Settings2 className="size-4" />
-                    Organization Settings
+              <NotificationsBell organizationId={activeOrgId} />
+              <ThemeSelector />
+            </div>
+            <div className="hidden lg:block">
+              <AppSearchTrigger />
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Organization and account menu"
+                  className="border-border-dim text-text-dim hover:text-text-primary hover:bg-accent/10 relative flex h-9 min-w-0 items-center gap-2.5 rounded-md border px-2.5 font-mono text-sm font-medium transition-colors"
+                >
+                  <span className="hidden max-w-36 truncate sm:inline lg:max-w-56">
+                    {activeOrg?.name || 'No Organization'}
+                    {activeOrg?.role ? ` · ${activeOrg.role}` : ''}
+                  </span>
+                  <span className="bg-sidebar-section-bg text-accent inline-flex h-6 items-center rounded-sm px-1.5 font-mono text-xs font-bold">
+                    {firstName?.[0]?.toUpperCase() || 'U'}
+                    {lastName?.[0]?.toUpperCase() || 'U'}
+                  </span>
+                  {pendingInvitations.length > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-red-600 text-[9px] font-bold text-white">
+                      {pendingInvitations.length}
+                    </span>
+                  )}
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent className="w-72" align="end" sideOffset={8}>
+                <DropdownMenuLabel className="p-0 font-normal">
+                  <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+                    <Avatar className="h-8 w-8">
+                      <AvatarFallback>
+                        {firstName?.[0]?.toUpperCase() || 'U'}
+                        {lastName?.[0]?.toUpperCase() || 'U'}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="grid flex-1 text-left text-sm leading-tight">
+                      <span className="truncate font-medium">
+                        {firstName} {lastName}
+                      </span>
+                      <span className="truncate text-xs">{user.email || ''}</span>
+                    </div>
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-muted-foreground text-xs">Organizations</DropdownMenuLabel>
+                <OrganizationMenuItems
+                  organizations={organizations?.body?.data ?? []}
+                  activeOrgId={activeOrgId}
+                  disabled={isSwitchingOrg}
+                  onSelect={handleOrgChange}
+                />
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild className="gap-2 p-2">
+                  <Link to="/onboarding/organization" search={{ create: true }}>
+                    <div className="flex size-6 items-center justify-center rounded-md border bg-transparent">
+                      <Plus className="size-4" />
+                    </div>
+                    <div className="text-muted-foreground font-medium">Create Organization</div>
                   </Link>
                 </DropdownMenuItem>
+                {pendingInvitations.length > 0 && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel className="text-muted-foreground flex items-center gap-2 text-xs">
+                      Pending Invitations
+                      <Badge variant="secondary" className="px-1 py-0 text-xs">
+                        {pendingInvitations.length}
+                      </Badge>
+                    </DropdownMenuLabel>
+                    {pendingInvitations.map((invitation) => {
+                      const isBusy = acceptingInvitationId !== null || rejectingInvitationId !== null;
+                      return (
+                        <div key={invitation.id} className="px-2 py-1">
+                          <div className="bg-muted/20 rounded-lg border p-2">
+                            <div className="text-muted-foreground mb-2 text-xs">
+                              You&apos;ve been invited to join{' '}
+                              <span className="font-medium">{invitation.organizationName}</span>
+                              {' as '}
+                              <span className="capitalize">{invitation.role}</span>
+                            </div>
+                            <div className="flex gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-6 flex-1 text-xs"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleRejectInvitation(invitation);
+                                }}
+                                disabled={isBusy}
+                              >
+                                {rejectingInvitationId === invitation.id ? (
+                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                ) : null}
+                                Decline
+                              </Button>
+                              <Button
+                                size="sm"
+                                className="h-6 flex-1 text-xs"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  handleAcceptInvitation(invitation);
+                                }}
+                                disabled={isBusy}
+                              >
+                                {acceptingInvitationId === invitation.id ? (
+                                  <Loader2 className="mr-1 h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Check className="mr-1 h-3 w-3" />
+                                )}
+                                Accept
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="gap-2 p-2" asChild>
+                  <Link to="/account/profile">
+                    <BadgeCheck className="size-4" />
+                    Account Settings
+                  </Link>
+                </DropdownMenuItem>
+                {activeOrg && (
+                  <DropdownMenuItem className="gap-2 p-2" asChild>
+                    <Link to="/organizations">
+                      <Settings2 className="size-4" />
+                      Organization Settings
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem className="gap-2 p-2" asChild>
+                  <Link to="/account/theme">
+                    <Palette className="size-4" />
+                    Theme
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem className="gap-2 p-2" onClick={handleLogout}>
+                  <LogOut className="size-4" />
+                  Log out
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </header>
+          {/* the notice fills this region only, so the header with the organization menu stays in reach */}
+          <div className="relative min-w-0 flex-1 overflow-hidden">
+            <SsoSessionRequiredNotice email={user.email} />
+            <div className="h-full overflow-y-auto px-4 pt-4 pb-14" inert={sessionRefused}>
+              {activeOrgId !== undefined && (
+                <PluginSlot name="app-banner" pathname={location.pathname} organizationId={activeOrgId} />
               )}
-              <DropdownMenuItem className="gap-2 p-2" asChild>
-                <Link to="/account/theme">
-                  <Palette className="size-4" />
-                  Theme
-                </Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem className="gap-2 p-2" onClick={handleLogout}>
-                <LogOut className="size-4" />
-                Log out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </header>
-        {/* the notice fills this region only, so the header with the organization menu stays in reach */}
-        <div className="relative min-w-0 flex-1 overflow-hidden">
-          <SsoSessionRequiredNotice email={user.email} />
-          <div className="h-full overflow-y-auto px-4 pt-4 pb-14" inert={sessionRefused}>
-            {activeOrgId !== undefined && (
-              <PluginSlot name="app-banner" pathname={location.pathname} organizationId={activeOrgId} />
-            )}
-            <PageDescription />
-            <Outlet />
+              <PageDescription />
+              <Outlet />
+            </div>
           </div>
-        </div>
-      </SidebarInset>
+        </SidebarInset>
 
-      <AppSearch leaves={getAllLeaves(sections)} />
+        <AppSearch leaves={getAllLeaves(sections)} />
 
-      <BottomBar />
-    </>
+        <BottomBar />
+      </AppSearchProvider>
+    </SidebarProvider>
   );
 }
 

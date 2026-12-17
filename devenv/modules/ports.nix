@@ -15,7 +15,8 @@ let
     lab = 3002; # control-center API (NestJS)
     labWeb = 5175; # control-center web (Vite)
     docs = 5200; # docs site (Vite; processes.docs, off with stack.docs.enable)
-    private0 = 3005; # reserved for a private app's process (apps/<name>/devenv.nix); a third hub replica's admin band reaches it
+    # 3005, 3006 and 5176 stay free: modules outside this file declare ports on them. A third hub
+    # replica's admin band reaches 3005, and a fourth's api band reaches 3006.
     hubApi = {
       base = 3000;
       step = 2;
@@ -281,6 +282,39 @@ let
   # 9300+100*S would walk into slot 0's thanos block at slot 16 — never reintroduce that.
   consoleBaseFor = slot: if slot == 0 then 9300 else slotBlockBase slot + 60;
 
+  # each port, or band base, is its own: two names on one offset bind one socket (!1446)
+  distinctPorts =
+    { who, bands }:
+    m:
+    let
+      portOf = v: toString (if builtins.isAttrs v then v.base else v);
+      named = map (name: {
+        inherit name;
+        port = portOf m.${name};
+      }) (builtins.attrNames m);
+      countOf = a: builtins.length (builtins.filter (b: b.port == a.port) named);
+      clashes = builtins.filter (a: countOf a > 1) named;
+      clashText = builtins.concatStringsSep ", " (map (c: "${c.name} (${c.port})") clashes);
+      # a band reserves 20 ports, so a single port inside one collides with a later replica
+      bandNames = builtins.filter (n: builtins.isAttrs m.${n}) (builtins.attrNames m);
+      scalarNames = builtins.filter (n: builtins.isInt m.${n}) (builtins.attrNames m);
+      inBand =
+        n: b:
+        let
+          band = m.${b};
+        in
+        m.${n} > band.base && m.${n} <= band.base + band.step * 19;
+      intrusionText = n: b: "${n} (${toString m.${n}}) inside ${b}";
+      intrusionsOf = n: map (intrusionText n) (builtins.filter (inBand n) bandNames);
+      intrusions = builtins.concatMap intrusionsOf scalarNames;
+    in
+    if clashes != [ ] then
+      throw "${who}: ${clashText} share a port"
+    else if bands && intrusions != [ ] then
+      throw "${who}: ${builtins.concatStringsSep ", " intrusions}"
+    else
+      m;
+
   forSlot =
     slot:
     if slot == 0 then
@@ -297,7 +331,7 @@ let
           mailpitSmtp = B + 7;
           mailpitWeb = B + 8;
           dex = B + 18;
-          private0 = B + 19;
+          # B + 19 and B + 90..B + 99 stay free: modules outside this file declare ports on them.
           thanosHttp = B + 9;
           thanosGrpc = B + 10;
           thanosRemoteWrite = B + 11;
@@ -334,34 +368,11 @@ let
             base = B + 120;
           };
         };
-        # each port, or band base, is its own: two names on one offset bind one socket (!1446)
-        portOf = v: toString (if builtins.isAttrs v then v.base else v);
-        named = map (name: {
-          inherit name;
-          port = portOf slotted.${name};
-        }) (builtins.attrNames slotted);
-        countOf = a: builtins.length (builtins.filter (b: b.port == a.port) named);
-        clashes = builtins.filter (a: countOf a > 1) named;
-        clashText = builtins.concatStringsSep ", " (map (c: "${c.name} (${c.port})") clashes);
-        # a band reserves 20 ports, so a single port inside one collides with a later replica
-        bandNames = builtins.filter (n: builtins.isAttrs slotted.${n}) (builtins.attrNames slotted);
-        scalarNames = builtins.filter (n: builtins.isInt slotted.${n}) (builtins.attrNames slotted);
-        inBand =
-          n: b:
-          let
-            band = slotted.${b};
-          in
-          slotted.${n} > band.base && slotted.${n} <= band.base + band.step * 19;
-        intrusionText = n: b: "${n} (${toString slotted.${n}}) inside ${b}";
-        intrusionsOf = n: map (intrusionText n) (builtins.filter (inBand n) bandNames);
-        intrusions = builtins.concatMap intrusionsOf scalarNames;
       in
-      if clashes != [ ] then
-        throw "ports.nix forSlot ${toString slot}: ${clashText} share a port"
-      else if intrusions != [ ] then
-        throw "ports.nix forSlot ${toString slot}: ${builtins.concatStringsSep ", " intrusions}"
-      else
-        slotted;
+      distinctPorts {
+        who = "ports.nix forSlot ${toString slot}";
+        bands = true;
+      } slotted;
 in
 {
   # raw defaults — modules/overrides.nix seeds the config.ports / config.hosts option defaults.
@@ -393,7 +404,13 @@ in
     config:
     let
       allocated = name: config.processes.${name}.ports.main.value or config.ports.${name};
-      effPorts = config.ports // {
+      # config.ports also holds the ports other modules declare, which forSlot never sees. Slot 0's
+      # legacy bands overlap its single ports, so only the slotted layout is held to the band rule.
+      declaredPorts = distinctPorts {
+        who = "config.ports";
+        bands = config.stack.slot != 0;
+      } config.ports;
+      effPorts = declaredPorts // {
         postgres = allocated "postgres";
         redis = allocated "redis";
       };

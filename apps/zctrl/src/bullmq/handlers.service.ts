@@ -8,6 +8,7 @@ import { isRecord } from '@repo/utils';
 import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-server';
 import { ContextLogger } from '../logger/logger.service';
 import type { StepTransitionEvent } from '../saga-framework/notifications.service';
+import { planHardwareTouched } from '../saga-framework/plan-manager.service';
 import { LockLost } from '../saga-framework/saga-runner.service';
 import { JobStatus } from '../saga-framework/state.types';
 import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service';
@@ -19,6 +20,7 @@ import {
   EnvelopeDeferralBudgetExceeded,
   HANDOFF_REDELAY_ESCALATION,
   JOB_NAME,
+  SagaPayloadInvalid,
   UnknownSagaWorkflow,
 } from './bullmq.types';
 import {
@@ -182,13 +184,25 @@ export class BullmqProcessorService {
         );
         throw new CrossZctrlHandoff(`lock recovery: ${reason}`);
       }
-      if (error instanceof UnknownSagaWorkflow && parsePluginSagaName(error.sagaName) !== null) {
+      if (error instanceof UnknownSagaWorkflow) {
         const reason =
-          `saga '${error.sagaName}' is not registered on this zone controller; ` +
-          'enable its plugin on every zone controller of the zone (BRIDGE_PLUGIN_<ID>_ENABLED)';
+          parsePluginSagaName(error.sagaName) !== null
+            ? `saga '${error.sagaName}' is not registered on this zone controller; ` +
+              'enable its plugin on every zone controller of the zone (BRIDGE_PLUGIN_<ID>_ENABLED)'
+            : `saga '${error.sagaName}' is not registered on this zone controller`;
         await this.notifySafely(
-          planEvent(dispatchJob, reason, {
+          await this.planFailedEvent(dispatchJob, reason, {
             error_code: 'saga_not_registered',
+            retryable: false,
+            saga: error.sagaName,
+          }),
+          planIdForLog,
+        );
+      }
+      if (error instanceof SagaPayloadInvalid) {
+        await this.notifySafely(
+          await this.planFailedEvent(dispatchJob, error.message, {
+            error_code: 'payload_invalid',
             retryable: false,
             saga: error.sagaName,
           }),
@@ -281,7 +295,29 @@ export class BullmqProcessorService {
   ): Promise<void> {
     await this.planManager.failPlan(planId, error);
     await this.notifySafely(stepEvent, planId);
-    await this.notifySafely(planEvent(job, error), planId);
+    await this.notifySafely(await this.planFailedEvent(job, error), planId);
+  }
+
+  private async planFailedEvent(
+    job: ProcessableJob<Record<string, unknown>>,
+    error: string,
+    result?: Record<string, unknown>,
+  ): Promise<StepTransitionEvent> {
+    const planId = String(job.data.plan_id ?? '');
+    return planEvent(job, error, result, await this.persistedHardwareTouched(planId));
+  }
+
+  private async persistedHardwareTouched(planId: string): Promise<boolean | undefined> {
+    const plans = this.planManager;
+    if (plans.getPlan === undefined) return undefined;
+    try {
+      return planHardwareTouched(await plans.getPlan(planId));
+    } catch (error) {
+      await this.logger.warning(`Plan ${planId} could not be read for hardware_touched: ${getErrorMessage(error)}`, {
+        jobId: planId,
+      });
+      return undefined;
+    }
   }
 
   private async notifySafely(event: StepTransitionEvent, planId: string): Promise<void> {
@@ -358,7 +394,7 @@ export class BullmqProcessorService {
       if (lockWait !== undefined) {
         await this.notifySafely(lockWaitEvent(job, JobStatus.FAILED, lockWait, terminalError), planId);
       }
-      await this.notifySafely(planEvent(job, terminalError), planId);
+      await this.notifySafely(await this.planFailedEvent(job, terminalError), planId);
       throw new EnvelopeDeferralBudgetExceeded(terminalError);
     }
 

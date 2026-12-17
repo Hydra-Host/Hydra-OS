@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import type { ProviderNetwork, ProviderNetworkListQuery, ProviderNetworkListResponse } from '@repo/api-client';
-import { ContextService } from 'src/common/context/context.service';
-import { ProviderNetworkPresenter } from './provider-network.presenter';
 import {
-  CreateProviderNetworkInput,
   ProviderNetworkRecord,
-  UpdateProviderNetworkInput,
-} from './provider-network.record';
+  type CreateProviderNetworkInput,
+  type UpdateProviderNetworkInput,
+} from '@repo/global-catalogs';
+import { ContextService } from 'src/common/context/context.service';
+import { providerNetworkCircuitCountsForCaller } from '../provider-counts';
+import { ProviderNetworkPresenter } from './provider-network.presenter';
 
 @Injectable()
 export class ProviderNetworkService {
@@ -42,7 +43,7 @@ export class ProviderNetworkService {
   }
 
   private async presentAll(records: ProviderNetworkRecord[]): Promise<ProviderNetwork[]> {
-    const counts = await ProviderNetworkRecord.circuitCounts(records.map((r) => r.data.id));
+    const counts = await providerNetworkCircuitCountsForCaller(records.map((r) => r.data.id));
     return records.map((r) => ProviderNetworkPresenter.toResponse(r, counts.get(r.data.id) ?? 0));
   }
 }

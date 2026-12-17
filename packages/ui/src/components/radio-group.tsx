@@ -15,13 +15,14 @@ RadioGroup.displayName = 'RadioGroup';
 const RadioGroupItem = React.forwardRef<HTMLButtonElement, React.ComponentPropsWithoutRef<typeof BaseRadio.Root>>(
   ({ className, ...props }, ref) => {
     return (
+      // Base UI renders the root as a span: flex centers the dot, and `:disabled` never matches, so use data-disabled.
       <BaseRadio.Root
         ref={ref}
         className={cn(
-          'border-accent aspect-square h-4 w-4 rounded-full border',
+          'border-accent inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
           'text-accent',
           'focus-visible:ring-accent focus-visible:ring-offset-bg-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
-          'disabled:cursor-not-allowed disabled:opacity-50',
+          'data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50',
           className,
         )}
         {...props}

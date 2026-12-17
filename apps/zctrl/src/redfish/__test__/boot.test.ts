@@ -4,6 +4,7 @@ import type { JsonRecord, RedfishHttpResponse, RedfishRequestParams } from '../v
 import { logger, RedfishDevice } from '../vendor/base/base.js';
 import { RedfishBootHandler } from '../vendor/base/boot.js';
 import { resolveVendorProfile } from '../vendor/base/registry.js';
+import { RedfishDellHandler } from '../vendor/dell/dell.js';
 
 interface FetchCall {
   method: string;
@@ -98,6 +99,25 @@ describe('reliableBoot dispatch', () => {
     expect(keys).toContain('IscsiF1F2ErrorPrompt');
     expect(keys).toContain('SecurityFreezeLock');
     expect(reboot).toHaveBeenCalled();
+  });
+
+  it('dell idrac9 logs a refused BIOS config job and finishes the boot', async () => {
+    const h = buildHarness('dell', 'idrac9', 'r740');
+    h.device.rebootNeeded = true;
+    vi.spyOn(h.handler, 'setIpmi').mockResolvedValue();
+    vi.spyOn(h.handler, 'setBootPxe').mockResolvedValue();
+    vi.spyOn(h.handler, 'setPxeInterface').mockResolvedValue();
+    vi.spyOn(h.handler, 'setBiosParam').mockResolvedValue(true);
+    vi.spyOn(RedfishDellHandler.prototype, 'runBiosConfigLifecycle').mockResolvedValue('jobRefused');
+    const warning = vi.spyOn(logger, 'warning').mockImplementation(() => {});
+
+    await expect(h.handler.reliableBoot()).resolves.toBeUndefined();
+
+    expect(warning).toHaveBeenCalledWith(
+      'iDRAC refused the BIOS config job, so the pending BIOS settings stay uncommitted',
+      { jobId: 'test-job', appClassName: 'adapters-redfish' },
+    );
+    expect(h.device.rebootNeeded).toBe(true);
   });
 
   it('dell idrac9 skips reboot when not needed', async () => {

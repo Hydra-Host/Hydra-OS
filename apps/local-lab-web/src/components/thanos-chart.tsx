@@ -81,13 +81,11 @@ export function ThanosChart({ series, height = 260 }: { series: ThanosRangeSerie
       axes: [axis, { ...axis }],
       series: [
         {},
-        ...shown.map(
-          (s, i): uPlot.Series => ({
-            label: seriesLabel(s.metric),
-            stroke: colors.palette[i % colors.palette.length],
-            width: 1.5,
-          }),
-        ),
+        ...shown.map((s, i): uPlot.Series => ({
+          label: seriesLabel(s.metric),
+          stroke: colors.palette[i % colors.palette.length],
+          width: 1.5,
+        })),
       ],
     };
     const chart = new uPlot(opts, data, el);

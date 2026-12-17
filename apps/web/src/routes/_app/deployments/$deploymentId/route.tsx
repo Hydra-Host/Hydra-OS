@@ -16,7 +16,7 @@ import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
 import { useDeploymentEvents } from '~/hooks/use-device-events';
 import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
-import { formatProvisionInstant } from '~/lib/deployment-provision';
+import { formatProvisionInstant, isDeploymentLifecycleInProgress } from '~/lib/deployment-provision';
 import { isLocalSimulationEnabled } from '~/lib/env';
 import { deploymentQueryKey } from '~/lib/query-keys';
 import { PluginSlot } from '~/plugin-host/plugin-slot';
@@ -81,7 +81,7 @@ function DeploymentHeader({ deployment }: { deployment: Deployment }) {
   const inRescueMode = !!deployment.specs?.current_rescue_operating_system_name;
   // Entering rescue needs a settled status; Exit must not wait for one, or a device in rescue strands. Neither may run mid-lifecycle; the permission gate covers both.
   const canEnterRescueMode = ['provisioned', 'failed', 'offline'].includes(deployment.status?.value ?? '');
-  const isLifecycleInProgress = ['provisioning', 'deprovisioning'].includes(deployment.status?.value ?? '');
+  const isLifecycleInProgress = isDeploymentLifecycleInProgress(deployment.status?.value);
 
   return (
     <>

@@ -125,6 +125,10 @@
 
   /* Sidebar specific */
   --color-sidebar-section-bg: #241f3a;
+
+  /* Operator view: both clear 3:1 on every background; -text also clears AA on the chip tint */
+  --color-operator: light-dark(#b45309, #f5a524);
+  --color-operator-text: light-dark(#92400e, #f5a524);
 }
 
 /* var()-composed tokens bake the referenced value at the element that declares

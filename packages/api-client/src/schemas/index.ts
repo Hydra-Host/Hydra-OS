@@ -1131,3 +1131,22 @@ export {
   type PluginStatusReason,
   type PluginStatusRow,
 } from './plugins';
+
+export {
+  OperatorEnableMaintenanceRequestSchema,
+  OperatorServerMaintenanceHistoryResponseSchema,
+  OperatorServerMaintenanceRecordSchema,
+  OperatorServerMaintenanceStatusResponseSchema,
+  OperatorUpdateMaintenanceRequestSchema,
+  OperatorZoneMaintenanceHistoryResponseSchema,
+  OperatorZoneMaintenanceRecordSchema,
+  OperatorZoneMaintenanceStatusResponseSchema,
+  type OperatorEnableMaintenanceRequest,
+  type OperatorServerMaintenanceHistoryResponse,
+  type OperatorServerMaintenanceRecord,
+  type OperatorServerMaintenanceStatusResponse,
+  type OperatorUpdateMaintenanceRequest,
+  type OperatorZoneMaintenanceHistoryResponse,
+  type OperatorZoneMaintenanceRecord,
+  type OperatorZoneMaintenanceStatusResponse,
+} from './operator-maintenance';

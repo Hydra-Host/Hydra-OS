@@ -5,7 +5,7 @@
  * manual cookie persistence (no ts-rest, no external HTTP libs) since this is
  * test tooling.
  *
- * Auth is the hardcoded sim user (`brokkr@brokkr.local` / `brokkr`), which the
+ * Auth is the hardcoded sim user (`hydraos@hydraos.local` / `hydraos`), which the
  * Hub bootstraps when `AUTH_BYPASS_ENABLED=true` or `LOCAL_SIMULATION_ENABLED=true`.
  *
  * Lifecycle mutations that operate on deployments (reprovision, reboot, rescue,
@@ -13,8 +13,8 @@
  * active deployment before calling those methods.
  */
 
-export const SIM_ADMIN_EMAIL = 'brokkr@brokkr.local';
-export const SIM_ADMIN_PASSWORD = 'brokkr';
+export const SIM_ADMIN_EMAIL = 'hydraos@hydraos.local';
+export const SIM_ADMIN_PASSWORD = 'hydraos';
 export const SIM_ORG_ID = '00000000-0000-0000-0000-000000000000';
 
 export interface HubResponse {

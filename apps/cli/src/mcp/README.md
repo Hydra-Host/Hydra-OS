@@ -51,7 +51,7 @@ The server communicates over **stdio** (MCP standard transport) — no port is o
 Register the MCP server globally (works in all projects):
 
 ```bash
-claude mcp add --scope user brokkr -- npx tsx /path/to/brokkr/apps/cli/src/mcp/index.ts
+claude mcp add --scope user hydraos -- npx tsx /path/to/boss/apps/cli/src/mcp/index.ts
 ```
 
 Verify it registered:
@@ -68,12 +68,12 @@ The server uses your existing CLI auth state. To use an API key instead, set `HY
 
 Credentials are resolved in this order:
 
-| Priority | Source                    | How to set                                                                  |
-| -------- | ------------------------- | --------------------------------------------------------------------------- |
-| 1        | `HYDRAOS_API_KEY` env var | Set in shell or MCP client config                                           |
-| 2        | Session file API key      | `brokkr login --api-key brk_...`                                            |
-| 3        | Session file cookie       | `brokkr login` (email/password)                                             |
-| 4        | Config file API key       | Add `"apiKey"` under `environments.<env>` in `~/.config/brokkr/config.json` |
+| Priority | Source                    | How to set                                                                   |
+| -------- | ------------------------- | ---------------------------------------------------------------------------- |
+| 1        | `HYDRAOS_API_KEY` env var | Set in shell or MCP client config                                            |
+| 2        | Session file API key      | `brokkr login --api-key brk_...`                                             |
+| 3        | Session file cookie       | `brokkr login` (email/password)                                              |
+| 4        | Config file API key       | Add `"apiKey"` under `environments.<env>` in `~/.config/hydraos/config.json` |
 
 For MCP use, **`HYDRAOS_API_KEY` is recommended** — it requires no login flow and survives server restarts.
 
@@ -82,10 +82,10 @@ For MCP use, **`HYDRAOS_API_KEY` is recommended** — it requires no login flow 
 ## Troubleshooting
 
 **`Not authenticated` error**
-The server cannot find credentials. Set `HYDRAOS_API_KEY` in the MCP client config, or run `brokkr login` in a terminal first.
+The server cannot find credentials. Set `HYDRAOS_API_KEY` in the MCP client config, or run `hydraos login` in a terminal first.
 
 **`No organization selected` error**
-A cookie session requires an active org. Run `brokkr org select` in a terminal, or switch to API key auth (API keys carry org context automatically).
+A cookie session requires an active org. Run `hydraos org select` in a terminal, or switch to API key auth (API keys carry org context automatically).
 
 **Wrong environment (hitting wrong API URL)**
 Run `brokkr env use <name>` to switch. `HYDRAOS_API_KEY` sets the credential only; it does not select the environment.

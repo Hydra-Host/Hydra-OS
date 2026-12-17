@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const skip = (reason) => {
-  console.log(`brokkr: skipping tab-completion auto-install (${reason}).`);
-  console.log('        run `brokkr completion install` any time to enable.');
+  console.log(`hydraos: skipping tab-completion auto-install (${reason}).`);
+  console.log('         run `hydraos completion install` any time to enable.');
   process.exit(0);
 };
 
@@ -25,6 +25,6 @@ const result = spawnSync(process.execPath, [cliPath, 'completion', 'install'], {
   stdio: 'inherit',
 });
 if (result.status !== 0) {
-  console.log('brokkr: completion auto-install did not complete cleanly. Run `brokkr completion install` to retry.');
+  console.log('hydraos: completion auto-install did not complete cleanly. Run `hydraos completion install` to retry.');
 }
 process.exit(0);

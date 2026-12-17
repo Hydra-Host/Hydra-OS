@@ -1,19 +1,13 @@
-import { z } from 'zod';
 import type { ResultsService } from '../bullmq/results.service';
 import type { SagaContext } from '../saga-framework/saga.types';
-import { forwardedSecretSchema, openForwardedSecret } from '../zone-crypto/device-secret-open';
-
-const revealPayloadSchema = z.object({
-  request_id: z.string(),
-  device_id: z.string(),
-  secret: forwardedSecretSchema,
-});
+import { openForwardedSecret } from '../zone-crypto/device-secret-open';
+import type { SecretRevealSagaPayload } from './secret-reveal.schema';
 
 export class SecretRevealStep {
   constructor(private readonly results: ResultsService) {}
 
-  async execute(ctx: SagaContext): Promise<Record<string, unknown>> {
-    const { request_id, device_id, secret } = revealPayloadSchema.parse(ctx.payload);
+  async execute(ctx: SagaContext<SecretRevealSagaPayload>): Promise<Record<string, unknown>> {
+    const { request_id, device_id, secret } = ctx.payload;
     const opened = openForwardedSecret(secret);
     const enqueued = await this.results.enqueueSecretRevealed({
       requestId: request_id,

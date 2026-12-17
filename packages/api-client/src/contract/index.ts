@@ -37,6 +37,7 @@ import { jobsRoutes } from './jobs';
 import { RESCUE_MODE_MAINTENANCE_GATE, type MaintenanceGatedRouteMap } from './maintenance-gate';
 import { manufacturersRoutes } from './manufacturers';
 import { notificationsRoutes } from './notifications';
+import { operatorMaintenanceRoutes } from './operator-maintenance';
 import { organizationSsoRoutes } from './organization-sso';
 import { organizationRoutes } from './organizations';
 import { patchPanelRoutes } from './patch-panels';
@@ -145,6 +146,7 @@ const platformContract = c.router(
     ...dnsRecordsRoutes,
     ...zoneCryptoRoutes,
     ...zonesRoutes,
+    ...operatorMaintenanceRoutes,
   },
   options,
 );

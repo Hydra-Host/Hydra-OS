@@ -63,8 +63,10 @@ With the certificate in place, start and verify:
 
 ```bash
 docker compose up -d
-docker compose logs -f brokkr-hub   # look for: Hub crypto loaded; hub_pub=<hex>
+docker compose logs -f hydraos-hub   # look for: Hub crypto loaded; hub_pub=<hex>
 ```
+
+Upgrading a unit that still names the service `brokkr-hub`? Follow [upgrades and backups](/self-host/upgrades-and-backups).
 
 <Note>
   `HYDRAOS_HUB_PRIVATE_KEY` must load. If it is unset, the hub boots with "zone enrollment endpoint is dormant" in the
@@ -78,7 +80,7 @@ Expose only ports 80 and 443 at your edge. `:3000` stays published on the LAN be
 
 ## First boot: rotate the admin credential
 
-On every boot, Hydra OS ensures an operator organization and an admin Owner exist. This step is idempotent. The defaults are well known: `admin@brokkr.local` / `brokkr`. The password is written only on first creation. Changing `HYDRAOS_OPERATOR_PASSWORD` in `.env` after that does nothing. If you booted with the default, log in at `https://<your-FQDN>`. Rotate the password in the app immediately.
+On every boot, Hydra OS ensures an operator organization exists, and an admin Owner for `HYDRAOS_OPERATOR_EMAIL` when you set it. Without that variable, it creates the well-known default login `admin@hydraos.local` / `hydraos`, and only while no operator organization, current or previous, has a member. The password is written only on first creation. Changing `HYDRAOS_OPERATOR_PASSWORD` in `.env` after that does nothing. If you booted with the default, log in at `https://<your-FQDN>`. Rotate the password in the app immediately.
 
 ## Create a zone, mint a token
 
@@ -200,6 +202,7 @@ The files below are a complete working set from a single-zone lab: the hub on on
 # machines phone home to PHONE_HOME_BASE_URL over the internal network; never
 # forward :3000, :5432, or :6379 to the internet.
 
+# The volume names derive from this name; renaming it orphans the data.
 name: brokkr-hub
 
 services:
@@ -237,7 +240,7 @@ services:
       timeout: 3s
       retries: 30
 
-  brokkr-hub:
+  hydraos-hub:
     image: ${HYDRAOS_HUB_IMAGE:-hydrahost/hydra-os-hub:latest}
     restart: unless-stopped
     env_file: .env
@@ -277,7 +280,7 @@ services:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./certs:/etc/nginx/certs:ro
     depends_on:
-      brokkr-hub:
+      hydraos-hub:
         condition: service_healthy
 
 volumes:
@@ -405,7 +408,7 @@ http {
         proxy_send_timeout 3600s;
 
         location / {
-            proxy_pass http://brokkr-hub:3000;
+            proxy_pass http://hydraos-hub:3000;
             proxy_http_version 1.1;
             proxy_set_header Host $host;
             proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

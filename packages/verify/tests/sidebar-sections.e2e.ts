@@ -1,5 +1,5 @@
 // Proves: a supplier org's sidebar has the infrastructure sections and a customer org's sidebar has none of them.
-// Setup: seeded owner brokkr@brokkr.local (read only) for the supplier; a fresh user's new customer org for the customer.
+// Setup: seeded owner hydraos@hydraos.local (read only) for the supplier; a fresh user's new customer org for the customer.
 import { test } from '@e2e-dev/web';
 import { credentials, expect, secrets } from 'e2e';
 import { createUser, signIn } from '../support/auth.js';

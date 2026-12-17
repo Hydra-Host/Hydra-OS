@@ -103,7 +103,6 @@ import {
   readAtom as readAtomFromCache,
 } from './device-record/atom/atom-fetcher.js';
 import { DeviceRecordModule } from './device-record/device-record.module.js';
-import { NetplanModule } from './device-record/netplan/netplan.module.js';
 import { createDeviceService } from './devices/device.service.js';
 import { DiagnosticsModule } from './diagnostics/diagnostics.module.js';
 import { DocsModule } from './docs/docs.module.js';
@@ -458,8 +457,6 @@ const deviceRecordModule = DeviceRecordModule.forRoot({
   enqueueRenderRequestToken: BULLMQ_RENDER_REQUEST_ENQUEUER,
 });
 
-const netplanModule = NetplanModule.forRoot({});
-
 const agentUpgradeServiceProvider: Provider = {
   provide: AGENT_UPGRADE_SERVICE,
   useFactory: (
@@ -503,7 +500,7 @@ const agentUpgradeServiceProvider: Provider = {
 
 @Global()
 @Module({
-  imports: [authModule, dispatchModule, deviceRecordModule, netplanModule],
+  imports: [authModule, dispatchModule, deviceRecordModule],
   providers: [agentUpgradeServiceProvider],
   exports: [AGENT_UPGRADE_SERVICE],
 })
@@ -539,7 +536,6 @@ class AgentUpgradeServiceModule {}
     autoCollectionModule,
     bullmqModule,
     deviceRecordModule,
-    netplanModule,
     ipxeModule,
     initrdModule,
     TelegrafModule.forRoot(getTelegrafFactoryHandle().moduleOptions),

@@ -248,6 +248,27 @@ describe('NetplanToKernelParamsService.convertNetplanToKernelParams', () => {
     await expect(result).rejects.toThrow(/^Failed to convert Netplan to kernel params: /);
   });
 
+  it.each([
+    ['null', 'object'],
+    ['- a\n- b', 'object'],
+    ['hello', 'string'],
+    ['42', 'number'],
+    ['network: null', 'object'],
+    ['network: [a]', 'object'],
+    ['network: hello', 'string'],
+    ['network: 42', 'number'],
+  ])('rejects a non-object document or network section %j with the typeof in the message', async (yaml, kind) => {
+    await expect(makeService().convertNetplanToKernelParams(yaml)).rejects.toThrow(
+      new RegExp(`^Failed to convert Netplan to kernel params: expected object, got ${kind}$`),
+    );
+  });
+
+  it('uses a mapping network section as-is', async () => {
+    const yaml = 'network:\n  ethernets:\n    eth0:\n      addresses: [10.0.0.5/24]\n';
+    const result = await makeService().convertNetplanToKernelParams(yaml, { hostname: 'h' });
+    expect(result).toEqual(['ip=10.0.0.5:::255.255.255.0:h:eth0:none:1.1.1.1:8.8.8.8']);
+  });
+
   it('default hostname is empty', async () => {
     const service = makeService();
     const result = await service.convertNetplanToKernelParams(SIMPLE_STATIC_NETPLAN);
@@ -418,6 +439,39 @@ describe('NetplanToKernelParamsService.convertNetplanDictToKernelParams', () => 
     const result = service.convertNetplanDictToKernelParams(networkConfig, '', '', []);
     expect(result.some((p) => p.startsWith('ip='))).toBe(true);
     expect(result.some((p) => p.startsWith('vlan='))).toBe(false);
+  });
+
+  it('treats a missing section as an empty mapping', () => {
+    const service = new NetplanToKernelParamsService();
+    const networkConfig = {
+      ethernets: undefined,
+      bonds: undefined,
+      vlans: { 'bond0.100': { link: 'bond0', id: 100, addresses: ['10.0.100.2/24'] } },
+    };
+    const result = service.convertNetplanDictToKernelParams(networkConfig, '', '', []);
+    expect(result).toEqual(['vlan=bond0.100:bond0', 'ip=10.0.100.2:::255.255.255.0::bond0.100:none:1.1.1.1:8.8.8.8']);
+  });
+
+  it.each([
+    ['ethernets', null, 'object'],
+    ['ethernets', [], 'object'],
+    ['ethernets', 'eth0', 'string'],
+    ['bonds', null, 'object'],
+    ['bonds', [], 'object'],
+    ['vlans', null, 'object'],
+    ['vlans', [], 'object'],
+  ])('rejects a non-mapping %s section %j with the typeof in the message', (section, value, kind) => {
+    const service = new NetplanToKernelParamsService();
+    expect(() => service.convertNetplanDictToKernelParams({ [section]: value }, '', '', [])).toThrow(
+      new RegExp(`^expected object, got ${kind}$`),
+    );
+  });
+
+  it.each([{ value: null }, { value: [] }])('rejects a non-mapping interface entry $value', ({ value }) => {
+    const service = new NetplanToKernelParamsService();
+    expect(() => service.convertNetplanDictToKernelParams({ ethernets: { eth0: value } }, '', '', [])).toThrow(
+      /^expected object, got object$/,
+    );
   });
 
   it('generates an ifname= line for ethernets with a match macaddress', () => {

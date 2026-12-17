@@ -45,10 +45,14 @@ function DeleteRackRoleRoute() {
   };
 
   const onDelete = async () => {
-    await deleteRole({
-      params: { id: roleId },
-      body: {},
-    });
+    try {
+      await deleteRole({
+        params: { id: roleId },
+        body: {},
+      });
+    } catch {
+      return;
+    }
     await queryClient.invalidateQueries({ queryKey: ['dcim-rack-roles'] });
     navigate({ to: '/dcim/rack-roles' });
   };

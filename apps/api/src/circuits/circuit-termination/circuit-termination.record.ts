@@ -1,8 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
-import { ActiveRecordRegistry, createActiveRecord } from '@repo/active-record';
+import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
 import { CableTerminationType, CircuitTerminationSide } from '@repo/database';
 import { hasCableEnd } from '@repo/device-domain';
-import { conflictOnUniqueViolation } from 'src/common/errors/unique-violation';
 import { NameSummaryRowSchema, nameSummarySelect } from 'src/common/summary-select';
 import { z } from 'zod';
 

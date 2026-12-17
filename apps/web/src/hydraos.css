@@ -1,0 +1,22 @@
+@import 'tailwindcss';
+@import '@repo/ui/styles/hydraos.css';
+@import '@hydrahost/plugins-config/plugin-sources.css';
+@plugin "tailwindcss-animate";
+@source "../node_modules/@repo/ui";
+@source "../node_modules/@repo/domain-ui";
+
+/* Operator view indicator: the shell carries data-nav-view, so the switch repaints with the view. */
+[data-nav-view='operator']::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background-color: var(--color-operator);
+  z-index: 100;
+  pointer-events: none;
+}
+
+/* The offcanvas sidebar renders in a portal outside the shell, so its logo block follows the operator banner row. */
+[data-slot='sidebar-logo']:has(+ [data-slot='sidebar-banner'] [data-operator-view-banner]) {
+  background-color: color-mix(in oklab, var(--color-operator) 9%, var(--color-sidebar));
+}

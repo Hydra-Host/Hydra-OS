@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import { Box, Text } from 'ink';
 import React from 'react';
@@ -73,7 +74,7 @@ function registerServerListCommand(
       if (id) {
         await showServer(id, flags.json);
       } else {
-        await listServersAction(flags, config.role, config.decommissioned ?? false, `brokkr dcim ${config.name}`);
+        await listServersAction(flags, config.role, config.decommissioned ?? false, `dcim ${config.name}`);
       }
     });
 }
@@ -88,13 +89,13 @@ ${SERVERS_HELP_FIELDS}
 ${FILTER_GRAMMAR_HELP}
 
 Examples:
-  brokkr dcim servers --json                                          List all active servers as JSON
-  brokkr dcim servers --sort hourlyPrice:desc --page-size 1 --json    Most expensive server
-  brokkr dcim servers --filters "gpuCount:gte:8" --json               Servers with >= 8 GPUs
-  brokkr dcim servers --filters "gpuModel:contains:H100" --json       Any H100 variants
-  brokkr dcim servers --filters "gpuCount:gte:4|status:eq:active"     Combine filters (AND)
-  brokkr dcim servers --search "RTX" --json                           Free-text search
-  brokkr dcim servers <id> --json                                     Get full server details
+  ${cliName()} dcim servers --json                                          List all active servers as JSON
+  ${cliName()} dcim servers --sort hourlyPrice:desc --page-size 1 --json    Most expensive server
+  ${cliName()} dcim servers --filters "gpuCount:gte:8" --json               Servers with >= 8 GPUs
+  ${cliName()} dcim servers --filters "gpuModel:contains:H100" --json       Any H100 variants
+  ${cliName()} dcim servers --filters "gpuCount:gte:4|status:eq:active"     Combine filters (AND)
+  ${cliName()} dcim servers --search "RTX" --json                           Free-text search
+  ${cliName()} dcim servers <id> --json                                     Get full server details
 
 Price fields (pricePerHourCents) are in cents. Divide by 100 for dollars.`,
   });
@@ -112,10 +113,10 @@ ${SERVERS_HELP_FIELDS}
 ${FILTER_GRAMMAR_HELP}
 
 Examples:
-  brokkr dcim decommissioned-servers --json                               List all decommissioned servers as JSON
-  brokkr dcim decommissioned-servers --filters "gpuModel:contains:H100"   Decommissioned H100s
-  brokkr dcim decommissioned-servers --search "RTX" --json                Search decommissioned servers
-  brokkr dcim decommissioned-servers <id> --json                          Get full server details`,
+  ${cliName()} dcim decommissioned-servers --json                               List all decommissioned servers as JSON
+  ${cliName()} dcim decommissioned-servers --filters "gpuModel:contains:H100"   Decommissioned H100s
+  ${cliName()} dcim decommissioned-servers --search "RTX" --json                Search decommissioned servers
+  ${cliName()} dcim decommissioned-servers <id> --json                          Get full server details`,
   });
 }
 

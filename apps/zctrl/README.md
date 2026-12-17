@@ -145,7 +145,7 @@ Both `spoke` and `spoke-1` must report `running: true` and `ready: true`. They h
 
 ### Select an open deployment and start reprovision
 
-Run from the repository root in the devenv shell. Authenticate the CLI once with the seeded local account (`brokkr@brokkr.local` / `brokkr`):
+Run from the repository root in the devenv shell. Authenticate the CLI once with the seeded local account (`hydraos@hydraos.local` / `hydraos`):
 
 ```bash
 set -euo pipefail

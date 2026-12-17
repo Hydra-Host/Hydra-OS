@@ -1,13 +1,17 @@
 import { NotFoundException } from '@nestjs/common';
+import { RackRoleRecord } from '@repo/global-catalogs';
 import type { TagAssignmentRepository } from '@repo/tags';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RackRoleRecord } from '../../rack-role/rack-role.record';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RackRecord } from '../rack.record';
 import { RackService } from '../rack.service';
 
 const build = () => new RackService({} as TagAssignmentRepository);
 
 describe('RackService', () => {
+  beforeEach(() => {
+    vi.spyOn(RackRecord, 'requireAction').mockImplementation(() => undefined);
+  });
+
   afterEach(() => vi.restoreAllMocks());
 
   it('rejects a create with an unknown rack role before writing the rack', async () => {

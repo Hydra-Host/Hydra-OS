@@ -1,3 +1,4 @@
+import { cliName } from '@repo/cli-core/cli-name';
 import { Command } from 'commander';
 import { Box, Text } from 'ink';
 import React from 'react';
@@ -45,9 +46,9 @@ Default order (CLI-side):
   project name ascending, then device name ascending.
 
 Examples:
-  brokkr deployments --json                                List all deployments as JSON
-  brokkr deployments --project "default" --json            Client-side filter by project name
-  brokkr deployments <id> --json                           Get full deployment details`,
+  ${cliName()} deployments --json                                List all deployments as JSON
+  ${cliName()} deployments --project "default" --json            Client-side filter by project name
+  ${cliName()} deployments <id> --json                           Get full deployment details`,
     )
     .action(async (id: string | undefined, flags: PaginationFlags & { project?: string }, cmd: Command) => {
       if (id?.startsWith('-')) {
@@ -83,7 +84,7 @@ async function listDeploymentsAction(flags: PaginationFlags & { project?: string
       title="Deployments"
       columns={deploymentListColumns}
       rows={result.data}
-      footer={paginationFooter(result.meta, 'brokkr deployments')}
+      footer={paginationFooter(result.meta, 'deployments')}
     />,
   );
 }
