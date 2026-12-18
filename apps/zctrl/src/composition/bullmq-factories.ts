@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { getBullMqTelemetry, getTelemetryMeter, registerQueueJobsGauge } from '@repo/telemetry';
 import {
   Queue as BullmqLibQueue,
@@ -26,7 +24,7 @@ import type {
 import { BullmqRenderRequestService } from '../bullmq/render-request.service.js';
 import { getErrorMessage } from '../common/error-utils.js';
 import type { RedisConfig } from '../common/redis/redis-client/redis.config.js';
-import { loadRedisConfig } from '../common/redis/redis-client/redis.config.js';
+import { loadRedisConfig, redisTlsOptions } from '../common/redis/redis-client/redis.config.js';
 import type { EnqueueRenderRequest } from '../device-record/atom/atom-fetcher.js';
 import { logDebug } from '../logger/logger.service.js';
 import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service.js';
@@ -113,8 +111,7 @@ export function toBullmqConnection(config: RedisConfig): BullmqRedisConnectionOp
     maxRetriesPerRequest: null,
   };
   if (config.username) opts.username = config.username;
-  // mirror ioredis-driver buildRedisOptions: a private CA must be loaded or rediss:// fails verification.
-  if (config.tls) opts.tls = config.tlsCaCert ? { ca: readFileSync(config.tlsCaCert) } : {};
+  if (config.tls) opts.tls = redisTlsOptions(config);
   return opts;
 }
 

@@ -48,15 +48,15 @@ Serial-over-LAN console capture and boot-log shipping use the same IPMI stack.
 
 Redfish behavior varies by brand, so vendor logic lives in pluggable **profiles** instead of subclasses. Each device gets a tag of the form `vendor.controller.model`. The registry resolves the first registered profile whose pattern matches, checking the most specific pattern first:
 
-| Brand      | Tag pattern     |
-| ---------- | --------------- |
-| Dell       | `dell.idrac9.*` |
-| HPE        | `hp.*`          |
-| Lenovo     | `lenovo.xcc3.*` |
-| Supermicro | `supermicro.*`  |
-| Cisco      | `cisco.cbmc.*`  |
-| AMI        | `ami.*`         |
-| Aivres     | `aivres.*`      |
+| Brand      | Tag pattern                       |
+| ---------- | --------------------------------- |
+| Dell       | `dell.idrac9.*`, `dell.idrac10.*` |
+| HPE        | `hp.*`                            |
+| Lenovo     | `lenovo.xcc3.*`                   |
+| Supermicro | `supermicro.*`                    |
+| Cisco      | `cisco.cbmc.*`                    |
+| AMI        | `ami.*`                           |
+| Aivres     | `aivres.*`                        |
 
 An unmatched tag resolves to a default profile that logs the gap and performs no action. The zone controller never sends guessed commands to unknown hardware. Profiles also carry per-brand quirks, such as enum value normalization and whether BIOS PATCHes require an `If-Match` ETag.
 

@@ -86,6 +86,40 @@ describe('matchPastedRows', () => {
     expect(match.patches).toEqual({ '10.0.0.13': { bmcUsername: 'root', bmcPassword: 'three' } });
   });
 
+  it('takes the private address for the OS IP when the sheet also holds a public one', () => {
+    const match = matchPastedRows(
+      sheet(['BMC IP', 'Primary Public IP', 'Primary Private IP'], ['10.0.0.11', '192.0.2.11', '192.168.1.11']),
+      devices,
+      noCreds,
+    );
+
+    expect(match.patches).toEqual({ '10.0.0.11': { osIp: '192.168.1.11' } });
+  });
+
+  it('leaves a MAC address column titled primary to the BMC MAC', () => {
+    const match = matchPastedRows(
+      sheet(['BMC IP', 'Primary MAC Address', 'Public IP Address'], ['10.0.0.13', 'bb:00:00:00:00:13', '192.0.2.13']),
+      devices,
+      noCreds,
+    );
+
+    expect(match.patches).toEqual({ '10.0.0.13': { bmcMac: 'BB:00:00:00:00:13', osIp: '192.0.2.13' } });
+  });
+
+  it('falls back to the public address on a row that gives no private one', () => {
+    const match = matchPastedRows(
+      sheet(
+        ['BMC IP', 'Public IP', 'Private IP'],
+        ['10.0.0.11', '192.0.2.11', '192.168.1.11'],
+        ['10.0.0.12', '192.0.2.12', ''],
+      ),
+      devices,
+      noCreds,
+    );
+
+    expect(match.patches).toEqual({ '10.0.0.11': { osIp: '192.168.1.11' }, '10.0.0.12': { osIp: '192.0.2.12' } });
+  });
+
   it('fills a BMC MAC only where the scan found none, and the OS IP wherever one is given', () => {
     const match = matchPastedRows(
       sheet(
@@ -345,7 +379,7 @@ describe('matchPastedRows', () => {
       { field: 'bmcUsername', header: 'IPMI User' },
       { field: 'bmcPassword', header: 'IPMI Password' },
       { field: 'bmcIp', header: 'IPMI IP Address' },
-      { field: 'osIp', header: 'Public IP address' },
+      { field: 'osIp', header: 'Private IP Address' },
     ]);
     expect(match.guessed).toEqual([]);
     expect(match.matchedDevices).toBe(3);

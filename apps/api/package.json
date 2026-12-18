@@ -79,7 +79,6 @@
     "prisma": "^7.3.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "sha512-crypt-ts": "^0.1.27",
     "swagger-ui-dist": "^5.32.13",
     "tldts": "^7.0.19",
     "zod": "^3.24.0"

@@ -26,7 +26,8 @@ import {
   mockUser,
 } from 'src/prisma/fixtures';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { CloudInitProcessor, ProvisionValidatorService } from 'src/provision/processors';
+import { CloudInitProcessor } from '@repo/lifecycle/cloud-init';
+import { ProvisionValidatorService } from 'src/provision/processors';
 import { WebhookDeliveryService } from 'src/webhook/webhook-delivery.service';
 import { WebhookRepository } from 'src/webhook/webhook.repository';
 import { DeviceContextService } from 'src/zctrl/device-context.service';

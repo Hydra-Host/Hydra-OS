@@ -56,7 +56,7 @@ function optionalPluginPackageIds(pkg: unknown): string[] {
 
 // Owned by withheld plugins rather than by apps/web, so they are absent from the public mirror.
 // Vite only warns on an unresolvable include, but a warning naming a nonexistent package misleads.
-const optionalPrebundle = ['react-simple-maps'].filter((id) => {
+const optionalPrebundle = ['react-simple-maps', 'react-globe.gl', 'three', 'd3-geo'].filter((id) => {
   try {
     webRequire.resolve(id);
     return true;

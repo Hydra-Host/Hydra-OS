@@ -1,7 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import type { CloudInit, CloudInitTemplate, UpdateCloudInitTemplate } from '@repo/api-client';
 import { paginateQuery, type PaginationQuery } from '@repo/database/pagination';
-import { createHash } from 'node:crypto';
+import { hashCloudInitContent } from '@repo/lifecycle/cloud-init';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -29,7 +29,7 @@ export class CloudInitTemplatesService {
     if (!cloudInit || cloudInit.trim() === '') return null;
 
     const organizationId = this.contextService.organizationId;
-    const contentHash = this.hashContent(cloudInit);
+    const contentHash = hashCloudInitContent(cloudInit);
 
     const audit = this.contextService.buildAuditPayload();
 
@@ -126,7 +126,7 @@ export class CloudInitTemplatesService {
     }
 
     if (data.content !== undefined) {
-      const newHash = this.hashContent(data.content);
+      const newHash = hashCloudInitContent(data.content);
 
       const existing = await this.prisma.cloudInitTemplate.findFirst({
         where: { organizationId, contentHash: newHash, id: { not: id } },
@@ -165,9 +165,5 @@ export class CloudInitTemplatesService {
 
     const audit = this.contextService.buildAuditPayload();
     this.logger.log(`Cloud-init template "${id}" deleted | actor=${audit.triggeredByEmail} (${audit.triggeredBy})`);
-  }
-
-  private hashContent(content: string): string {
-    return createHash('sha256').update(content).digest('hex');
   }
 }

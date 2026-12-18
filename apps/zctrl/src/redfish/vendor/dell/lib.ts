@@ -442,7 +442,13 @@ export class DellRedfishLib extends RedfishBaseHandler {
       return DELL_LAST_RESET_UNKNOWN;
     }
     const value = response['LastResetTime'];
-    return value !== null && value !== undefined && value !== '' && value !== 0 && value !== false
+    // idrac10 reports 0000-00-00T00:00:00+00:00 when it has no reset on record, which is not a usable baseline
+    return value !== null &&
+      value !== undefined &&
+      value !== '' &&
+      value !== 0 &&
+      value !== false &&
+      DellRedfishLib.parseIso(String(value)) !== null
       ? String(value)
       : DELL_LAST_RESET_UNKNOWN;
   }

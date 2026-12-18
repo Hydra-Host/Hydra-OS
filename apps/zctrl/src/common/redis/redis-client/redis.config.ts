@@ -1,4 +1,6 @@
-import { isIPv4 } from 'node:net';
+import { readFileSync } from 'node:fs';
+import { isIP, isIPv4 } from 'node:net';
+import type { ConnectionOptions } from 'node:tls';
 
 import { RedisTransportPolicyError } from './redis.errors';
 import { sanitizeRedisUrl } from './url-sanitize';
@@ -149,6 +151,14 @@ export function loadRedisConfig(env: NodeJS.ProcessEnv = process.env): RedisConf
       syncVersion: envInt(env, 'REDIS_TTL_SYNC_VERSION', THIRTY_DAYS_S),
     },
   };
+}
+
+// Node sends no SNI unless servername is set, and an SNI-routed TLS proxy then serves its default certificate.
+export function redisTlsOptions(config: Pick<RedisConfig, 'host' | 'tlsCaCert'>): ConnectionOptions {
+  const options: ConnectionOptions = {};
+  if (config.tlsCaCert) options.ca = readFileSync(config.tlsCaCert);
+  if (isIP(config.host) === 0) options.servername = config.host;
+  return options;
 }
 
 export function ttlOrNone(ttl: number): number | undefined {

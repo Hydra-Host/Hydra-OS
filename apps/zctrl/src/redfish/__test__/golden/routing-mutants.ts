@@ -42,7 +42,7 @@ export const ROUTING_MUTANTS: readonly RoutingMutant[] = [
     sample: 'dell/idrac9/r760xa',
     mutate: (transcript) =>
       withDocument(transcript, R760XA.managerEndpoint, (document) => ({ ...document, Model: '17G Monolithic' })),
-    profile: 'DefaultVendorProfile',
+    profile: 'DellVendorProfile',
   },
   {
     id: 'cisco-root-without-vendor',

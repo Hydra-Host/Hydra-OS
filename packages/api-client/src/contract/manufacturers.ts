@@ -2,10 +2,10 @@ import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
 import {
   CreateManufacturerRequestSchema,
+  HubUpdateManufacturerRequestSchema,
   ManufacturerListQuerySchema,
   ManufacturerListResponseSchema,
   ManufacturerSchema,
-  UpdateManufacturerRequestSchema,
 } from '../schemas/manufacturers';
 import { ErrorResponseSchema } from '../schemas/responses';
 import { type RouteMetadata } from './metadata';
@@ -22,7 +22,7 @@ export const manufacturersRoutes = c.router({
     method: 'GET',
     path: '/manufacturers',
     query: ManufacturerListQuerySchema,
-    responses: { ...authedErrorResponses, 200: ManufacturerListResponseSchema },
+    responses: { ...authedErrorResponses, 200: ManufacturerListResponseSchema, 400: ErrorResponseSchema },
     summary: 'List manufacturers',
     description: 'Returns a paginated list of hardware manufacturers with their device model counts.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
@@ -31,7 +31,7 @@ export const manufacturersRoutes = c.router({
     method: 'GET',
     path: '/manufacturers/:id',
     pathParams: IdParamSchema,
-    responses: { ...authedErrorResponses, 200: ManufacturerSchema, 404: ErrorResponseSchema },
+    responses: { ...authedErrorResponses, 200: ManufacturerSchema, 400: ErrorResponseSchema, 404: ErrorResponseSchema },
     summary: 'Get manufacturer by ID',
     description:
       'Returns a single manufacturer by its UUID with its device model count. Vendor support contacts are operator data and only exposed through the admin API.',
@@ -56,7 +56,7 @@ export const manufacturersRoutes = c.router({
     method: 'PATCH',
     path: '/manufacturers/:id',
     pathParams: IdParamSchema,
-    body: UpdateManufacturerRequestSchema,
+    body: HubUpdateManufacturerRequestSchema,
     responses: {
       ...authedRoleGatedErrorResponses,
       200: ManufacturerSchema,
@@ -66,7 +66,7 @@ export const manufacturersRoutes = c.router({
     },
     summary: 'Update manufacturer',
     description:
-      'Updates a manufacturer by its UUID. Renaming without an explicit slug re-derives the slug. Requires the operator-scope manufacturer:update permission.',
+      'Updates a manufacturer by its UUID. The body must set at least one field. Renaming without an explicit slug re-derives the slug. Requires the operator-scope manufacturer:update permission.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
   deleteManufacturer: {
@@ -74,7 +74,13 @@ export const manufacturersRoutes = c.router({
     path: '/manufacturers/:id',
     pathParams: IdParamSchema,
     body: z.object({}).optional(),
-    responses: { ...authedRoleGatedErrorResponses, 204: z.void(), 404: ErrorResponseSchema, 409: ErrorResponseSchema },
+    responses: {
+      ...authedRoleGatedErrorResponses,
+      204: z.void(),
+      400: ErrorResponseSchema,
+      404: ErrorResponseSchema,
+      409: ErrorResponseSchema,
+    },
     summary: 'Delete manufacturer',
     description:
       'Deletes a manufacturer by its UUID together with its contacts. Refused with 409 while any device model names the manufacturer. Requires the operator-scope manufacturer:delete permission.',

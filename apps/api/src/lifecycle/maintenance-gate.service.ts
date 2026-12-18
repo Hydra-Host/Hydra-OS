@@ -1,5 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { activeMaintenanceNotice } from './maintenance-notice';
 
 @Injectable()
 export class MaintenanceGateService {
@@ -28,9 +29,6 @@ export class MaintenanceGateService {
           })
         : null,
     ]);
-    if (!deviceWindow && !zoneWindow) return null;
-
-    const fallback = deviceWindow ? 'This server is under maintenance' : 'This data center is under maintenance';
-    return deviceWindow?.message || zoneWindow?.message || fallback;
+    return activeMaintenanceNotice(deviceWindow, zoneWindow)?.message ?? null;
   }
 }

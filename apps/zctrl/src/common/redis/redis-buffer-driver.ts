@@ -1,7 +1,5 @@
 // Not the shared RedisClient: WorkResponse payloads are binary proto bytes, so `get` must return a Buffer; no key-prefixing — result-publisher keys already carry the zone prefix.
 
-import { readFileSync } from 'node:fs';
-
 import { Redis, type RedisOptions } from 'ioredis';
 
 import { logDebug } from '../../logger/logger.service';
@@ -9,7 +7,7 @@ import type { ResultPubSub, ResultPubSubMessage, ResultPubSubTimeout } from './r
 import { RESULT_PUBSUB_TIMEOUT } from './result-pubsub.port';
 
 import type { BufferAwareDriverPipeline, BufferAwareRedisDriver } from './redis-buffer-adapter';
-import { loadRedisConfig, type RedisConfig } from './redis-client';
+import { loadRedisConfig, redisTlsOptions, type RedisConfig } from './redis-client';
 import { labelRedisStream } from './redis-handle-label';
 import { quitThenDisconnect } from './redis-teardown';
 
@@ -30,9 +28,7 @@ function buildRedisOptions(config: RedisConfig): RedisOptions {
     enableAutoPipelining: false,
     enableOfflineQueue: true,
   };
-  if (config.tls) {
-    options.tls = config.tlsCaCert ? { ca: readFileSync(config.tlsCaCert) } : {};
-  }
+  if (config.tls) options.tls = redisTlsOptions(config);
   return options;
 }
 

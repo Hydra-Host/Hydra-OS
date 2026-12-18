@@ -388,6 +388,18 @@ describe('ChainService.renderForRecord', () => {
     expect((events[0]?.kwargs as Record<string, unknown>).pci_realloc_off).toBe(true);
   });
 
+  // ats stays on everywhere else: only the xe9680 carries the supernics that stall the live kernel
+  it.each([
+    ['poweredge-xe9680', true],
+    ['poweredge-xe9780', false],
+    [null, false],
+  ])('pci_noats for device type %s is %s', async (deviceType, expected) => {
+    const { chain, events } = makeService();
+    const rec = record({ rescue_os: 'brokkr-discovery', device_type: deviceType });
+    await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
+    expect((events[0]?.kwargs as Record<string, unknown>).pci_noats).toBe(expected);
+  });
+
   it('serves the only configured flavor to every device', async () => {
     expect(await discoveryFlavorFor('light', noLiveOs())).toBe('light');
     expect(await discoveryFlavorFor('light', liveFull())).toBe('light');

@@ -29,6 +29,12 @@ export const UpdateManufacturerRequestSchema = z.object({
 });
 export type UpdateManufacturerRequest = z.infer<typeof UpdateManufacturerRequestSchema>;
 
+// The hub route only: the admin API and hydra-infra reuse the plain schema, whose edit forms send {} on a no-change save.
+export const HubUpdateManufacturerRequestSchema = UpdateManufacturerRequestSchema.refine(
+  (body) => Object.values(body).some((value) => value !== undefined),
+  { message: 'At least one field is required' },
+);
+
 export const ManufacturerListQuerySchema = PaginationQuerySchema;
 export type ManufacturerListQuery = z.infer<typeof ManufacturerListQuerySchema>;
 

@@ -217,6 +217,7 @@ export async function rawPage<TRow, T>(
     alias: string;
     scope: Prisma.Sql[];
     relationAliases?: Record<string, string>;
+    defaultLeadingTerms?: Prisma.Sql[];
   },
   query: PaginationQuery,
   config: PaginationConfig,
@@ -226,7 +227,7 @@ export async function rawPage<TRow, T>(
   const where = conditions.length > 0 ? Prisma.sql`WHERE ${Prisma.join(conditions, ' AND ')}` : Prisma.empty;
   const [rows, counts] = await Promise.all([
     client.$queryRaw<TRow[]>(
-      Prisma.sql`${parts.select} ${parts.from} ${where} ${rawOrderBy(parts.alias, query, config, [], parts.relationAliases ?? {})} ${rawPageBounds(query, config)}`,
+      Prisma.sql`${parts.select} ${parts.from} ${where} ${rawOrderBy(parts.alias, query, config, parts.defaultLeadingTerms ?? [], parts.relationAliases ?? {})} ${rawPageBounds(query, config)}`,
     ),
     client.$queryRaw<Array<{ count: number }>>(Prisma.sql`SELECT count(*)::int AS "count" ${parts.from} ${where}`),
   ]);

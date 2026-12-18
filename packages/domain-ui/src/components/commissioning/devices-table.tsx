@@ -11,7 +11,7 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react';
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
 import {
   DEVICE_NAME_PREFIXES,
@@ -354,6 +354,7 @@ function ScannedRow({
   validating,
   expanded,
   onToggleExpand,
+  detailColSpan,
   actions,
   busy,
 }: {
@@ -369,6 +370,7 @@ function ScannedRow({
   validating: boolean;
   expanded: boolean;
   onToggleExpand: () => void;
+  detailColSpan: number;
   actions: ScannedActions;
   busy: boolean;
 }) {
@@ -440,6 +442,7 @@ function ScannedRow({
           subject={subject}
           variant="default"
           disabled={busy}
+          pending={busy}
           onClick={() => actions.commission(d)}
         />
       </span>
@@ -517,7 +520,7 @@ function ScannedRow({
       </TableRow>
       {expanded && (
         <TableRow id={detailId} className="bg-hover-bg/40 [tbody_&]:hover:bg-hover-bg/40">
-          <TableCell colSpan={COLUMN_COUNT} className="px-4 py-4 whitespace-normal">
+          <TableCell colSpan={detailColSpan} className="px-4 py-4 whitespace-normal">
             <div className="space-y-4">
               <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-4">
                 <div>
@@ -851,7 +854,7 @@ export function DevicesTable({
   onToggleExpand,
   scannedActions,
   progressActions,
-  busy,
+  committingKeys,
 }: {
   zoneId: string;
   /** The rows after the stage chip and the filters; `totalRows` is the count before them. */
@@ -872,9 +875,25 @@ export function DevicesTable({
   onToggleExpand: (row: UnifiedRow) => void;
   scannedActions: ScannedActions;
   progressActions: ProgressActions;
-  busy: boolean;
+  committingKeys: Set<string>;
 }) {
   const [sort, setSort] = useState<{ col: SortCol; dir: SortDir } | null>(null);
+
+  // a span over the columns the tiers hide adds phantom columns, so the full-width cells span only the visible ones
+  const tableRef = useRef<HTMLTableElement>(null);
+  const [visibleColumnCount, setVisibleColumnCount] = useState(COLUMN_COUNT);
+  useEffect(() => {
+    const container = tableRef.current?.parentElement;
+    if (!container || typeof ResizeObserver === 'undefined') return;
+    const rootFontPx = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry === undefined) return;
+      const widthRem = entry.contentRect.width / rootFontPx;
+      setVisibleColumnCount(COMMISSION_COLUMNS.filter((col) => col.minWidth <= widthRem).length + 1);
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
 
   const toggleSort = (col: SortCol) =>
     setSort((prev) => {
@@ -892,7 +911,7 @@ export function DevicesTable({
 
   return (
     <TooltipProvider>
-      <Table containerClassName="@container" className="min-w-xl">
+      <Table ref={tableRef} containerClassName="@container" className="min-w-xl">
         <colgroup>
           <col className="w-9" />
           {COMMISSION_COLUMNS.map((col) => (
@@ -932,7 +951,7 @@ export function DevicesTable({
         <TableBody>
           {sortedRows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={COLUMN_COUNT} className="py-8 text-center whitespace-normal">
+              <TableCell colSpan={visibleColumnCount} className="py-8 text-center whitespace-normal">
                 {totalRows === 0 && scanEmptyLines.length > 0 ? (
                   scanEmptyLines.map((line) => (
                     <p key={line} className="text-muted-foreground text-sm">
@@ -963,8 +982,9 @@ export function DevicesTable({
                   validating={validatingKeys.has(row.key)}
                   expanded={isExpanded(row)}
                   onToggleExpand={() => onToggleExpand(row)}
+                  detailColSpan={visibleColumnCount}
                   actions={scannedActions}
-                  busy={busy}
+                  busy={committingKeys.has(row.key)}
                 />
               ) : (
                 <ProgressRow

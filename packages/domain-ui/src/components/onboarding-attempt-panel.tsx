@@ -165,7 +165,7 @@ function elapsedSince(job: LifecycleJobSummary, untilMs: number): string {
 function stateLine(state: OnboardingState): string | null {
   switch (state.kind) {
     case 'starting':
-      return 'Asking the zone controller to reboot into discovery';
+      return 'Power cycling into the discovery OS';
     case 'stopped':
       return `Enrichment stopped: ${state.message}`;
     case 'failed':

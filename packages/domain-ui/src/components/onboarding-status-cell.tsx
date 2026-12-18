@@ -48,7 +48,7 @@ function codeLine(code: BootCode): string {
 function attemptStatus(attempt: OnboardingState): RowStatus {
   switch (attempt.kind) {
     case 'starting':
-      return status('Starting', 'info', true, 'Asking the zone controller to reboot into discovery');
+      return status('Starting', 'info', true, 'Power cycling into the discovery OS');
     case 'waiting':
       return {
         ...status('Waiting', 'info', true, attempt.operation ?? attempt.step),

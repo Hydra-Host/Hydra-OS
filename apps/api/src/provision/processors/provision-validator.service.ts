@@ -20,12 +20,6 @@ import {
 
 type ResolvedDiskMember = { identifier: string; drive: StorageDrive };
 
-export function flattenCustomizations(input: Record<string, string | string[]> | null | undefined): string[] | null {
-  if (!input) return null;
-  const values = Object.values(input).flat();
-  return values.length > 0 ? values : null;
-}
-
 @Injectable()
 export class ProvisionValidatorService {
   validateMountpoint(mountpoint: string): void {

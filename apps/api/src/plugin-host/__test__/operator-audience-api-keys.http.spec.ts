@@ -1,6 +1,11 @@
 // proves over HTTP which callers the operator route audience accepts on the real hydra-infra regions routes.
 // Real guards and service under a bound staff policy; only the database client is a fake.
-import { PLUGIN_DEVICE_TELEMETRY, type PluginManifest } from '@hydrahost/plugin-sdk';
+import {
+  PLUGIN_DEVICE_TELEMETRY,
+  PLUGIN_DHCP_REQUESTS,
+  PLUGIN_IPAM_PROVISIONING,
+  type PluginManifest,
+} from '@hydrahost/plugin-sdk';
 import type { Type } from '@nestjs/common';
 import type * as ActiveRecord from '@repo/active-record';
 import request from 'supertest';
@@ -41,7 +46,17 @@ describe.skipIf(!plugin || !activeRecord)('the operator route audience for API k
     staffOrganizationId: STAFF_ORG,
     pluginConfig: { adminOrganizationId: STAFF_ORG },
     defaultRoleKeys: [READ_KEY],
-    hostProviders: [{ provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } }],
+    hostProviders: [
+      { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
+      {
+        provide: PLUGIN_IPAM_PROVISIONING,
+        useValue: { setPrefixVrrpVip: vi.fn(), clearPrefixVrrpVip: vi.fn() },
+      },
+      {
+        provide: PLUGIN_DHCP_REQUESTS,
+        useValue: { listPrefixReservations: vi.fn(), republishPrefix: vi.fn(), republishZoneOps: vi.fn() },
+      },
+    ],
   });
   const { keyOf, invalidKey, sessionOf } = harness;
   const list = () => request(harness.server).get(REGIONS);

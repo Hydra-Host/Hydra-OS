@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadRedisConfig } from '../redis.config';
+import { loadRedisConfig, redisTlsOptions } from '../redis.config';
 import { RedisTransportPolicyError } from '../redis.errors';
 
 describe('loadRedisConfig — REDIS_SCAN_COUNT', () => {
@@ -50,5 +50,17 @@ describe('loadRedisConfig — transport policy', () => {
     const config = loadRedisConfig({ REDIS_URL: 'rediss://redis.example.test:6380', REDIS_CA_CERT: caCert });
     expect(config.tls).toBe(true);
     expect(config.tlsCaCert).toBe(caCert);
+  });
+});
+
+describe('redisTlsOptions', () => {
+  it('sets the server name to the host so an SNI-routed proxy serves the certificate of that host', () => {
+    expect(redisTlsOptions({ host: 'redis.example.test', tlsCaCert: '' })).toEqual({
+      servername: 'redis.example.test',
+    });
+  });
+
+  it.each(['10.0.0.5', '::1'])('sets no server name for the IP address %s', (host) => {
+    expect(redisTlsOptions({ host, tlsCaCert: '' })).toEqual({});
   });
 });

@@ -32,6 +32,14 @@ function args(overrides: Partial<RenderDiscoveryArgs> = {}): RenderDiscoveryArgs
   };
 }
 
+describe('brokkr_live.ipxe.njk (real template) pci=noats', () => {
+  // the option must reach the kernel line itself, a stalled live boot never gets far enough to report it missing
+  it('adds pci=noats to the kernel line only when asked', async () => {
+    expect(await realRenderer().render_discovery(args({ pci_noats: true }))).toContain('  pci=noats \\\n  nohibernate');
+    expect(await realRenderer().render_discovery(args())).not.toContain('noats');
+  });
+});
+
 describe('brokkr_live.ipxe.njk (real template) — flavor in every discovery url', () => {
   it('points the kernel, iso and initrd at the light tree for the light flavor', async () => {
     const out = await realRenderer().render_discovery(args({ flavor: 'light' }));

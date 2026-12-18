@@ -15,6 +15,7 @@ import {
   type ReservationInviteForUser,
 } from '@repo/api-client';
 import { DeviceStatusBadge } from '@repo/domain-ui/components/device-status-badge';
+import { MaintenanceBadge } from '@repo/domain-ui/components/maintenance-badge';
 import { ServerDataTable } from '@repo/domain-ui/components/server-data-table';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import { Badge } from '@repo/ui/components/badge';
@@ -80,13 +81,16 @@ function getDeploymentColumns(): ColumnDef<Deployment>[] {
         const displayName = deployment.customer?.deviceName || `Deployment ...${deployment.id.slice(-6)}`;
         return (
           <div className="flex min-h-9 flex-col justify-center" onClick={(e) => e.stopPropagation()}>
-            <Link
-              to="/deployments/$deploymentId"
-              params={{ deploymentId: String(deployment.id) }}
-              className="hover:text-primary font-medium underline"
-            >
-              {displayName}
-            </Link>
+            <div className="flex items-center gap-1.5">
+              <Link
+                to="/deployments/$deploymentId"
+                params={{ deploymentId: String(deployment.id) }}
+                className="hover:text-primary font-medium underline"
+              >
+                {displayName}
+              </Link>
+              <MaintenanceBadge audience="tenant" variant="icon" window={deployment.maintenance} />
+            </div>
             <span className="font-mono text-xs">{deployment.id}</span>
           </div>
         );

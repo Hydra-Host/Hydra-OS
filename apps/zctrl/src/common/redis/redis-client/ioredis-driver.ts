@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-
 import { Redis, type RedisOptions } from 'ioredis';
 
 import { labelRedisStream } from '../redis-handle-label';
 import { quitThenDisconnect } from '../redis-teardown';
 
 import type { RedisDriver, RedisDriverFactory, RedisDriverPipeline } from './redis-driver';
-import type { RedisConfig } from './redis.config';
+import { redisTlsOptions, type RedisConfig } from './redis.config';
 import { RedisConnectionError, RedisOperationError } from './redis.errors';
 
 const TCP_KEEPALIVE_INITIAL_DELAY_MS = 120_000;
@@ -26,9 +24,7 @@ function buildRedisOptions(config: RedisConfig): RedisOptions {
     enableAutoPipelining: false,
     enableOfflineQueue: true,
   };
-  if (config.tls) {
-    options.tls = config.tlsCaCert ? { ca: readFileSync(config.tlsCaCert) } : {};
-  }
+  if (config.tls) options.tls = redisTlsOptions(config);
   return options;
 }
 

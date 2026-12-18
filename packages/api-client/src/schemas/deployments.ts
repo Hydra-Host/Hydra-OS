@@ -179,6 +179,15 @@ const deploymentDeviceDiagnosticsSchema = z.object({
   createdAt: z.string().describe('ISO 8601 timestamp when the diagnostics were collected'),
 });
 
+export const DeploymentMaintenanceSchema = z.object({
+  scope: z.enum(['device', 'zone']).describe('Whether the open window is on this server itself or on its data center'),
+  message: z.string().describe('Customer-facing explanation of the maintenance window'),
+  expectedEndAt: z
+    .string()
+    .nullable()
+    .describe('ISO 8601 timestamp of the estimated maintenance end time, null when not set'),
+});
+
 export const DeploymentSchema = z.object({
   id: z.string().describe('Unique identifier for the deployment'),
   deviceId: z.string().describe('Identifier of the device this deployment runs on'),
@@ -195,6 +204,9 @@ export const DeploymentSchema = z.object({
     .describe(
       'Latest completed provision or reprovision. Null when neither has completed, including a deployment created before lifecycle jobs were recorded. While a reprovision is in flight, status.label can read Reprovisioning while status.value stays provisioning or queued.',
     ),
+  maintenance: DeploymentMaintenanceSchema.nullable().describe(
+    'Open maintenance window on this server or its data center; null when none. Status is unchanged while it is set.',
+  ),
   powerStatus: statusSchema.describe('Current power state of the device'),
   scheduledInterruptionTime: z
     .string()

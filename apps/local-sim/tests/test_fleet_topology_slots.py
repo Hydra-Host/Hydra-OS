@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -11,6 +12,7 @@ from pc_config import REPO_ROOT, isolated_overlays
 pytestmark = pytest.mark.requires_host
 
 LOCAL_NIX = REPO_ROOT / "devenv.local.nix"
+SIM_ATTACH = REPO_ROOT / "apps" / "local-sim" / "scripts" / "ci" / "sim-attach.sh"
 
 
 @pytest.fixture
@@ -62,3 +64,25 @@ def test_fleet_node_count_override(fleet_for):
     assert sorted(nodes) == ["s3-cpu-1", "s3-cpu-2", "s3-cpu-3", "s3-cpu-4"]
     assert nodes["s3-cpu-4"]["ipmi_mac"] == "52:54:00:bc:03:04"
     assert nodes["s3-cpu-4"]["console_port"] == 21563
+
+
+@pytest.mark.parametrize("count", [1, 2, 3, 4])
+def test_attach_overlay_renders_only_the_requested_slot0_nodes(count):
+    overlay = subprocess.run(
+        ["bash", str(SIM_ATTACH), "overlay"],
+        env={**os.environ, "SIM_SLOT": "0", "ATTACH_NODE_COUNT": str(count)},
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    with isolated_overlays({LOCAL_NIX: overlay}):
+        out = subprocess.run(
+            ["devenv", "eval", "fleet"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    nodes = json.loads(out.stdout)["fleet"]["zones"]["sim-zone"]["nodes"]
+    enabled = sorted(name for name, node in nodes.items() if node.get("enable", True))
+    assert enabled == [f"cpu-{index}" for index in range(1, count + 1)]

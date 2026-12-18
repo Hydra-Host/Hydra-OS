@@ -26,6 +26,7 @@ import {
   mapStatusToDeploymentStatus,
 } from '@repo/utils';
 import { toJsonRecord } from 'src/common/json-utils';
+import { activeMaintenanceNotice } from 'src/lifecycle/maintenance-notice';
 import type { DeploymentAggregate } from './types/deployments.types';
 
 type AppliedLayerRow = DeploymentAggregate['deploymentLayers'][number]['layer'];
@@ -80,6 +81,7 @@ export class DeploymentPresenter {
             : this.statusLabel(status),
       },
       lastProvision: this.lastProvision(aggregate.lifecycleJobs),
+      maintenance: this.maintenanceNotice(device),
       powerStatus: {
         value: power,
         label: power,
@@ -166,6 +168,19 @@ export class DeploymentPresenter {
         kind: layer.kind,
         group: { slug: layer.layerGroup.slug, name: layer.layerGroup.name },
       }));
+  }
+
+  private static maintenanceNotice(device: {
+    maintenance: { message: string | null; expectedEndAt: Date | null }[];
+    zone: { maintenanceRecords: { message: string | null; expectedEndAt: Date | null }[] } | null;
+  }): DeploymentResponse['maintenance'] {
+    const notice = activeMaintenanceNotice(device.maintenance[0] ?? null, device.zone?.maintenanceRecords[0] ?? null);
+    if (!notice) return null;
+    return {
+      scope: notice.scope,
+      message: notice.message,
+      expectedEndAt: notice.expectedEndAt?.toISOString() ?? null,
+    };
   }
 
   private static statusLabel(status: string): string {

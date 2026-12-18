@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@repo/ui/components/dropdown-menu';
 
+import { cn } from '@repo/ui/utils';
 import { BOOT_CODE, bootCodeSpec, unwrapErrorMessage } from '@repo/utils';
 import { z } from 'zod';
 
@@ -123,11 +124,11 @@ export function CommissionPage({
   );
   const [validatingKeys, setValidatingKeys] = useState<Set<string>>(new Set());
   const [startingKeys, setStartingKeys] = useState<Set<string>>(new Set());
+  const [committingKeys, setCommittingKeys] = useState<Set<string>>(new Set());
   const [commissionedKeys, setCommissionedKeys] = useState<Set<string>>(new Set());
   const [acknowledgedIds, setAcknowledgedIds] = useState<Set<string>>(new Set());
   const [credsPrompt, setCredsPrompt] = useState<CredentialsPrompt | null>(null);
   const [pasteOpen, setPasteOpen] = useState(false);
-  const [parsedCount, setParsedCount] = useState<number | null>(null);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [manufacturerByIdentity, setManufacturerByIdentity] = useState<Record<string, string>>(() =>
     readStored(local, manufacturerKey, StringByKeySchema, {}),
@@ -213,7 +214,6 @@ export function CommissionPage({
       : scanSubnets.length === 0
         ? 'Select at least one subnet to scan'
         : undefined;
-  const isCommitting = commissionMutation.isPending;
 
   const { progressItems, refetchProgress } = useCommissionProgress(zoneId);
   const attempts = useEnrichAttempts(zoneId);
@@ -471,7 +471,6 @@ export function CommissionPage({
       const jobId = res.planId;
       attempts.start(key, jobId);
       void queryClient.invalidateQueries({ queryKey: diagnosticsKeys.zoneAttempts(zoneId) });
-      if (search.attempt === undefined) openAttempt(jobId);
       toast.success('Enrichment started — the device will reboot into discovery', {
         action: { label: 'Show progress', onClick: () => openAttempt(jobId) },
       });
@@ -526,6 +525,7 @@ export function CommissionPage({
   const handleCommission = async (d: ScannedDevice) => {
     const key = deviceKey(d);
     if (requireCreds(key, 'commissioning') === null) return;
+    setCommittingKeys((prev) => new Set(prev).add(key));
     try {
       const res = await commissionMutation.mutateAsync([buildPayload(d)]);
       if (res.success) {
@@ -539,6 +539,12 @@ export function CommissionPage({
       }
     } catch {
       // Surfaced by the global mutation error toast (see main.tsx).
+    } finally {
+      setCommittingKeys((prev) => {
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
     }
   };
 
@@ -551,11 +557,14 @@ export function CommissionPage({
     fallback: string,
     call: () => Promise<CommissioningActionResponse>,
     onSuccess?: () => void,
+    successAction?: { label: string; onClick: () => void },
   ) => {
     let succeeded = false;
     try {
       const res = await call();
-      toast[res.success ? 'success' : 'error'](res.message);
+      if (!res.success) toast.error(res.message);
+      else if (successAction === undefined) toast.success(res.message);
+      else toast.success(res.message, { action: successAction });
       succeeded = res.success;
       if (res.success) onSuccess?.();
     } catch (err) {
@@ -567,8 +576,6 @@ export function CommissionPage({
 
   const progressActions = {
     acknowledge: async (deviceId: string) => {
-      // opened in the click itself: a tab opened after the request settles can be blocked as a popup
-      window.open(hrefs.server(deviceId), '_blank', 'noopener');
       setAcknowledgedIds((prev) => new Set(prev).add(deviceId));
       const item = progressItems.find((p) => p.deviceId === deviceId);
       const acknowledged = await runProgressAction(
@@ -582,6 +589,7 @@ export function CommissionPage({
           setDevices((prev) => prev.filter((d) => !keys.has(deviceKey(d))));
           for (const key of keys) setValidatedAt(key, null);
         },
+        { label: 'Open server', onClick: () => window.open(hrefs.server(deviceId), '_blank', 'noopener') },
       );
       if (acknowledged) return;
       setAcknowledgedIds((prev) => {
@@ -667,21 +675,16 @@ export function CommissionPage({
       ),
     });
 
-  const isExpanded = (row: UnifiedRow) =>
-    expandedKeys.has(row.key) || (row.kind === 'scanned' && row.attemptId !== null && row.attemptId === search.attempt);
+  // the attempt param opens its row once; after that only the operator moves the row
+  const attemptRowKey = rows.find((row) => row.kind === 'scanned' && row.attemptId === search.attempt)?.key;
+  useEffect(() => {
+    if (attemptRowKey !== undefined) setExpandedKeys((prev) => new Set(prev).add(attemptRowKey));
+  }, [search.attempt, attemptRowKey]);
+
+  const isExpanded = (row: UnifiedRow) => expandedKeys.has(row.key);
   const toggleExpand = (row: UnifiedRow) => {
-    if (row.kind === 'scanned' && row.attemptId !== null) {
-      if (search.attempt === row.attemptId) {
-        setSearch({ attempt: undefined });
-        setExpandedKeys((prev) => {
-          const next = new Set(prev);
-          next.delete(row.key);
-          return next;
-        });
-      } else {
-        openAttempt(row.attemptId);
-      }
-      return;
+    if (expandedKeys.has(row.key) && row.kind === 'scanned' && row.attemptId === search.attempt) {
+      setSearch({ attempt: undefined });
     }
     setExpandedKeys((prev) => {
       const next = new Set(prev);
@@ -730,9 +733,6 @@ export function CommissionPage({
             <CardDescription>Enter BMC credentials, enrich, validate, then commission.</CardDescription>
           </div>
           <div className="flex items-center gap-2">
-            {parsedCount !== null && (
-              <span className="text-muted-foreground text-xs">Parsed {pluralize(parsedCount, 'device')}</span>
-            )}
             <Button variant="outline" size="sm" onClick={() => setPasteOpen(true)}>
               <Sheet className="mr-1 h-3.5 w-3.5" />
               Paste Spreadsheet
@@ -760,7 +760,24 @@ export function CommissionPage({
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <StageStrip counts={counts} active={search.stage} onToggle={toggleStage} />
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <StageStrip counts={counts} active={search.stage} onToggle={toggleStage} />
+            {rows.length > 0 && (
+              <span
+                role="status"
+                className={cn(
+                  'ml-auto text-xs tabular-nums',
+                  visibleRows.length === rows.length
+                    ? 'text-muted-foreground'
+                    : visibleRows.length === 0
+                      ? 'font-medium text-amber-700 dark:text-amber-400'
+                      : 'text-foreground font-medium',
+                )}
+              >
+                {visibleRows.length} of {rows.length} devices
+              </span>
+            )}
+          </div>
           {!scanError && scanWarning && (
             <div className="rounded-md bg-amber-500/10 p-4 text-sm whitespace-pre-line text-amber-700 dark:text-amber-400">
               {scanWarning}
@@ -792,7 +809,7 @@ export function CommissionPage({
                 commission: handleCommission,
               }}
               progressActions={progressActions}
-              busy={isCommitting}
+              committingKeys={committingKeys}
             />
           )}
 
@@ -814,9 +831,8 @@ export function CommissionPage({
         onOpenChange={setPasteOpen}
         devices={scannedDevices}
         getCreds={getCreds}
-        onApply={(patches, parsedDevices) => {
+        onApply={(patches) => {
           for (const [key, patch] of Object.entries(patches)) setCred(key, patch);
-          setParsedCount(parsedDevices);
           toast.success(`Filled details for ${pluralize(Object.keys(patches).length, 'server')} from the pasted rows`);
         }}
       />

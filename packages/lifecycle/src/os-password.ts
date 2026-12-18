@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 
 import { sha512 } from 'sha512-crypt-ts';
 
+// 64-char crypt(3) salt alphabet, so `byte & 0x3f` draws salt chars unbiased.
 const SALT_ALPHABET = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 const SALT_LENGTH = 16;
 
@@ -14,6 +15,7 @@ function randomSalt(): string {
   return salt;
 }
 
+// SHA-512 crypt (`$6$`) for cloud-init `hashed_passwd`; `salt` is injectable only for tests. Never logged.
 export function hashOsPassword(plaintext: string, salt: string = randomSalt()): string {
   const hash = sha512.crypt(plaintext, salt);
   if (!hash.startsWith('$6$')) {

@@ -138,6 +138,39 @@ describe('DeploymentPresenter', () => {
       ]);
     });
 
+    it('exposes an open device window with its customer message and end time, never the internal reason', () => {
+      const expectedEndAt = new Date('2026-12-20T00:00:00.000Z');
+      const aggregate = createMockDeploymentAggregate({
+        server: {
+          device: { maintenance: [{ message: 'DIMM swap', expectedEndAt, reason: 'internal ticket' }] },
+        } as never,
+      });
+
+      expect(DeploymentPresenter.toResponse(aggregate).maintenance).toEqual({
+        scope: 'device',
+        message: 'DIMM swap',
+        expectedEndAt: '2026-12-20T00:00:00.000Z',
+      });
+    });
+
+    it('exposes a zone window when only the data center is under maintenance', () => {
+      const aggregate = createMockDeploymentAggregate({
+        server: {
+          device: { zone: { maintenanceRecords: [{ message: null, expectedEndAt: null }] } },
+        } as never,
+      });
+
+      expect(DeploymentPresenter.toResponse(aggregate).maintenance).toEqual({
+        scope: 'zone',
+        message: 'This data center is under maintenance',
+        expectedEndAt: null,
+      });
+    });
+
+    it('reports no maintenance when neither window is open', () => {
+      expect(DeploymentPresenter.toResponse(createMockDeploymentAggregate()).maintenance).toBeNull();
+    });
+
     it('surfaces both the public and private IPv4 for a NAT-networked device', () => {
       // deepMerge in the fixture replaces arrays wholesale, so the full
       // interfaces array must be passed in the override.

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { CLOUD_INIT_MAX_BYTES, CloudInitJsonSchema, type CloudInit, type CloudInitJson } from '@repo/api-client';
+import { CLOUD_INIT_MAX_BYTES, CloudInitJsonSchema, type CloudInitJson } from '@repo/api-client';
+import { getErrorMessage } from '@repo/utils';
 import * as yaml from 'js-yaml';
-import { getErrorMessage } from 'src/common/error-utils';
 
 const CLOUD_INIT_MAX_NODES = 100_000;
 
@@ -54,7 +54,8 @@ export class CloudInitProcessor {
     return Buffer.from(json).toString('base64');
   }
 
-  process(input: CloudInit): string | null {
+  // object (not CloudInit): the hub and admin clients infer different CloudInit types; the shape is validated below
+  process(input: string | object | null | undefined): string | null {
     if (input === null || input === undefined) {
       return null;
     }

@@ -55,13 +55,13 @@ describe('TabularPasteDialog', () => {
       'Username from "Username"',
       'Password from "Password"',
     ]);
-    expect(screen.getByText('Parsed 1 device')).toBeInTheDocument();
+    expect(screen.getByText('Parsed 2 servers, 1 matched to a detected device')).toBeInTheDocument();
     expect(screen.getByText('Details determined for 1 server')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Fill 1 server' }));
 
     await waitFor(() =>
-      expect(onApply).toHaveBeenCalledWith({ '10.0.0.11': { bmcUsername: 'root', bmcPassword: 'one' } }, 1),
+      expect(onApply).toHaveBeenCalledWith({ '10.0.0.11': { bmcUsername: 'root', bmcPassword: 'one' } }),
     );
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
@@ -94,7 +94,7 @@ describe('TabularPasteDialog', () => {
       target: { value: 'BMC IP\tUsername\tPassword\n10.0.0.50\troot\tfifty' },
     });
 
-    expect(await screen.findByText('Parsed 0 devices')).toBeInTheDocument();
+    expect(await screen.findByText('Parsed 1 server, 0 matched to a detected device')).toBeInTheDocument();
     expect(screen.getByText('No row names a detected server by its BMC IP, BMC MAC or serial')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fill 0 servers' })).toBeDisabled();
   });

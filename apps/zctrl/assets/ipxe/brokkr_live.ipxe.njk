@@ -46,6 +46,9 @@ kernel {{ bridge_url }}/api/discovery/{{ flavor }}/{{ arch }}/vmlinuz?mac=${netX
 {%- if pci_realloc_off %}
   pci=realloc=off \
 {%- endif %}
+{%- if pci_noats %}
+  pci=noats \
+{%- endif %}
   nohibernate \
   nomodeset
 

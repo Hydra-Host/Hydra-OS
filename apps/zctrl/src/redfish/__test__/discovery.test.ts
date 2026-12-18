@@ -216,6 +216,26 @@ describe('dell discovery walk', () => {
     expect(Object.keys(device.registry).sort()).toEqual(['AcPwrRcvry', 'AesNi']);
   });
 
+  it('tags a 17G manager as idrac10 with its own LC service path and Oem jobs link', async () => {
+    const blob = dellBlob();
+    blob['/redfish/v1/Managers/iDRAC.Embedded.1'] = {
+      Model: '17G Monolithic',
+      Links: { Oem: { Dell: {} } },
+      Oem: { Dell: { Jobs: { '@odata.id': '/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/Jobs' } } },
+    };
+    const { handler } = makeHandler(blob);
+
+    await handler.discover();
+
+    expect(handler.device.controller).toBe('idrac10');
+    expect(handler.device.tag()).toBe('dell.idrac10.r760xa');
+    expect(handler.device.dellLcServiceEndpoint).toBe(
+      '/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus',
+    );
+    expect(handler.device.jobserviceEndpoint).toBe('/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/Jobs');
+    expect(Object.keys(handler.device.jobsByState ?? {}).sort()).toEqual(['Pending', 'Running']);
+  });
+
   it('returns early from the dell branch when the manager link is missing', async () => {
     const blob = dellBlob();
     blob['/redfish/v1/Systems/System.Embedded.1'] = {

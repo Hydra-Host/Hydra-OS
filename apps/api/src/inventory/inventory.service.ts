@@ -12,6 +12,7 @@ import { LayerKind, WebhookEventType } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { ServerSpecHelper } from '@repo/device-domain';
 import { LayerRecord, resolveZoneBuildId, type CustomizationCatalog } from '@repo/layers';
+import { CloudInitProcessor, flattenCustomizations } from '@repo/lifecycle/cloud-init';
 import { normalizeArchForArtifact, provisionContractTypeWriteRejection } from '@repo/utils';
 import { CloudInitTemplatesService } from 'src/cloud-init-templates/cloud-init-templates.service';
 import { ContextService } from 'src/common/context/context.service';
@@ -23,7 +24,7 @@ import type { ProvisionRequest as EngineProvisionRequest } from 'src/lifecycle/o
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
-import { CloudInitProcessor, flattenCustomizations, ProvisionValidatorService } from 'src/provision/processors';
+import { ProvisionValidatorService } from 'src/provision/processors';
 import { WebhookDeliveryService } from 'src/webhook/webhook-delivery.service';
 import { WebhookRepository } from 'src/webhook/webhook.repository';
 import { WebhookEventDTO } from 'src/webhook/webhook.types';

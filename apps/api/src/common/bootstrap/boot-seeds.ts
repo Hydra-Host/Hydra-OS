@@ -5,6 +5,7 @@ import { seedEgressReaderKey, seedOperatorAutomationKey } from './seed-operator-
 import { seedOperatorSsoProvider } from './seed-operator-sso';
 import { seedRbac } from './seed-rbac';
 import { seedSandbox } from './seed-sandbox';
+import { seedSandboxZone } from './seed-sandbox-zone';
 import { seedSsoProviders } from './seed-sso-provider';
 
 export interface BootSeed {
@@ -17,6 +18,7 @@ export const BOOT_SEEDS: readonly BootSeed[] = [
   { name: 'rbac', run: (app) => seedRbac(app) },
   { name: 'instance-operator', run: (app) => bootstrapInstanceOperator(app) },
   { name: 'sandbox', run: (app) => seedSandbox(app) },
+  { name: 'sandbox-zone', run: (app) => seedSandboxZone(app) },
   {
     name: 'bypass-user',
     run: (app) => seedBypassUser(app, { authClientToken: 'AUTH_CLIENT', rehashCredential: true }),

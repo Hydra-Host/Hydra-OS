@@ -4,7 +4,7 @@ import { ActiveRecordRegistry } from '@repo/active-record';
 import type { DiskLayout, ProvisionRequest } from '@repo/api-client';
 import { StorageDriveType, type LayerKind, type StorageDrive } from '@repo/database';
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { flattenCustomizations, ProvisionValidatorService } from '../provision-validator.service';
+import { ProvisionValidatorService } from '../provision-validator.service';
 
 const LAYER_BUILD_ID = 'test-layer-build-id';
 
@@ -38,58 +38,6 @@ const PYTORCH_CUDA_RELATIONS: Record<string, string[]> = {
   'pytorch-cu126': ['cuda-12.6'],
   'pytorch-cu130': ['cuda-13.0', 'cuda-13.1', 'cuda-13.2'],
 };
-
-describe('flattenCustomizations', () => {
-  it('should return null for null input', () => {
-    expect(flattenCustomizations(null)).toBeNull();
-  });
-
-  it('should return null for undefined input', () => {
-    expect(flattenCustomizations(undefined)).toBeNull();
-  });
-
-  it('should return null for an empty object', () => {
-    expect(flattenCustomizations({})).toBeNull();
-  });
-
-  it('should flatten single-select string values', () => {
-    const result = flattenCustomizations({
-      gpuDriver: 'nvidia-driver-580',
-      gpuFramework: 'cuda-12.6',
-    });
-    expect(result).toEqual(['nvidia-driver-580', 'cuda-12.6']);
-  });
-
-  it('should flatten multi-select array values', () => {
-    const result = flattenCustomizations({
-      miscSoftware: ['docker', 'ollama'],
-    });
-    expect(result).toEqual(['docker', 'ollama']);
-  });
-
-  it('should flatten mixed single-select and multi-select values', () => {
-    const result = flattenCustomizations({
-      gpuDriver: 'nvidia-driver-580',
-      gpuFramework: 'cuda-13-1',
-      miscSoftware: ['docker', 'ollama'],
-    });
-    expect(result).toEqual(['nvidia-driver-580', 'cuda-13-1', 'docker', 'ollama']);
-  });
-
-  it('should produce the same result regardless of key order', () => {
-    const a = flattenCustomizations({
-      gpuDriver: 'nvidia-driver-580',
-      miscSoftware: ['docker'],
-    });
-    const b = flattenCustomizations({
-      miscSoftware: ['docker'],
-      gpuDriver: 'nvidia-driver-580',
-    });
-    expect(a).toBeDefined();
-    expect(b).toBeDefined();
-    expect(a!.sort()).toEqual(b!.sort());
-  });
-});
 
 const JAMMY_BASE_SAMPLE = { osDistro: 'ubuntu', osCodename: 'jammy' };
 

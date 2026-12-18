@@ -34,6 +34,7 @@ export interface RenderDiscoveryArgs {
   job_id: string;
   kernel_network: ReadonlyArray<string>;
   pci_realloc_off: boolean;
+  pci_noats?: boolean;
   flavor: DiscoveryFlavor;
   mac?: string;
   is_placeholder_device?: boolean;
@@ -97,6 +98,7 @@ export class IpxeTemplateRenderer {
       job_id: args.job_id,
       kernel_network: args.kernel_network ?? [],
       pci_realloc_off: args.pci_realloc_off,
+      pci_noats: args.pci_noats ?? false,
       flavor: args.flavor,
     });
   }

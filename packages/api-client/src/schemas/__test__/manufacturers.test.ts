@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { CreateManufacturerRequestSchema, ManufacturerSchema, UpdateManufacturerRequestSchema } from '../manufacturers';
+import {
+  CreateManufacturerRequestSchema,
+  HubUpdateManufacturerRequestSchema,
+  ManufacturerSchema,
+  UpdateManufacturerRequestSchema,
+} from '../manufacturers';
 import { SLUG_MESSAGE } from '../slug';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -53,6 +58,18 @@ describe('Create and update requests', () => {
     const result = CreateManufacturerRequestSchema.safeParse({ name: 'Super Micro', slug: 'Space Slash /Q# 1' });
 
     expect(result.error?.issues[0]?.message).toBe(SLUG_MESSAGE);
+  });
+
+  it('rejects a hub update that sets no field, and accepts one that only clears a field', () => {
+    const result = HubUpdateManufacturerRequestSchema.safeParse({});
+
+    expect(result.success).toBe(false);
+    expect(result.error?.issues[0]?.message).toBe('At least one field is required');
+    expect(HubUpdateManufacturerRequestSchema.parse({ description: null })).toEqual({ description: null });
+  });
+
+  it('keeps accepting an empty update on the plain schema the admin API and hydra-infra reuse', () => {
+    expect(UpdateManufacturerRequestSchema.parse({})).toEqual({});
   });
 
   it('accepts a kebab-case slug and still trims it', () => {

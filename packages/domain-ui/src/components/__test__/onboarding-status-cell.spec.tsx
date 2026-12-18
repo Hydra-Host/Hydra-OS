@@ -82,7 +82,7 @@ describe('rowStatus', () => {
     );
     expect(rowStatus({ kind: 'ready', validatedAt: new Date(NOW).toISOString() }, NOW).line).toBe('Validated just now');
     expect(rowStatus(enrich({ kind: 'starting' }), NOW).line).toBe(
-      'Asking the zone controller to reboot into discovery',
+      'Power cycling into the discovery OS',
     );
     expect(rowStatus({ kind: 'stalled', operation: 'Wait for Hydra OS Live' }, NOW).line).toBe(
       'Past the Wait for Hydra OS Live deadline with no step activity',
@@ -208,7 +208,7 @@ describe('OnboardingStatusCell', () => {
 
   it('adds the attempt ordinal after a cancelled attempt', () => {
     render(<OnboardingStatusCell state={enrich({ kind: 'starting' })} attempt={2} />);
-    expect(screen.getByText(/Asking the zone controller to reboot into discovery · attempt 2$/)).toBeInTheDocument();
+    expect(screen.getByText(/Power cycling into the discovery OS · attempt 2$/)).toBeInTheDocument();
   });
 
   it('pulses only when motion is allowed and the state is active', () => {

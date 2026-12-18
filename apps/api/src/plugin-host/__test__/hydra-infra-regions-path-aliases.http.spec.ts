@@ -2,7 +2,14 @@
 // The first block fakes the regions service; the second runs the real one over a fake database client. Skips with no plugin.
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { PLUGIN_DEVICE_TELEMETRY, PLUGIN_EMAIL, PLUGIN_SCHEMA_DB, type PluginManifest } from '@hydrahost/plugin-sdk';
+import {
+  PLUGIN_DEVICE_TELEMETRY,
+  PLUGIN_DHCP_REQUESTS,
+  PLUGIN_EMAIL,
+  PLUGIN_IPAM_PROVISIONING,
+  PLUGIN_SCHEMA_DB,
+  type PluginManifest,
+} from '@hydrahost/plugin-sdk';
 import type { Type } from '@nestjs/common';
 import type * as ActiveRecord from '@repo/active-record';
 import request from 'supertest';
@@ -107,6 +114,14 @@ describe.skipIf(!backend || !manifestModule)('the admin regions paths as aliases
       { provide: PLUGIN_SCHEMA_DB, useValue: {} },
       { provide: PLUGIN_EMAIL, useValue: { send: vi.fn() } },
       { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
+      {
+        provide: PLUGIN_IPAM_PROVISIONING,
+        useValue: { setPrefixVrrpVip: vi.fn(), clearPrefixVrrpVip: vi.fn() },
+      },
+      {
+        provide: PLUGIN_DHCP_REQUESTS,
+        useValue: { listPrefixReservations: vi.fn(), republishPrefix: vi.fn(), republishZoneOps: vi.fn() },
+      },
     ],
     defaultRoleKeys: [],
   });
@@ -238,7 +253,17 @@ describe.skipIf(!backend || !manifestModule || !activeRecord)(
       plugin: realPlugin,
       staffOrganizationId: ADMIN_ORG,
       pluginConfig: { adminOrganizationId: ADMIN_ORG },
-      hostProviders: [{ provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } }],
+      hostProviders: [
+        { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
+        {
+          provide: PLUGIN_IPAM_PROVISIONING,
+          useValue: { setPrefixVrrpVip: vi.fn(), clearPrefixVrrpVip: vi.fn() },
+        },
+        {
+          provide: PLUGIN_DHCP_REQUESTS,
+          useValue: { listPrefixReservations: vi.fn(), republishPrefix: vi.fn(), republishZoneOps: vi.fn() },
+        },
+      ],
       defaultRoleKeys: [READ_KEY],
     });
     const { keyOf, sessionOf } = harness;

@@ -39,8 +39,14 @@ const loginScore = (header: string) => 2 + Number(OOB_HEADER.test(header)) - Num
 const HEADER_SCORE: Record<(typeof FILL_FIELDS)[number], (header: string) => number> = {
   bmcUsername: (header) => (/user|usr|login|account|uname/.test(header) ? loginScore(header) : 0),
   bmcPassword: (header) => (/pass|pwd|^pw$|secret/.test(header) ? loginScore(header) : 0),
+  // of a private and a public address column the private one is taken first
   osIp: (header) =>
-    Number(/^ip|ip$|addr/.test(header) && /^os|host|server|node|public/.test(header) && !OOB_HEADER.test(header)),
+    /^ip|ip$|addr/.test(header) &&
+    /^os|host|server|node|public|private|primary/.test(header) &&
+    !OOB_HEADER.test(header) &&
+    !header.includes('mac')
+      ? 1 + Number(header.includes('private'))
+      : 0,
   // a plain "MAC" column is taken as the BMC's unless its title says it is a NIC's
   bmcMac: (header) =>
     header.includes('mac') ? 1 + Number(OOB_HEADER.test(header)) - Number(/nic|eth|pxe|^os|host|data/.test(header)) : 0,
@@ -191,6 +197,11 @@ export function matchPastedRows(
     );
   }
 
+  // the other address column of a sheet with a private and a public one, for a row whose private cell is empty
+  const osIpFallback = header.findIndex(
+    (title, index) => ![...columnOf.values()].includes(index) && HEADER_SCORE.osIp(title) > 0,
+  );
+
   // with no title to go by the login columns are a guess: the column of usernames BMCs ship with, or the first of
   // exactly two columns of text, and then the text beside it
   const guessed: PasteField[] = [];
@@ -248,7 +259,7 @@ export function matchPastedRows(
       bmcUsername: cell(row, 'bmcUsername'),
       bmcPassword: cell(row, 'bmcPassword'),
       // a cell of a misread column is not an address, and must not reach the form as one
-      osIp: isIpv4(cell(row, 'osIp')) ? cell(row, 'osIp') : '',
+      osIp: [cell(row, 'osIp'), row[osIpFallback] ?? ''].find((address) => isIpv4(address)) ?? '',
       // the scan's own bmc mac wins; a pasted one only fills the gap
       bmcMac: device.bmcMac || canonicalMac(mac) === null ? '' : formatMacInput(mac),
     };

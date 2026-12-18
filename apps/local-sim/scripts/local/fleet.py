@@ -778,7 +778,12 @@ def _node_device_ids(fleet: Fleet) -> dict[str, str]:
 
     Nodes with no matching Hub row are tolerated (omitted from the map) — a decommissioned
     node has no seeded id until re-commissioned; each caller decides how to handle a missing id.
+    An empty ``HUB_DATABASE_URL`` means the fleet attaches to a hub on another host, whose
+    database is out of reach: the map is empty and the hub commissions every node itself.
     """
+    if not get_settings().stores.hub_database_url:
+        log.info("no hub database (HUB_DATABASE_URL is empty): no node has a seeded Device id")
+        return {}
     name_by_bmc = {effective_bmc_ip(n, fleet.network.bmc_cidr, i): n.name for i, n in enumerate(fleet.nodes)}
     name_by_bmc.update({n.bmc_ip: n.name for n in fleet.bm_nodes})
     all_names = [n.name for n in fleet.nodes if n.seeded_in_hub] + [n.name for n in fleet.bm_nodes]

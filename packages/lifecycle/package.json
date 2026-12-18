@@ -15,6 +15,16 @@
       "types": "./src/device-telemetry-sync.testing.ts",
       "require": "./dist/device-telemetry-sync.testing.js",
       "import": "./src/device-telemetry-sync.testing.ts"
+    },
+    "./cloud-init": {
+      "types": "./src/cloud-init.ts",
+      "require": "./dist/cloud-init.js",
+      "import": "./src/cloud-init.ts"
+    },
+    "./redis-connection": {
+      "types": "./src/redis-connection.ts",
+      "require": "./dist/redis-connection.js",
+      "import": "./src/redis-connection.ts"
     }
   },
   "scripts": {
@@ -32,10 +42,15 @@
     "@repo/database": "workspace:*",
     "@repo/utils": "workspace:*",
     "zod": "^3.25.0",
-    "@repo/monitoring-common": "workspace:*"
+    "@repo/monitoring-common": "workspace:*",
+    "@nestjs/common": "^11.2.7",
+    "js-yaml": "^4.3.0",
+    "sha512-crypt-ts": "^0.1.27"
   },
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
+    "@ts-rest/core": "^3.51.0",
+    "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

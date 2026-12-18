@@ -169,6 +169,23 @@ describe('permission catalog', () => {
     }
   });
 
+  it.each([
+    'admin.servers:update',
+    'admin.servers:update-listing',
+    'admin.servers:decommission',
+    'admin.servers:create-document',
+    'admin.servers:delete-document',
+    'admin.servers:health-check',
+    'admin.servers:device-tokens',
+  ])('leaves %s to the hydra-infra plugin and out of the core catalog', (k) => {
+    expect(coreKeySet.has(k)).toBe(false);
+    const hydraInfraInstalled = pluginsConfig.some((entry) => entry.plugin.id === 'hydra-infra');
+    if (hydraInfraInstalled) {
+      expect(catalogKeys.has(k)).toBe(true);
+      expect(tenantCatalogKeys.has(k)).toBe(false);
+    }
+  });
+
   it.each(['manufacturer:read', 'device-model:read'])(
     'keeps %s tenant-scope for every system role that reads the catalog',
     (k) => {

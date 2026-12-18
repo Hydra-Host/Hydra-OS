@@ -4,6 +4,7 @@ import { Ambulance, CalendarCheck, MapPin, Power, RefreshCw, Settings } from 'lu
 import { type Deployment, deploymentProvisionFact } from '@repo/api-client';
 import { DetailTabs } from '@repo/domain-ui/components/detail-tabs';
 import { DeviceStatusBadge } from '@repo/domain-ui/components/device-status-badge';
+import { MaintenanceBadge } from '@repo/domain-ui/components/maintenance-badge';
 import { DEPLOYMENT_TABS } from '@repo/domain-ui/hooks/catalog-tabs';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import { ButtonLink } from '@repo/ui/components/button-link';
@@ -91,6 +92,7 @@ function DeploymentHeader({ deployment }: { deployment: Deployment }) {
         meta={
           <>
             <DeviceStatusBadge status={deployment.status?.label ?? ''} />
+            <MaintenanceBadge audience="tenant" variant="label" window={deployment.maintenance} />
             <DeviceStatusBadge status={deployment.powerStatus?.label || ''} icon={Power} />
           </>
         }

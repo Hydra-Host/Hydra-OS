@@ -34,6 +34,7 @@ import {
 } from '@repo/device-domain';
 import { resolveZoneBuildId } from '@repo/layers';
 import { DeviceTelemetrySync } from '@repo/lifecycle';
+import { CloudInitProcessor, flattenCustomizations } from '@repo/lifecycle/cloud-init';
 import { TagAssignmentRepository } from '@repo/tags';
 import {
   capitalizeFirstLetter,
@@ -60,7 +61,7 @@ import { LoggerService } from 'src/logger/logger.service';
 import { OrganizationsService } from 'src/organizations/organizations.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
-import { CloudInitProcessor, flattenCustomizations, ProvisionValidatorService } from 'src/provision/processors';
+import { ProvisionValidatorService } from 'src/provision/processors';
 import { LiveOsRepublisher } from 'src/zctrl/device-record/live-os-republisher.service';
 import { requireLiveLayerId } from 'src/zctrl/device-record/live-os.reader';
 import { DhcpConfigPublisherService } from 'src/zctrl/dhcp/dhcp-config-publisher.service';

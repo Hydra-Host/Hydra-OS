@@ -444,6 +444,18 @@ describe('setIpmi', () => {
     expect(h.device.rebootNeeded).toBe(true);
   });
 
+  it('dell idrac10 resolves the dell profile and enables IPMI', async () => {
+    const h = buildHarness('dell', 'idrac10', 'xe7745');
+    h.queue({ NetworkProtocol: { '@odata.id': '/redfish/v1/Managers/iDRAC.Embedded.1/NetworkProtocol' } });
+    h.queue({ IPMI: { ProtocolEnabled: false } });
+    h.queue({});
+
+    await h.handler.setIpmi(true);
+
+    const patches = h.calls.filter((c) => c.method === 'PATCH');
+    expect(patches.map((c) => c.payload)).toEqual([{ IPMI: { ProtocolEnabled: true } }]);
+  });
+
   it('dell no message short-circuits without flagging reboot', async () => {
     const h = buildHarness('dell', 'idrac9', 'r740');
     h.queue({ NetworkProtocol: { '@odata.id': '/redfish/v1/Managers/iDRAC/NetworkProtocol' } });

@@ -63,8 +63,6 @@ apps/connect/src/generated
 # IDEs and editors
 /.idea
 .project
-# the backend override that scripts/ci/connect-state-move.sh writes for a plan
-move_override.tf
 .classpath
 .c9/
 *.launch

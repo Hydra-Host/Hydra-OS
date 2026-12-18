@@ -27,6 +27,7 @@ export * from './health-snapshot.reader';
 export * from './ip-address-read.query';
 export * from './ip-address-references.query';
 export * from './latest-health-run';
+export * from './maintenance-notice';
 export * from './normalize-cidr';
 export * from './patch-port-cables.query';
 export * from './pdu-power-utilization';

@@ -25095,14 +25095,14 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### d3-array@3.2.4
+### d3-array@3.2.5
 
 - License: `ISC`
 - Homepage: https://d3js.org/d3-array/
 - Author: Mike Bostock
 
 ```
-Copyright 2010-2023 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice

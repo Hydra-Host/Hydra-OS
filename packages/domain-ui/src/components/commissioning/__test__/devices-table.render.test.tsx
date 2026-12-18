@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CommissioningProgressItem, ScannedDevice, ZoneLiveOs } from '@repo/api-client';
 
@@ -111,7 +111,7 @@ function renderTable(
       onToggleExpand={over.onToggleExpand ?? noop}
       scannedActions={{ enrich: noop, cancelEnrich: noop, retryEnrich: noop, validate: noop, commission: noop }}
       progressActions={{ acknowledge: noop, cancel: noop, retry: noop, retryStep: noop }}
-      busy={false}
+      committingKeys={new Set()}
     />,
     { wrapper: withCommissioningApi() },
   );
@@ -359,5 +359,35 @@ describe('DevicesTable column order', () => {
       const width = colClass(column.id);
       if (width !== '') expect(cols[index]).toHaveClass(...width.split(' '));
     });
+  });
+});
+
+describe('DevicesTable full-width cells', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.documentElement.style.fontSize = '';
+  });
+
+  it('spans the detail row over only the columns the container width shows', () => {
+    const resize: { notify?: (width: number) => void } = {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: (entries: Array<{ contentRect: { width: number } }>) => void) {
+          resize.notify = (width) => callback([{ contentRect: { width } }]);
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    document.documentElement.style.fontSize = '16px';
+    const row = scannedRow();
+    const { container } = renderTable({ rows: [row], expanded: true });
+
+    act(() => resize.notify?.(80 * 16));
+
+    const shown = COMMISSION_COLUMNS.filter((col) => col.minWidth <= 80).length;
+    expect(shown).toBeLessThan(COMMISSION_COLUMNS.length);
+    expect(container.querySelector(`[id="detail-${row.key}"] td`)).toHaveAttribute('colspan', String(shown + 1));
   });
 });

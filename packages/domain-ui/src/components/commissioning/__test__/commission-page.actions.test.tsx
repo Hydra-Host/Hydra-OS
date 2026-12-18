@@ -15,6 +15,7 @@ vi.mock('sonner', () => ({ toast }));
 import { DiagnosticsApiProvider, type DiagnosticsApi } from '../../../hooks/use-diagnostics-api';
 import { CommissionPage } from '../commission-page';
 import { EMPTY_CREDS } from '../model';
+import type { CommissionSearch } from '../search';
 import { fakeCommissioningApi, withCommissioningApi } from './fake-commissioning-api';
 
 const ZONE = 'zone-1';
@@ -60,7 +61,11 @@ const diagnostics: DiagnosticsApi = {
   },
 };
 
-function renderPage(api: ReturnType<typeof fakeCommissioningApi>) {
+function renderPage(
+  api: ReturnType<typeof fakeCommissioningApi>,
+  setSearch: (patch: object) => void = () => undefined,
+  search: CommissionSearch = {},
+) {
   const Api = withCommissioningApi(api);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -70,7 +75,7 @@ function renderPage(api: ReturnType<typeof fakeCommissioningApi>) {
       </DiagnosticsApiProvider>
     </QueryClientProvider>
   );
-  render(<CommissionPage zoneId={ZONE} search={{}} setSearch={() => undefined} />, { wrapper });
+  render(<CommissionPage zoneId={ZONE} search={search} setSearch={setSearch} />, { wrapper });
   return queryClient;
 }
 
@@ -111,7 +116,7 @@ describe('CommissionPage progress actions', () => {
     await waitFor(() => expect(progress.mock.calls.length).toBeGreaterThan(1));
   });
 
-  it('opens the server in a new tab when a commissioned device is acknowledged', async () => {
+  it('stays on the page when a commissioned device is acknowledged and offers the server in the toast', async () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const acknowledge = vi.fn(async () => ({ success: true, message: 'Acknowledged' }));
     const api = fakeCommissioningApi({
@@ -123,13 +128,19 @@ describe('CommissionPage progress actions', () => {
     renderPage(api);
     fireEvent.click(await screen.findByRole('button', { name: /^Acknowledge/ }));
 
-    expect(open).toHaveBeenCalledWith('/servers/dev-1', '_blank', 'noopener');
     expect(screen.queryByRole('button', { name: /^Acknowledge/ })).not.toBeInTheDocument();
     await waitFor(() => expect(acknowledge).toHaveBeenCalledWith(ZONE, 'dev-1'));
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith('Acknowledged', {
+        action: { label: 'Open server', onClick: expect.any(Function) },
+      }),
+    );
+    expect(open).not.toHaveBeenCalled();
+    toast.success.mock.calls[0][1].action.onClick();
+    expect(open).toHaveBeenCalledWith('/servers/dev-1', '_blank', 'noopener');
   });
 
   it('brings the row back when the hub refuses the acknowledge', async () => {
-    vi.spyOn(window, 'open').mockReturnValue(null);
     const api = fakeCommissioningApi({
       managementSubnets: async () => ({ subnets: [] }),
       progress: async () => ({ success: true, data: [{ ...item, lifecycleQualified: true }] }),
@@ -261,7 +272,6 @@ describe('CommissionPage progress actions', () => {
     });
 
     renderPage(api);
-    expect(screen.queryByText(/^Parsed/)).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Paste Spreadsheet' }));
     fireEvent.change(screen.getByLabelText('Spreadsheet rows'), {
       target: { value: 'BMC IP\tUsername\tPassword\n10.99.1.40\troot\tpw' },
@@ -270,6 +280,87 @@ describe('CommissionPage progress actions', () => {
 
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Filled details for 1 server from the pasted rows'));
     expect(await screen.findByRole('button', { name: 'Change BMC credentials for 10.99.1.40' })).toBeInTheDocument();
-    expect(screen.getByText('Parsed 1 device')).toBeInTheDocument();
+  });
+
+  it('keeps the other servers ready to commission while one commission call is open', async () => {
+    const other = { ...device, bmcMac: '3C:EC:EF:AA:BB:EE', bmcIp: '10.99.1.41', nicMac: '', serial: 'S2' };
+    const creds = { ...EMPTY_CREDS, bmcUsername: 'root', bmcPassword: 'pw' };
+    localStorage.setItem(`commissioning:scans:${ZONE}`, JSON.stringify([device, other]));
+    localStorage.setItem(
+      `commissioning:validated:${ZONE}`,
+      JSON.stringify({ [device.bmcIp]: item.createdAt, [other.bmcIp]: item.createdAt }),
+    );
+    sessionStorage.setItem(
+      `commissioning:creds:${ZONE}`,
+      JSON.stringify({ [device.bmcIp]: creds, [other.bmcIp]: creds }),
+    );
+    const api = fakeCommissioningApi({
+      managementSubnets: async () => ({ subnets: [] }),
+      progress: async () => ({ success: true, data: [] }),
+      commission: () => new Promise(() => undefined),
+    });
+
+    renderPage(api);
+    fireEvent.click(await screen.findByRole('button', { name: 'Commission 10.99.1.40' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Commission 10.99.1.40' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Commission 10.99.1.41' })).toBeEnabled();
+  });
+
+  it('counts the devices the stage filter leaves out of the detected ones', async () => {
+    localStorage.setItem(
+      `commissioning:scans:${ZONE}`,
+      JSON.stringify([device, { ...device, bmcMac: '3C:EC:EF:AA:BB:EE', bmcIp: '10.99.1.41', enriched: false }]),
+    );
+    const api = fakeCommissioningApi({
+      managementSubnets: async () => ({ subnets: [] }),
+      progress: async () => ({ success: true, data: [] }),
+    });
+
+    renderPage(api, undefined, { stage: 'done' });
+    expect(await screen.findByText('0 of 2 devices')).toHaveClass('text-amber-700');
+  });
+
+  it('opens the row of a linked attempt once, and closing it clears the link', async () => {
+    localStorage.setItem(`commissioning:scans:${ZONE}`, JSON.stringify([{ ...device, enriched: false }]));
+    sessionStorage.setItem(`commissioning:attempts:${ZONE}`, JSON.stringify({ [device.bmcIp]: 'job-1' }));
+    const api = fakeCommissioningApi({
+      managementSubnets: async () => ({ subnets: [] }),
+      progress: async () => ({ success: true, data: [] }),
+    });
+    const setSearch = vi.fn();
+
+    renderPage(api, setSearch, { attempt: 'job-1' });
+    const open = await screen.findByRole('button', { name: 'Hide details for 10.99.1.40' });
+    expect(open).toHaveAttribute('aria-expanded', 'true');
+    expect(setSearch).not.toHaveBeenCalled();
+    fireEvent.click(open);
+
+    expect(setSearch).toHaveBeenCalledWith({ attempt: undefined });
+    expect(screen.getByRole('button', { name: 'Show details for 10.99.1.40' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('leaves the row closed when an enrichment starts', async () => {
+    localStorage.setItem(`commissioning:scans:${ZONE}`, JSON.stringify([{ ...device, enriched: false }]));
+    const api = fakeCommissioningApi({
+      managementSubnets: async () => ({ subnets: [] }),
+      progress: async () => ({ success: true, data: [] }),
+      enrich: async () => ({ success: true, planId: 'job-1' }),
+    });
+    const setSearch = vi.fn();
+
+    renderPage(api, setSearch);
+    fireEvent.click(await screen.findByRole('button', { name: 'Paste Spreadsheet' }));
+    fireEvent.change(screen.getByLabelText('Spreadsheet rows'), {
+      target: { value: 'BMC IP\tUsername\tPassword\n10.99.1.40\troot\tpw' },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Fill 1 server' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Enrich 10.99.1.40' }));
+
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/^Enrichment started/), expect.anything()),
+    );
+    expect(setSearch).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Show details for 10.99.1.40' })).toHaveAttribute('aria-expanded', 'false');
   });
 });

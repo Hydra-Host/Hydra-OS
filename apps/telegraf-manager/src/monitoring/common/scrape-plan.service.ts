@@ -488,6 +488,12 @@ function dellIdrac9Probes(_hints: VendorHints): SensorProbe[] {
           nameTag: 'gpu',
           rankNumericTag: true,
         }),
+        makeExtract('gpu_dram_temperature_celsius', 'MemoryTemperatureCelsius', {
+          array: 'Members',
+          nameKey: 'DeviceID',
+          nameTag: 'gpu',
+          rankNumericTag: true,
+        }),
         makeExtract('gpu_power_watts', 'PowerConsumptionmW', {
           array: 'Members',
           nameKey: 'DeviceID',

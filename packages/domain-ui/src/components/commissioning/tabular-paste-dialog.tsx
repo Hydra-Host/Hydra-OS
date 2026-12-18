@@ -28,7 +28,7 @@ export function TabularPasteDialog({
   onOpenChange: (open: boolean) => void;
   devices: ScannedDevice[];
   getCreds: (key: string) => DeviceCredentials;
-  onApply: (patches: Record<string, Partial<DeviceCredentials>>, parsedDevices: number) => void;
+  onApply: (patches: Record<string, Partial<DeviceCredentials>>) => void;
 }) {
   const { control, handleSubmit, reset } = useForm({ defaultValues: { rows: '' } });
   const text = useWatch({ control, name: 'rows' });
@@ -54,7 +54,7 @@ export function TabularPasteDialog({
         <form
           className="space-y-4"
           onSubmit={handleSubmit(() => {
-            onApply(match.patches, match.matchedDevices);
+            onApply(match.patches);
             close(false);
           })}
         >
@@ -92,7 +92,9 @@ export function TabularPasteDialog({
                   {pluralize(match.conflictingRows, 'row')} skipped: the columns name different servers.
                 </p>
               )}
-              <p>Parsed {pluralize(match.matchedDevices, 'device')}</p>
+              <p>
+                Parsed {pluralize(match.rowCount, 'server')}, {match.matchedDevices} matched to a detected device
+              </p>
               <p className="font-medium">
                 {match.matchedDevices === 0
                   ? 'No row names a detected server by its BMC IP, BMC MAC or serial'

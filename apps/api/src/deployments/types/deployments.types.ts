@@ -73,13 +73,27 @@ export const ExportLogsJobTypeEnum = {
 
 export type ExportLogsJobType = (typeof ExportLogsJobTypeEnum)[keyof typeof ExportLogsJobTypeEnum];
 
+// Customer-facing fields only: the internal reason never leaves the database for a tenant.
+const customerMaintenanceWindowInclude = {
+  where: { disabledAt: null },
+  orderBy: { enabledAt: 'desc' as const },
+  take: 1,
+  select: { message: true, expectedEndAt: true },
+};
+
 const deploymentServerInclude = () =>
   ({
     device: {
       include: {
         supplier: true,
+        maintenance: customerMaintenanceWindowInclude,
         zone: {
-          select: { ...deviceZoneSelect, layerBuildId: true, region: { select: { name: true } } },
+          select: {
+            ...deviceZoneSelect,
+            layerBuildId: true,
+            region: { select: { name: true } },
+            maintenanceRecords: customerMaintenanceWindowInclude,
+          },
         },
         interfaces: {
           where: { deletedAt: null },

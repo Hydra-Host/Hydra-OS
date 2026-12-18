@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hashOsPassword } from '../os-password.util';
+import { hashOsPassword } from '../os-password';
 
 describe('hashOsPassword', () => {
   it.each([

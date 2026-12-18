@@ -12,6 +12,7 @@ import { getErrorMessage } from '../common/error-utils';
 import { normalizeDiscoveryMac } from '../common/redis/redis-keys';
 import type { DeviceRecord } from '../device-record/device-record.schema';
 import { isPlaceholder } from '../device-record/device-record.schema';
+import { PCI_NOATS_DEVICE_TYPES } from '../lifecycle-deploy/kernel-quirks';
 import { logInfo, logWarning } from '../logger/logger.service';
 
 import { sanitizeChainJobId } from './chain.helpers';
@@ -265,6 +266,7 @@ async function generateScriptByStatus(
       job_id: effectiveJobId,
       kernel_network: network.params,
       pci_realloc_off: pciReallocOff,
+      pci_noats: PCI_NOATS_DEVICE_TYPES.has(record.device_type ?? ''),
       flavor: decision.flavor,
       mac: request.mac_address,
       is_placeholder_device: placeholder,

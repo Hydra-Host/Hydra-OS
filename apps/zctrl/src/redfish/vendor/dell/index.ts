@@ -40,10 +40,10 @@ async function commitDellTeeStage(handler: RedfishTeeHandler): Promise<boolean> 
   return false;
 }
 
-/** Dell iDRAC9 vendor profile. */
+/** Dell iDRAC9 (14G-16G) and iDRAC10 (17G) vendor profile. */
 export class DellVendorProfile extends BaseVendorProfile {
-  readonly tagPattern = /^dell\.idrac9\..*/;
-  // Discovery detects the controller (idrac9) inside the walk, so at dispatch the
+  readonly tagPattern = /^dell\.idrac(9|10)\..*/;
+  // Discovery detects the controller (idrac9, idrac10) inside the walk, so at dispatch the
   // tag is still `dell..`; match broadly here.
   override readonly discoveryTagPattern = /^dell\..*/;
 
@@ -92,11 +92,20 @@ export class DellVendorProfile extends BaseVendorProfile {
       handler.device.controller = 'idrac9';
       handler.device.dellLcServiceEndpoint =
         '/redfish/v1/Dell/Managers/iDRAC.Embedded.1/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus';
+    } else if (/^17.*/.test(dellManagerModelRaw)) {
+      // idrac10 dropped the /redfish/v1/Dell tree, the old action path answers 405
+      handler.device.controller = 'idrac10';
+      handler.device.dellLcServiceEndpoint =
+        '/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLCService/Actions/DellLCService.GetRemoteServicesAPIStatus';
     }
 
     handler.device.jobsByState = {};
 
-    handler.device.jobserviceEndpoint = handler.extractString(managerResponse, 'Links_Oem_Dell_Jobs_@odata.id') ?? '';
+    // idrac10 lists the job queue under Oem instead of Links
+    handler.device.jobserviceEndpoint =
+      handler.extractString(managerResponse, 'Links_Oem_Dell_Jobs_@odata.id') ??
+      handler.extractString(managerResponse, 'Oem_Dell_Jobs_@odata.id') ??
+      '';
     if (handler.device.jobserviceEndpoint) {
       const jobsList = await handler.fetch('GET', `${handler.device.jobserviceEndpoint}?$expand=*($levels=1)`, {});
       const dellJobMembersRaw = 'Members' in jobsList ? jobsList['Members'] : [];

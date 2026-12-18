@@ -170,3 +170,39 @@ describe('buildScrapePlan ami', () => {
     expect(points.gpu_health_ok).toBeUndefined();
   });
 });
+
+describe('buildScrapePlan dell', () => {
+  it('reads gpu memory temp per slot from the same DellGPUSensors read as the core temp', () => {
+    const plan = buildScrapePlan({ ...defaultVendorHints(), gpuLayout: GpuLayout.DELL_IDRAC9, gpuCount: 2 });
+    const probe = plan.find((p) => p.url === '/redfish/v1/Systems/System.Embedded.1/Oem/Dell/DellGPUSensors');
+    expect(probe).toBeDefined();
+    if (!probe) return;
+
+    const points = extractPoints(
+      {
+        Members: [
+          {
+            DeviceID: 'Video.Slot.28-1',
+            MemoryTemperatureCelsius: 34,
+            PowerConsumptionmW: 78470,
+            PrimaryGPUTemperatureCelsius: 38,
+          },
+          {
+            DeviceID: 'Video.Slot.21-1',
+            MemoryTemperatureCelsius: 37,
+            PowerConsumptionmW: 80567,
+            PrimaryGPUTemperatureCelsius: 38,
+          },
+        ],
+      },
+      probe,
+    );
+    expect(points.gpu_dram_temperature_celsius).toEqual([
+      { gpu: '1', value: 34 },
+      { gpu: '0', value: 37 },
+    ]);
+    expect(points.gpu_dram_temperature_celsius?.map((p) => p.gpu)).toEqual(
+      points.gpu_temperature_celsius?.map((p) => p.gpu),
+    );
+  });
+});

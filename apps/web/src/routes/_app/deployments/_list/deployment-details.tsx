@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import { type Deployment, deploymentProvisionFact } from '@repo/api-client';
 import { DeviceStatusBadge } from '@repo/domain-ui/components/device-status-badge';
+import { MaintenanceBadge } from '@repo/domain-ui/components/maintenance-badge';
 import { Avatar, AvatarFallback } from '@repo/ui/components/avatar';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
@@ -100,6 +101,7 @@ function DeploymentDetailContent({ deployment, projectId }: { deployment: Deploy
         <SheetTitle className="text-xl">{deployment.customer?.deviceName || 'Deployment'}</SheetTitle>
         <div className="flex flex-wrap items-center gap-2 pt-1">
           <DeviceStatusBadge status={deployment.status?.label ?? ''} />
+          <MaintenanceBadge audience="tenant" variant="label" window={deployment.maintenance} />
           <DeviceStatusBadge status={deployment.powerStatus?.label || ''} icon={Power} />
           {deployment.location && (
             <Badge variant="secondary">

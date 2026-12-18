@@ -128,3 +128,18 @@ def test_node_device_ids_joins_both_rosters_by_bmc_ip(monkeypatch):
 
     monkeypatch.setattr(fleetmod, "HubDB", _DB)
     assert fleetmod._node_device_ids(_both()) == {"cpu-1": "dev-vm", "bm-1": "dev-bm"}
+
+
+def test_node_device_ids_is_empty_without_a_hub_database(monkeypatch):
+    class _DB:
+        @classmethod
+        def from_env(cls):
+            pytest.fail("a fleet that attaches to a remote hub must not open its database")
+
+    monkeypatch.setenv("HUB_DATABASE_URL", "")
+    fleetmod.get_settings.cache_clear()
+    monkeypatch.setattr(fleetmod, "HubDB", _DB)
+    try:
+        assert fleetmod._node_device_ids(_both()) == {}
+    finally:
+        fleetmod.get_settings.cache_clear()

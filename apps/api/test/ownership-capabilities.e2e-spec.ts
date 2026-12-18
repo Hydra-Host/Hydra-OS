@@ -394,10 +394,10 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     });
     // Must stay outside MAIN_APP_PERMISSIONS (including plugin-merged operator keys) so the role is hidden.
     const adminPermission = await prisma.permission.upsert({
-      where: { resource_action: { resource: 'admin.servers', action: 'update' } },
+      where: { resource_action: { resource: 'admin.bridges', action: 'update' } },
       update: {},
       create: {
-        resource: 'admin.servers',
+        resource: 'admin.bridges',
         action: 'update',
         description: 'Private admin test permission',
       },

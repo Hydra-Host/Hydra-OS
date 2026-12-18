@@ -1,4 +1,4 @@
-import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { isRecord } from '@repo/utils';
 import { RequestValidationError } from '@ts-rest/nest';
 import { Request, Response } from 'express';
@@ -36,10 +36,25 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
     if (exception instanceof RequestValidationError) {
       responseBody.message = requestValidationMessage(exception);
+      for (const key of TS_REST_RESULT_KEYS) delete responseBody[key];
     }
+
+    // A bare `new UnauthorizedException()` (and ts-rest's validation error) carries no `error`; every answer does.
+    if (typeof responseBody.error !== 'string') responseBody.error = statusName(status);
 
     response.status(status).json(responseBody);
   }
+}
+
+const TS_REST_RESULT_KEYS = ['paramsResult', 'headersResult', 'queryResult', 'bodyResult'] as const;
+
+function statusName(status: number): string {
+  const name = HttpStatus[status];
+  if (typeof name !== 'string') return 'Error';
+  return name
+    .split('_')
+    .map((word) => word.charAt(0) + word.slice(1).toLowerCase())
+    .join(' ');
 }
 
 function requestValidationMessage(exception: RequestValidationError): string {

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => {
     seedRbac: seed('rbac'),
     bootstrapInstanceOperator: seed('instance-operator'),
     seedSandbox: seed('sandbox'),
+    seedSandboxZone: seed('sandbox-zone'),
     seedBypassUser: seed('bypass-user'),
     seedOperatorAutomationKey: seed('operator-automation-key'),
     seedEgressReaderKey: seed('egress-reader-key'),
@@ -29,6 +30,7 @@ const mocks = vi.hoisted(() => {
 vi.mock('../seed-rbac', () => ({ seedRbac: mocks.seedRbac }));
 vi.mock('../operator-bootstrap', () => ({ bootstrapInstanceOperator: mocks.bootstrapInstanceOperator }));
 vi.mock('../seed-sandbox', () => ({ seedSandbox: mocks.seedSandbox }));
+vi.mock('../seed-sandbox-zone', () => ({ seedSandboxZone: mocks.seedSandboxZone }));
 vi.mock('../seed-bypass-user', () => ({ seedBypassUser: mocks.seedBypassUser }));
 vi.mock('../seed-operator-automation-key', () => ({
   seedOperatorAutomationKey: mocks.seedOperatorAutomationKey,
@@ -41,6 +43,7 @@ const ORDER = [
   'rbac',
   'instance-operator',
   'sandbox',
+  'sandbox-zone',
   'bypass-user',
   'operator-automation-key',
   'egress-reader-key',

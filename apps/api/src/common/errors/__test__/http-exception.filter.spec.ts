@@ -1,4 +1,12 @@
-import { ArgumentsHost, BadRequestException, ConflictException, HttpStatus, NotFoundException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  BadRequestException,
+  ConflictException,
+  HttpException,
+  HttpStatus,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { RequestValidationError } from '@ts-rest/nest';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -48,6 +56,47 @@ describe('HttpExceptionFilter', () => {
     );
   });
 
+  it('answers a request validation error in the shape of every other error, without the ts-rest results', () => {
+    const { argsHost, json } = host();
+    const body = zodError(bodySchema, { diskLayouts: ['a'], deploymentName: '' });
+
+    filter.catch(new RequestValidationError(null, null, null, body), argsHost);
+
+    expect(json).toHaveBeenCalledWith({
+      statusCode: 400,
+      timestamp: expect.any(String),
+      path: '/api/v1/servers/device-1/provision',
+      message: 'Request validation failed: body.deploymentName: Name is required',
+      error: 'Bad Request',
+    });
+  });
+
+  it('names the error of a bare unauthorized exception', () => {
+    const { argsHost, status, json } = host('/api/v1/regions');
+
+    filter.catch(new UnauthorizedException(), argsHost);
+
+    expect(status).toHaveBeenCalledWith(401);
+    expect(json).toHaveBeenCalledWith({
+      statusCode: 401,
+      timestamp: expect.any(String),
+      path: '/api/v1/regions',
+      message: 'Unauthorized',
+      error: 'Unauthorized',
+    });
+  });
+
+  it('names the error of a structured body after its status and keeps an explicit one', () => {
+    const named = host('/api/v1/regions');
+    const explicit = host('/api/v1/regions');
+
+    filter.catch(new HttpException({ message: 'Slow down' }, HttpStatus.TOO_MANY_REQUESTS), named.argsHost);
+    filter.catch(new ConflictException({ message: 'Zone already attached', error: 'ZoneAttached' }), explicit.argsHost);
+
+    expect(named.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'Too Many Requests' }));
+    expect(explicit.json).toHaveBeenCalledWith(expect.objectContaining({ error: 'ZoneAttached' }));
+  });
+
   it('prefixes path parameter issues with params', () => {
     const { argsHost, json } = host();
     const params = zodError(paramsSchema, { deviceId: 'nope' });
@@ -90,7 +139,12 @@ describe('HttpExceptionFilter', () => {
 
     expect(status).toHaveBeenCalledWith(409);
     expect(json).toHaveBeenCalledWith(
-      expect.objectContaining({ statusCode: 409, message: 'Zone already attached', colocationId: 'c-1', facility: null }),
+      expect.objectContaining({
+        statusCode: 409,
+        message: 'Zone already attached',
+        colocationId: 'c-1',
+        facility: null,
+      }),
     );
   });
 

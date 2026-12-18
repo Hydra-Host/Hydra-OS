@@ -5,6 +5,7 @@ import { resetOobConfigForTests } from '../../oob/oob.config.js';
 import type { RedfishHttpResponse, RedfishRequestParams } from '../vendor/base/base.js';
 import { logger, RedfishDevice } from '../vendor/base/base.js';
 import { RedfishDellHandler } from '../vendor/dell/dell.js';
+import { DELL_LAST_RESET_UNKNOWN } from '../vendor/dell/lib.js';
 
 delete process.env.BROKKR_ENV;
 delete process.env.HH_ENV;
@@ -239,6 +240,22 @@ describe('runBiosConfigLifecycle', () => {
     expect(outcome).toBe('jobRefused');
     expect(handler.device.rebootNeeded).toBe(true);
     expect(requester).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('getLastResetTime', () => {
+  it('reports the idrac10 zero timestamp as an unknown baseline so SEL entries are not all read as post-reset', async () => {
+    const { handler, requester } = makeHandler();
+    requester.mockResolvedValueOnce(jsonResponse({ LastResetTime: '0000-00-00T00:00:00+00:00' }));
+
+    expect(await handler.getLastResetTime()).toBe(DELL_LAST_RESET_UNKNOWN);
+  });
+
+  it('keeps a real reset time as the baseline', async () => {
+    const { handler, requester } = makeHandler();
+    requester.mockResolvedValueOnce(jsonResponse({ LastResetTime: '2024-01-01T00:00:00+00:00' }));
+
+    expect(await handler.getLastResetTime()).toBe('2024-01-01T00:00:00+00:00');
   });
 });
 

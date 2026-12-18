@@ -175,21 +175,21 @@ describe('bullmq worker factories', () => {
         workerCtor: makeWorkerCtor(captured),
       });
       const connection = captured.worker!.opts.connection as Record<string, unknown>;
-      expect(connection.tls).toEqual({ ca: Buffer.from(caBody) });
+      expect(connection.tls).toEqual({ ca: Buffer.from(caBody), servername: 'localhost' });
     } finally {
       rmSync(caPath, { force: true });
     }
   });
 
-  it('uses empty tls options when TLS is on but no CA cert is configured', () => {
+  it('sends the Redis host name as the TLS server name when no CA cert is configured', () => {
     const captured: { worker: CapturedWorker | null } = { worker: null };
     createLifecycleWorker({
       config: BULLMQ_CONFIG,
-      redisConfig: { ...REDIS_CONFIG, tls: true, tlsCaCert: '' },
+      redisConfig: { ...REDIS_CONFIG, host: 'redis.example.test', tls: true, tlsCaCert: '' },
       workerCtor: makeWorkerCtor(captured),
     });
     const connection = captured.worker!.opts.connection as Record<string, unknown>;
-    expect(connection.tls).toEqual({});
+    expect(connection.tls).toEqual({ servername: 'redis.example.test' });
   });
 
   it('SupervisedWorker.run + close delegate to the underlying bullmq Worker', async () => {
