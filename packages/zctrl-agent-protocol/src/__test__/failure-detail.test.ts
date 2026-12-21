@@ -9,6 +9,7 @@ import {
   SETUP_SECRET_INPUT_FIELDS,
   SetupFailureDetails,
   failureDetailAtLeast,
+  failureLines,
   lastNonEmptyLine,
   scrubFailureText,
   setupSecretValues,
@@ -128,6 +129,18 @@ describe('setupSecretValues', () => {
       'pw-123456',
     ]);
     expect(setupSecretValues('setup.bootstrapHost', { hostname: 'bridge-aaaaa-bbbbb' })).toEqual([]);
+    expect(
+      setupSecretValues('setup.bootstrapHost', {
+        hostname: 'bridge-aaaaa-bbbbb',
+        elastic_agent: {
+          fleet_url: 'https://fleet.example',
+          enrollment_token: 'synthetic-token-value',
+          policy_id: 'p',
+          tags: [],
+        },
+      }),
+    ).toEqual(['synthetic-token-value']);
+    expect(setupSecretValues('setup.bootstrapHost', { elastic_agent: 'not-an-object' })).toEqual([]);
     expect(setupSecretValues('setup.deliverStaticSecrets', null)).toEqual([]);
   });
 
@@ -146,6 +159,9 @@ describe('setupSecretValues', () => {
       'ca_certificates',
       'client_meta',
       'ssh_user_ca_public_key',
+      'elastic_agent.fleet_url',
+      'elastic_agent.policy_id',
+      'elastic_agent.tags',
       'failure_detail_level',
     ],
     'setup.applyFirewall': [
@@ -187,7 +203,7 @@ describe('setupSecretValues', () => {
     'setup.rotateSecret': ['secret', 'new_public_value', 'failure_detail_level'],
   };
 
-  function inputKeys(operation: keyof typeof setupCatalog): string[] {
+  function inputKeys(operation: keyof typeof setupCatalog, nested: ReadonlySet<string>): string[] {
     const declaredSchema = setupCatalog[operation].input as z.ZodTypeAny;
     // A refined input (setup.applyFirewall) wraps its object schema.
     const schema =
@@ -195,7 +211,12 @@ describe('setupSecretValues', () => {
     const options = schema instanceof z.ZodDiscriminatedUnion ? (schema.options as z.ZodTypeAny[]) : [schema];
     const keys = new Set<string>();
     for (const option of options) {
-      for (const key of Object.keys((option as z.ZodObject<z.ZodRawShape>).shape)) keys.add(key);
+      for (const [key, field] of Object.entries((option as z.ZodObject<z.ZodRawShape>).shape)) {
+        const inner = field instanceof z.ZodOptional ? (field.unwrap() as z.ZodTypeAny) : field;
+        if (nested.has(key) && inner instanceof z.ZodObject) {
+          for (const child of Object.keys(inner.shape)) keys.add(`${key}.${child}`);
+        } else keys.add(key);
+      }
     }
     return [...keys].sort();
   }
@@ -204,7 +225,8 @@ describe('setupSecretValues', () => {
     for (const operation of Object.keys(setupCatalog) as (keyof typeof setupCatalog)[]) {
       const secret = SETUP_SECRET_INPUT_FIELDS[operation] ?? [];
       const declared = [...secret, ...PUBLIC_SETUP_INPUT_FIELDS[operation]].sort();
-      expect(declared, operation).toEqual(inputKeys(operation));
+      const nested = new Set(declared.filter((field) => field.includes('.')).map((field) => field.split('.')[0]!));
+      expect(declared, operation).toEqual(inputKeys(operation, nested));
       expect(
         secret.filter((field) => PUBLIC_SETUP_INPUT_FIELDS[operation].includes(field)),
         operation,
@@ -221,6 +243,22 @@ describe('summary helpers', () => {
     const long = lastNonEmptyLine('x'.repeat(1000));
     expect(long).toHaveLength(FAILURE_SUMMARY_MAX_CHARS);
     expect(long?.endsWith('…')).toBe(true);
+  });
+
+  it('failureLines splits on LF, CRLF and a bare CR, and drops blank lines', () => {
+    expect(failureLines('a\r\nb\n\n c\t d \rprogress 50%\rprogress 100%\n')).toEqual([
+      'a',
+      'b',
+      'c d',
+      'progress 50%',
+      'progress 100%',
+    ]);
+    expect(failureLines(' \n\r')).toEqual([]);
+  });
+
+  it('lastNonEmptyLine ends a line at a bare CR, so a progress bar does not hide the last line', () => {
+    expect(lastNonEmptyLine('Error: boom\r  \r')).toBe('Error: boom');
+    expect(lastNonEmptyLine('step 1\rstep 2')).toBe('step 2');
   });
 
   it('toSingleLine strips control characters', () => {

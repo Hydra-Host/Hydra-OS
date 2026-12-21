@@ -10,7 +10,7 @@ import {
 import { PrismaClient } from '../prisma/prisma.client';
 import { AuthRepository } from './auth.repo';
 import { AuthType, type ApiKeyContext, type BaseIdentityContext } from './identity-context';
-import { assertOrganizationNotDeleted, assertUserNotBanned } from './identity-guards';
+import { assertOrganizationNotDeleted, assertOrganizationNotSuspended, assertUserNotBanned } from './identity-guards';
 
 type IdentityLogger = {
   error(message: string): void;
@@ -30,10 +30,14 @@ export async function buildApiKeyIdentityContext(
 ): Promise<BaseIdentityContext & ApiKeyContext> {
   const keyRecord = await deps.prisma.apiKey.findUnique({
     where: { id: key.id },
-    select: { organizationId: true, permissions: true, operatorScopeGranted: true },
+    select: { organizationId: true, permissions: true, operatorScopeGranted: true, enabled: true },
   });
   if (!keyRecord?.organizationId) {
     deps.logger.error('API key has no server-assigned organization');
+    throw new UnauthorizedException();
+  }
+  if (!keyRecord.enabled) {
+    deps.logger.error('API key is disabled');
     throw new UnauthorizedException();
   }
   const organizationId = keyRecord.organizationId;
@@ -45,6 +49,7 @@ export async function buildApiKeyIdentityContext(
   }
 
   assertOrganizationNotDeleted(member.organization);
+  assertOrganizationNotSuspended(member.organization);
   assertUserNotBanned(member.user);
 
   const keyHasOperatorScope = deps.operatorAudience.resolvesOperatorScope(

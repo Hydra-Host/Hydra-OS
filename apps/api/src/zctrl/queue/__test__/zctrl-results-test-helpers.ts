@@ -1,6 +1,7 @@
 import { JobType, LifecycleJobPhase, RequestSource } from '@repo/database';
 import { LifecycleJobRecord } from '@repo/lifecycle';
 import { vi } from 'vitest';
+import { RESULT_CORRELATION_MODE_ENV, type ResultCorrelationMode } from '../result-correlation';
 import { ZctrlQueueService } from '../zctrl-queue.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
 
@@ -29,4 +30,8 @@ export function zctrlQueueServiceProvider() {
     provide: ZctrlQueueService,
     useValue: { trackQueueJobsSource: vi.fn(), untrackQueueJobsSource: vi.fn() },
   };
+}
+
+export function stubCorrelationMode(mode: ResultCorrelationMode): void {
+  vi.stubEnv(RESULT_CORRELATION_MODE_ENV, mode);
 }

@@ -16,6 +16,7 @@ import { dcimRoutes } from './dcim';
 import { dcimZctrlsRoutes } from './dcim-zctrls';
 import { deploymentsRoutes } from './deployments';
 import { deploymentsProjectsRoutes } from './deployments-projects';
+import { deviceAgentRoutes } from './device-agent';
 import { deviceModelsRoutes } from './device-models';
 import { deviceSecretRoutes } from './device-secrets';
 import { deviceTokensRoutes } from './device-tokens';
@@ -143,6 +144,7 @@ const platformContract = c.router(
     ...discoveryRunsRoutes,
     ...bootTrailRoutes,
     ...healthChecksRoutes,
+    ...deviceAgentRoutes,
     ...dnsRecordsRoutes,
     ...zoneCryptoRoutes,
     ...zonesRoutes,

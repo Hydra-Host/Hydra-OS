@@ -10,7 +10,7 @@ import {
 } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { DeviceSecretKind, ZoneSecretPurpose } from '@repo/database';
-import { zoneIdFromAclUsername } from '@repo/utils';
+import { getErrorMessage, zoneIdFromAclUsername } from '@repo/utils';
 
 import type { RedisCloudZoneAclConfig, ZoneAclCredential } from '../schemas';
 import {
@@ -158,7 +158,10 @@ export class ZoneAclProvisionerService {
       if (existing.roleId !== undefined) {
         this.assertRoleBoundToTarget(zoneId, existing.roleDatabases ?? [], target);
       }
-      if (row?.state === 'pending') {
+      if (
+        row !== null &&
+        (row.state === 'pending' || (row.state === 'failed' && (await this.hasStoredCredential(row))))
+      ) {
         await this.resumePendingAcl(row, existing, target, signal);
         return 'created';
       }
@@ -170,7 +173,7 @@ export class ZoneAclProvisionerService {
       return 'created';
     } catch (error) {
       if (error instanceof RedisCloudDatabaseNotActiveError) throw error;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
       throw new Error(`Failed to provision RedisCloud ACL for zone ${zoneId}: ${message}`);
     }
   }
@@ -298,6 +301,11 @@ export class ZoneAclProvisionerService {
     return credentialFromRecord(winner);
   }
 
+  private async hasStoredCredential(row: LedgerRow): Promise<boolean> {
+    if (row.wrappedPassword !== null && row.wrappedEncKey !== null) return true;
+    return this.record !== null && (await this.record.read(row.zoneId)) !== null;
+  }
+
   private async resumePendingAcl(
     row: LedgerRow,
     existing: ExistingZoneAcl,
@@ -359,10 +367,10 @@ export class ZoneAclProvisionerService {
         return;
       }
 
-      const { userId, roleId, ruleId } =
-        row.state === 'pending'
-          ? ((await this.listExistingZoneAcls()).get(zoneId) ?? {})
-          : { userId: optionalId(row.userId), roleId: optionalId(row.roleId), ruleId: optionalId(row.ruleId) };
+      const kept = { userId: optionalId(row.userId), roleId: optionalId(row.roleId), ruleId: optionalId(row.ruleId) };
+      // a pending row stores no ids, and a pending row that failed teardown keeps none
+      const idsUnknown = row.state === 'pending' || (row.state === 'failed' && kept.userId === undefined);
+      const { userId, roleId, ruleId } = idsUnknown ? ((await this.listExistingZoneAcls()).get(zoneId) ?? {}) : kept;
       if (this.planned(`tear down the RedisCloud ACL of zone ${zoneId}`)) return;
       if (userId !== undefined || roleId !== undefined) {
         const target = await this.resolveTarget();
@@ -381,8 +389,19 @@ export class ZoneAclProvisionerService {
       this.logger.log(`Tore down RedisCloud ACL for zone ${zoneId}`);
     } catch (error) {
       if (error instanceof RedisCloudDatabaseNotActiveError) throw error;
-      const message = error instanceof Error ? error.message : String(error);
+      const message = getErrorMessage(error);
+      await this.markTeardownFailed(zoneId);
       throw new Error(`Failed to deactivate RedisCloud ACL for zone ${zoneId}: ${message}`);
+    }
+  }
+
+  private async markTeardownFailed(zoneId: string): Promise<void> {
+    if (isPlanMode(this.config)) return;
+    try {
+      await this.ledger.markFailed(zoneId);
+    } catch (error) {
+      const message = getErrorMessage(error);
+      this.logger.error(`Could not mark the RedisCloud ACL teardown of zone ${zoneId} as failed: ${message}`);
     }
   }
 

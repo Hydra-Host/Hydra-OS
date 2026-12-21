@@ -14,6 +14,10 @@ import { CommonModule } from '../common/common.module';
 import { RedisModule } from '../common/redis';
 import { SealedEnvelopeService } from '../crypto/sealed-envelope.service';
 import { ZoneCryptoModule } from '../zone-crypto/zone-crypto.module';
+import { AgentRevokeRequestService } from './agent-revoke/agent-revoke-request.service';
+import { AgentRevokeController } from './agent-revoke/agent-revoke.controller';
+import { AgentRevokeObserver } from './agent-revoke/agent-revoke.observer';
+import { AgentRevokeService } from './agent-revoke/agent-revoke.service';
 import { BenchmarksRepository } from './benchmarks/benchmarks.repository';
 import { GpuValidationService } from './benchmarks/gpu-validation.service';
 import { BootTrailController } from './boot-trail/boot-trail.controller';
@@ -55,6 +59,8 @@ import { ZctrlQueueService } from './queue/zctrl-queue.service';
 import { ZctrlResultsConsumer } from './queue/zctrl-results.consumer';
 import { RenderRequestModule } from './render-request/render-request.module';
 import { ServerTokenModule } from './server-token/server-token.module';
+import { zoneResultSinkProvider } from './zone-results/zone-result-sink';
+import { ZoneResultsWorkersService } from './zone-results/zone-results-workers.service';
 
 @Module({
   imports: [
@@ -80,8 +86,11 @@ import { ServerTokenModule } from './server-token/server-token.module';
     forwardRef(() => InventoryModule),
     forwardRef(() => LifecycleModule),
   ],
-  controllers: [DiscoveryRunsController, BootTrailController],
+  controllers: [AgentRevokeController, DiscoveryRunsController, BootTrailController],
   providers: [
+    AgentRevokeObserver,
+    AgentRevokeRequestService,
+    AgentRevokeService,
     BenchmarksRepository,
     GpuValidationService,
     ZctrlDeprovisionService,
@@ -97,6 +106,8 @@ import { ServerTokenModule } from './server-token/server-token.module';
     QualifyPhoneHomeSweeper,
     ZctrlQueueService,
     ZctrlResultsConsumer,
+    zoneResultSinkProvider,
+    ZoneResultsWorkersService,
     SealedEnvelopeService,
     DiscoveryIngressService,
     DiscoveryS3UploadService,
@@ -130,6 +141,7 @@ import { ServerTokenModule } from './server-token/server-token.module';
     },
   ],
   exports: [
+    AgentRevokeService,
     GpuValidationService,
     ZctrlDeprovisionService,
     ZctrlEnrichmentService,

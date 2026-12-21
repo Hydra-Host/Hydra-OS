@@ -415,46 +415,6 @@ describe('DeviceTokensService', () => {
     });
   });
 
-  describe('promoteDeploymentOsTokenForJob', () => {
-    it("promotes only the plan's PENDING token", async () => {
-      findFirst.mockResolvedValue({ id: 'token-id' });
-      txTokenFindUnique.mockResolvedValue({
-        deviceId: 'device-id',
-        context: DeviceTokenContext.DEPLOYMENT_OS,
-        displayId: 'dtok_new',
-      });
-      txQueryRaw.mockResolvedValue([{ id: 'token-id', status: DeviceTokenStatus.PENDING, jobId: 'plan-1' }]);
-
-      await expect(service.promoteDeploymentOsTokenForJob('device-id', 'plan-1')).resolves.toBe(true);
-
-      expect(findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            deviceId: 'device-id',
-            context: DeviceTokenContext.DEPLOYMENT_OS,
-            status: DeviceTokenStatus.PENDING,
-            jobId: 'plan-1',
-          },
-        }),
-      );
-      expect(txAuditCreate).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          tokenId: 'token-id',
-          event: DeviceTokenAuditEventType.PROMOTED,
-          payload: { jobId: 'plan-1' },
-        }),
-      });
-    });
-
-    it('is a no-op for a plan with no PENDING token (duplicate or stale result)', async () => {
-      findFirst.mockResolvedValue(null);
-
-      await expect(service.promoteDeploymentOsTokenForJob('device-id', 'plan-stale')).resolves.toBe(false);
-
-      expect(transaction).not.toHaveBeenCalled();
-    });
-  });
-
   it('audits used-after-expiry attempts', async () => {
     findUnique.mockResolvedValue({ ...activeToken, expiresAt: new Date(Date.now() - 60_000) });
 

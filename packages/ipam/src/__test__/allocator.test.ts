@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { allocateIpInPrefix, type IpamTxClient } from '../allocator';
+import { allocateIpInPrefix, ipamAllocateIpLockKey, ipamAllocatePrefixLockKey, type IpamTxClient } from '../allocator';
 
 function makeTx(opts: {
   prefix?: { prefix: string; status: string; vrfId: string | null };
@@ -163,5 +163,12 @@ describe('allocateIpInPrefix', () => {
     expect(usedQuery?.sql).toContain('address <<= $1::cidr');
     expect(usedQuery?.sql).toContain('"deletedAt" IS NULL');
     expect(usedQuery?.values[0]).toBe('203.0.113.0/24');
+  });
+});
+
+describe('advisory-lock keys', () => {
+  it('pins the exact key strings every allocator in the hub and admin-api serializes on', () => {
+    expect(ipamAllocateIpLockKey('pfx-1')).toBe('ipam-allocate-ip:pfx-1');
+    expect(ipamAllocatePrefixLockKey('pfx-1')).toBe('ipam-allocate-prefix:pfx-1');
   });
 });

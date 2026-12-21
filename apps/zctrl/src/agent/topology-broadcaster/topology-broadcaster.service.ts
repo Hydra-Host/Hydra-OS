@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { buildEndpoints } from '@repo/agent-channel-server';
 import { runWithConcurrency } from '@repo/utils';
 
+import { sleep } from '../../common/async/abortable.js';
 import { getErrorMessage } from '../../common/error-utils';
 
 import { stripV4MappedPrefix } from '../../zctrl-network/peer-anchor-resolver';
@@ -87,7 +88,7 @@ export class TopologyBroadcasterService {
   private readonly stickyHostnames = new Set<string>();
   private readonly stickyInterfaces = new Map<string, readonly unknown[]>();
   private stopped = false;
-  private wake: (() => void) | null = null;
+  private readonly stopController = new AbortController();
 
   constructor(
     private readonly registry: ConnectionRegistryPort,
@@ -113,24 +114,14 @@ export class TopologyBroadcasterService {
 
   stop(): void {
     this.stopped = true;
-    this.wake?.();
+    this.stopController.abort();
   }
 
-  // woken by stop(): a plain sleep would keep the event loop referenced for a full poll interval
-  // after Nest's shutdown sweep, which is what stranded the process.
-  private sleepUntilStopped(ms: number): Promise<void> {
-    if (this.stopped) return Promise.resolve();
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.wake = null;
-        resolve();
-      }, ms);
-      this.wake = (): void => {
-        clearTimeout(timer);
-        this.wake = null;
-        resolve();
-      };
-    });
+  // aborted by stop(), which clears the timer: a plain sleep would keep the event loop referenced
+  // for a full poll interval after Nest's shutdown sweep, which is what stranded the process.
+  private async sleepUntilStopped(ms: number): Promise<void> {
+    if (this.stopped) return;
+    await sleep(ms, this.stopController.signal);
   }
 
   async pollOnce(jobId: string): Promise<void> {

@@ -5,7 +5,9 @@ import {
   CreateZoneRequestSchema,
   UpdateZoneNameSchema,
   ZoneDhcpPrefixSummarySchema,
+  ZoneApprovalStateSchema,
   ZoneInventorySchema,
+  ZoneListItemSchema,
   ZoneListQuerySchema,
   ZoneNetworkTypeSchema,
   ZoneSchema,
@@ -162,6 +164,7 @@ describe('ZoneSchema', () => {
     colocation: null,
     primaryAddress: null,
     shippingAddress: null,
+    approvalState: 'APPROVED',
     bridges: [],
     createdAt: '2026-10-01T00:00:00.000Z',
     updatedAt: '2026-10-02T00:00:00.000Z',
@@ -179,6 +182,11 @@ describe('ZoneSchema', () => {
     expect(ZoneSchema.safeParse(withoutOrganization).success).toBe(false);
   });
 
+  it('rejects a zone without its approval state', () => {
+    const { approvalState: _approvalState, ...withoutApprovalState } = zone;
+    expect(ZoneSchema.safeParse(withoutApprovalState).success).toBe(false);
+  });
+
   it('accepts a colocation with its facility', () => {
     const colocation = {
       id: '22222222-2222-4222-8222-222222222222',
@@ -186,6 +194,38 @@ describe('ZoneSchema', () => {
       facility: { id: '33333333-3333-4333-8333-333333333333', name: 'Equinix DC5' },
     };
     expect(ZoneSchema.parse({ ...zone, colocation }).colocation?.facility?.name).toBe('Equinix DC5');
+  });
+});
+
+describe('ZoneListItemSchema', () => {
+  const item = {
+    id: 'zone-1',
+    name: 'DC1',
+    organizationId: 'org-1',
+    region: null,
+    primaryAddress: null,
+    contactCount: 0,
+    deviceCount: 0,
+    rackCount: 0,
+    approvalState: 'PENDING',
+    createdAt: '2026-10-01T00:00:00.000Z',
+  };
+
+  it('accepts a pending zone', () => {
+    expect(ZoneListItemSchema.parse(item).approvalState).toBe('PENDING');
+  });
+
+  it('rejects a zone without its approval state', () => {
+    const { approvalState: _approvalState, ...withoutApprovalState } = item;
+    expect(ZoneListItemSchema.safeParse(withoutApprovalState).success).toBe(false);
+  });
+});
+
+describe('ZoneApprovalStateSchema', () => {
+  it('accepts the database states and rejects any other value', () => {
+    expect(ZoneApprovalStateSchema.safeParse('PENDING').success).toBe(true);
+    expect(ZoneApprovalStateSchema.safeParse('APPROVED').success).toBe(true);
+    expect(ZoneApprovalStateSchema.safeParse('REJECTED').success).toBe(false);
   });
 });
 

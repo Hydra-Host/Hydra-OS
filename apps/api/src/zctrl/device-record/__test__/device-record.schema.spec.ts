@@ -116,4 +116,23 @@ describe('DeviceRecordSchema', () => {
     });
     expect(result.success).toBe(true);
   });
+
+  it('publishes null for a serial port outside the rule', () => {
+    const parsed = DeviceRecordSchema.parse({
+      ...baseRecord,
+      serial_port_recommended: 'ttyS1 init=/bin/sh',
+      serial_baud_recommended: 115200,
+    });
+    expect(parsed.serial_port_recommended).toBeNull();
+    expect(parsed.serial_baud_recommended).toBe(115200);
+  });
+
+  it('publishes null for a baud outside the list and keeps the port', () => {
+    const parsed = DeviceRecordSchema.parse({
+      ...baseRecord,
+      serial_port_recommended: 'ttyS1',
+      serial_baud_recommended: 31337,
+    });
+    expect(parsed).toMatchObject({ serial_port_recommended: 'ttyS1', serial_baud_recommended: null });
+  });
 });

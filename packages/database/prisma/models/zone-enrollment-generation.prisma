@@ -1,0 +1,12 @@
+// Append-only history of the zone public keys that a key roll superseded. No relation, so the row outlives the zone.
+model ZoneEnrollmentGeneration {
+  id              String   @id @default(uuid())
+  zoneId          String
+  generation      Int
+  zonePub         Bytes
+  enrolledAt      DateTime
+  consumedTokenId String?
+  supersededAt    DateTime @default(now())
+
+  @@unique([zoneId, generation])
+}

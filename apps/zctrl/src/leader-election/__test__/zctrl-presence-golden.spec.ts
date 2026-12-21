@@ -2,6 +2,7 @@
 // decode of the same hashes is pinned in apps/api/src/dcim-zctrls/__test__/zctrl-presence-golden.spec.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { resetBullmqConfigForTests } from '../../bullmq/bullmq.config';
 import { loadCorpus } from '../../__test__/load-corpus.js';
 import {
   resetDhcpStandbyHealthGetterForTests,
@@ -43,7 +44,7 @@ interface PresenceCorpus {
 
 const corpus = loadCorpus<PresenceCorpus>({
   name: 'bridge-presence-v1',
-  sha256: '569b90cb53fccd741f6e15ab442549d4b6f11a7e63bd6305d5ef11aadbd88a85',
+  sha256: '78721f8d3eed4ed133ace33e9cdd3a59fd2eedf2dfc9907a904971bfd1487bde',
   minVectors: { vectors: 3 },
 });
 
@@ -70,6 +71,8 @@ function recordingCache(isLeader: boolean, hsets: HsetCall[]): LeaderCache {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+  resetBullmqConfigForTests();
   vi.restoreAllMocks();
   resetActiveZctrlPluginsForTests();
   resetDhcpStandbyHealthGetterForTests();
@@ -78,6 +81,8 @@ afterEach(() => {
 describe('bridge-presence-v1 golden corpus (zone-controller writer)', () => {
   it.each(corpus.vectors.map((v) => [v.name, v] as const))('%s writes the golden presence hash', async (_l, v) => {
     const hsets: HsetCall[] = [];
+    vi.stubEnv('BROKKR_ZONE_ID', corpus.zone_id);
+    resetBullmqConfigForTests();
     vi.spyOn(Date, 'now').mockReturnValue(v.inputs.now_ms);
     setActiveZctrlPlugins(v.inputs.active_plugins);
     setDhcpStandbyHealthGetter(() => v.inputs.dhcp_standby_health);

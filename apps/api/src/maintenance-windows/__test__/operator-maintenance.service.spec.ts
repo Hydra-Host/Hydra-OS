@@ -45,6 +45,7 @@ const ZONE_ROW = {
   internalName: null,
   name: 'Zone 1',
   organizationId: 'org-operator',
+  approvalState: 'APPROVED',
   createdAt: ENABLED_AT,
   updatedAt: ENABLED_AT,
   deletedAt: null,

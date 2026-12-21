@@ -7,9 +7,12 @@ import 'reflect-metadata';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AuthType } from '../../auth/identity-context';
 import { ContextService } from '../../common/context/context.service';
+import { EventLogService } from '../../event-log/event-log.service';
 import { OPERATOR_SSO_SEEDED_ROLE_MAPPINGS } from '../sso/operator-sso-seed';
 import { OrganizationSsoRepository } from '../sso/organization-sso.repository';
 import { OrganizationSsoService } from '../sso/organization-sso.service';
+import { SsoClaimRules } from '../sso/sso-claim-rules';
+import { SsoDiscoveryBudget } from '../sso/sso-discovery-budget';
 import { SsoRoleMappingsRepository } from '../sso/sso-role-mapping.repository';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -47,11 +50,18 @@ async function compile(provider: Provider) {
       if (token === ContextService) {
         return {
           organizationId: ORG_ID,
+          userId: 'api-key-user',
+          requestId: 'request-1',
+          actorFields: () => ({ actorType: 'API', actorId: 'api-key-user', actorLabel: 'a@example.com' }),
+          requestFields: () => ({}),
           identity: { authType: AuthType.ApiKey, user: { id: 'api-key-user' } },
           requirePermission: vi.fn(),
           buildAuditPayload: () => ({ triggeredBy: 'u1', triggeredByEmail: 'a@example.com' }),
         };
       }
+      if (token === SsoDiscoveryBudget) return { consume: vi.fn(), recordFailure: vi.fn() };
+      if (token === EventLogService) return { recordBestEffort: vi.fn() };
+      if (token === SsoClaimRules) return { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) };
       if (token === SsoRoleMappingsRepository) return { findAllForProvider: vi.fn().mockResolvedValue([]), upsert };
       if (token === RbacService) {
         const role = { id: 'role-admin', slug: 'admin', organizationId: null, isOwnerCapable: false };

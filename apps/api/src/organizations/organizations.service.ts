@@ -56,7 +56,7 @@ export class OrganizationsService {
     private readonly allowedOrgTypes: AllowedOrgTypesProvider,
     private readonly rbacResolver: RbacResolverService,
     @Inject(OperatorAudienceService)
-    private readonly operatorAudience: Pick<OperatorAudienceService, 'isOperatorAudience'>,
+    private readonly operatorAudience: Pick<OperatorAudienceService, 'isOperatorAudience' | 'staffRoleQualifies'>,
     private readonly prisma: PrismaClient,
     private readonly eventLog: EventLogService,
     @Logger(OrganizationsService.name) private readonly logger: LoggerService,
@@ -108,13 +108,17 @@ export class OrganizationsService {
       memberships.map(async (m) => {
         const roleVisible = roleVisibleToTenant(m.assignedRole);
         // a @SessionOnly route binds no identity, so the facts are the membership and the session that the guard stored
+        const staffRoleQualifies = await this.operatorAudience.staffRoleQualifies(
+          this.rbacResolver,
+          m.organization.id,
+          m.assignedRoleId,
+          this.contextService.onStaffHost,
+        );
         const operatorAudience = this.operatorAudience.isOperatorAudience(
-          sessionAudienceFacts(
-            m.organization,
-            userId,
-            this.contextService.sessionOnlyFacts ?? NO_SESSION_FACTS,
-            this.contextService.onStaffHost,
-          ),
+          sessionAudienceFacts(m.organization, userId, this.contextService.sessionOnlyFacts ?? NO_SESSION_FACTS, {
+            onStaffHost: this.contextService.onStaffHost,
+            staffRoleQualifies,
+          }),
         );
         const permissions = Array.from(
           await this.rbacResolver.resolveEffectivePermissions(m.assignedRoleId, { operatorAudience }),
@@ -124,7 +128,7 @@ export class OrganizationsService {
           name: m.organization.name,
           tenantType: m.organization.tenantType,
           logo: m.organization.logo,
-          role: roleVisible ? m.assignedRole.name : 'Managed role',
+          role: m.assignedRole.name,
           assignedRoleId: roleVisible ? m.assignedRoleId : null,
           permissions,
           isDefaultOrg: m.isDefaultOrg ?? null,

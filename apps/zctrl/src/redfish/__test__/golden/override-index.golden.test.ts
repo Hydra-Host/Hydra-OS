@@ -4,7 +4,6 @@ import { resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 
 import { GoldenBook, goldenDirectory } from '../../../__test__/golden-transcript.js';
-import '../../vendor/base/register-brands.js';
 import { resolveVendorProfile } from '../../vendor/base/registry.js';
 import { BaseVendorProfile, DefaultVendorProfile } from '../../vendor/base/vendor-profile.js';
 
@@ -24,8 +23,8 @@ const PROFILE_PROBE_TAGS: readonly string[] = [
 const BRAND_IMPORT = /^import \{ \w+ \} from '\.\.\/([a-z0-9-]+)\/index\.js';$/gm;
 
 function registeredBrandDirs(): string[] {
-  const source = readFileSync(resolve(__dirname, '..', '..', 'vendor', 'base', 'register-brands.ts'), 'utf8');
-  return [...source.matchAll(BRAND_IMPORT)].map((match) => match[1]);
+  const source = readFileSync(resolve(__dirname, '..', '..', 'vendor', 'base', 'registry.ts'), 'utf8');
+  return [...source.matchAll(BRAND_IMPORT)].flatMap((match) => (match[1] === undefined ? [] : [match[1]]));
 }
 
 function indexRow(profile: BaseVendorProfile): Record<string, unknown> {
@@ -53,7 +52,7 @@ afterAll(() => {
 });
 
 describe('vendor profile override index', () => {
-  it('probes one tag per brand that register-brands.ts imports, plus the default', () => {
+  it('probes one tag per brand that registry.ts imports, plus the default', () => {
     const brands = registeredBrandDirs();
     const profiles = new Set(PROFILE_PROBE_TAGS.map((tag) => resolveVendorProfile(tag)));
 

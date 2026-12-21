@@ -254,6 +254,7 @@ describe('IPAM resource repositories validations', () => {
     expect(moduleRef.get(PrismaClient).vlanGroup.findFirst).toHaveBeenCalledWith({
       where: {
         id: '33333333-3333-3333-3333-333333333333',
+        deletedAt: null,
         OR: [{ zone: { organizationId: ORG_ID } }, { zoneId: null }],
       },
       select: { minVid: true, maxVid: true },

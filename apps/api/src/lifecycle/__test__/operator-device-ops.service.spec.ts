@@ -6,6 +6,7 @@ import { ConfigAtomWriter } from 'src/common/redis/config-atom-writer.service';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { RescueModeService } from 'src/deployments/rescue-mode.service';
 import { DeviceSecretService } from 'src/device-secret/device-secret.service';
+import { BaremetalRecord } from 'src/devices/baremetal.record';
 import {
   mockDeployment,
   mockDevice,
@@ -88,6 +89,7 @@ describe('OperatorDeviceOpsService', () => {
   }
 
   beforeEach(async () => {
+    vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: 'job-1' } as never);
     mockRebootDevice = vi.fn().mockResolvedValue(undefined);
     mockServerTokenWrite = vi.fn().mockResolvedValue({ cipher: 'c', signature: 's' });
     mockDeviceRecordWrite = vi.fn().mockResolvedValue({ written: true });
@@ -260,10 +262,11 @@ describe('OperatorDeviceOpsService', () => {
       expect(record.setRescueLayer).toHaveBeenCalledWith(mockRescueLiveOs.id);
       expect(record.save).toHaveBeenCalled();
       expect(mockServerTokenWrite).toHaveBeenCalledWith(deviceId, {
-        requestId: expect.any(String),
+        requestId: 'job-1',
         opLabel: 'admin rescue activate',
       });
-      expect(mockRebootDevice).toHaveBeenCalledWith(deviceId, expect.any(String), { bootDevice: 'pxe' });
+      expect(BaremetalRecord.createJob).toHaveBeenCalledWith(expect.objectContaining({ deviceId }));
+      expect(mockRebootDevice).toHaveBeenCalledWith(deviceId, 'job-1', { bootDevice: 'pxe' });
     });
 
     it('accepts the light live OS slug', async () => {

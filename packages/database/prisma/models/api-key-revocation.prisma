@@ -1,0 +1,24 @@
+// Append-only tombstone of a deleted API key, written by a trigger on apikey. No relation, so the row outlives
+// the key. It never holds the key hash.
+model ApiKeyRevocation {
+  id                   String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  keyId                String
+  userId               String
+  organizationId       String?
+  name                 String?
+  start                String?
+  permissions          String?
+  operatorScopeGranted Boolean
+  enabled              Boolean
+  expiresAt            DateTime?
+  keyCreatedAt         DateTime
+  lastRequest          DateTime?
+  expired              Boolean
+  actorId              String?
+  actorType            String?
+  revokedAt            DateTime  @default(now())
+
+  @@index([keyId])
+  @@index([userId, revokedAt])
+  @@index([organizationId, revokedAt])
+}

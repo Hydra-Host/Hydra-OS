@@ -35,6 +35,16 @@ describe('buildSendSignUpCode', () => {
     );
   });
 
+  it('queues nothing for an address the email domain policy refuses', async () => {
+    const guarded = buildSendSignUpCode({ enqueue }, { isAllowed: (email) => email !== 'probe@euploading.com' });
+
+    await guarded({ email: 'probe@euploading.com', code: '123456', expiresIn: 300 });
+    expect(enqueue).not.toHaveBeenCalled();
+
+    await guarded({ email: 'ada@example.com', code: '123456', expiresIn: 300 });
+    expect(enqueue).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects when the email send fails', async () => {
     enqueue.mockRejectedValue(new Error('smtp unavailable'));
 

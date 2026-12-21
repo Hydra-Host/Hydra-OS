@@ -1,3 +1,4 @@
+import { FRONTEND_TEST_TIMEOUT_MS } from '@repo/vite-config/vitest';
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
@@ -31,6 +32,8 @@ export default defineConfig({
           include: ['frontend/**/__test__/**/*.spec.tsx'],
           exclude: ['dist/**', 'node_modules/**'],
           globals: false,
+          testTimeout: FRONTEND_TEST_TIMEOUT_MS,
+          setupFiles: ['@repo/vite-config/vitest-dom-setup'],
         },
         plugins: [
           swc.vite({

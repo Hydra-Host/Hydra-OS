@@ -37,7 +37,8 @@
         "registered_at": "1767225600.0",
         "interfaces_json": "[{\"iface\":\"eno1\",\"mac\":\"aa:bb:cc:dd:ee:10\",\"subnet\":\"10.0.1.0/24\",\"ip\":\"10.0.1.2\",\"gateway\":\"10.0.1.1\"},{\"iface\":\"eno2\",\"mac\":\"aa:bb:cc:dd:ee:11\",\"subnet\":\"172.16.0.0/16\",\"ip\":\"172.16.0.2\",\"gateway\":\"172.16.0.254\",\"routed\":true}]",
         "active_plugins_json": "[{\"id\":\"netbird-zone-access\",\"version\":\"1.2.0\"}]",
-        "dhcp_standby_health": "{\"is_leader\":true,\"hydrated\":true,\"answering\":true,\"pxe_port_bound\":true,\"claim_failure_count\":0,\"last_claim_error\":null,\"hydrate_stalled_since\":null}"
+        "dhcp_standby_health": "{\"is_leader\":true,\"hydrated\":true,\"answering\":true,\"pxe_port_bound\":true,\"claim_failure_count\":0,\"last_claim_error\":null,\"hydrate_stalled_since\":null}",
+        "results_queue": "zone"
       },
       "hub_now_ms": 1767225601000,
       "hub_decoded": {
@@ -81,7 +82,8 @@
         "registered_at": "1767225600.123",
         "interfaces_json": "[]",
         "active_plugins_json": "[]",
-        "dhcp_standby_health": "{\"is_leader\":false,\"hydrated\":true,\"answering\":false,\"pxe_port_bound\":false,\"claim_failure_count\":2,\"last_claim_error\":\"bind failed: EADDRINUSE\",\"hydrate_stalled_since\":1767225500}"
+        "dhcp_standby_health": "{\"is_leader\":false,\"hydrated\":true,\"answering\":false,\"pxe_port_bound\":false,\"claim_failure_count\":2,\"last_claim_error\":\"bind failed: EADDRINUSE\",\"hydrate_stalled_since\":1767225500}",
+        "results_queue": "zone"
       },
       "hub_now_ms": 1767225601000,
       "hub_decoded": {
@@ -113,7 +115,8 @@
         "registered_at": "1767225600.0",
         "interfaces_json": "[]",
         "active_plugins_json": "[]",
-        "dhcp_standby_health": "null"
+        "dhcp_standby_health": "null",
+        "results_queue": "zone"
       },
       "hub_now_ms": 1767225601000,
       "hub_decoded": {

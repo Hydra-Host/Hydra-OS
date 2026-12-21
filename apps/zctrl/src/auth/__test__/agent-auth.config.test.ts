@@ -43,6 +43,31 @@ describe('buildAgentAuthConfig', () => {
     expect(buildAgentAuthConfig({ AGENT_AUTH_BOOTSTRAP_ENABLED: ' FALSE ' }).bootstrapEnabled).toBe(false);
   });
 
+  it('defaults the device max lifetime to 7 days', () => {
+    expect(buildAgentAuthConfig({}).deviceMaxLifetimeS).toBe(604_800);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_DEVICE_MAX_LIFETIME_S: '0' }).deviceMaxLifetimeS).toBe(604_800);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_DEVICE_MAX_LIFETIME_S: 'soon' }).deviceMaxLifetimeS).toBe(604_800);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_DEVICE_MAX_LIFETIME_S: '3600' }).deviceMaxLifetimeS).toBe(3600);
+  });
+
+  it('defaults session integrity to enforce', () => {
+    expect(buildAgentAuthConfig({}).sessionIntegrityMode).toBe('enforce');
+    expect(buildAgentAuthConfig({ AGENT_AUTH_SESSION_INTEGRITY_MODE: ' Observe ' }).sessionIntegrityMode).toBe('observe');
+    expect(buildAgentAuthConfig({ AGENT_AUTH_SESSION_INTEGRITY_MODE: 'off' }).sessionIntegrityMode).toBe('enforce');
+  });
+
+  it('defaults the session recheck to 30 seconds', () => {
+    expect(buildAgentAuthConfig({}).sessionRecheckS).toBe(30);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_SESSION_RECHECK_S: '0' }).sessionRecheckS).toBe(30);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_SESSION_RECHECK_S: '5' }).sessionRecheckS).toBe(5);
+  });
+
+  it('allows unbound sessions unless explicitly false', () => {
+    expect(buildAgentAuthConfig({}).allowUnboundSessions).toBe(true);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_ALLOW_UNBOUND_SESSIONS: 'false' }).allowUnboundSessions).toBe(false);
+    expect(buildAgentAuthConfig({ AGENT_AUTH_ALLOW_UNBOUND_SESSIONS: '0' }).allowUnboundSessions).toBe(true);
+  });
+
   it('enforces minimum token_bytes of 16', () => {
     const cfg = buildAgentAuthConfig({ AGENT_AUTH_TOKEN_BYTES: '4' });
     expect(cfg.tokenBytes).toBe(16);

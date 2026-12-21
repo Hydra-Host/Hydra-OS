@@ -482,6 +482,116 @@ describe('paginateQuery: advanced filters', () => {
     });
   });
 
+  describe('relationLiveWhere on a to-many path', () => {
+    const live = { deletedAt: null };
+    const cfg: PaginationConfig = {
+      ...config,
+      advancedFilterFields: {
+        zone: { prismaField: 'terminations.some.zone.name', type: 'string', relationLiveWhere: live },
+        plain: { prismaField: 'terminations.some.zone.name', type: 'string' },
+        speed: { prismaField: 'terminations.some.speed', type: 'number', valueMultiplier: 10, relationLiveWhere: live },
+      },
+    };
+
+    it('ANDs the pinned filter inside the some for eq', async () => {
+      const a = await args({ filters: 'zone:eq:ams' }, cfg);
+      expect(a.where).toEqual({
+        AND: [{ terminations: { some: { AND: [live, { zone: { name: { equals: 'ams', mode: 'insensitive' } } }] } } }],
+      });
+    });
+
+    it('pins every branch of a multi-value eq', async () => {
+      const a = await args({ filters: 'zone:eq:ams|zone:eq:fra' }, cfg);
+      expect(a.where).toEqual({
+        AND: [
+          {
+            OR: [
+              { terminations: { some: { AND: [live, { zone: { name: { equals: 'ams', mode: 'insensitive' } } }] } } },
+              { terminations: { some: { AND: [live, { zone: { name: { equals: 'fra', mode: 'insensitive' } } }] } } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('pins contains', async () => {
+      const a = await args({ filters: 'zone:contains:am' }, cfg);
+      expect(a.where).toEqual({
+        AND: [{ terminations: { some: { AND: [live, { zone: { name: { contains: 'am', mode: 'insensitive' } } }] } } }],
+      });
+    });
+
+    it('pins both sides of a bucketed number neq, which compiles to a top-level OR', async () => {
+      const a = await args({ filters: 'speed:neq:100' }, cfg);
+      expect(a.where).toEqual({
+        AND: [
+          {
+            OR: [
+              { terminations: { some: { AND: [live, { speed: { lt: 995 } }] } } },
+              { terminations: { some: { AND: [live, { speed: { gte: 1005 } }] } } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('compiles a field without relationLiveWhere as before', async () => {
+      const a = await args({ filters: 'plain:eq:ams' }, cfg);
+      expect(a.where).toEqual({
+        AND: [{ terminations: { some: { zone: { name: { equals: 'ams', mode: 'insensitive' } } } } }],
+      });
+    });
+
+    it('pins inside the some segment, not inside a relation whose name starts with some', async () => {
+      const nested: PaginationConfig = {
+        ...config,
+        advancedFilterFields: {
+          side: { prismaField: 'owner.someSides.some.name', type: 'string', relationLiveWhere: live },
+        },
+      };
+      const a = await args({ filters: 'side:eq:A' }, nested);
+      expect(a.where).toEqual({
+        AND: [{ owner: { someSides: { some: { AND: [live, { name: { equals: 'A', mode: 'insensitive' } }] } } } }],
+      });
+    });
+
+    it('pins the null branch of a nullable neq inside the same some as the value branch', async () => {
+      const nullable: PaginationConfig = {
+        ...config,
+        advancedFilterFields: {
+          zone: { prismaField: 'terminations.some.zone.name', type: 'string', nullable: true, relationLiveWhere: live },
+        },
+      };
+
+      expect((await args({ filters: 'zone:neq:ams' }, nullable)).where).toEqual({
+        AND: [
+          {
+            OR: [
+              { terminations: { some: { AND: [live, { zone: { name: { not: 'ams', mode: 'insensitive' } } }] } } },
+              { terminations: { some: { AND: [live, { zone: { name: null } }] } } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('accepts a to-one path in createPaginationConfig and refuses an every or none path', () => {
+      const build = (prismaField: string) =>
+        createPaginationConfig<'name'>({
+          searchableFields: ['name'],
+          sortableFields: { name: 'name' },
+          defaultSort: [{ field: 'name', direction: 'asc' }],
+          advancedFilterFields: { f: { prismaField, type: 'string', relationLiveWhere: live } },
+        });
+
+      expect(() => build('rackAssignment.rack.name')).not.toThrow();
+      expect(() => build('terminations.every.zone.name')).toThrow(
+        'relationLiveWhere on "terminations.every.zone.name" needs a rel.some.* or a to-one path',
+      );
+      expect(() => build('terminations.none.zone.name')).toThrow('needs a rel.some.* or a to-one path');
+    });
+  });
+
   it('keeps missing optional relations while negating the scaled memory bucket', async () => {
     const cfg: PaginationConfig = {
       ...config,
@@ -549,6 +659,87 @@ describe('paginateQuery: advanced filters', () => {
     const a = await args({ filters: 'gpuModel:neq:A100' }, cfg);
     expect(a.where).toEqual({
       AND: [{ gpus: { some: { model: { not: 'A100', mode: 'insensitive' } } } }],
+    });
+  });
+
+  describe('relationLiveWhere', () => {
+    const live = { deletedAt: null };
+    const cfg: PaginationConfig = {
+      ...config,
+      advancedFilterFields: {
+        rack: {
+          prismaField: 'rackAssignment.rack.name',
+          type: 'string',
+          optionalRelation: true,
+          relationLiveWhere: live,
+        },
+        unracked: { prismaField: 'rackAssignment', type: 'absent', relationLiveWhere: live },
+      },
+    };
+
+    it('reads an absent pill through the live row: Yes means no live row, No means one', async () => {
+      expect((await args({ filters: 'unracked:eq:Yes' }, cfg)).where).toEqual({
+        AND: [{ NOT: { rackAssignment: { is: live } } }],
+      });
+      expect((await args({ filters: 'unracked:eq:No' }, cfg)).where).toEqual({
+        AND: [{ rackAssignment: { is: live } }],
+      });
+      expect((await args({ filters: 'unracked:neq:Yes' }, cfg)).where).toEqual({
+        AND: [{ rackAssignment: { is: live } }],
+      });
+    });
+
+    it('requires the live row next to a string eq on the relation path', async () => {
+      const a = await args({ filters: 'rack:eq:R1' }, cfg);
+      expect(a.where).toEqual({
+        AND: [
+          {
+            AND: [
+              { rackAssignment: { rack: { name: { equals: 'R1', mode: 'insensitive' } } } },
+              { rackAssignment: { is: live } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('keeps devices without a live row on neq by negating the live positive match', async () => {
+      const a = await args({ filters: 'rack:neq:R1' }, cfg);
+      expect(a.where).toEqual({
+        AND: [
+          {
+            NOT: {
+              AND: [
+                { rackAssignment: { rack: { name: { equals: 'R1', mode: 'insensitive' } } } },
+                { rackAssignment: { is: live } },
+              ],
+            },
+          },
+        ],
+      });
+    });
+
+    it('pins the null branch of a nullable neq on a to-one path to the live row too', async () => {
+      const nullable: PaginationConfig = {
+        ...config,
+        advancedFilterFields: {
+          rack: { prismaField: 'rackAssignment.rack.name', type: 'string', nullable: true, relationLiveWhere: live },
+        },
+      };
+      const rackIs = (name: unknown) => ({ rackAssignment: { rack: { name } } });
+      const liveRow = { rackAssignment: { is: live } };
+
+      expect((await args({ filters: 'rack:neq:R1' }, nullable)).where).toEqual({
+        AND: [
+          {
+            OR: [{ AND: [rackIs({ not: 'R1', mode: 'insensitive' }), liveRow] }, { AND: [rackIs(null), liveRow] }],
+          },
+        ],
+      });
+    });
+
+    it('drops an unsupported operator on an absent pill instead of matching everything', async () => {
+      expect((await args({ filters: 'unracked:contains:Yes' }, cfg)).where).toEqual({});
     });
   });
 
@@ -628,6 +819,22 @@ describe('createPaginationConfig', () => {
     });
     expect(cfg.defaultPageSize).toBe(5);
     expect(cfg.searchableFields).toEqual(['name']);
+  });
+
+  it('accepts a pill set to undefined to drop one it spreads in', () => {
+    const spread = { status: { prismaField: 'status', type: 'string' as const } };
+    // apps/api builds without strictNullChecks, so its configs can hold an undefined pill.
+    const fields = { ...spread, status: undefined, name: { prismaField: 'name', type: 'string' } };
+    const build = () =>
+      createPaginationConfig<'name'>({
+        searchableFields: ['name'],
+        sortableFields: { name: 'name' },
+        defaultSort: [{ field: 'name', direction: 'asc' }],
+        advancedFilterFields: fields as unknown as NonNullable<PaginationConfig['advancedFilterFields']>,
+      });
+
+    expect(build).not.toThrow();
+    expect(build().advancedFilterFields?.status).toBeUndefined();
   });
 });
 

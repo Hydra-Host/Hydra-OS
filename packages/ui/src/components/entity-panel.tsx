@@ -130,8 +130,8 @@ export interface PanelConfig<T> {
   counts?: (item: T) => { label: string; value: number }[];
   /** `DetailSection` blocks: key fields as `SummaryRow`s, linked objects as chips. */
   sections: (item: T) => React.ReactNode;
-  /** Extra footer buttons between Close and "Open full page". */
-  actions?: (item: T) => React.ReactNode;
+  /** Extra footer buttons between Close and "Open full page"; `panel.onClose` closes the panel, e.g. after a delete. */
+  actions?: (item: T, panel: { onClose: () => void }) => React.ReactNode;
   fullPage: (item: T) => LinkOptions;
 }
 
@@ -163,7 +163,11 @@ export function definePanel<T>(icon: LucideIcon, config: PanelConfig<T>): PanelC
           {config.counts && <EntityPanelCounts counts={config.counts(item)} />}
           {config.sections(item)}
         </div>
-        <EntityPanelFooter onClose={onClose} actions={config.actions?.(item)} fullPage={config.fullPage(item)} />
+        <EntityPanelFooter
+          onClose={onClose}
+          actions={config.actions?.(item, { onClose })}
+          fullPage={config.fullPage(item)}
+        />
       </>
     );
   };

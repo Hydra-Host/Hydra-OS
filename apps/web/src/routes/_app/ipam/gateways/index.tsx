@@ -13,6 +13,7 @@ import { Plus } from 'lucide-react';
 import { EmptyCell } from '~/components/empty-cell';
 import { EntityChip, entityIcon } from '~/components/entity-chip';
 import { EntityPanel } from '~/components/entity-panel';
+import { useZoneFilterFields } from '~/components/filter-fields';
 import { AddressChip, SummaryChip } from '~/components/summary-chips';
 import { tsr } from '~/lib/api';
 import { ADDRESSING_GROUP_TABS } from '~/lib/listing-tabs';
@@ -68,7 +69,8 @@ export const Route = createFileRoute('/_app/ipam/gateways/')({
 
 function GatewaysPage() {
   useDocumentTitle('Gateways');
-  const table = useServerTable<Gateway>({ name: 'gateways', columns });
+  const filterFields = useZoneFilterFields();
+  const table = useServerTable<Gateway>({ name: 'gateways', columns, filterFields });
   const { data, isPending, isLoading, isFetching } = tsr.listGateways.useQuery({
     queryKey: ['gateways', table.query],
     queryData: { query: table.query },
@@ -76,7 +78,8 @@ function GatewaysPage() {
   });
   const rows = data?.status === 200 ? data.body.data : [];
   const meta = data?.status === 200 ? data.body.meta : undefined;
-  const isBlankSlate = !isLoading && !isFetching && meta?.totalItems === 0 && !table.search;
+  const hasFilters = Boolean(table.search) || table.activeFilters.length > 0;
+  const isBlankSlate = !isLoading && !isFetching && meta?.totalItems === 0 && !hasFilters;
 
   const createButton = (
     <ButtonLink to="/ipam/gateways/create">

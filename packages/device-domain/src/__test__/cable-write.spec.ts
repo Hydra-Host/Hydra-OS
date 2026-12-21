@@ -1,6 +1,6 @@
 import { Prisma } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
-import { isRetryableCableWriteError, lockCableEnds } from '../cable-write';
+import { cableEndsLive, isRetryableCableWriteError, lockCableEnds } from '../cable-write';
 
 const known = (code: string, meta?: Record<string, unknown>) =>
   new Prisma.PrismaClientKnownRequestError('failed', { code, clientVersion: 'test', meta });
@@ -51,5 +51,18 @@ describe('lockCableEnds', () => {
       'cable_termination:INTERFACE:a',
       'cable_termination:INTERFACE:b',
     ]);
+  });
+});
+
+describe('cableEndsLive', () => {
+  it('counts a circuit side only while it is not soft deleted', async () => {
+    const queryRaw = vi.fn().mockResolvedValue([{ count: 1 }]);
+
+    await expect(
+      cableEndsLive({ $queryRaw: queryRaw } as never, [{ terminationType: 'CIRCUIT_TERMINATION', terminationId: 'ct-1' }]),
+    ).resolves.toBe(true);
+
+    const [[, live]] = queryRaw.mock.calls;
+    expect((live as Prisma.Sql).text).toContain('"deletedAt" IS NULL');
   });
 });

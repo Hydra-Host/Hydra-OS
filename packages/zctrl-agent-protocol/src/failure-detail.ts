@@ -44,8 +44,10 @@ export const SetupFailureDetails = z
   .passthrough();
 export type SetupFailureDetails = z.infer<typeof SetupFailureDetails>;
 
-/** Payload fields per setup operation that carry secret material; their values are redacted by exact match. */
+/** Payload fields per setup operation that carry secret material (a dotted name reaches into an object field);
+ * their values are redacted by exact match. */
 export const SETUP_SECRET_INPUT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  'setup.bootstrapHost': ['elastic_agent.enrollment_token'],
   'setup.deliverStaticSecrets': ['user_password', 'ipmi_password', 'ssh_private_key'],
   'setup.deliverNetbirdSetupKey': ['setup_key'],
   'setup.deliverNomadCerts': ['private_key'],
@@ -53,12 +55,19 @@ export const SETUP_SECRET_INPUT_FIELDS: Readonly<Record<string, readonly string[
   'setup.rotateSecret': ['new_value'],
 };
 
+function valueAt(input: unknown, path: string): unknown {
+  let current = input;
+  for (const key of path.split('.')) {
+    if (typeof current !== 'object' || current === null) return undefined;
+    current = Reflect.get(current, key);
+  }
+  return current;
+}
+
 /** The secret values a setup job received in its payload (empty for jobs that carry none). */
 export function setupSecretValues(operation: string, input: unknown): string[] {
-  const fields = SETUP_SECRET_INPUT_FIELDS[operation];
-  if (fields === undefined || typeof input !== 'object' || input === null) return [];
-  const record = input as Record<string, unknown>;
-  return fields.map((field) => record[field]).filter((value): value is string => typeof value === 'string');
+  const fields = SETUP_SECRET_INPUT_FIELDS[operation] ?? [];
+  return fields.map((field) => valueAt(input, field)).filter((value): value is string => typeof value === 'string');
 }
 
 export const REDACTED = '[redacted]';
@@ -129,11 +138,8 @@ function scrubLine(line: string): string {
     .replace(BASE64_CANDIDATE, (candidate) => (looksLikeCredential(candidate) ? REDACTED : candidate));
 }
 
-/**
- * Redacts credential-shaped text: the job's own payload secrets (exact match), PEM blocks,
- * JWTs, authorization/bearer headers, token headers, secret-named key=value and JSON pairs,
- * secret-named CLI flags, Vault/NetBird token shapes, and long hex or mixed-case base64 blobs.
- */
+// Redacts the job's payload secrets (exact match), PEM blocks, JWTs, auth and token headers, secret-named
+// pairs and flags, Vault/NetBird token shapes, and long hex or mixed-case base64 blobs.
 export function scrubFailureText(text: string, secrets: readonly string[] = []): string {
   // PEM blocks first: a key's lines as exact-match needles must not break up a foreign key's block.
   const withoutSecrets = redactSecretValues(text.replace(PEM_BLOCK, REDACTED_PEM), secrets);
@@ -153,10 +159,17 @@ export function boundText(text: string, maxChars: number): string {
   return text.length <= maxChars ? text : `${text.slice(0, maxChars - 1)}…`;
 }
 
+/** The non-empty lines of `text`, each single-line; a bare CR (progress bars) also ends a line. */
+export function failureLines(text: string): string[] {
+  return text
+    .split(/\r?\n|\r/)
+    .map(toSingleLine)
+    .filter((line) => line !== '');
+}
+
 /** The last non-empty line of `text`, single-line and bounded; undefined when there is none. */
 export function lastNonEmptyLine(text: string, maxChars = FAILURE_SUMMARY_MAX_CHARS): string | undefined {
-  const lines = text.split(/\r?\n/).map(toSingleLine);
-  const last = lines.reverse().find((line) => line !== '');
+  const last = failureLines(text).at(-1);
   if (last === undefined) return undefined;
   return boundText(last, maxChars);
 }

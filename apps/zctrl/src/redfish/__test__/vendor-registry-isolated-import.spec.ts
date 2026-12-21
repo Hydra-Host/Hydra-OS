@@ -1,5 +1,5 @@
 // Characterises what the registry resolves when a fresh module graph loads only one generic handler module
-// (boot, power or tee), against a graph that loads only the registry.
+// (boot, power or tee) or only the registry: every graph resolves every brand.
 import { describe, expect, it, vi } from 'vitest';
 
 const PROBE_TAGS = [
@@ -24,8 +24,6 @@ const ALL_BRANDS_RESOLVED = [
   'default',
 ];
 
-const NOTHING_REGISTERED = PROBE_TAGS.map(() => 'default');
-
 async function resolveInIsolatedGraph(load: () => Promise<unknown>): Promise<string[]> {
   vi.resetModules();
   await load();
@@ -49,7 +47,7 @@ describe('vendor registry after an isolated handler import', () => {
     expect(await resolveInIsolatedGraph(() => import('../vendor/base/tee.js'))).toEqual(ALL_BRANDS_RESOLVED);
   });
 
-  it('resolves nothing but the default after importing only base/registry', async () => {
-    expect(await resolveInIsolatedGraph(() => import('../vendor/base/registry.js'))).toEqual(NOTHING_REGISTERED);
+  it('resolves every brand after importing only base/registry', async () => {
+    expect(await resolveInIsolatedGraph(() => import('../vendor/base/registry.js'))).toEqual(ALL_BRANDS_RESOLVED);
   });
 });

@@ -21,7 +21,7 @@ const DecodedSchema = z.object({
 
 const corpus = loadZctrlWireVectors(
   'bridge-presence-v1',
-  '569b90cb53fccd741f6e15ab442549d4b6f11a7e63bd6305d5ef11aadbd88a85',
+  '78721f8d3eed4ed133ace33e9cdd3a59fd2eedf2dfc9907a904971bfd1487bde',
   z.object({
     zone_id: z.string(),
     vectors: z.array(

@@ -31,7 +31,7 @@ function build(opts: {
   sessionCache?: unknown;
   memberships?: unknown[];
   rbacResolver?: Pick<RbacResolverService, 'resolveEffectivePermissions'>;
-  operatorAudience?: Pick<OperatorAudienceService, 'isOperatorAudience'>;
+  operatorAudience?: Pick<OperatorAudienceService, 'isOperatorAudience' | 'staffRoleQualifies'>;
   sessionOnlyFacts?: SessionFacts;
   onStaffHost?: boolean;
   isOperatorAudience?: boolean;
@@ -173,7 +173,7 @@ describe('OrganizationsService.listForUser role projection', () => {
 
     const page = await service.listForUser('u1', { page: 1, limit: 50 });
     const byId = Object.fromEntries(page.data.map((organization) => [organization.id, organization.role]));
-    expect(byId).toEqual({ 'org-tenant': 'Member', 'org-mixed': 'Hybrid', 'org-operator': 'Managed role' });
+    expect(byId).toEqual({ 'org-tenant': 'Member', 'org-mixed': 'Hybrid', 'org-operator': 'Ops Only' });
   });
 });
 
@@ -277,16 +277,20 @@ describe('OrganizationsService.listForUser — permission audience of each membe
       'org-staff': ['device:read', 'member:read', 'scope-probe:read'],
       'org-tenant': ['device:read', 'member:read'],
     });
-    expect(isStaff.mock.calls.map(([candidate]) => candidate)).toEqual(
-      ['org-staff', 'org-tenant'].map((organizationId) => ({
-        userId: 'u1',
-        memberOrganizationIds: [organizationId],
-        authType: 'session',
-        sessionProviderId: 'org-idp',
-        sessionCreatedAt: SESSION_START,
-        onStaffHost: true,
-        staffKey: false,
-      })),
+    const candidates = isStaff.mock.calls.map(([candidate]) => candidate);
+    expect(candidates).toHaveLength(2);
+    expect(candidates).toEqual(
+      expect.arrayContaining(
+        ['org-staff', 'org-tenant'].map((organizationId) => ({
+          userId: 'u1',
+          memberOrganizationIds: [organizationId],
+          authType: 'session',
+          sessionProviderId: 'org-idp',
+          sessionCreatedAt: SESSION_START,
+          onStaffHost: true,
+          staffKey: false,
+        })),
+      ),
     );
   });
 
@@ -346,6 +350,29 @@ describe('OrganizationsService.listForUser — permission audience of each membe
       });
 
       expect(permissions).toEqual({ [STAFF_ORG]: ['device:read'] });
+    });
+
+    it('returns a row-held operator-scope key to a staff session whose role is not owner-capable', async () => {
+      const permissions = await listWith({
+        sessionOnlyFacts: staffSession,
+        onStaffHost: true,
+        memberships: [membership(STAFF_ORG, false, 'role-probe')],
+      });
+
+      expect(permissions).toEqual({ [STAFF_ORG]: ['device:read', 'scope-probe:read'] });
+    });
+
+    it('reads the role of the staff organization membership only, and only on the staff hostname', async () => {
+      const rbac = resolver();
+      const holdsOperatorScope = vi.spyOn(rbac, 'holdsOperatorScope');
+      const run = (onStaffHost: boolean) =>
+        listWith({ rbacResolver: rbac, sessionOnlyFacts: staffSession, onStaffHost });
+
+      await run(false);
+      expect(holdsOperatorScope).not.toHaveBeenCalled();
+
+      await run(true);
+      expect(holdsOperatorScope.mock.calls).toEqual([['role-owner']]);
     });
   });
 });

@@ -21,10 +21,13 @@ describe('VlanGroupRepository', () => {
       findUnique: ReturnType<typeof vi.fn>;
       create: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
+      updateManyAndReturn: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
     };
     zone: { findUnique: ReturnType<typeof vi.fn> };
-    vlan: { count: ReturnType<typeof vi.fn> };
+    vlan: { count: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn> };
+    $transaction: ReturnType<typeof vi.fn>;
   };
   let repo: VlanGroupRepository;
 
@@ -36,10 +39,13 @@ describe('VlanGroupRepository', () => {
         findUnique: vi.fn(),
         create: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        updateManyAndReturn: vi.fn().mockResolvedValue([{ id: 'vg-1', deletedAt: new Date() }]),
         delete: vi.fn(),
       },
       zone: { findUnique: vi.fn() },
-      vlan: { count: vi.fn().mockResolvedValue(0) },
+      vlan: { count: vi.fn().mockResolvedValue(0), updateMany: vi.fn() },
+      $transaction: vi.fn((run: (tx: unknown) => Promise<unknown>) => run(mockPrisma)),
     };
     repo = new VlanGroupRepository(mockPrisma as any);
   });
@@ -239,9 +245,29 @@ describe('VlanGroupRepository', () => {
     mockPrisma.vlanGroup.findUnique.mockResolvedValue({ id: 'vg-1', zoneId: 'zone-1' });
     mockPrisma.zone.findUnique.mockResolvedValue({ id: 'zone-1' });
 
-    await repo.delete('vg-1', 'caller-org');
+    const stamped = await repo.delete('vg-1', 'caller-org');
 
-    expect(mockPrisma.vlanGroup.delete).toHaveBeenCalledWith({ where: { id: 'vg-1' } });
+    expect(stamped).toMatchObject({ id: 'vg-1', deletedAt: expect.any(Date) });
+    expect(mockPrisma.vlanGroup.updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: 'vg-1', deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(mockPrisma.vlan.updateMany).toHaveBeenCalledWith({
+      where: { vlanGroupId: 'vg-1', deletedAt: null },
+      data: { vlanGroupId: null },
+    });
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.vlanGroup.update).not.toHaveBeenCalled();
+    expect(mockPrisma.vlanGroup.delete).not.toHaveBeenCalled();
+  });
+
+  it('404s when a rival delete stamped the group after the existence check', async () => {
+    mockPrisma.vlanGroup.findUnique.mockResolvedValue({ id: 'vg-1', zoneId: 'zone-1' });
+    mockPrisma.zone.findUnique.mockResolvedValue({ id: 'zone-1' });
+    mockPrisma.vlanGroup.updateManyAndReturn.mockResolvedValue([]);
+
+    await expect(repo.delete('vg-1', 'caller-org')).rejects.toThrow(new NotFoundException('VLAN group not found'));
+    expect(mockPrisma.vlanGroup.update).not.toHaveBeenCalled();
   });
 
   it('customer scope: moves a group only into a zone the caller owns', async () => {
@@ -283,6 +309,7 @@ describe('VlanGroupRepository', () => {
       include: expect.any(Object),
       where: {
         id: 'vg-1',
+        deletedAt: null,
         OR: [{ zone: { organizationId: 'caller-org' } }, { zoneId: null }],
       },
     });
@@ -302,6 +329,7 @@ describe('VlanGroupRepository', () => {
     expect(mockPrisma.vlanGroup.findMany).toHaveBeenCalledWith({
       include: expect.any(Object),
       where: {
+        deletedAt: null,
         OR: [{ zone: { organizationId: 'caller-org' } }, { zoneId: null }],
         AND: [
           {
@@ -329,22 +357,36 @@ describe('VlanGroupRepository', () => {
 
     expect(mockPrisma.vlanGroup.findMany).toHaveBeenCalledWith({
       include: expect.any(Object),
-      where: {},
+      where: { deletedAt: null },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
       skip: 0,
       take: 50,
     });
   });
 
+  it('admin findById skips a soft deleted group', async () => {
+    mockPrisma.vlanGroup.findUnique.mockResolvedValue({ id: 'vg-1', zoneId: null });
+
+    await repo.findById('vg-1', null);
+
+    expect(mockPrisma.vlanGroup.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'vg-1', deletedAt: null } }),
+    );
+  });
+
   it('throws NotFoundException when updating non-existent record', async () => {
     mockPrisma.vlanGroup.findUnique.mockResolvedValue(null);
 
     await expect(repo.update('vg-missing', { name: 'new' }, 'caller-org')).rejects.toThrow(NotFoundException);
+    expect(mockPrisma.vlanGroup.findUnique).toHaveBeenCalledWith({ where: { id: 'vg-missing', deletedAt: null } });
   });
 
-  it('throws NotFoundException when deleting non-existent record', async () => {
+  it('throws NotFoundException when deleting non-existent or already deleted record', async () => {
     mockPrisma.vlanGroup.findUnique.mockResolvedValue(null);
 
     await expect(repo.delete('vg-missing', 'caller-org')).rejects.toThrow(NotFoundException);
+    expect(mockPrisma.vlanGroup.findUnique).toHaveBeenCalledWith({ where: { id: 'vg-missing', deletedAt: null } });
+    expect(mockPrisma.vlan.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.vlanGroup.update).not.toHaveBeenCalled();
   });
 });

@@ -1,11 +1,14 @@
+import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { DeviceRole, TagObjectType } from '@repo/database';
+import { DeviceRole, JobType, TagObjectType } from '@repo/database';
 import { ConfigAtomWriter, deviceLookup, type DeviceLookupKind } from 'src/common/redis';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { z } from 'zod';
+import { OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE, OPEN_COMMISSION_JOB_WHERE } from '../boot-intent';
 import { DeviceRecordPublisher, TTL_PLACEHOLDER_DEVICE_RECORD_SECONDS } from '../device-record-publisher.service';
 import { DeviceRecordSchema } from '../device-record.schema';
+import { IdentifierOwnershipService } from '../identifier-ownership.service';
 import { LiveOsReader } from '../live-os.reader';
 import { placeholderIdFromBundle } from '../placeholder-id';
 
@@ -22,13 +25,14 @@ function makeDeviceRow(overrides: Partial<Record<string, unknown>> = {}) {
     netplanOverride: null,
     server: { netplanOverride: null },
     jobs: [],
+    lifecycleJobs: [],
     zoneId: ZONE_ID,
     zone: null,
     serial: 'SN-100',
     systemUuid: '550e8400-e29b-41d4-a716-446655440aaa',
     chassisSerial: null,
     baseboardSerial: null,
-    deviceModel: { slug: 'dell-r740', model: 'PowerEdge R740', manufacturer: { name: 'Dell' } },
+    deviceModel: { slug: 'dell-r740', liveKernelParams: [], model: 'PowerEdge R740', manufacturer: { name: 'Dell' } },
     solConfig: { optimalPort: 'ttyS1' },
     interfaces: [
       { macAddress: 'aa:bb:cc:dd:ee:ff', mgmtOnly: false, ipAddresses: [{ address: '192.168.200.10/24' }] },
@@ -95,6 +99,7 @@ describe('DeviceRecordPublisher', () => {
   };
   let lastMutatorResult: MutatorResult | null;
   let logger: { log: Mock; warn: Mock };
+  let ownership: { decide: Mock };
 
   beforeEach(async () => {
     vi.stubEnv('LOCAL_SIMULATION_ENABLED', '');
@@ -120,6 +125,15 @@ describe('DeviceRecordPublisher', () => {
           },
         ),
     };
+    ownership = {
+      decide: vi
+        .fn()
+        .mockImplementation(async (_zone: string, _id: string, keys: string[]) => ({
+          mode: 'observe',
+          writableKeys: keys,
+          conflicts: [],
+        })),
+    };
     prisma = {
       device: { findUnique: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
       zone: { findUnique: vi.fn().mockResolvedValue(null) },
@@ -132,6 +146,8 @@ describe('DeviceRecordPublisher', () => {
         DeviceRecordPublisher,
         { provide: PrismaClient, useValue: prisma },
         { provide: ConfigAtomWriter, useValue: atomWriter },
+        { provide: IdentifierOwnershipService, useValue: ownership },
+        { provide: ConfigService, useValue: { get: vi.fn().mockReturnValue(undefined) } },
         {
           provide: LiveOsReader,
           useValue: {
@@ -168,6 +184,16 @@ describe('DeviceRecordPublisher', () => {
       expect(prisma.device.findUnique).toHaveBeenCalledTimes(1);
       expect(atomWriter.writeAtomJson).toHaveBeenCalledTimes(1);
       expect(atomWriter.watchAndExecMulti).toHaveBeenCalledTimes(1);
+    });
+
+    it('selects the open commission and lifecycle jobs with the shared predicates', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      const { select } = prisma.device.findUnique.mock.calls[0][0];
+      expect(select.jobs.where).toEqual(OPEN_COMMISSION_JOB_WHERE);
+      expect(select.lifecycleJobs.where).toEqual(OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE);
     });
 
     it('skips publishing for an infrastructure role outside the allow-list (e.g. Switch)', async () => {
@@ -313,6 +339,68 @@ describe('DeviceRecordPublisher', () => {
       expect(value).toContain('device:lookup:mac:11-22-33-44-55-66');
       expect(value).toContain('device:lookup:serial:sn-100');
       expect(value).toContain('device:lookup:system_uuid:550e8400-e29b-41d4-a716-446655440aaa');
+    });
+
+    it('asks the ownership service with the zone, the record id and the pointer keys', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(ownership.decide).toHaveBeenCalledTimes(1);
+      expect(ownership.decide).toHaveBeenCalledWith(ZONE_ID, DEVICE_UUID, lastMutatorResult!.value);
+      expect(lastMutatorResult!.value).toEqual(
+        expect.arrayContaining([
+          'device:lookup:mac:aa-bb-cc-dd-ee-ff',
+          'device:lookup:ipmi_mac:11-22-33-44-55-66',
+          'device:lookup:mac:11-22-33-44-55-66',
+          'device:lookup:serial:sn-100',
+          'device:lookup:system_uuid:550e8400-e29b-41d4-a716-446655440aaa',
+        ]),
+      );
+    });
+
+    it('writes and tracks only the keys the decision allows', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
+      const refused = 'device:lookup:mac:aa-bb-cc-dd-ee-ff';
+      ownership.decide.mockImplementationOnce(async (_zone: string, _id: string, keys: string[]) => ({
+        mode: 'enforce',
+        writableKeys: keys.filter((key) => key !== refused),
+        conflicts: [{ pointerKey: refused, ownerDeviceId: 'other' }],
+      }));
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      const { extraOps, value } = lastMutatorResult!;
+      expect(extraOps.filter((op) => op.op === 'set').map((op) => op.key)).not.toContain(refused);
+      expect(value).not.toContain(refused);
+      expect(value).toContain('device:lookup:serial:sn-100');
+    });
+
+    it('does not delete a refused key as a stale pointer', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
+      const refused = 'device:lookup:mac:aa-bb-cc-dd-ee-ff';
+      ownership.decide.mockImplementationOnce(async (_zone: string, _id: string, keys: string[]) => ({
+        mode: 'enforce',
+        writableKeys: keys.filter((key) => key !== refused),
+        conflicts: [{ pointerKey: refused, ownerDeviceId: 'other' }],
+      }));
+      atomWriter.watchAndExecMulti.mockImplementationOnce(
+        async (
+          _zone: string,
+          _key: string,
+          _schema: z.ZodSchema<unknown>,
+          mutator: (current: string[] | null) => MutatorResult,
+        ) => {
+          lastMutatorResult = mutator([refused]);
+          return { updated: true, attempts: 1 };
+        },
+      );
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      const { extraOps, value } = lastMutatorResult!;
+      expect(extraOps.filter((op) => op.key === refused)).toEqual([]);
+      expect(value).not.toContain(refused);
     });
 
     it('publishes the serial pointer from systemSerial when the legacy serial is unset', async () => {
@@ -511,6 +599,18 @@ describe('DeviceRecordPublisher', () => {
       expect(value.platform_tags).toEqual(['compute', 'vm']);
     });
 
+    it.each([
+      [{ slug: 'poweredge-xe9680', liveKernelParams: ['pci=noats'] }, ['pci=noats']],
+      [{ slug: 'dell-r740', liveKernelParams: [] }, []],
+      [null, []],
+    ])('publishes the live kernel params of device model %j as %j', async (deviceModel, expected) => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow({ deviceModel }));
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(atomWriter.writeAtomJson.mock.calls[0][2].live_kernel_params).toEqual(expected);
+    });
+
     it('publishes an empty list for a device with no tags', async () => {
       prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
 
@@ -538,6 +638,15 @@ describe('DeviceRecordPublisher', () => {
       expect(result).toEqual({ written: false, reason: 'stale' });
       expect(atomWriter.writeAtomJson).toHaveBeenCalledTimes(1);
       expect(atomWriter.watchAndExecMulti).not.toHaveBeenCalled();
+    });
+
+    it('skips the ownership read when the record write is stale', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
+      atomWriter.writeAtomJson.mockResolvedValueOnce({ written: false, reason: 'stale' });
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(ownership.decide).not.toHaveBeenCalled();
     });
 
     it('returns { written: false, reason: "role-not-published" } for a non-allow-listed role', async () => {
@@ -586,6 +695,62 @@ describe('DeviceRecordPublisher', () => {
     });
   });
 
+  describe('bootIntent', () => {
+    const NOW = Date.parse('2026-12-18T10:00:00.000Z');
+    const record = () => atomWriter.writeAtomJson.mock.calls[0][2];
+
+    beforeEach(() => {
+      vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    });
+
+    it('publishes a provision intent that ends 24 hours after the publish for an open provision job', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(
+        makeDeviceRow({ lifecycleJobs: [{ id: 'job-1', jobType: JobType.Provision }] }),
+      );
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(record().bootIntent).toEqual({
+        kind: 'provision',
+        plan_id: 'job-1',
+        not_after: new Date(NOW + 24 * 3_600_000).toISOString(),
+      });
+    });
+
+    it('publishes an own bootIntent key with null when no job or rescue expects a boot', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(makeDeviceRow());
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(Object.prototype.hasOwnProperty.call(record(), 'bootIntent')).toBe(true);
+      expect(record().bootIntent).toBeNull();
+    });
+
+    it('writes null on a placeholder record', async () => {
+      await publisher.writePlaceholder({ mac: 'aa:bb:cc:dd:ee:ff' }, { buildarch: null, zoneId: ZONE_ID });
+
+      expect(record().bootIntent).toBeNull();
+    });
+
+    it('refreshes each open intent and counts a failed write', async () => {
+      prisma.device.findMany.mockResolvedValueOnce([{ id: 'd1' }, { id: 'd2' }]);
+      const write = vi
+        .spyOn(publisher, 'writeForDevice')
+        .mockResolvedValueOnce({ written: true })
+        .mockRejectedValueOnce(new Error('redis down'));
+
+      await expect(publisher.refreshOpenBootIntents()).resolves.toEqual({ refreshed: 1, failed: 1 });
+
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(prisma.device.findMany.mock.calls[0][0].where.OR).toEqual([
+        { lifecycleJobs: { some: OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE } },
+        { jobs: { some: OPEN_COMMISSION_JOB_WHERE } },
+        { server: { deployments: { some: { endDate: null, rescueLayerId: { not: null } } } } },
+      ]);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('boot intent refresh failed for d2'));
+    });
+  });
+
   describe('writePlaceholder', () => {
     it('writes an envelope-wrapped record under the deterministic placeholder id with placeholder TTL', async () => {
       const bundle = { mac: 'aa:bb:cc:dd:ee:ff' };
@@ -613,6 +778,17 @@ describe('DeviceRecordPublisher', () => {
       expect(value).not.toHaveProperty('location_id');
       expect(value.location_network_type).toBeNull();
       expect(value.is_vpc).toBe(false);
+    });
+
+    it('asks the ownership service with the placeholder id', async () => {
+      const bundle = { mac: 'aa:bb:cc:dd:ee:ff' };
+      const { id } = await publisher.writePlaceholder(bundle, {
+        buildarch: 'amd64-x86_64',
+        zoneId: ZONE_ID,
+        requestId: 'req-1',
+      });
+
+      expect(ownership.decide).toHaveBeenCalledWith(ZONE_ID, id, expect.arrayContaining([expect.any(String)]));
     });
 
     it('produces a placeholder that passes the real DeviceRecordSchema with no dropped required fields', async () => {
@@ -658,6 +834,20 @@ describe('DeviceRecordPublisher', () => {
       );
 
       expect(lastMutatorResult!.value).toEqual(['device:lookup:mac:aa-bb-cc-dd-ee-ff']);
+    });
+
+    it('logs no pointer count of the bundle when the decision refuses every pointer', async () => {
+      ownership.decide.mockImplementationOnce(async () => ({
+        mode: 'enforce',
+        writableKeys: [],
+        conflicts: [{ pointerKey: 'device:lookup:mac:aa-bb-cc-dd-ee-ff', ownerDeviceId: 'other' }],
+      }));
+
+      await publisher.writePlaceholder({ mac: 'aa:bb:cc:dd:ee:ff' }, { buildarch: null, zoneId: ZONE_ID });
+
+      const logged = logger.log.mock.calls.map(([line]) => String(line));
+      expect(logged.find((line) => line.startsWith('Wrote placeholder device_record'))).not.toMatch(/pointers=/);
+      expect(logged.find((line) => line.startsWith('Published device_record'))).toContain('pointers=0');
     });
 
     it('surfaces a stale skip: warns and returns { written: false } without logging success', async () => {

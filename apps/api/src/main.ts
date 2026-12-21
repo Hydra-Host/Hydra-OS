@@ -22,6 +22,7 @@ import { bodyParserErrorHandler } from './common/body-parser-error-handler.middl
 import { runBootSeeds } from './common/bootstrap/boot-seeds';
 import { enableGracefulShutdown } from './common/bootstrap/graceful-shutdown';
 import { applyContentSecurityPolicy } from './common/content-security-policy';
+import { deviceModelImageBodyParser } from './common/device-model-image-body.middleware';
 import { registerApiDocs } from './common/docs-setup';
 import { GateUnavailableErrorFilter } from './common/errors/gate-unavailable-error.filter';
 import { HttpExceptionFilter } from './common/errors/http-exception.filter';
@@ -91,6 +92,8 @@ async function bootstrap() {
 
     // Must be registered before the global 1MB parser; PhoneHomeGuard-gated, 50MB covers hardware diagnostic dumps.
     app.use('/api/v1/bmc/diagnostics', express.json({ limit: '50mb' }));
+    // Operator-gated base64 elevation image uploads (up to ~12 MB raw).
+    app.use(deviceModelImageBodyParser);
 
     app.use(express.json({ limit: '1mb' }));
     app.use(express.urlencoded({ limit: '1mb', extended: true }));

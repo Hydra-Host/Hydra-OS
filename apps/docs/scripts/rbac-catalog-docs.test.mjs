@@ -136,6 +136,7 @@ const ROLE_ROWS = {
     phrases: {
       'device:update': 'update devices',
       'device:health-check': 'request health checks',
+      'device-agent:revoke': '`device-agent:revoke`',
       'device-secret:access': '`device-secret:access`',
       'device-token:access': 'device tokens',
       'job-log:access': 'read job logs',

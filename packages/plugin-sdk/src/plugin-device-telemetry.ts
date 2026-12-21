@@ -11,4 +11,7 @@ export interface PluginDeviceTelemetryMarkOptions {
 export interface PluginDeviceTelemetry {
   markDirty(deviceIds: Iterable<string | null | undefined>, options?: PluginDeviceTelemetryMarkOptions): void;
   markManufacturerDirty(manufacturerId: string): Promise<void>;
+  markModelDirty(deviceModelId: string): Promise<void>;
+  /** Runs `remove()` and rebuilds device atoms snapshotted before `remove` nulls deviceModelId. Rejects when the snapshot read or `remove` fails. */
+  deleteModel<T>(deviceModelId: string, remove: () => Promise<T>): Promise<T>;
 }

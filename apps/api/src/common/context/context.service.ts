@@ -422,7 +422,10 @@ export class ContextService {
   private audienceFacts(): AudienceFacts {
     const identity = this.requireIdentity;
     return identity.authType === AuthType.Session
-      ? sessionAudienceFacts(identity.organization, this.userId, this.sessionFacts(), this.onStaffHost)
+      ? sessionAudienceFacts(identity.organization, this.userId, this.sessionFacts(), {
+          onStaffHost: this.onStaffHost,
+          staffRoleQualifies: identity.staffRoleQualifies,
+        })
       : apiKeyAudienceFacts(identity.organization, this.userId, this.onStaffHost);
   }
 

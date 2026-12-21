@@ -19,6 +19,7 @@ vi.mock('better-auth/node', async (importOriginal) => {
 });
 
 import { AuthController } from '../auth.controller';
+import { passthroughSsoEgressProvider } from './passthrough-sso-egress';
 
 const AUTH = '/api/v1/auth';
 
@@ -97,7 +98,7 @@ describe('AuthController raw request paths (HTTP)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [{ provide: 'AUTH_CLIENT', useValue: { handler: libraryHandler } }],
+      providers: [{ provide: 'AUTH_CLIENT', useValue: { handler: libraryHandler } }, passthroughSsoEgressProvider],
     }).compile();
     app = moduleRef.createNestApplication({ bodyParser: false });
     await app.listen(0, '127.0.0.1');

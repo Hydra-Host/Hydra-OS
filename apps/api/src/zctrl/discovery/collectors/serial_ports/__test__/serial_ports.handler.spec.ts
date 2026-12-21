@@ -166,4 +166,77 @@ describe('SerialPortsHandler', () => {
     );
     expect(withNulls.upserts?.solConfig).toStrictEqual(withAbsent.upserts?.solConfig);
   });
+
+  it('drops a resolved port outside the rule and keeps the SOL facts', async () => {
+    const parsed = handler.schema.parse({
+      ...unmatchedSolInfoReport,
+      resolved: { ...unmatchedSolInfoReport.resolved, port: 'ttyS1 init=/bin/sh' },
+    });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.upserts?.solConfig).not.toHaveProperty('resolvedPort');
+    expect(mutation.upserts?.solConfig).not.toHaveProperty('resolvedBaud');
+    expect(mutation.upserts?.solConfig).toMatchObject({ solCapable: true, availablePorts: ['ttyS1'] });
+    expect(mutation.warnings).toEqual([expect.stringContaining('resolved.port')]);
+  });
+
+  it('drops an optimal port outside the rule', async () => {
+    const parsed = handler.schema.parse({
+      ...unmatchedSolInfoReport,
+      hardware_recommendations: { optimal_port: 'ttyS0\nkernel x', recommended_baud: 115200 },
+    });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.upserts?.solConfig).not.toHaveProperty('optimalPort');
+    expect(mutation.warnings).toEqual([expect.stringContaining('optimal_port')]);
+  });
+
+  it('stores a null baud for a rate outside the list and keeps the port', async () => {
+    const parsed = handler.schema.parse({
+      ...unmatchedSolInfoReport,
+      resolved: { ...unmatchedSolInfoReport.resolved, baud: 31337 },
+    });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.upserts?.solConfig).toMatchObject({ resolvedPort: 'ttyS1', resolvedBaud: null });
+  });
+
+  it('falls back to the recommended baud when the hardware baud is outside the list', async () => {
+    const parsed = handler.schema.parse({
+      ...unmatchedSolInfoReport,
+      bmc_sol_hardware: { ...unmatchedSolInfoReport.bmc_sol_hardware, hardware_baud_rate: 31337 },
+      hardware_recommendations: { recommended_baud: 115200 },
+    });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.upserts?.solConfig).toMatchObject({ baudRate: 115200 });
+    expect(mutation.warnings).toEqual(['serial_ports: dropped hardware_baud_rate 31337']);
+  });
+
+  it('stores a null baud when the hardware and recommended bauds are both outside the list', async () => {
+    const parsed = handler.schema.parse({
+      ...unmatchedSolInfoReport,
+      bmc_sol_hardware: { ...unmatchedSolInfoReport.bmc_sol_hardware, hardware_baud_rate: 31337 },
+      hardware_recommendations: { recommended_baud: 4800 },
+    });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.upserts?.solConfig).toMatchObject({ baudRate: null });
+    expect(mutation.warnings).toEqual([
+      'serial_ports: dropped recommended_baud 4800',
+      'serial_ports: dropped hardware_baud_rate 31337',
+    ]);
+  });
+
+  it('echoes no control character of a dropped port name in a warning', async () => {
+    const parsed = handler.schema.parse({ ...unmatchedSolInfoReport, ports: { 'ttyS1\u009b2J': {} } });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.warnings).toEqual(['serial_ports: dropped ports "ttyS12J"']);
+  });
+
+  it('lists only port names inside the rule', async () => {
+    const parsed = handler.schema.parse({ ...unmatchedSolInfoReport, ports: { ttyS1: {}, 'ttyS9 x=1': {} } });
+    const mutation = await handler.handle(parsed);
+    expect(mutation.upserts?.solConfig?.availablePorts).toEqual(['ttyS1']);
+  });
+
+  it('adds no warnings key for a clean report', async () => {
+    const mutation = await handler.handle(handler.schema.parse(unmatchedSolInfoReport));
+    expect(mutation).not.toHaveProperty('warnings');
+  });
 });

@@ -17,6 +17,7 @@ vi.mock('better-auth/node', () => ({
 }));
 
 import { AuthController } from '../auth.controller';
+import { passthroughSsoEgress, passthroughSsoEgressProvider } from './passthrough-sso-egress';
 
 const BLOCKED_PATHS = [
   '/api/v1/auth/sso/register',
@@ -39,7 +40,7 @@ const PROTOCOL_PATHS = [
 const SHARED_CALLBACK_PATH = '/api/v1/auth/sso/callback';
 
 describe('AuthController built-in sso management block', () => {
-  const controller = new AuthController({} as AuthClient);
+  const controller = new AuthController({} as AuthClient, passthroughSsoEgress);
 
   it('throws ForbiddenException pointing at the boss sso-provider API', () => {
     expect(() => controller.blockBuiltInSsoManagementEndpoints()).toThrow(ForbiddenException);
@@ -54,7 +55,7 @@ describe('AuthController sso route ordering (HTTP)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [{ provide: 'AUTH_CLIENT', useValue: {} }],
+      providers: [{ provide: 'AUTH_CLIENT', useValue: {} }, passthroughSsoEgressProvider],
     }).compile();
 
     app = moduleRef.createNestApplication();

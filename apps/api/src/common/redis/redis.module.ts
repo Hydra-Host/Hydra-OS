@@ -4,6 +4,7 @@ import Redis from 'ioredis';
 import { ConfigAtomWriter } from './config-atom-writer.service';
 import { type RedisTransportConnectionConfig, createRedisTransportConnectionConfig } from './redis.config';
 import { REDIS_CLIENT, REDIS_CONFIG } from './redis.tokens';
+import { SuspendedZoneGate } from './suspended-zone-gate.service';
 
 export { REDIS_CLIENT, REDIS_CONFIG };
 
@@ -34,6 +35,7 @@ export { REDIS_CLIENT, REDIS_CONFIG };
         return client;
       },
     },
+    SuspendedZoneGate,
     ConfigAtomWriter,
   ],
   exports: [REDIS_CLIENT, REDIS_CONFIG, ConfigAtomWriter],

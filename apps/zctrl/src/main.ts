@@ -37,6 +37,7 @@ import { startServer, type SyncLogger } from './startup/start-server';
 import { VrrpReconcilerService } from './vrrp/vrrp-reconciler.service';
 
 import { describeClientBindingMode, resolveClientBindingMode } from './device-record/client-device-binding';
+import { describeBootIntentMode, resolveBootIntentMode } from './device-record/token-bearing-guard';
 import { resolveListenHost, resolveListenPort, resolveTrustProxy } from './startup/listen-target';
 export {
   DEFAULT_HOST,
@@ -129,6 +130,8 @@ export async function startProductionServer(
 
   const bindingNotice = describeClientBindingMode(resolveClientBindingMode(env));
   if (bindingNotice !== null) await logWarning(bindingNotice, { jobId, appClassName: 'main' });
+  const intentNotice = describeBootIntentMode(resolveBootIntentMode(env));
+  if (intentNotice !== null) await logWarning(intentNotice, { jobId, appClassName: 'main' });
 
   await app.listen(port, host);
   await logInfo(`zone controller listening on ${host}:${port}`, { jobId, appClassName: 'main' });

@@ -4,6 +4,8 @@ import { Global, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { ConnectionRegistry } from '@repo/agent-channel-server';
+
 import { AppModule } from '../app.module.js';
 import { DeployOsStep } from '../provision/steps/deploy-os.step.js';
 import { PrepareStorageStep } from '../provision/steps/prepare-storage.step.js';
@@ -54,6 +56,7 @@ withEnv('BRIDGE_ORCHESTRATOR_ENABLED', 'true');
 
 const EXPECTED_HOLDER = 'zctrl-network';
 const JOB_ID = 'probe-job-1';
+const PLAN_ID = 'probe-plan';
 
 const stubAtomFetcher: AtomFetcher = {
   getAtom: async () => null,
@@ -87,7 +90,7 @@ function receivers(): unknown[] {
 
 function sagaContext(payload: Record<string, unknown>): SagaContext {
   return {
-    planId: 'probe-plan',
+    planId: PLAN_ID,
     stepName: 'probe',
     deviceId: probe.deviceId,
     payload,
@@ -105,6 +108,10 @@ describe('NetplanAtomService consumers in the AppModule graph', () => {
     moduleRef = await Test.createTestingModule({
       imports: [AtomFetcherTestModule, await AppModule.withPluginBackends()],
     }).compile();
+    await moduleRef.get(ConnectionRegistry, { strict: false }).register(probe.deviceId, {
+      bootId: 'probe-boot-1',
+      planId: PLAN_ID,
+    });
   });
 
   afterAll(async () => {

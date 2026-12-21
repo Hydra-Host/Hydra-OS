@@ -1180,7 +1180,11 @@ describe('seedOperatorAutomationKey', () => {
           apiKey: {
             findUnique: vi
               .fn()
-              .mockResolvedValue({ organizationId: stored.organizationId, permissions: stored.permissions }),
+              .mockResolvedValue({
+                organizationId: stored.organizationId,
+                permissions: stored.permissions,
+                enabled: true,
+              }),
           },
         } as never,
         repo: {

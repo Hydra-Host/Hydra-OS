@@ -46,6 +46,16 @@ describe('UpsertOrganizationSsoProviderRequestSchema issuer', () => {
     expect(result.success).toBe(true);
   });
 
+  it('accepts an issuer of 2048 characters and rejects a longer one', () => {
+    const issuerOf = (length: number) => `https://idp.example.com/${'a'.repeat(length - 'https://idp.example.com/'.length)}`;
+    expect(UpsertOrganizationSsoProviderRequestSchema.safeParse({ ...baseUpsert, issuer: issuerOf(2048) }).success).toBe(
+      true,
+    );
+    expect(UpsertOrganizationSsoProviderRequestSchema.safeParse({ ...baseUpsert, issuer: issuerOf(2049) }).success).toBe(
+      false,
+    );
+  });
+
   it('rejects a bare string without a scheme', () => {
     expect(
       UpsertOrganizationSsoProviderRequestSchema.safeParse({ ...baseUpsert, issuer: 'idp.example.com' }).success,

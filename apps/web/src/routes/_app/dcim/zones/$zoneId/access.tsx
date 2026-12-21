@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import type { ZoneRedisCredential, ZoneRegistrationTokenMetadata } from '@repo/api-client';
 
 import { ZoneRedisCredentialDialog } from '@repo/domain-ui/components/zone-redis-credential-dialog';
-import { isNotFoundError } from '@repo/domain-ui/hooks/api-errors';
+import { httpStatusOf, isNotFoundError } from '@repo/domain-ui/hooks/api-errors';
 import { useGuardOneTimeSecret } from '@repo/domain-ui/hooks/use-guard-one-time-secret';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import {
@@ -33,6 +33,7 @@ import {
   DialogTitle,
 } from '@repo/ui/components/dialog';
 import { useCopyToClipboard } from '@repo/ui/hooks/use-copy-to-clipboard';
+import { unwrapErrorMessage } from '@repo/utils';
 import { useIsInstanceOperator } from '~/hooks/use-is-instance-operator';
 import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
@@ -129,8 +130,9 @@ function RedisCredentialCard({ zoneId, canRotate }: { zoneId: string; canRotate:
             Redis Credential
           </CardTitle>
           <CardDescription>
-            Per-zone Redis ACL user for the zone&apos;s zone controller. Passwords are shown once at zone creation or
-            rotation and are never retrievable. Requires Redis ACL management to be enabled on this hub.
+            Per-zone Redis ACL user for the zone&apos;s zone controller. Passwords are shown once at the first
+            registration token mint or at rotation and are never retrievable. Requires Redis ACL management to be
+            enabled on this hub.
           </CardDescription>
         </div>
         {canRotate && (
@@ -169,8 +171,9 @@ const tokenStatusVariant: Record<ZoneRegistrationTokenMetadata['status'], 'secon
   expired: 'outline',
 };
 
-function RegistrationTokensCard({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
+export function RegistrationTokensCard({ zoneId, zoneName }: { zoneId: string; zoneName: string }) {
   const [mintedToken, setMintedToken] = useState<string | null>(null);
+  const [mintedRedisCredential, setMintedRedisCredential] = useState<ZoneRedisCredential | null>(null);
   const [tokenToInvalidate, setTokenToInvalidate] = useState<ZoneRegistrationTokenMetadata | null>(null);
   const queryClient = useQueryClient();
 
@@ -191,11 +194,15 @@ function RegistrationTokensCard({ zoneId, zoneName }: { zoneId: string; zoneName
       const res = await mint({ params: { zoneId }, body: {} });
       if (res.status === 201) {
         setMintedToken(res.body.token);
+        setMintedRedisCredential(res.body.redisCredential ?? null);
         await refetchTokens();
         return;
       }
-    } catch {
-      // fall through to the toast
+    } catch (error) {
+      if (httpStatusOf(error) === 409) {
+        toast.error(unwrapErrorMessage(error));
+        return;
+      }
     }
     toast.error('Could not mint a registration token. Please try again.');
   };
@@ -250,6 +257,10 @@ function RegistrationTokensCard({ zoneId, zoneName }: { zoneId: string; zoneName
   return (
     <Card>
       <MintedTokenDialog token={mintedToken} onClose={() => setMintedToken(null)} />
+      <ZoneRedisCredentialDialog
+        credential={mintedToken === null ? mintedRedisCredential : null}
+        onClose={() => setMintedRedisCredential(null)}
+      />
       <InvalidateTokenDialog
         zoneId={zoneId}
         token={tokenToInvalidate}

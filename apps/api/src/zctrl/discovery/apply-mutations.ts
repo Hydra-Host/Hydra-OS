@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { getErrorMessage } from 'src/common/error-utils';
 import { ensureIpAddress } from 'src/common/ipam/ensure-ip-address';
 import { clearStaleNatMappings, ensureNatMapping } from 'src/common/ipam/ensure-nat-mapping';
+import { OBSERVE_ENFORCE_MODES } from 'src/common/observe-enforce-mode';
 import { isPoolTimeout, isTransactionConflict } from 'src/common/transaction-retry';
 import { deviceOwningOrganizationId } from 'src/common/zone-ownership';
 import type { LoggerService } from 'src/logger/logger.service';
@@ -27,10 +28,16 @@ import type {
 import type { InterfaceNameResolver } from './collectors/interface-name';
 import { LIFECYCLE_RESET_FROM } from './composers/lifecycle.composer';
 
+export const NETWORK_ROW_HELD_CODE = 'NETWORK_ROW_HELD';
+export const DISCOVERY_NETWORK_ROWS_MODE_ENV = 'HYDRAOS_DISCOVERY_NETWORK_ROWS_MODE';
+export const DISCOVERY_NETWORK_ROWS_MODES = OBSERVE_ENFORCE_MODES;
+export type NetworkRowsMode = 'apply' | 'observe' | 'hold';
+
 interface ApplyMutationsOptions {
   maxRetries?: number;
   baseBackoffMs?: number;
   resolveInterfaceName?: InterfaceNameResolver;
+  networkRows?: NetworkRowsMode;
 }
 
 // two interface names the run's name map does not relate reported one MAC: `owner` keeps it, `twin` is stored without one
@@ -44,7 +51,13 @@ export interface InterfaceMacClash {
 const PCI_CHUNK = 500;
 
 export interface ApplyMutationIssue {
-  code: 'GUID_CHANGED' | 'GUID_MOVED' | 'NAME_HELD' | 'MANUFACTURER_CREATED' | 'DEVICE_MODEL_CREATED';
+  code:
+    | 'GUID_CHANGED'
+    | 'GUID_MOVED'
+    | 'NAME_HELD'
+    | 'MANUFACTURER_CREATED'
+    | 'DEVICE_MODEL_CREATED'
+    | typeof NETWORK_ROW_HELD_CODE;
   severity: 'WARN' | 'INFO';
   // the collector the issue stems from; absent on the interface issues, which are ib_data's
   collector?: CollectorNameV2;
@@ -69,6 +82,7 @@ export async function applyMutations(
   const maxRetries = options.maxRetries ?? 3;
   const baseBackoffMs = options.baseBackoffMs ?? 50;
   const resolveInterfaceName = options.resolveInterfaceName ?? ((name) => name);
+  const networkRows = options.networkRows ?? 'apply';
 
   let attempt = 0;
   let result: Omit<ApplyMutationsResult, 'attempts'>;
@@ -77,7 +91,7 @@ export async function applyMutations(
     attempt += 1;
     try {
       result = await prisma.$transaction(
-        async (tx) => runMutation(tx, deviceId, mutation, resolveInterfaceName, logger),
+        async (tx) => runMutation(tx, deviceId, mutation, resolveInterfaceName, logger, networkRows),
         {
           timeout: 30_000,
           maxWait: 10_000,
@@ -113,6 +127,7 @@ async function runMutation(
   mutation: DeviceMutation,
   resolveInterfaceName: InterfaceNameResolver,
   logger: LoggerService,
+  networkRows: NetworkRowsMode,
 ): Promise<Omit<ApplyMutationsResult, 'attempts'>> {
   const upsertCounts: Record<string, number> = {};
   const interfaceMacClashes: InterfaceMacClash[] = [];
@@ -207,6 +222,7 @@ async function runMutation(
     pciDevicesPartial: mutation.pciDevicesPartial === true,
     resolveInterfaceName,
     logger,
+    networkRows,
   });
 
   return {
@@ -228,6 +244,7 @@ async function upsertChildren(
     pciDevicesPartial,
     resolveInterfaceName,
     logger,
+    networkRows,
   }: {
     counts: Record<string, number>;
     interfaceMacClashes: InterfaceMacClash[];
@@ -235,6 +252,7 @@ async function upsertChildren(
     pciDevicesPartial: boolean;
     resolveInterfaceName: InterfaceNameResolver;
     logger: LoggerService;
+    networkRows: NetworkRowsMode;
   },
 ): Promise<void> {
   if (!upserts) return;
@@ -318,6 +336,14 @@ async function upsertChildren(
     return deviceContext;
   };
 
+  // a network row that discovery would create or change on a device outside commissioning
+  const noteNetworkRow = (detail: string): void => {
+    const held = networkRows === 'hold';
+    const text = `${held ? 'REFUSED' : 'WOULD REFUSE'}: ${detail}`;
+    if (!held) logger.warn(text);
+    issues.push({ code: NETWORK_ROW_HELD_CODE, severity: held ? 'WARN' : 'INFO', collector: 'ip_a', detail: text });
+  };
+
   if (upserts.interfaces?.length) {
     // Rows written earlier in this pass: a later interface reporting the same MAC or GUID must not take them over.
     const writtenIds = new Set<string>();
@@ -326,7 +352,7 @@ async function upsertChildren(
       const key = upsert.keepStoredValues ? normalizeGuid(upsert.guid) : null;
       if (key !== null) reportedGuidKeys.add(key);
     }
-    const rowSelect = { id: true, name: true, type: true, guid: true, linkType: true } as const;
+    const rowSelect = { id: true, name: true, type: true, guid: true, linkType: true, macAddress: true } as const;
     for (const upsert of upserts.interfaces) {
       const { ipAddresses, keepStoredValues, ...iface } = upsert;
       const data = { ...iface };
@@ -377,7 +403,9 @@ async function upsertChildren(
           data.name = byGuid.name;
           target = byGuid;
         } else if (nameRowReclaims) {
-          await tx.interface.update({ where: { id: byName.id }, data: { name: `__tmp__${byName.id}` } });
+          if (networkRows !== 'hold') {
+            await tx.interface.update({ where: { id: byName.id }, data: { name: `__tmp__${byName.id}` } });
+          }
           target = null;
         }
       }
@@ -402,6 +430,25 @@ async function upsertChildren(
         macOwnerId = byMac.id;
       }
 
+      let holdMac = false;
+      if (networkRows !== 'apply') {
+        if (target === null) {
+          noteNetworkRow(`new interface ${data.name} on device ${deviceId}`);
+          if (networkRows === 'hold') {
+            for (const address of ipAddresses ?? []) {
+              noteNetworkRow(`IP address ${address} on interface ${data.name} of device ${deviceId}`);
+              counts['ipAddresses:held'] = (counts['ipAddresses:held'] ?? 0) + 1;
+            }
+            continue;
+          }
+        } else if (data.macAddress !== undefined && !sameMac(data.macAddress, target.macAddress)) {
+          noteNetworkRow(
+            `MAC of interface ${data.name} on device ${deviceId} changes ${target.macAddress ?? 'none'} -> ${data.macAddress ?? 'none'}`,
+          );
+          holdMac = networkRows === 'hold';
+        }
+      }
+
       if (keepStoredValues && target?.guid && data.guid && !guidsEqual(target.guid, data.guid)) {
         const detail = `Interface ${data.name} on device ${deviceId}: guid changed ${target.guid} -> ${data.guid}`;
         logger.warn(detail);
@@ -412,10 +459,11 @@ async function upsertChildren(
         await clearGuidHeldElsewhere(tx, deviceId, data.name, guidForms, issues, logger);
       }
 
+      const writeData = holdMac ? omitMacAddress(data) : data;
       const row = target
         ? await tx.interface.update({
             where: { id: target.id },
-            data: keepStoredValues ? keepStoredInterfaceValues(data, target) : data,
+            data: keepStoredValues ? keepStoredInterfaceValues(writeData, target) : writeData,
             select: { id: true },
           })
         : await tx.interface.create({ data: { deviceId, ...data }, select: { id: true } });
@@ -433,9 +481,18 @@ async function upsertChildren(
               deviceId,
               organizationId: scope.organizationId,
               zoneId: scope.zoneId,
+              dryRun: networkRows === 'hold',
             });
+            const changesRow = outcome === 'created' || outcome === 'attached';
+            if (changesRow && networkRows !== 'apply') {
+              noteNetworkRow(`IP address ${address} on interface ${data.name} of device ${deviceId}`);
+            }
             const bucket =
-              outcome === 'invalid' || outcome === 'assigned-elsewhere' ? `ipAddresses:${outcome}` : 'ipAddresses';
+              outcome === 'invalid' || outcome === 'assigned-elsewhere'
+                ? `ipAddresses:${outcome}`
+                : changesRow && networkRows === 'hold'
+                  ? 'ipAddresses:held'
+                  : 'ipAddresses';
             counts[bucket] = (counts[bucket] ?? 0) + 1;
           }
         } else {
@@ -450,8 +507,21 @@ async function upsertChildren(
     const { scope } = await resolveDeviceContext();
     if (scope) {
       for (const mapping of upserts.natMappings) {
-        const outcome = await ensureNatMapping(tx, { ...mapping, organizationId: scope.organizationId, deviceId });
-        const bucket = outcome === 'linked' || outcome === 'unchanged' ? 'natMappings' : `natMappings:${outcome}`;
+        const outcome = await ensureNatMapping(tx, {
+          ...mapping,
+          organizationId: scope.organizationId,
+          deviceId,
+          dryRun: networkRows === 'hold',
+        });
+        if (outcome === 'linked' && networkRows !== 'apply') {
+          noteNetworkRow(`NAT mapping ${mapping.outsideAddress} -> ${mapping.insideAddress} on device ${deviceId}`);
+        }
+        const bucket =
+          outcome === 'linked' && networkRows === 'hold'
+            ? 'natMappings:held'
+            : outcome === 'linked' || outcome === 'unchanged'
+              ? 'natMappings'
+              : `natMappings:${outcome}`;
         counts[bucket] = (counts[bucket] ?? 0) + 1;
       }
     } else {
@@ -459,7 +529,7 @@ async function upsertChildren(
     }
   }
 
-  if (upserts.natMappingsObserved) {
+  if (upserts.natMappingsObserved && networkRows !== 'hold') {
     const cleared = await clearStaleNatMappings(
       tx,
       deviceId,
@@ -681,6 +751,11 @@ function isRetryable(error: unknown): boolean {
 
 type InterfaceWrite = Omit<InterfaceUpsert, 'ipAddresses' | 'keepStoredValues'>;
 
+function omitMacAddress(data: InterfaceWrite): InterfaceWrite {
+  const { macAddress: _held, ...rest } = data;
+  return rest;
+}
+
 // A GUID is burned into one HCA: a live row on another device still carrying it is a card that moved, and
 // leaving it would put that port into the wrong tenant's partition.
 async function clearGuidHeldElsewhere(
@@ -721,4 +796,9 @@ export function keepStoredInterfaceValues(
     maxSpeedGbps: data.maxSpeedGbps ?? undefined,
     pciDeviceId: data.pciDeviceId ?? undefined,
   };
+}
+
+function sameMac(reported: string | null, stored: string | null): boolean {
+  if (reported === null || stored === null) return reported === stored;
+  return formatMacAddress(reported).toLowerCase() === formatMacAddress(stored).toLowerCase();
 }

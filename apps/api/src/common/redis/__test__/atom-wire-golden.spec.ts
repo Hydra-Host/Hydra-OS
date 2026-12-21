@@ -47,7 +47,7 @@ const envelopes = loadZctrlWireVectors(
 
 const atoms = loadZctrlWireVectors(
   'atom-values-v1',
-  '9daf2a056a47e899cef226c006143a309baa2b5197c90948f619494add4b191a',
+  '0b0fa180d275fcf5beda0199bb46785b4c94de00c699465a013f07f5fad3336f',
   z.object({ zone_id: z.string(), written_at: z.number().int(), atoms: z.array(AtomVectorSchema) }),
 );
 
@@ -88,7 +88,7 @@ describe('atom wire golden corpora (hub writer)', () => {
       error: vi.fn(),
     };
     // @ts-expect-error the writer only touches eval on Redis and log/debug on the logger in these paths
-    writer = new ConfigAtomWriter(redis, logger);
+    writer = new ConfigAtomWriter(redis, logger, { isSuspended: async () => false });
     vi.spyOn(Date, 'now').mockReturnValue(envelopes.written_at);
   });
 

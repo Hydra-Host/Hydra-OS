@@ -38,6 +38,8 @@ type LifecycleFailureReason = 'dispatch_failed' | 'bridge_failed' | 'aborted' | 
 declare module '@hydrahost/plugin-sdk' {
   interface HydraOsEventMap {
     'organization.created': { id: string; name: string; tenantType: TenantType };
+    'organization.suspended': { id: string; zoneIds: string[] };
+    'organization.unsuspended': { id: string; zoneIds: string[] };
     'member.added': {
       organizationId: string;
       userId: string;

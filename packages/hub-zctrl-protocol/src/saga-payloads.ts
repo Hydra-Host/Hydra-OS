@@ -1,5 +1,6 @@
 import type { ZodTypeAny } from 'zod';
 
+import { agentRevokePayloadSchema } from './agent-revoke.js';
 import type { CoreSagaName } from './saga-names.js';
 
 export const ZCTRL_OWNED = 'bridgeOwned';
@@ -13,6 +14,7 @@ export type CoreSagaPayloadSchemas = Readonly<Partial<Record<string, CoreSagaPay
 
 // 'bridgeOwned': the schema still lives beside the zone controller saga, so the hub enqueues the payload unparsed
 export const CORE_SAGA_PAYLOAD_SCHEMAS = {
+  agent_revoke: agentRevokePayloadSchema,
   bmc_reset: ZCTRL_OWNED,
   commission: ZCTRL_OWNED,
   deprovision: ZCTRL_OWNED,

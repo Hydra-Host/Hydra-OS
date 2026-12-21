@@ -266,6 +266,7 @@ describe('probe', () => {
         port: 623,
         deviceId: 'd1',
         signal: expect.any(AbortSignal),
+        onReady: expect.any(Function),
       },
     ]);
     expect(h.solCalls.map((c) => c.signal.aborted)).toStrictEqual([true]);
@@ -442,6 +443,7 @@ describe('probe', () => {
     const h = harness({
       sol: (params) =>
         new Promise<SolProbeResult>((_, reject) => {
+          params.onReady?.();
           params.signal.addEventListener('abort', () => reject(new Error('listener aborted')), { once: true });
         }),
     });

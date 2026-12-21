@@ -31,21 +31,29 @@ function build() {
     organizationId: 'org-1',
     identity: { authType: AuthType.Session },
     requirePermission: vi.fn(),
+    buildAuditPayload: vi.fn().mockReturnValue({ triggeredByEmail: 'a@b.c' }),
     actorFields: vi.fn().mockReturnValue({}),
     requestFields: vi.fn().mockReturnValue({}),
     finalizeIntents: vi.fn(),
   };
-  const findFirst = vi.fn().mockResolvedValue({
+  let requestRow: Record<string, unknown> | null = {
     actor: USER_ID,
     createdAt: secondsAgo(1),
     purpose: DeviceSecretPurpose.BMC,
     kind: DeviceSecretKind.USER,
     version: 7,
-  });
+  };
+  let terminalWritten = false;
+  const findFirst = vi.fn(async () => requestRow);
   const prisma = { deviceSecretAuditEvent: { findFirst } };
   const store = new Map<string, string>();
   const redis = revealRedisFake(store);
-  const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const audit = {
+    record: vi.fn(async (input: { event: string }) => {
+      if (input.event === 'REVEAL_FAILED' || input.event === 'REVEAL_DELIVERED') terminalWritten = true;
+    }),
+    hasUserTerminalReveal: vi.fn(async () => terminalWritten),
+  };
   const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const service = new DeviceSecretAccessService(
     {} as never,
@@ -59,6 +67,7 @@ function build() {
     { record: vi.fn().mockResolvedValue(undefined) } as never,
     {} as never,
     { hubTabEnabled: () => true } as never,
+    {} as never,
     logger as never,
   );
   const stash = () =>
@@ -70,9 +79,13 @@ function build() {
         revealStashAad(DEVICE_ID, REQUEST_ID),
       ),
     );
-  const requestedAt = (createdAt: Date, actor = USER_ID) =>
-    findFirst.mockResolvedValue({ actor, createdAt, purpose: DeviceSecretPurpose.BMC, kind: null, version: 7 });
-  return { service, store, redis, audit, logger, stash, requestedAt };
+  const requestedAt = (createdAt: Date, actor = USER_ID) => {
+    requestRow = { actor, createdAt, purpose: DeviceSecretPurpose.BMC, kind: null, version: 7 };
+  };
+  const unknownRequest = () => {
+    requestRow = null;
+  };
+  return { service, store, redis, audit, logger, stash, requestedAt, unknownRequest };
 }
 
 const routes = {
@@ -106,10 +119,35 @@ describe.each(Object.entries(routes))('device reveal poll terminal states (%s ro
   it('answers unavailable with no stash past the deadline and pending inside it', async () => {
     ctx.requestedAt(secondsAgo(REVEAL_DEADLINE_SECONDS + 1));
     expect(await poll(ctx)).toEqual({ status: 'unavailable', secret: null });
+    expect(ctx.audit.record).toHaveBeenCalledOnce();
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'REVEAL_FAILED', payload: { cause: 'EXPIRED' } }),
+    );
 
     const fresh = build();
     fresh.requestedAt(secondsAgo(10));
     expect(await poll(fresh)).toEqual({ status: 'pending', secret: null });
+    expect(fresh.audit.record).not.toHaveBeenCalled();
+  });
+
+  it('records REVEAL_FAILED once when an expired reveal is polled twice', async () => {
+    ctx.requestedAt(secondsAgo(REVEAL_DEADLINE_SECONDS + 1));
+
+    await poll(ctx);
+    await poll(ctx);
+
+    expect(ctx.audit.record).toHaveBeenCalledOnce();
+  });
+
+  it('records an unreadable stash as REVEAL_FAILED and never as REVEAL_DELIVERED', async () => {
+    ctx.store.set(revealStashKey(DEVICE_ID, REQUEST_ID), 'not-a-valid-stash');
+
+    expect(await poll(ctx)).toEqual({ status: 'unavailable', secret: null });
+    expect(ctx.audit.record).toHaveBeenCalledOnce();
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'REVEAL_FAILED', payload: { cause: 'STASH_UNREADABLE' } }),
+    );
+    expect(ctx.audit.record).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'REVEAL_DELIVERED' }));
   });
 
   it('discards a stash written after the deadline and answers unavailable', async () => {
@@ -118,7 +156,10 @@ describe.each(Object.entries(routes))('device reveal poll terminal states (%s ro
 
     expect(await poll(ctx)).toEqual({ status: 'unavailable', secret: null });
     expect(ctx.store.has(revealStashKey(DEVICE_ID, REQUEST_ID))).toBe(false);
-    expect(ctx.audit.record).not.toHaveBeenCalled();
+    expect(ctx.audit.record).toHaveBeenCalledOnce();
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'REVEAL_FAILED', payload: { cause: 'EXPIRED' } }),
+    );
     expect(ctx.logger.warn).toHaveBeenCalledWith(expect.stringContaining('passed its deadline'));
   });
 });
@@ -130,7 +171,7 @@ describe('device reveal hub session route requester check', () => {
   ])('rejects an %s request id without consuming the stash', async (_label, actor) => {
     const ctx = build();
     ctx.stash();
-    if (actor === null) ctx.requestedAt(secondsAgo(1)).mockResolvedValueOnce(null);
+    if (actor === null) ctx.unknownRequest();
     else ctx.requestedAt(secondsAgo(1), actor);
 
     await expect(ctx.service.getRevealStatus(DEVICE_ID, REQUEST_ID)).rejects.toBeInstanceOf(NotFoundException);

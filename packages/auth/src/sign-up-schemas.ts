@@ -4,6 +4,7 @@ import { z } from 'zod';
 export const SIGN_UP_CODE_EXPIRES_IN_SECONDS = 300;
 export const SIGN_UP_CODE_RESEND_COOLDOWN_SECONDS = 60;
 export const MAX_PASSWORD_LENGTH = 72;
+export const SIGN_UP_REQUEST_CODE_PATH = '/sign-up/request-code';
 export const SIGN_UP_COMPLETE_PATH = '/sign-up/complete';
 export const PASSWORD_COMPROMISED_CODE = 'PASSWORD_COMPROMISED';
 export const SIGN_UP_PASSWORD_ERROR_CODES: ReadonlySet<string> = new Set([

@@ -60,12 +60,49 @@ const resolveSignInProvider = async (prismaClient: PrismaClient, body: SignInSso
   return longestDomainFirst(matches.filter((provider) => provider.domainVerifiedAt)) ?? longestDomainFirst(matches);
 };
 
-const rejectUnavailable = (provider: SsoProvider | null): void => {
-  if (provider && !provider.domainVerifiedAt) {
+/** A provider signs in, links and creates accounts only while its domain is verified and it is on. */
+export const ssoProviderCanSignIn = (provider: Pick<SsoProvider, 'domainVerifiedAt' | 'enabled'>): boolean =>
+  Boolean(provider.domainVerifiedAt) && provider.enabled;
+
+export interface SsoProviderClaim {
+  providerId: string;
+  organizationId: string;
+  domain: string;
+  issuer: string;
+}
+
+/** True when the host no longer lets the organization hold the domain or the issuer of its provider. */
+export type SsoClaimRefusedCheck = (claim: SsoProviderClaim) => Promise<boolean>;
+
+// asked at each use, so a provider that was verified before a claim became reserved stops working
+export const ssoClaimIsRefused = async (
+  provider: Pick<SsoProvider, 'providerId' | 'organizationId' | 'domain' | 'issuer'>,
+  isClaimRefused: SsoClaimRefusedCheck | undefined,
+): Promise<boolean> => {
+  if (!isClaimRefused || !provider.organizationId) return false;
+  return isClaimRefused({
+    providerId: provider.providerId,
+    organizationId: provider.organizationId,
+    domain: provider.domain,
+    issuer: provider.issuer,
+  });
+};
+
+export const SSO_CLAIM_REFUSED_MESSAGE = 'SSO sign-in is not available for this provider';
+
+const rejectUnavailable = async (
+  provider: SsoProvider | null,
+  isClaimRefused?: SsoClaimRefusedCheck,
+): Promise<void> => {
+  if (!provider) return;
+  if (!provider.domainVerifiedAt) {
     throw new APIError('FORBIDDEN', { message: 'SSO domain has not been verified for this provider' });
   }
-  if (provider && !provider.enabled) {
+  if (!provider.enabled) {
     throw new APIError('FORBIDDEN', { message: 'SSO sign-in is disabled for this provider' });
+  }
+  if (await ssoClaimIsRefused(provider, isClaimRefused)) {
+    throw new APIError('FORBIDDEN', { message: SSO_CLAIM_REFUSED_MESSAGE });
   }
 };
 
@@ -84,11 +121,15 @@ export const rejectSsoOrganizationSlugRequest = (body: unknown): void => {
 };
 
 /** Returns the provider to pin on a domain-routed request so better-auth cannot pick another claim. */
-export const rejectUnavailableSsoSignIn = async (prismaClient: PrismaClient, body: unknown): Promise<string | null> => {
+export const rejectUnavailableSsoSignIn = async (
+  prismaClient: PrismaClient,
+  body: unknown,
+  isClaimRefused?: SsoClaimRefusedCheck,
+): Promise<string | null> => {
   const parsed = SignInSsoBodySchema.safeParse(body);
   if (!parsed.success) return null;
   const provider = await resolveSignInProvider(prismaClient, parsed.data);
-  rejectUnavailable(provider);
+  await rejectUnavailable(provider, isClaimRefused);
   if (parsed.data.providerId) return null;
   if (provider) return provider.providerId;
   // better-auth would otherwise run its own suffix lookup, which ignores exactDomain
@@ -98,10 +139,17 @@ export const rejectUnavailableSsoSignIn = async (prismaClient: PrismaClient, bod
   return null;
 };
 
-export const rejectUnavailableSsoCallback = async (prismaClient: PrismaClient, params: unknown): Promise<void> => {
+export const rejectUnavailableSsoCallback = async (
+  prismaClient: PrismaClient,
+  params: unknown,
+  isClaimRefused?: SsoClaimRefusedCheck,
+): Promise<void> => {
   const parsed = SsoCallbackParamsSchema.safeParse(params);
   if (!parsed.success) return;
-  rejectUnavailable(await prismaClient.ssoProvider.findUnique({ where: { providerId: parsed.data.providerId } }));
+  await rejectUnavailable(
+    await prismaClient.ssoProvider.findUnique({ where: { providerId: parsed.data.providerId } }),
+    isClaimRefused,
+  );
 };
 
 /** `state` is a signed, single-use, server-stored lookup key, not client content — peeking its ssoProviderId
@@ -110,6 +158,7 @@ export const rejectUnavailableSharedSsoCallback = async (
   prismaClient: PrismaClient,
   query: unknown,
   findVerificationValue: FindVerificationValue,
+  isClaimRefused?: SsoClaimRefusedCheck,
 ): Promise<string | null> => {
   const parsed = SharedCallbackQuerySchema.safeParse(query);
   if (!parsed.success || !parsed.data.state) return null;
@@ -126,7 +175,7 @@ export const rejectUnavailableSharedSsoCallback = async (
 
   const state = SsoStateValueSchema.safeParse(stateValue);
   if (!state.success || !state.data.ssoProviderId) return null;
-  await rejectUnavailableSsoCallback(prismaClient, { providerId: state.data.ssoProviderId });
+  await rejectUnavailableSsoCallback(prismaClient, { providerId: state.data.ssoProviderId }, isClaimRefused);
   return state.data.ssoProviderId;
 };
 

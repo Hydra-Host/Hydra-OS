@@ -1,4 +1,4 @@
-import { Inject, Logger, Module, type OnModuleDestroy } from '@nestjs/common';
+import { Inject, type InjectionToken, Logger, Module, type OnModuleDestroy } from '@nestjs/common';
 import {
   createAuthClient,
   type EmailVerificationOtpType,
@@ -7,9 +7,10 @@ import {
   type SignInEvent,
 } from '@repo/auth';
 import { RequestSource } from '@repo/database';
-import { createSsoOidcDiscovery, type SsoOidcDiscovery } from '@repo/sso';
+import { createGuardedSsoOidcDiscovery, type SsoOidcDiscovery } from '@repo/sso';
 import { ContextModule } from 'src/common/context/context.module';
 import { ContextService } from 'src/common/context/context.service';
+import { egressDenyListWarning } from 'src/common/egress/egress-policy';
 import { getErrorMessage } from 'src/common/error-utils';
 import { BYPASS_MIN_PASSWORD_LENGTH, resolveAuthBypassPolicy } from 'src/common/local-simulation';
 import { STAFF_HOST, type StaffHost } from 'src/common/staff-host';
@@ -25,11 +26,22 @@ import type { EventLogWrite } from 'src/event-log/event-log.types';
 import { MembershipCoreModule } from 'src/organizations/membership-core.module';
 import { OrganizationSsoRepositoryModule } from 'src/organizations/sso/organization-sso-repository.module';
 import { OrganizationSsoRepository } from 'src/organizations/sso/organization-sso.repository';
+import { SsoClaimRules } from 'src/organizations/sso/sso-claim-rules';
 import { SsoRoleMappingModule } from 'src/organizations/sso/sso-role-mapping.module';
 import { PrismaModule } from 'src/prisma';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { AuthRepository } from './auth.repo';
+import { EmailDomainPolicyModule } from './email-domain-policy.module';
+import { EmailDomainPolicyService } from './email-domain-policy.service';
+import { actorUserId } from './identity-context';
 import { createRedisSecondaryStorage, type RedisSecondaryStorageHandle } from './redis-secondary-storage';
+import {
+  createSsoEgressGuard,
+  outsideSsoEgressScope,
+  resolveSsoEgressPolicy,
+  SSO_EGRESS_GUARD,
+  type SsoEgressGuard,
+} from './sso-egress/sso-egress-guard';
 import { SsoProvisioningService } from './sso-provisioning.service';
 import { getSsoSecretPepper } from './sso-secret-pepper';
 
@@ -117,8 +129,16 @@ export function buildSendResetPassword(emailQueue: AuthEmailQueue, env: NodeJS.P
   };
 }
 
-export function buildSendSignUpCode(emailQueue: AuthEmailQueue) {
+// The auth library refuses a listed address before it makes a code; this second check keeps the hub from relaying mail if that ever regresses.
+export function buildSendSignUpCode(
+  emailQueue: AuthEmailQueue,
+  recipients?: Pick<EmailDomainPolicyService, 'isAllowed'>,
+) {
   return async ({ email, code, expiresIn }: { email: string; code: string; expiresIn: number }) => {
+    if (recipients && !recipients.isAllowed(email)) {
+      authClientModuleLogger.warn('withheld a sign-up code from an address the email domain policy refuses');
+      return;
+    }
     await emailQueue.enqueue(
       {
         kind: 'signUpCode',
@@ -223,6 +243,26 @@ export function deriveSsoDiscoveryTrustedOrigins(env: NodeJS.ProcessEnv = proces
   return [...new Set(deriveConfiguredOrigins(env))];
 }
 
+// one entry for each parameter of buildAuthClient, in the same order
+const AUTH_CLIENT_INJECT_TOKENS = [
+  PrismaClient,
+  EmailService,
+  EmailQueueService,
+  'AUTH_SESSION_CACHE',
+  SsoProvisioningService,
+  EventLogService,
+  ContextService,
+  OrganizationSsoRepository,
+  STAFF_HOST,
+  EmailDomainPolicyService,
+  SsoClaimRules,
+] as const satisfies readonly InjectionToken[];
+
+// tsc fails here when a parameter of buildAuthClient has no token
+AUTH_CLIENT_INJECT_TOKENS.length satisfies Required<Parameters<typeof buildAuthClient>>['length'];
+
+export const AUTH_CLIENT_INJECT: InjectionToken[] = [...AUTH_CLIENT_INJECT_TOKENS];
+
 export function buildAuthClient(
   prismaClient: PrismaClient,
   emailService: { canDeliver: EmailService['canDeliver'] },
@@ -233,6 +273,11 @@ export function buildAuthClient(
   contextService: ContextService,
   ssoProviders: Pick<OrganizationSsoRepository, 'findStrictByBreakGlassUser'>,
   staffHost: StaffHost | null = null,
+  emailDomainPolicy: Pick<
+    EmailDomainPolicyService,
+    'evaluate' | 'report' | 'isAllowed' | 'isOperatorSsoProvider'
+  > | null = null,
+  ssoClaimRules: Pick<SsoClaimRules, 'refusalFor'> | null = null,
 ) {
   const bypass = resolveAuthBypassPolicy();
   const allowUnverifiedSignUp = isUnverifiedSignUpAllowed();
@@ -255,7 +300,7 @@ export function buildAuthClient(
     relaxEmailVerification: bypass.relaxEmailVerification,
     allowUnverifiedSignUp,
     isEmailDeliveryAvailable: () => emailService.canDeliver(),
-    sendSignUpCode: buildSendSignUpCode(emailQueue),
+    sendSignUpCode: buildSendSignUpCode(emailQueue, emailDomainPolicy ?? undefined),
     relaxRateLimit: bypass.relaxRateLimit,
     ssoSecretPepper: getSsoSecretPepper(),
     ssoProvisionUser: (data) => ssoProvisioning.provision(data),
@@ -263,6 +308,29 @@ export function buildAuthClient(
     sendExistingAccountNotice: buildSendExistingAccountNotice(emailQueue),
     sendVerificationOtp: buildSendVerificationOtp(prismaClient, emailQueue),
     onSignIn: buildOnSignIn(eventLogService, contextService, ssoProviders),
+    ...(ssoClaimRules
+      ? {
+          isSsoClaimRefused: async (claim) => {
+            const refusal = await ssoClaimRules.refusalFor(claim);
+            if (refusal) {
+              authClientModuleLogger.warn(
+                `SSO sign-in refused: provider=${claim.providerId} org=${claim.organizationId} holds a claim that is reserved (${refusal}) requestId=${contextService.requestId ?? 'none'}`,
+              );
+            }
+            return refusal !== null;
+          },
+        }
+      : {}),
+    ...(emailDomainPolicy
+      ? {
+          emailDomainPolicy: { evaluate: (email) => emailDomainPolicy.evaluate(email) },
+          onEmailRejected: (event) => emailDomainPolicy.report(event),
+          // Staff sign in through the operator organization's own identity provider, which the operator controls.
+          isEmailPolicyExemptSsoProvider: (providerId) => emailDomainPolicy.isOperatorSsoProvider(providerId),
+        }
+      : {}),
+    // hub code that the plugin calls back makes its own requests: they are no requests to an identity provider
+    wrapHostCallback: outsideSsoEgressScope,
     staffHost:
       staffHost === null
         ? undefined
@@ -280,6 +348,7 @@ export function buildAuthClient(
     PrismaModule,
     ContextModule,
     EmailModule,
+    EmailDomainPolicyModule,
     MembershipCoreModule,
     SsoRoleMappingModule,
     OrganizationSsoRepositoryModule,
@@ -300,28 +369,41 @@ export function buildAuthClient(
     {
       provide: 'AUTH_CLIENT',
       useFactory: buildAuthClient,
-      inject: [
-        PrismaClient,
-        EmailService,
-        EmailQueueService,
-        'AUTH_SESSION_CACHE',
-        SsoProvisioningService,
-        EventLogService,
-        ContextService,
-        OrganizationSsoRepository,
-        STAFF_HOST,
-      ],
+      inject: AUTH_CLIENT_INJECT,
+    },
+    {
+      provide: SSO_EGRESS_GUARD,
+      useFactory: (contextService: ContextService): SsoEgressGuard => {
+        const denyListWarning = egressDenyListWarning(process.env);
+        if (denyListWarning) authClientModuleLogger.warn(denyListWarning);
+        return createSsoEgressGuard({
+          policy: resolveSsoEgressPolicy(process.env, {
+            trustedOrigins: deriveSsoDiscoveryTrustedOrigins(),
+            allowAll: resolveAuthBypassPolicy().relaxOrigins,
+          }),
+          logger: authClientModuleLogger,
+          describeActor: () => {
+            const identity = contextService.identity;
+            return `org=${contextService.organizationIdOrUndefined ?? 'none'} user=${identity ? actorUserId(identity) : 'none'} requestId=${contextService.requestId ?? 'none'}`;
+          },
+        });
+      },
+      inject: [ContextService],
     },
     {
       provide: 'SSO_OIDC_DISCOVERY',
-      useFactory: (): SsoOidcDiscovery =>
-        createSsoOidcDiscovery({
-          trustedOrigins: deriveSsoDiscoveryTrustedOrigins(),
-          trustAllOrigins: resolveAuthBypassPolicy().relaxOrigins,
-        }),
+      useFactory: (guard: SsoEgressGuard): SsoOidcDiscovery => createGuardedSsoOidcDiscovery(guard),
+      inject: [SSO_EGRESS_GUARD],
     },
   ],
-  exports: ['AUTH_CLIENT', 'AUTH_SESSION_CACHE', AUTH_SESSION_CACHE_SOURCE, 'SSO_OIDC_DISCOVERY', AuthRepository],
+  exports: [
+    'AUTH_CLIENT',
+    'AUTH_SESSION_CACHE',
+    AUTH_SESSION_CACHE_SOURCE,
+    'SSO_OIDC_DISCOVERY',
+    SSO_EGRESS_GUARD,
+    AuthRepository,
+  ],
 })
 export class AuthClientModule implements OnModuleDestroy {
   constructor(

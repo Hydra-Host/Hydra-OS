@@ -13,5 +13,7 @@ export function createPluginDeviceTelemetry(sync: DeviceTelemetrySync): PluginDe
   return {
     markDirty: (deviceIds, options) => sync.markDirty(deviceIds, options),
     markManufacturerDirty: (manufacturerId) => sync.markManufacturerDirty(manufacturerId),
+    markModelDirty: (deviceModelId) => sync.markModelDirty(deviceModelId),
+    deleteModel: (deviceModelId, remove) => sync.deleteModel(deviceModelId, remove),
   };
 }

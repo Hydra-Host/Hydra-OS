@@ -13,6 +13,7 @@
     "BRIDGE_API_URL=http://127.0.0.1:8000",
     "BRIDGE_API_VERSION=0.0.0-dev",
     "BRIDGE_AT_REST_KEY=$AT_REST_KEY",
+    "BRIDGE_DEVICE_BINDING_MODE=observe",
     "BRIDGE_HOSTNAME=spoke",
     "BRIDGE_ORCHESTRATOR_ENABLED=true",
     "BRIDGE_REGISTRATION_TOKEN_FILE=$REPO/.devenv/state/zone-crypto/tokens/sim-zone.token",

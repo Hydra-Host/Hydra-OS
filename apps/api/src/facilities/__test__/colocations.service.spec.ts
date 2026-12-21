@@ -36,6 +36,7 @@ const zoneRow = {
   internalName: null,
   organizationId: 'org-1',
   colocationId: null,
+  approvalState: 'APPROVED',
   createdAt: new Date(),
   updatedAt: new Date(),
   deletedAt: null,

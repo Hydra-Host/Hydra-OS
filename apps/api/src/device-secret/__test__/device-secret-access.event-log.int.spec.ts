@@ -71,11 +71,12 @@ describe.skipIf(!connectionString)('device secret event capture (integration, li
       redis as never,
       { enqueueSagaJob: vi.fn().mockResolvedValue(undefined) } as never,
       { privateKey: HUB_PRIVATE_KEY } as never,
-      new DeviceSecretAuditService(prisma, logger as never),
+      new DeviceSecretAuditService(prisma, logger as never, contextService),
       { publishCurrent: vi.fn().mockResolvedValue({ written: true }) } as never,
       eventLog,
       {} as never,
       { hubTabEnabled: () => true } as never,
+      { check: vi.fn().mockResolvedValue({ allowed: true, grantId: null }) } as never,
       logger as never,
     );
   }
@@ -251,10 +252,19 @@ describe.skipIf(!connectionString)('device secret event capture (integration, li
       actionKey: 'device-secret.reveal-requested',
       outcome: 'SUCCEEDED',
       path: revealRequest(7).path,
+      metadata: expect.objectContaining({ phase: 'requested' }),
     });
     const requested = await auditRows();
     expect(requested.map((row) => row.event)).toEqual([DeviceSecretAuditEventType.REVEAL_REQUESTED]);
-    expect(persisted[0].metadata).toEqual({ purpose: 'BMC', version: 7, revealRequestId: requested[0].requestId });
+    expect(persisted[0].metadata).toEqual({
+      purpose: 'BMC',
+      version: 7,
+      revealRequestId: requested[0].requestId,
+      phase: 'requested',
+      actorUserId: userId,
+      grantId: null,
+      assertedByUserId: null,
+    });
     expect(persisted[0].path).not.toContain(requested[0].requestId);
   });
 
@@ -315,7 +325,13 @@ describe.skipIf(!connectionString)('device secret event capture (integration, li
     const persisted = await settledRows(requestId);
     expect(persisted).toHaveLength(1);
     expect(persisted[0].path).toBe(`/api/v1/devices/${deviceId}/secrets/reveal/${revealRequestId}`);
-    expect(persisted[0].metadata).toEqual({ purpose: 'BMC', version: 9, revealRequestId });
+    expect(persisted[0].metadata).toEqual({
+      purpose: 'BMC',
+      version: 9,
+      revealRequestId,
+      actorUserId: userId,
+      assertedByUserId: null,
+    });
     const delivered = await prisma.deviceSecretAuditEvent.findMany({
       where: { deviceId, requestId: revealRequestId, event: DeviceSecretAuditEventType.REVEAL_DELIVERED },
     });

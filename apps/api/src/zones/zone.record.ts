@@ -8,6 +8,7 @@ import {
   type ZoneAddressPersistence,
   type ZoneController,
   type ZoneListItem,
+  ZoneApprovalStateSchema,
 } from '@repo/api-client';
 import type { PaginatedResult, PaginationQuery } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
@@ -26,6 +27,9 @@ const ZonePersistenceSchema = z.object({
   createdAt: z.date(),
   updatedAt: z.date(),
   deletedAt: z.date().nullable(),
+  approvalState: ZoneApprovalStateSchema,
+  approvedAt: z.date().nullable().optional(),
+  approvedById: z.string().nullable().optional(),
   addresses: z.array(ZoneAddressPersistenceSchema).optional(),
   organization: NameSummaryRowSchema.optional(),
   region: NameSummaryRowSchema.nullable().optional(),
@@ -45,7 +49,7 @@ function liveDeviceAndRackCounts() {
   const organizationId = ActiveRecordRegistry.context?.organizationId;
   return {
     devices: { where: { deletedAt: null, supplierId: organizationId } },
-    racks: { where: { organizationId } },
+    racks: { where: { organizationId, deletedAt: null } },
   };
 }
 
@@ -157,7 +161,7 @@ export class ZoneRecord extends createActiveRecord(ZonePersistenceSchema, 'zone'
 
   static fromCreateRequest(dto: CreateZoneRequest, id: string): ZoneRecord {
     this.requireAction('create');
-    return ZoneRecord.build({ name: dto.name, id, uuidSuffix: id.slice(-5) });
+    return ZoneRecord.build({ name: dto.name, id, uuidSuffix: id.slice(-5), approvalState: 'APPROVED' });
   }
 
   get primaryAddress(): ZoneAddressPersistence | null {
@@ -170,6 +174,14 @@ export class ZoneRecord extends createActiveRecord(ZonePersistenceSchema, 'zone'
 
   rename(name: string): this {
     return this.set({ name });
+  }
+
+  markPending(): this {
+    return this.set({ approvalState: 'PENDING' });
+  }
+
+  get isPending(): boolean {
+    return this.data.approvalState === 'PENDING';
   }
 
   setColocation(colocationId: string | null): this {
@@ -197,6 +209,7 @@ export class ZoneRecord extends createActiveRecord(ZonePersistenceSchema, 'zone'
         : null,
       primaryAddress: this.primaryAddress ? toZoneAddress(this.primaryAddress) : null,
       shippingAddress: this.shippingAddress ? toZoneAddress(this.shippingAddress) : null,
+      approvalState: this.data.approvalState,
       bridges: zctrls,
       createdAt: this.data.createdAt,
       updatedAt: this.data.updatedAt,
@@ -213,6 +226,7 @@ export class ZoneRecord extends createActiveRecord(ZonePersistenceSchema, 'zone'
       contactCount: this.data._count?.contacts ?? 0,
       deviceCount: this.data._count?.devices ?? 0,
       rackCount: this.data._count?.racks ?? 0,
+      approvalState: this.data.approvalState,
       createdAt: this.data.createdAt,
     };
   }

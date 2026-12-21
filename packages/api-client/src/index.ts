@@ -197,6 +197,7 @@ export {
   DeviceSecretKindSchema,
   DeviceSecretRevealRequestResponseSchema,
   DeviceSecretRevealStatusResponseSchema,
+  MAX_WITHDRAWN_ZONE_ATOMS,
   PersistedDeviceSecretPurposeSchema,
   SNMP_DEVICE_SECRET_KINDS,
   SNMP_POLLED_ROLES,
@@ -209,6 +210,7 @@ export {
   SnmpV2cSecretSchema,
   SnmpV3SecretSchema,
   StoredDeviceSecretPurposeSchema,
+  WithdrawDeletedZoneAtomsBodySchema,
   ZONE_SNMP_DEFAULT_PURPOSES,
   ZoneSecretPurposeSchema,
   ZoneSecretVersionParamFieldsSchema,
@@ -223,6 +225,7 @@ export {
   type SnmpV2cSecret,
   type SnmpV3Secret,
   type StoredDeviceSecretPurpose,
+  type WithdrawDeletedZoneAtomsBody,
   type ZoneSecretPurposeValue,
   type ZoneSnmpCredentialsRequest,
 } from './schemas/device-secrets';
@@ -317,7 +320,7 @@ export {
   type UpdateOrganizationRequest,
 } from './schemas/organizations';
 
-export { EMAIL_MAX_LENGTH, EmailSchema } from './schemas/email';
+export { EMAIL_LOCAL_PART_MAX_LENGTH, EMAIL_MAX_LENGTH, EmailSchema } from './schemas/email';
 
 export {
   OrganizationMemberRoleSummarySchema,
@@ -570,6 +573,7 @@ export {
   AddressInputSchema as ZoneAddressInputSchema,
   ZoneAddressPersistenceSchema,
   ZoneAddressSchema,
+  ZoneApprovalStateSchema,
   ZoneBridgeSchema,
   ContactInputSchema as ZoneContactInputSchema,
   ZoneContactSchema,
@@ -596,6 +600,7 @@ export {
   type ZoneAddress,
   type AddressInput as ZoneAddressInput,
   type ZoneAddressPersistence,
+  type ZoneApprovalState,
   type ZoneBridge,
   type ZoneContact,
   type ContactInput as ZoneContactInput,
@@ -704,6 +709,7 @@ export {
   type DeviceEventFrame,
 } from './schemas/device-events';
 export { DeviceTokenSummarySchema, type DeviceTokenSummary } from './schemas/device-tokens';
+export { RevokeAgentTokenResponseSchema, type RevokeAgentTokenResponse } from './schemas/device-agent';
 export {
   CUSTOMER_HEALTH_KEYS,
   DeviceHealthCheckSchema,
@@ -1670,6 +1676,7 @@ export {
   PrefixListRuleActionSchema,
   PrefixListRuleInputFields,
   PrefixListRuleSchema,
+  PrefixListRuleWithListSchema,
   PrefixListSchema,
   UpdateBgpPeerGroupRequestSchema,
   UpdateBgpSessionRequestSchema,
@@ -1695,6 +1702,9 @@ export {
   type PrefixListListResponse,
   type PrefixListRule,
   type PrefixListRuleAction,
+  type PrefixListRuleListQuery,
+  type PrefixListRuleListResponse,
+  type PrefixListRuleWithList,
   type UpdateBgpPeerGroupRequest,
   type UpdateBgpSessionRequest,
   type UpdatePrefixListRequest,
@@ -1711,7 +1721,10 @@ export {
   type CircuitListResponse,
   type CircuitStatus,
   type CircuitTermination,
+  type CircuitTerminationListQuery,
+  type CircuitTerminationListResponse,
   type CircuitTerminationSide,
+  type CircuitTerminationWithCircuit,
   type CircuitType,
   type CircuitTypeListQuery,
   type CircuitTypeListResponse,

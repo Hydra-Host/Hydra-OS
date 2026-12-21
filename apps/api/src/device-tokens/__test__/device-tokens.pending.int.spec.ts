@@ -117,11 +117,11 @@ describe.skipIf(!connectionString)('DeviceTokensService PENDING lifecycle (integ
     await expect(phoneHome(installed.plaintext)).resolves.toBeDefined();
   });
 
-  it("deploy_os for plan P makes P's token the sole ACTIVE and revokes the prior one", async () => {
+  it("first use of plan P's token makes it the sole ACTIVE and revokes the prior one", async () => {
     const installed = await installedOs();
     const next = await mintDeploymentOs('plan-p');
 
-    await expect(service.promoteDeploymentOsTokenForJob(deviceId, 'plan-p')).resolves.toBe(true);
+    await expect(phoneHome(next.plaintext)).resolves.toMatchObject({ tokenId: next.id });
 
     expect(await statusOf(next.id)).toBe(DeviceTokenStatus.ACTIVE);
     const prior = await prisma.deviceToken.findUniqueOrThrow({ where: { id: installed.id } });
@@ -131,23 +131,21 @@ describe.skipIf(!connectionString)('DeviceTokensService PENDING lifecycle (integ
     const promoted = await prisma.deviceTokenAuditEvent.findMany({
       where: { tokenId: next.id, event: DeviceTokenAuditEventType.PROMOTED },
     });
-    expect(promoted.map((e) => e.payload)).toEqual([{ jobId: 'plan-p' }]);
+    expect(promoted.map((e) => e.payload)).toEqual([{ jobId: null }]);
     await expect(phoneHome(installed.plaintext)).rejects.toThrow(UnauthorizedException);
-    await expect(phoneHome(next.plaintext)).resolves.toMatchObject({ tokenId: next.id });
   });
 
-  it('treats a duplicate, stale or unknown-plan deploy_os complete as a no-op', async () => {
+  it('rejects a superseded PENDING token and promotes the latest only once', async () => {
     const installed = await installedOs();
-    await mintDeploymentOs('plan-superseded');
+    const superseded = await mintDeploymentOs('plan-superseded');
     const latest = await mintDeploymentOs('plan-latest');
 
-    await expect(service.promoteDeploymentOsTokenForJob(deviceId, 'plan-superseded')).resolves.toBe(false);
-    await expect(service.promoteDeploymentOsTokenForJob(deviceId, 'plan-unknown')).resolves.toBe(false);
+    await expect(phoneHome(superseded.plaintext)).rejects.toThrow(UnauthorizedException);
     expect(await statusOf(installed.id)).toBe(DeviceTokenStatus.ACTIVE);
     expect(await statusOf(latest.id)).toBe(DeviceTokenStatus.PENDING);
 
-    await service.promoteDeploymentOsTokenForJob(deviceId, 'plan-latest');
-    await expect(service.promoteDeploymentOsTokenForJob(deviceId, 'plan-latest')).resolves.toBe(false);
+    await phoneHome(latest.plaintext);
+    await phoneHome(latest.plaintext);
     expect(await auditEvents(installed.id, DeviceTokenAuditEventType.REVOKED)).toBe(1);
     expect(await auditEvents(latest.id, DeviceTokenAuditEventType.PROMOTED)).toBe(1);
   });
@@ -162,7 +160,7 @@ describe.skipIf(!connectionString)('DeviceTokensService PENDING lifecycle (integ
     await expect(phoneHome(installed.plaintext)).rejects.toThrow(UnauthorizedException);
   });
 
-  it("lets the new OS's first phone-home promote its token when deploy_os was never recorded", async () => {
+  it('records the device as the actor of a first-use promotion', async () => {
     const installed = await installedOs();
     const next = await mintDeploymentOs('plan-lost-result');
 
@@ -176,13 +174,13 @@ describe.skipIf(!connectionString)('DeviceTokensService PENDING lifecycle (integ
     await expect(phoneHome(installed.plaintext)).rejects.toThrow(UnauthorizedException);
   });
 
-  it('serializes concurrent deploy_os and first-use promotion: one ACTIVE, one REVOKED audit, no error', async () => {
+  it('serializes concurrent first uses of a PENDING token: one ACTIVE, one REVOKED audit, no error', async () => {
     for (let round = 0; round < 5; round += 1) {
       await newDevice('race');
       const installed = await installedOs();
       const next = await mintDeploymentOs('plan-race');
 
-      await Promise.all([service.promoteDeploymentOsTokenForJob(deviceId, 'plan-race'), phoneHome(next.plaintext)]);
+      await Promise.all([phoneHome(next.plaintext), phoneHome(next.plaintext)]);
 
       const rows = await statuses();
       expect(rows.filter((r) => r.status === DeviceTokenStatus.ACTIVE).map((r) => r.id)).toEqual([next.id]);
@@ -195,9 +193,9 @@ describe.skipIf(!connectionString)('DeviceTokensService PENDING lifecycle (integ
     for (let round = 0; round < 5; round += 1) {
       await newDevice('mint-race');
       await installedOs();
-      await mintDeploymentOs('plan-a');
+      const first = await mintDeploymentOs('plan-a');
 
-      await Promise.all([service.promoteDeploymentOsTokenForJob(deviceId, 'plan-a'), mintDeploymentOs('plan-b')]);
+      await Promise.allSettled([phoneHome(first.plaintext), mintDeploymentOs('plan-b')]);
 
       const rows = await statuses();
       expect(rows.filter((r) => r.status === DeviceTokenStatus.ACTIVE)).toHaveLength(1);
@@ -255,7 +253,7 @@ describe.skipIf(!connectionString)('DeviceTokensService PENDING lifecycle (integ
     const next = await mintDeploymentOs('plan-next');
     await expect(service.hasOtherPendingDeploymentOsToken(deviceId, installed.id)).resolves.toBe(true);
 
-    await service.promoteDeploymentOsTokenForJob(deviceId, 'plan-next');
+    await phoneHome(next.plaintext);
     await expect(service.hasOtherPendingDeploymentOsToken(deviceId, next.id)).resolves.toBe(false);
   });
 

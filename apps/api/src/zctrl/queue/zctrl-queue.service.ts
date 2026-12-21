@@ -24,6 +24,7 @@ const LIVE_JOB_STATES: JobType[] = ['active', 'waiting', 'paused', 'delayed', 'p
 
 // Must match the zone controller's LOCKLESS_SAGAS: every other device saga holds the zone controller's per-device lock while it runs.
 export const LOCKLESS_SAGAS: ReadonlySet<string> = new Set([
+  'agent_revoke',
   'device_health_check',
   'heartbeat',
   'power_status',

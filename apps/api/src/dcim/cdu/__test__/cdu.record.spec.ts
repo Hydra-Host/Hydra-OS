@@ -175,7 +175,7 @@ describe('CduRecord', () => {
         zoneId: 'zone-1',
         deviceModelId: 'model-1',
         status: DeviceStatus.PLANNED,
-        rackAssignment: { is: null },
+        NOT: { rackAssignment: { is: { deletedAt: null } } },
       });
     });
 

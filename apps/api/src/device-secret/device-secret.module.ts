@@ -11,6 +11,8 @@ import { DeviceSecretAccessService } from './device-secret-access.service';
 import { DeviceSecretAtomPublisher } from './device-secret-atom-publisher.service';
 import { DeviceSecretCoreModule } from './device-secret-core.module';
 import { DeviceSecretController } from './device-secret.controller';
+import { SecretRevealLimitService } from './secret-reveal-limit.service';
+import { SecretRevealConfig } from './secret-reveal.config';
 
 @Module({
   imports: [
@@ -23,7 +25,13 @@ import { DeviceSecretController } from './device-secret.controller';
     TelegrafConfigModule,
   ],
   controllers: [DeviceSecretController],
-  providers: [DeviceSecretAccessService, DeviceSecretAtomPublisher, InstanceOperatorGuard],
+  providers: [
+    DeviceSecretAccessService,
+    DeviceSecretAtomPublisher,
+    InstanceOperatorGuard,
+    SecretRevealConfig,
+    SecretRevealLimitService,
+  ],
   exports: [DeviceSecretCoreModule, DeviceSecretAtomPublisher, DeviceSecretAccessService],
 })
 export class DeviceSecretModule {}

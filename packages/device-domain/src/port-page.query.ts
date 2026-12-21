@@ -12,7 +12,7 @@ export function holds(wanted: boolean, predicate: Prisma.Sql): Prisma.Sql {
 }
 
 /** Yes/No pills on a flag no column holds, as `predicate` or its negation. */
-function flagPillConditions(pills: FilterPill[], field: string, predicate: Prisma.Sql): Prisma.Sql[] {
+export function flagPillConditions(pills: FilterPill[], field: string, predicate: Prisma.Sql): Prisma.Sql[] {
   return pills.flatMap(({ field: pillField, operator, value }) => {
     const wanted = pillField === field ? yesNoWanted(operator, value) : null;
     return wanted === null ? [] : [holds(wanted, predicate)];
@@ -103,8 +103,8 @@ export const INTERFACE_TABLE: PortTable = {
 // Each joins on a unique key, so the planner drops every join no pill reads.
 export const PORT_DEVICE_JOINS = Prisma.sql`
   LEFT JOIN "Zone" z ON z."id" = d."zoneId"
-  LEFT JOIN "DeviceRackAssignment" dra ON dra."deviceId" = d."id"
-  LEFT JOIN "Rack" r ON r."id" = dra."rackId"
+  LEFT JOIN "DeviceRackAssignment" dra ON dra."deviceId" = d."id" AND dra."deletedAt" IS NULL
+  LEFT JOIN "Rack" r ON r."id" = dra."rackId" AND r."deletedAt" IS NULL
   LEFT JOIN "DeviceModel" dm ON dm."id" = d."deviceModelId"
   LEFT JOIN "Switch" s ON s."deviceId" = d."id"`;
 

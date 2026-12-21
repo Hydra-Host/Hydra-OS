@@ -1,13 +1,13 @@
 declare module '@hydrahost/plugin-sdk' {
   interface HydraOsEventMap {
-    'zone.created': {
+    'zone.registration-approved': {
       id: string;
-      name: string;
-      networkType: string;
     };
     'zone.deactivated': {
       id: string;
     };
+    'organization.suspended': { id: string; zoneIds: string[] };
+    'organization.unsuspended': { id: string; zoneIds: string[] };
   }
 }
 

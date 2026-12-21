@@ -73,6 +73,7 @@ function makeMember() {
       logo: null,
       metadata: null,
       deletedAt: null,
+      suspendedAt: null,
       isInstanceOperator: false,
       createdAt: now,
       updatedAt: now,
@@ -130,6 +131,7 @@ function makeGuard(
     routeAudience?: RouteAudience;
     onStaffHost?: boolean;
     membersByOrganization?: Record<string, ReturnType<typeof makeMember> | null>;
+    staffRoleHoldsOperatorScope?: boolean;
   } = {},
 ) {
   const authClient = {
@@ -157,6 +159,7 @@ function makeGuard(
       findUnique: vi.fn().mockResolvedValue({
         organizationId: apiKeyOrgColumn,
         permissions: apiKeyStoredPermissions,
+        enabled: true,
       }),
     },
   };
@@ -186,6 +189,7 @@ function makeGuard(
 
   const rbacResolver = {
     resolveEffectivePermissions: vi.fn().mockResolvedValue(new Set<string>(opts.memberPermissions ?? [])),
+    holdsOperatorScope: vi.fn().mockResolvedValue(opts.staffRoleHoldsOperatorScope ?? true),
   };
 
   const guard = new UnifiedIdentityGuard(
@@ -470,6 +474,16 @@ describe('UnifiedIdentityGuard — session path', () => {
     await expect(guard.canActivate(makeExecutionContext(SESSION_HEADERS))).rejects.toThrow(HttpException);
   });
 
+  it('rejects a session of a suspended organization', async () => {
+    const member = makeMember();
+    member.organization.suspendedAt = new Date();
+    const { guard } = makeGuard(null, member, { session: makeSession() });
+
+    await expect(guard.canActivate(makeExecutionContext(SESSION_HEADERS))).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    });
+  });
+
   it('rejects when the session user is banned', async () => {
     const member = makeMember();
     member.user.banned = true;
@@ -521,8 +535,9 @@ describe('UnifiedIdentityGuard — operator audience', () => {
   it('hands the staff policy the user, organization and session start of a session', async () => {
     const isStaff = vi.fn().mockReturnValue(true);
     const { guard, rbacResolver } = makeGuard(null, makeMember(), {
-      session: makeSession(),
-      staffPolicy: { staffOrganizationId: () => null, isStaff },
+      session: makeSession({ staffHost: true }),
+      onStaffHost: true,
+      staffPolicy: { staffOrganizationId: () => ORG_ID, isStaff },
     });
 
     await guard.canActivate(makeExecutionContext(SESSION_HEADERS));
@@ -534,7 +549,7 @@ describe('UnifiedIdentityGuard — operator audience', () => {
         authType: 'session',
         sessionProviderId: null,
         sessionCreatedAt: SESSION_CREATED_AT,
-        onStaffHost: false,
+        onStaffHost: true,
       }),
     );
     expect(rbacResolver.resolveEffectivePermissions).toHaveBeenCalledWith('role-member', { operatorAudience: true });
@@ -654,6 +669,7 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
             organizationId: opts.member.organizationId,
             permissions: opts.keyPermissions ?? null,
             operatorScopeGranted: opts.keyGrant === undefined ? true : opts.keyGrant,
+            enabled: true,
           }),
         },
       } as any,
@@ -878,6 +894,75 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     );
 
     expect(outcome).toEqual({ resolvesOperatorScope: true, isStaff: true, isOperatorAudience: true });
+  });
+
+  describe('staff session role', () => {
+    const staffHostSession = () =>
+      makeSession({
+        activeOrganizationId: STAFF_ORG_ID,
+        ssoProviderId: organizationSsoProviderId(STAFF_ORG_ID),
+        staffHost: true,
+      });
+    const staffSessionRun = (assignedRoleId: string): GuardRun => ({
+      member: memberOf(STAFF_ORG_ID, assignedRoleId),
+      staffPolicy: staffRule,
+      onStaffHost: true,
+      session: staffHostSession(),
+    });
+    const STAFF = { resolvesOperatorScope: true, isStaff: true, isOperatorAudience: true };
+
+    it('is not staff for a staff-organization role that holds no operator-scope key and is not owner-capable', async () => {
+      const run = staffSessionRun('role-reader');
+
+      expect(await afterGuard(run, audienceOf)).toEqual(NO_SCOPE);
+      expect(await requireProbeAfterGuard(run)).toEqual(TENANT_KEY_ONLY);
+    });
+
+    it('is staff for a role that holds an operator-scope key but is not owner-capable', async () => {
+      const run = staffSessionRun('role-scope-reader');
+
+      expect(await afterGuard(run, audienceOf)).toEqual(STAFF);
+      expect(await requireProbeAfterGuard(run)).toEqual(PASSED);
+    });
+
+    it('is staff for an owner-capable role', async () => {
+      expect(await afterGuard(staffSessionRun('role-owner'), audienceOf)).toEqual(STAFF);
+    });
+
+    it.each([
+      ['a role with no stored rows, which is what an archived role reads as', 'role-archived'],
+      ['a role id that does not exist', 'role-missing'],
+    ])('is not staff for %s', async (_, roleId) => {
+      expect(await afterGuard(staffSessionRun(roleId), audienceOf)).toEqual(NO_SCOPE);
+    });
+
+    it('rejects the request when the role cannot be read, instead of falling back to staff', async () => {
+      const failing = staffSessionRun('role-owner');
+      const rolePrisma = { rolePermission: { findMany: vi.fn().mockRejectedValue(new Error('db down')) } };
+      const contextService = new ContextService(new DesignationOperatorPolicy(), staffRule);
+      const guard = new UnifiedIdentityGuard(
+        { api: { getSession: vi.fn().mockResolvedValue(failing.session) } } as any,
+        {
+          findOrganizationMember: vi.fn().mockResolvedValue(failing.member),
+          findStrictSsoGate: vi.fn().mockResolvedValue(null),
+        } as any,
+        { apiKey: { findUnique: vi.fn() } } as any,
+        { getAllAndOverride: vi.fn().mockReturnValue(false) } as unknown as Reflector,
+        contextService,
+        new RbacResolverService(rolePrisma as never, { permissions: SCOPE_CATALOG, systemRoles: [] }),
+        new OperatorAudienceService(new DesignationOperatorPolicy(), staffRule),
+        { get: vi.fn() } as any,
+        { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), verbose: vi.fn() } as any,
+      );
+
+      const attempt = new Promise((resolve, reject) => {
+        contextService.run({ requestId: 'req-1', onStaffHost: true }, () => {
+          guard.canActivate(makeExecutionContext(SESSION_HEADERS)).then(resolve, reject);
+        });
+      });
+
+      await expect(attempt).rejects.toThrow('db down');
+    });
   });
 
   it('caps an API key of the staff organization at its explicit scope', async () => {
@@ -1106,6 +1191,45 @@ describe('UnifiedIdentityGuard — staff organization on the staff hostname', ()
       expect(rbacResolver.resolveEffectivePermissions.mock.calls).toEqual([['role-staff', { operatorAudience: true }]]);
     });
 
+    it('gives no operator audience to a staff-organization role that holds no operator-scope key', async () => {
+      const { guard, rbacResolver, identitySetter } = makeGuard(null, null, {
+        session: makeSession({ staffHost: true }),
+        membersByOrganization: bothMemberships(),
+        onStaffHost: true,
+        staffPolicy: memberRule(),
+        staffRoleHoldsOperatorScope: false,
+      });
+
+      await guard.canActivate(makeExecutionContext(SESSION_HEADERS));
+
+      expect(rbacResolver.holdsOperatorScope).toHaveBeenCalledWith('role-staff');
+      expect(rbacResolver.resolveEffectivePermissions.mock.calls).toEqual([['role-staff', { operatorAudience: false }]]);
+      expect(identitySetter).toHaveBeenCalledWith(
+        expect.objectContaining({ resolvesOperatorScope: false, staffRoleQualifies: false }),
+      );
+    });
+
+    it('reads no staff role off the staff hostname or for a customer organization', async () => {
+      const offHost = makeGuard(null, null, {
+        session: makeSession(),
+        membersByOrganization: bothMemberships(),
+        onStaffHost: false,
+        staffPolicy: memberRule(),
+      });
+      const customer = makeGuard(null, null, {
+        session: makeSession({ staffHost: true }),
+        membersByOrganization: { [ORG_ID]: makeMember() },
+        onStaffHost: true,
+        staffPolicy: memberRule(),
+      });
+
+      await offHost.guard.canActivate(makeExecutionContext(SESSION_HEADERS));
+      await customer.guard.canActivate(makeExecutionContext(SESSION_HEADERS));
+
+      expect(offHost.rbacResolver.holdsOperatorScope).not.toHaveBeenCalled();
+      expect(customer.rbacResolver.holdsOperatorScope).not.toHaveBeenCalled();
+    });
+
     it('gives no operator audience to the role of a customer organization', async () => {
       const { guard, rbacResolver } = makeGuard(null, null, {
         session: makeSession({ staffHost: true }),
@@ -1124,6 +1248,23 @@ describe('UnifiedIdentityGuard — staff organization on the staff hostname', ()
 });
 
 describe('UnifiedIdentityGuard — session-only path', () => {
+  it('keeps the session-only path open for a member of a suspended organization and still rejects a banned user there', async () => {
+    const member = makeMember();
+    member.organization.suspendedAt = new Date();
+
+    const open = makeGuard(null, member, { session: makeSession(), sessionOnly: true });
+    await expect(open.guard.canActivate(makeExecutionContext(SESSION_HEADERS))).resolves.toBe(true);
+
+    const banned = makeGuard(null, member, {
+      session: makeSession(),
+      sessionOnly: true,
+      bannedUser: { banned: true, banExpires: null },
+    });
+    await expect(banned.guard.canActivate(makeExecutionContext(SESSION_HEADERS))).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    });
+  });
+
   it('rejects a banned user via rejectIfBanned and exercises prisma.user.findUnique', async () => {
     const { guard, prisma } = makeGuard(null, makeMember(), {
       session: makeSession(),

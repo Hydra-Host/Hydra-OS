@@ -21,6 +21,7 @@ const row = {
   providerNetwork: null,
   createdAt: new Date('2026-09-01T00:00:00Z'),
   updatedAt: new Date('2026-09-02T00:00:00Z'),
+  deletedAt: null,
 };
 
 const cabled: Connection = {
@@ -36,7 +37,8 @@ const cabled: Connection = {
 };
 
 const forPort = vi.fn<ConnectedEndpointService['forPort']>().mockResolvedValue(NOT_CABLED);
-const build = () => new CircuitTerminationService({ forPort } as unknown as ConnectedEndpointService);
+const forPorts = vi.fn<ConnectedEndpointService['forPorts']>();
+const build = () => new CircuitTerminationService({ forPort, forPorts } as unknown as ConnectedEndpointService);
 
 describe('CircuitTerminationService', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -83,6 +85,19 @@ describe('CircuitTerminationService', () => {
 
     expect(result.zone).toBeNull();
     expect(result.providerNetwork).toEqual({ id: 'pn-1', name: 'Peering' });
+  });
+
+  it('lists each side with its circuit, provider and connection', async () => {
+    const circuit = { id: 'c-1', cid: 'CKT-1', provider: { id: 'p-1', name: 'Cogent' } };
+    const meta = { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 };
+    vi.spyOn(CircuitTerminationRecord, 'listPaginated').mockResolvedValue({ data: [{ ...row, circuit }], meta });
+    forPorts.mockResolvedValueOnce(() => cabled);
+
+    const result = await build().list({ page: 1 });
+
+    expect(forPorts).toHaveBeenCalledWith('CIRCUIT_TERMINATION', ['term-1']);
+    expect(result.meta).toEqual(meta);
+    expect(result.data[0]).toMatchObject({ id: 'term-1', circuit, cable: { id: 'cable-1' } });
   });
 
   it('deletes through the path circuit', async () => {

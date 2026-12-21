@@ -26,6 +26,7 @@ import {
   DEVICE_RECORD_RENDER_ENQUEUER,
   DeviceRecordService,
 } from '../device-record/device-record.service';
+import { createTokenBearingGuard } from '../device-record/token-bearing-wiring';
 import { DeviceService, type AtomFetcherLike, type GetLiveNetplanFn } from '../devices/device.service';
 import { getLeaderConfig } from '../leader-election/leader-election.config';
 import { logDebug, logError, logInfo, logWarning } from '../logger/logger.service';
@@ -51,10 +52,12 @@ import {
   IPXE_LIVE_OS_OVERRIDE_LOOKUP,
   IPXE_REDIS_IPXE_URL_LOOKUP,
   IPXE_RENDERER,
+  IPXE_TOKEN_BEARING_GUARD,
   type InventoryTrigger,
   type KernelNetworkBuilder,
   type LiveOsOverrideLookup,
   type RedisIpxeUrlLookup,
+  type TokenBearingGuardPort,
 } from './chain.service';
 import { NO_KERNEL_NETWORK, type InventoryTriggerLogger } from './chain.types';
 import { enrichLiveOsOverrideLookup } from './enrich-live-os-override';
@@ -110,6 +113,19 @@ const redisIpxeUrlLookupProvider: Provider = {
     return async (deviceId, jobId) => redis.get(deviceIpxeUrl(deviceId), jobId);
   },
   inject: [RedisService],
+};
+
+const tokenBearingGuardProvider: Provider = {
+  provide: IPXE_TOKEN_BEARING_GUARD,
+  useFactory: (
+    redis: RedisService,
+    records: DeviceRecordService,
+    netplan: NetplanAtomService,
+  ): TokenBearingGuardPort => {
+    const guard = createTokenBearingGuard(redis, records, netplan);
+    return async (query, jobId) => (await guard(query, jobId)).serve;
+  },
+  inject: [RedisService, DeviceRecordService, NetplanAtomService],
 };
 
 const liveOsOverrideLookupProvider: Provider = {
@@ -343,6 +359,7 @@ export class IpxeModule {
       ipxeRendererProvider,
       redisIpxeUrlLookupProvider,
       liveOsOverrideLookupProvider,
+      tokenBearingGuardProvider,
       kernelNetworkBuilderProvider,
       inventoryTriggerProvider,
       inventoryTriggerLoggerProvider,

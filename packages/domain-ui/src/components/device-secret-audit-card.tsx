@@ -21,6 +21,7 @@ function eventVariant(event: DeviceSecretAuditEvent['event']): 'default' | 'seco
     case 'DISPATCH':
       return 'secondary';
     case 'INVALIDATED':
+    case 'REVEAL_FAILED':
       return 'destructive';
     case 'REVEAL_DELIVERED':
       return 'outline';

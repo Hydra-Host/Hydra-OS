@@ -17,6 +17,7 @@ import {
 } from '../dispatcher.service';
 import { DispatchStalled, DispatchTimeout } from '../grpc.exceptions';
 import type { ProgressSnapshot } from '../progress-snapshot';
+import type { ExpectedBoot, SessionBootPort, SessionIntegrityMode } from '../../session-integrity';
 import { encodeWorkResponse, WorkResponseStatus } from '../protobuf-codec';
 
 const TEXT_ENCODER = new TextEncoder();
@@ -81,6 +82,8 @@ function buildInProgressResponse(workId: string): Buffer {
 
 interface RichHandle {
   deviceId: string;
+  sessionId?: string;
+  peerIp?: string | null;
   agentVersion: string;
   queue: SessionQueue<unknown>;
   cancelled: CancelEvent;
@@ -90,9 +93,14 @@ interface RichHandle {
 class FakeRegistry implements ConnectionRegistry {
   private readonly handles = new Map<string, RichHandle>();
 
-  register(deviceId: string, agentVersion: string = ''): RichHandle {
+  register(
+    deviceId: string,
+    agentVersion: string = '',
+    session: { sessionId?: string; peerIp?: string | null } = {},
+  ): RichHandle {
     const handle: RichHandle = {
       deviceId,
+      ...session,
       agentVersion,
       queue: new BoundedAsyncQueue<unknown>(),
       cancelled: new CancelEvent(),
@@ -116,6 +124,7 @@ class FakeRegistry implements ConnectionRegistry {
 
 class FakePublisher implements ResultPublisher {
   readonly meta = new Map<string, DispatchMeta>();
+  readonly publishedMeta: Array<{ sessionId?: string; peerIp?: string | null }> = [];
   readonly progress = new Map<string, ProgressSnapshot>();
   readonly results = new Map<string, Buffer>();
   private readonly waiters = new Map<string, Array<(value: Buffer) => void>>();
@@ -142,7 +151,11 @@ class FakePublisher implements ResultPublisher {
     operation: string;
     ttl: number;
     inputHash?: string;
+    sessionId?: string;
+    peerIp?: string | null;
+    bootId?: string | null;
   }): Promise<void> {
+    this.publishedMeta.push({ sessionId: args.sessionId, peerIp: args.peerIp });
     const m: DispatchMeta & { device_id?: string; operation?: string } = {};
     if (args.inputHash !== undefined) m.input_hash = args.inputHash;
     this.meta.set(args.workId, m);
@@ -263,6 +276,30 @@ describe('Dispatcher', () => {
 
     const result = await dispatchPromise;
     expect(result).toEqual({ machine: 'x86_64' });
+  });
+
+  it('publishes the session id and the peer address of the picked handle', async () => {
+    const { dispatcher, registry, publisher } = buildRig();
+    const handle = registry.register('dev-sess', '', { sessionId: 'sess-1', peerIp: '10.0.0.5' });
+
+    const dispatchPromise = dispatcher.dispatch('dev-sess', 'collection.architecture', {}, { timeoutS: 2.0 });
+    const msg = (await handle.queue.get()) as QueueEnvelope;
+    publisher.publishResult(msg.workRequest!.workId, buildSuccessResponse(msg.workRequest!.workId, {}));
+    await dispatchPromise;
+
+    expect(publisher.publishedMeta).toEqual([{ sessionId: 'sess-1', peerIp: '10.0.0.5' }]);
+  });
+
+  it('omits both for a handle that has none', async () => {
+    const { dispatcher, registry, publisher } = buildRig();
+    const handle = registry.register('dev-nosess');
+
+    const dispatchPromise = dispatcher.dispatch('dev-nosess', 'collection.architecture', {}, { timeoutS: 2.0 });
+    const msg = (await handle.queue.get()) as QueueEnvelope;
+    publisher.publishResult(msg.workRequest!.workId, buildSuccessResponse(msg.workRequest!.workId, {}));
+    await dispatchPromise;
+
+    expect(publisher.publishedMeta).toEqual([{ sessionId: undefined, peerIp: undefined }]);
   });
 
   it('raises AgentNotConnected when no session is registered', async () => {
@@ -1186,3 +1223,234 @@ describe('Dispatcher tracing', () => {
 });
 
 void silentLogger;
+
+interface BootHandle extends RichHandle {
+  bootId: string | null;
+  planId: string | null;
+  connectedAt: number;
+}
+
+class MultiRegistry implements ConnectionRegistry {
+  readonly handles: BootHandle[] = [];
+
+  add(deviceId: string, bootId: string | null, planId: string | null = null, connectedAt = this.handles.length): BootHandle {
+    const handle: BootHandle = {
+      deviceId,
+      agentVersion: '',
+      queue: new BoundedAsyncQueue<unknown>(),
+      cancelled: new CancelEvent(),
+      lastEnqueueTimeoutAt: null,
+      bootId,
+      planId,
+      connectedAt,
+    };
+    this.handles.push(handle);
+    return handle;
+  }
+
+  get(deviceId: string, eligible?: (handle: SessionHandle) => boolean): SessionHandle | null {
+    const live = this.handles
+      .filter((h) => h.deviceId === deviceId && !h.cancelled.isSet())
+      .map((h) => h as unknown as SessionHandle)
+      .filter((h) => eligible === undefined || eligible(h))
+      .sort((a, b) => (b as unknown as BootHandle).connectedAt - (a as unknown as BootHandle).connectedAt);
+    return live[0] ?? null;
+  }
+}
+
+interface BootRig {
+  dispatcher: Dispatcher;
+  registry: MultiRegistry;
+  publisher: FakePublisher;
+  logger: ReturnType<typeof captureLogger>;
+  published: Array<{ bootId?: string | null }>;
+}
+
+function bootRig(
+  expected: ExpectedBoot | null | Error,
+  opts: { mode?: SessionIntegrityMode; allowUnboundSessions?: boolean } = {},
+): BootRig {
+  const registry = new MultiRegistry();
+  const publisher = new FakePublisher();
+  const logger = captureLogger();
+  const port: SessionBootPort = {
+    mode: opts.mode ?? 'enforce',
+    allowUnboundSessions: opts.allowUnboundSessions ?? false,
+    expectedBoot: async () => {
+      if (expected instanceof Error) throw expected;
+      return expected;
+    },
+  };
+  const published: Array<{ bootId?: string | null }> = [];
+  const original = publisher.publishDispatchMeta.bind(publisher);
+  publisher.publishDispatchMeta = async (args) => {
+    published.push({ bootId: args.bootId });
+    await original(args);
+  };
+  const dispatcher = new Dispatcher(registry, publisher, logger, passiveVersionGate, new FakeCancelEncoder(), port);
+  return { dispatcher, registry, publisher, logger, published };
+}
+
+async function completeOn(rig: BootRig, handle: BootHandle, dispatchPromise: Promise<unknown>): Promise<void> {
+  const msg = (await handle.queue.get()) as QueueEnvelope;
+  const wr = msg.workRequest!;
+  rig.publisher.publishResult(wr.workId, buildSuccessResponse(wr.workId, {}));
+  await dispatchPromise;
+}
+
+describe('Dispatcher boot binding', () => {
+  const live = (bootId: string | null, intentPlanId: string | null = null): ExpectedBoot => ({
+    bootId,
+    intentPlanId,
+    revoked: false,
+  });
+
+  it('dispatches to the session of the expected boot even when a newer session is on another boot', async () => {
+    const rig = bootRig(live('boot-new'));
+    const wanted = rig.registry.add('dev-1', 'boot-new', null, 1);
+    const stale = rig.registry.add('dev-1', 'boot-old', null, 2);
+
+    await completeOn(rig, wanted, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(stale.queue.qsize()).toBe(0);
+  });
+
+  it('records the boot id of the picked session in the dispatch meta', async () => {
+    const rig = bootRig(live('boot-a'));
+    const handle = rig.registry.add('dev-1', 'boot-a');
+
+    await completeOn(rig, handle, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(rig.published).toEqual([{ bootId: 'boot-a' }]);
+  });
+
+  it('enforce refuses when only sessions of another boot are connected', async () => {
+    const rig = bootRig(live('boot-new'));
+    const stale = rig.registry.add('dev-1', 'boot-old');
+
+    await expect(
+      rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }),
+    ).rejects.toMatchObject({ name: 'AgentNotConnected', device_id: 'dev-1' });
+
+    expect(stale.queue.qsize()).toBe(0);
+    expect(rig.logger.warns.some((w) => w.startsWith('REFUSED reason=boot_mismatch'))).toBe(true);
+  });
+
+  it('observe logs the mismatch and still dispatches to the newest session', async () => {
+    const rig = bootRig(live('boot-new'), { mode: 'observe' });
+    const stale = rig.registry.add('dev-1', 'boot-old');
+
+    await completeOn(rig, stale, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(rig.logger.warns.some((w) => w.startsWith('WOULD REFUSE reason=boot_mismatch'))).toBe(true);
+  });
+
+  it('enforce refuses a session with the expected boot but another plan', async () => {
+    const rig = bootRig(live('boot-a', 'plan-1'));
+    rig.registry.add('dev-1', 'boot-a', 'plan-2');
+
+    await expect(
+      rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }),
+    ).rejects.toMatchObject({ name: 'AgentNotConnected' });
+  });
+
+  it('accepts any plan when the dispatch has no intent plan', async () => {
+    const rig = bootRig(live('boot-a', null));
+    const handle = rig.registry.add('dev-1', 'boot-a', 'plan-2');
+
+    await completeOn(rig, handle, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+  });
+
+  it('refuses a device whose token is revoked in every mode', async () => {
+    for (const mode of ['observe', 'enforce'] as const) {
+      const rig = bootRig({ bootId: null, intentPlanId: null, revoked: true }, { mode });
+      rig.registry.add('dev-1', 'boot-a');
+
+      await expect(
+        rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }),
+      ).rejects.toMatchObject({ name: 'AgentNotConnected' });
+      expect(rig.logger.warns.some((w) => w.startsWith('REFUSED reason=revoked device_id=dev-1'))).toBe(true);
+    }
+  });
+
+  it('enforce refuses a device with no live token', async () => {
+    const rig = bootRig(null);
+    rig.registry.add('dev-1', 'boot-a');
+
+    await expect(
+      rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }),
+    ).rejects.toMatchObject({ name: 'AgentNotConnected' });
+    expect(rig.logger.warns.some((w) => w.startsWith('REFUSED reason=token_gone'))).toBe(true);
+  });
+
+  it('observe dispatches to a device with no live token and logs it', async () => {
+    const rig = bootRig(null, { mode: 'observe' });
+    const handle = rig.registry.add('dev-1', null);
+
+    await completeOn(rig, handle, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(rig.logger.warns.some((w) => w.startsWith('WOULD REFUSE reason=token_gone'))).toBe(true);
+  });
+
+  it('does not require a token for the nil device id', async () => {
+    const rig = bootRig(null);
+    const nil = '00000000-0000-0000-0000-000000000000';
+    const handle = rig.registry.add(nil, null);
+
+    await completeOn(rig, handle, rig.dispatcher.dispatch(nil, 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(rig.logger.warns).toEqual([]);
+  });
+
+  it('enforce refuses an unbound token when unbound sessions are not allowed', async () => {
+    const rig = bootRig(live(null), { allowUnboundSessions: false });
+    rig.registry.add('dev-1', null);
+
+    await expect(
+      rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }),
+    ).rejects.toMatchObject({ name: 'AgentNotConnected' });
+    expect(rig.logger.warns.some((w) => w.startsWith('REFUSED reason=unbound_session'))).toBe(true);
+  });
+
+  it('dispatches to an unbound token when unbound sessions are allowed and logs a warning only', async () => {
+    const rig = bootRig(live(null), { allowUnboundSessions: true });
+    const handle = rig.registry.add('dev-1', null);
+
+    await completeOn(rig, handle, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(rig.logger.warns.some((w) => w.startsWith('WOULD REFUSE reason=unbound_session'))).toBe(true);
+  });
+
+  it('enforce refuses when the boot lookup throws', async () => {
+    const rig = bootRig(new Error('redis down'));
+    rig.registry.add('dev-1', 'boot-a');
+
+    await expect(
+      rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }),
+    ).rejects.toMatchObject({ name: 'AgentNotConnected' });
+    expect(rig.logger.warns.some((w) => w.includes('reason=boot_mismatch') && w.includes('cause=lookup'))).toBe(true);
+  });
+
+  it('observe falls back to the newest session when the boot lookup throws', async () => {
+    const rig = bootRig(new Error('redis down'), { mode: 'observe' });
+    const handle = rig.registry.add('dev-1', 'boot-a');
+
+    await completeOn(rig, handle, rig.dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 }));
+
+    expect(rig.logger.warns.some((w) => w.startsWith('WOULD REFUSE reason=boot_mismatch') && w.includes('cause=lookup'))).toBe(
+      true,
+    );
+  });
+
+  it('without a boot port every dispatch goes to the newest session', async () => {
+    const registry = new MultiRegistry();
+    const publisher = new FakePublisher();
+    const dispatcher = new Dispatcher(registry, publisher, captureLogger(), passiveVersionGate, new FakeCancelEncoder());
+    const handle = registry.add('dev-1', 'boot-old');
+
+    const dispatchPromise = dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 });
+    const msg = (await handle.queue.get()) as QueueEnvelope;
+    publisher.publishResult(msg.workRequest!.workId, buildSuccessResponse(msg.workRequest!.workId, {}));
+    await dispatchPromise;
+  });
+});

@@ -108,7 +108,7 @@ function harness(opts: { sessionOnly?: boolean; apiKey?: boolean; nullNames?: bo
   };
   const prisma = {
     user: { findUnique: vi.fn().mockResolvedValue({ banned: false, banExpires: null }) },
-    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: ORG_ID, permissions: null }) },
+    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: ORG_ID, permissions: null, enabled: true }) },
   };
   const reflector = {
     getAllAndOverride: vi.fn((key: unknown) => Boolean(opts.sessionOnly) && key === IS_SESSION_ONLY_KEY),
@@ -160,6 +160,7 @@ function harness(opts: { sessionOnly?: boolean; apiKey?: boolean; nullNames?: bo
     membershipsRepository as never,
     eventLog as never,
     logger as unknown as LoggerService,
+    { assertInvitable: vi.fn().mockResolvedValue(undefined) } as never,
   );
 
   const headers = opts.apiKey ? { 'x-api-key': 'brk_test' } : { cookie: 'better-auth.session_token=abc' };

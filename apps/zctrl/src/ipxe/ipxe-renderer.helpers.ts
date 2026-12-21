@@ -1,5 +1,3 @@
-import { needsPciReallocOffFromSlug } from '../lifecycle-deploy/kernel-quirks';
-
 import { IpxeServiceError } from './ipxe-errors';
 
 export const SUPPORTED_ARCHS: ReadonlyArray<string> = ['amd64', 'arm64', 'x86_64', 'aarch64'];
@@ -14,10 +12,6 @@ const ARCH_MAP: Record<string, string> = {
 export function archSlug(buildarch: string | null | undefined): string | null {
   if (typeof buildarch !== 'string') return null;
   return Object.prototype.hasOwnProperty.call(ARCH_MAP, buildarch) ? (ARCH_MAP[buildarch] ?? null) : null;
-}
-
-export function needsPciReallocOff(deviceType: string | null | undefined): boolean {
-  return needsPciReallocOffFromSlug(deviceType ?? null);
 }
 
 const SUPPORTED_GRUB_PAIRS: ReadonlySet<string> = new Set(['amd64:efi', 'amd64:pcbios', 'arm64:efi']);

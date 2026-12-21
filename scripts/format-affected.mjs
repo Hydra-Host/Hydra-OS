@@ -25,6 +25,7 @@ export function formatFiles(files) {
   return [...new Set(files)].filter((file) => {
     if (
       file === '.gitlab-ci.yml' ||
+      file.startsWith('.gitlab/ci/') ||
       /(?:^|\/)(?:__tests?__|__fixtures__|node_modules|dist|coverage|test-vectors)\//.test(file)
     )
       return false;

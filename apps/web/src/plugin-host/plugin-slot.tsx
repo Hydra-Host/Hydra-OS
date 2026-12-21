@@ -1,4 +1,9 @@
-import type { PublicNavbarContribution, SlotContributionMap, SlotRegionProps } from '@hydrahost/plugin-sdk';
+import {
+  isSlotComponent,
+  type PublicNavbarContribution,
+  type SlotContributionMap,
+  type SlotRegionProps,
+} from '@hydrahost/plugin-sdk';
 import { Card, CardContent, CardHeader, CardTitle } from '@repo/ui/components/card';
 import { isRecord } from '@repo/utils';
 import { useLocation, useRouter } from '@tanstack/react-router';
@@ -10,7 +15,6 @@ import { followInternalNavClick } from '~/lib/nav';
 import { PluginErrorBoundary } from './plugin-error-boundary';
 import { usePluginRegistry } from './plugin-registry-provider';
 import type { RegionRegistryEntry, SlotRegistryEntry } from './registry';
-import { isSlotComponent } from './slot-component';
 
 type CoreSlot = keyof SlotContributionMap;
 

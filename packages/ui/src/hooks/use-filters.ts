@@ -36,6 +36,8 @@ export interface FilterFieldConfig {
   label: string;
   type: FilterFieldType;
   options?: string[];
+  /** Text shown for an option value, in the option list and on the pill; the URL keeps the value. */
+  optionLabels?: Record<string, string>;
   /** Kept out of the add-filter menu; a pill a link put in the URL still renders and edits. */
   hidden?: boolean;
 }
@@ -132,6 +134,17 @@ export function useFilters({ fields }: UseFiltersOptions) {
     updateUrl(() => []);
   }, [updateUrl]);
 
+  /** Drops every pill on `field`, then adds `field:eq:value` unless `value` is null. */
+  const replaceFieldFilter = useCallback(
+    (field: string, value: string | null) => {
+      updateUrl((current) => {
+        const rest = current.filter((f) => f.field !== field);
+        return value === null ? rest : [...rest, { id: `${field}-eq-${value}`, field, operator: 'eq', value }];
+      });
+    },
+    [updateUrl],
+  );
+
   const filtersQueryParam = useMemo(() => serializeFilters(activeFilters), [activeFilters]);
 
   return {
@@ -139,6 +152,7 @@ export function useFilters({ fields }: UseFiltersOptions) {
     addFilter,
     removeFilter,
     clearFilters,
+    replaceFieldFilter,
     filtersQueryParam,
   };
 }

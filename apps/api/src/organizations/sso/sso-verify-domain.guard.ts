@@ -5,7 +5,7 @@ import { Logger } from 'src/common/decorators/logger.decorator';
 import { REDIS_CLIENT } from 'src/common/redis';
 import { consumeFixedWindowBudget } from 'src/common/redis/fixed-window-budget';
 import { LoggerService } from 'src/logger/logger.service';
-import { shouldSkipSsoDomainCheckThrottle } from './sso-domain-check.throttle';
+import { shouldSkipSsoThrottles } from './sso-domain-check.throttle';
 
 export const SSO_VERIFY_DOMAIN_WINDOW_SECONDS = 60;
 export const SSO_VERIFY_DOMAIN_MAX_REQUESTS = 6;
@@ -20,7 +20,7 @@ export class SsoVerifyDomainThrottleGuard implements CanActivate {
   ) {}
 
   async canActivate(): Promise<boolean> {
-    if (shouldSkipSsoDomainCheckThrottle()) return true;
+    if (shouldSkipSsoThrottles()) return true;
     const key = `sso-verify-domain:${this.contextService.organizationId}`;
     return consumeFixedWindowBudget(this.redis, this.logger, {
       key,

@@ -168,13 +168,15 @@ INSERT INTO "DcimRackRole" (id, name, slug, color, "updatedAt")
 VALUES ('fe385a9b-ad9e-520d-84ab-07196feb358d', 'Mixed', 'mixed', '#a855f7', NOW())
 ON CONFLICT (slug) DO UPDATE SET
     name = EXCLUDED.name, color = EXCLUDED.color, "updatedAt" = NOW();
-INSERT INTO "Rack" (id, name, status, "roleId", "heightU", "zoneId", "organizationId", description, "updatedAt")
+INSERT INTO "Rack" (id, name, status, "roleId", "heightU", "zoneId", "organizationId", description, "deletedAt",
+    "updatedAt")
 VALUES ('35d476e5-c653-5a72-87a6-d824fc2ee286', 'SIM-R1', 'ACTIVE'::"RackStatus",
     (SELECT id FROM "DcimRackRole" WHERE slug = 'mixed'), 42, '00000000-0000-0000-0000-111111111111',
-    '00000000-0000-0000-0000-000000000000', 'Simulated lab rack — every sim device mounts here', NOW())
-ON CONFLICT ("zoneId", name) DO UPDATE SET
-    status = EXCLUDED.status, "roleId" = EXCLUDED."roleId", "heightU" = EXCLUDED."heightU",
-    "organizationId" = EXCLUDED."organizationId", description = EXCLUDED.description, "updatedAt" = NOW();
+    '00000000-0000-0000-0000-000000000000', 'Simulated lab rack — every sim device mounts here', NULL, NOW())
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name, status = EXCLUDED.status, "roleId" = EXCLUDED."roleId", "heightU" = EXCLUDED."heightU",
+    "zoneId" = EXCLUDED."zoneId", "organizationId" = EXCLUDED."organizationId", description = EXCLUDED.description,
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
 
 -- Peer infra devices (role=Server + model + empty Server child row)
 INSERT INTO "Device" (id, name, status, role, "zoneId", "supplierId", "deviceModelId", "updatedAt")
@@ -461,102 +463,102 @@ UPDATE "Device" SET "deletedAt" = COALESCE("deletedAt", NOW()), status = 'MAINTE
 UPDATE "Device" SET "deletedAt" = COALESCE("deletedAt", NOW()), status = 'MAINTENANCE'::"DeviceStatus" WHERE id = 'aa9c569b-66a2-5b38-b671-1f5fa433c281';
 
 -- Rack elevation
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('bd1cfc75-ecb5-5413-b777-206f95ba7c2f', 1, 'FRONT'::"RackFace", 2, '00000000-0000-0000-0000-000000000001',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('c481a6c3-1ae6-5fe8-a9d2-a4848bab76b3', 3, 'FRONT'::"RackFace", 2, '00000000-0000-0000-0000-000000000002',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('98cd5cfc-d574-519e-b128-6f72d82beee3', 7, 'FRONT'::"RackFace", 2, '00000000-0000-0000-0000-000000000004',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('28908009-9d90-508e-8438-e8b2d2a53d90', 42, 'REAR'::"RackFace", 1, 'fd2c9ff0-1c21-5a9b-b377-36f2922e13f0',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('b6bd49d6-351f-5876-a0af-3089b570c49d', 41, 'REAR'::"RackFace", 1, 'fb26b01a-15fd-5ff3-8a28-9611a46aceb6',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('8cd8e3bb-cc49-5123-9120-8b93f66750f2', 40, 'REAR'::"RackFace", 1, '8f1c3dfa-3d74-54aa-bf73-c771ee40a963',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('f6455976-5041-58c0-b408-e4af22ced271', 39, 'REAR'::"RackFace", 1, '5a15cec4-60b5-55e9-9a3d-1cc7836fe065',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('178aa41d-e8b2-5700-ba2a-29b6e82cde0a', 38, 'REAR'::"RackFace", 1, '09bca92e-2c77-5e19-8b1a-e8a7048ff6af',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('8d9716bc-84b6-5bfb-9fc3-97cbedcacc60', 37, 'REAR'::"RackFace", 1, '326bd015-4689-53af-942d-2643572828b8',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('46eb6568-122d-53fd-8754-b4b94e0231c9', 36, 'REAR'::"RackFace", 1, '5ebfc49e-ddd6-5fc7-89d8-07eb6eab1682',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('90e5e0c4-46c0-5126-ae8e-00e6ee1a168b', 35, 'REAR'::"RackFace", 1, 'ade8cc7a-f9ea-5a0a-9ef8-11db65ccae17',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('5e7503ba-8dea-500d-b0cf-f1d4e54a711d', 34, 'REAR'::"RackFace", 1, 'dadbb27b-5782-5ba9-8453-7802aa9416fc',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('156ee379-5974-534f-b7f4-753a95fe830e', NULL, 'REAR'::"RackFace", 0, '5a09a894-c315-5393-8c4b-d1454e149847',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('84cf21ff-bd0b-55c4-91f7-b0ece950a875', NULL, 'REAR'::"RackFace", 0, 'e14c55d8-d315-5ead-93ea-e3edacc75110',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('dad4d5d0-6eeb-5889-b81e-401f6a28b4ad', NULL, 'REAR'::"RackFace", 0, 'ceef5664-0ca6-58fe-851b-24e0b4b37ae0',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
-INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "updatedAt")
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
+INSERT INTO "DeviceRackAssignment" (id, position, face, "heightU", "deviceId", "rackId", "deletedAt", "updatedAt")
 VALUES ('07b468b9-0d2a-59f7-ba63-90074e816f29', NULL, 'REAR'::"RackFace", 0, '601b818c-7c33-5cce-a350-1da3d5b9cef6',
-    '35d476e5-c653-5a72-87a6-d824fc2ee286', NOW())
+    '35d476e5-c653-5a72-87a6-d824fc2ee286', NULL, NOW())
 ON CONFLICT ("deviceId") DO UPDATE SET
     position = EXCLUDED.position, face = EXCLUDED.face, "heightU" = EXCLUDED."heightU", "rackId" = EXCLUDED."rackId",
-    "updatedAt" = NOW();
+    "deletedAt" = EXCLUDED."deletedAt", "updatedAt" = NOW();
 
 -- Server console + power ports
 INSERT INTO "ConsolePort" (id, name, type, speed, "deviceId", "updatedAt")
@@ -2190,11 +2192,16 @@ VALUES ('a8bca0b7-873f-5b99-9259-6e1a263fbafe', 'SIM-XC-001', 'ACTIVE'::"Circuit
     '00000000-0000-0000-0000-000000000000', '1G IP transit into the sim zone', NOW())
 ON CONFLICT (id) DO UPDATE SET
     status = EXCLUDED.status, "commitRate" = EXCLUDED."commitRate", "updatedAt" = NOW();
+UPDATE "CircuitTermination" t SET "deletedAt" = NULL, "updatedAt" = NOW()
+WHERE t.id = 'd1ff22ef-af5e-5371-bc18-0035cee1d15c' AND t."deletedAt" IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM "CircuitTermination" live
+    WHERE live."circuitId" = t."circuitId" AND live."termSide" = t."termSide" AND live."deletedAt" IS NULL
+);
 INSERT INTO "CircuitTermination" (id, "termSide", "portSpeed", "upstreamSpeed", "xconnectId", "circuitId", "zoneId",
     "updatedAt")
 VALUES ('d1ff22ef-af5e-5371-bc18-0035cee1d15c', 'A'::"CircuitTerminationSide", 1000000, 1000000, 'XC-SIM-001-A',
     'a8bca0b7-873f-5b99-9259-6e1a263fbafe', '00000000-0000-0000-0000-111111111111', NOW())
-ON CONFLICT ("circuitId", "termSide") DO UPDATE SET
+ON CONFLICT ("circuitId", "termSide") WHERE "deletedAt" IS NULL DO UPDATE SET
     "portSpeed" = EXCLUDED."portSpeed", "upstreamSpeed" = EXCLUDED."upstreamSpeed", "zoneId" = EXCLUDED."zoneId",
     "updatedAt" = NOW();
 UPDATE "BgpSession" SET "circuitId" = 'a8bca0b7-873f-5b99-9259-6e1a263fbafe', "updatedAt" = NOW() WHERE id = '8a23ee03-8ee6-5ee5-b348-6f6693ed9beb';

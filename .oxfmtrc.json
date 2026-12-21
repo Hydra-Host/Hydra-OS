@@ -20,6 +20,7 @@
   ],
   "ignorePatterns": [
     ".gitlab-ci.yml",
+    ".gitlab/ci/**",
     "pnpm-lock.yaml",
     "THIRD-PARTY-LICENSES.md",
     "**/routeTree.gen.ts",

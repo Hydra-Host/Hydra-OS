@@ -25,9 +25,16 @@ export function isValidInetString(address: string): boolean {
  *  new rows record that VRF, and an IP attached to another device's interface is never stolen. */
 export async function ensureIpAddress(
   tx: EnsureIpAddressTx,
-  params: { address: string; interfaceId: string; deviceId: string; organizationId: string; zoneId: string | null },
+  params: {
+    address: string;
+    interfaceId: string;
+    deviceId: string;
+    organizationId: string;
+    zoneId: string | null;
+    dryRun?: boolean;
+  },
 ): Promise<EnsureIpAddressOutcome> {
-  const { address, interfaceId, deviceId, organizationId, zoneId } = params;
+  const { address, interfaceId, deviceId, organizationId, zoneId, dryRun } = params;
   if (!isValidInetString(address)) return 'invalid';
 
   // One statement so the scope VRF and the matched row come from one snapshot; a legacy no-VRF row counts as its device's zone's.
@@ -68,6 +75,7 @@ export async function ensureIpAddress(
   const existing = row?.id ? { id: row.id, interfaceId: row.interfaceId, deviceId: row.deviceId } : undefined;
 
   if (!existing) {
+    if (dryRun) return 'created';
     await tx.ipAddress.create({
       data: {
         address,
@@ -83,6 +91,7 @@ export async function ensureIpAddress(
   if (existing.interfaceId === interfaceId) return 'unchanged';
   if (existing.interfaceId !== null && existing.deviceId !== deviceId) return 'assigned-elsewhere';
 
+  if (dryRun) return 'attached';
   await tx.ipAddress.update({
     where: { id: existing.id },
     data: { interfaceId },

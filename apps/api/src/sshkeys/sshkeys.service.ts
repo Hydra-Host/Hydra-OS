@@ -1,9 +1,9 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { type CreateSshKeyRequest } from '@repo/api-client';
+import { sshKeyFingerprint } from '@repo/crypto';
 import { Prisma } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { normalizeSshKey, parseSshPublicKey, sshKeyCreateLockKey } from '@repo/utils';
-import { createHash } from 'node:crypto';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { EventLogService } from 'src/event-log/event-log.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
@@ -202,6 +202,6 @@ export class SshKeysService {
     if ('problem' in parsed) {
       throw new BadRequestException(parsed.problem);
     }
-    return `SHA256:${createHash('sha256').update(parsed.blob).digest('base64').replace(/=+$/, '')}`;
+    return sshKeyFingerprint(parsed.blob);
   }
 }

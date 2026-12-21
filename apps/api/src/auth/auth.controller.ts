@@ -6,13 +6,17 @@ import type { Request, Response } from 'express';
 import { Public } from './decorators/public.decorator';
 import { CanonicalAuthPathGuard } from './guards/canonical-auth-path.guard';
 import { toPathBoundNodeHandler } from './path-bound-auth-handler';
+import { isSsoIdentityProviderRoute, SSO_EGRESS_GUARD, type SsoEgressGuard } from './sso-egress/sso-egress-guard';
 
 @Controller(`${API_PREFIX.slice(1)}/auth`)
 @Public()
 // on the class so no handler, and no route order, can reach the library with a path it would rewrite
 @UseGuards(CanonicalAuthPathGuard)
 export class AuthController {
-  constructor(@Inject('AUTH_CLIENT') private readonly authClient: AuthClient) {}
+  constructor(
+    @Inject('AUTH_CLIENT') private readonly authClient: AuthClient,
+    @Inject(SSO_EGRESS_GUARD) private readonly ssoEgress: SsoEgressGuard,
+  ) {}
 
   // Overwrite the internal client-IP header with req.ip so Better Auth's rate limiter keys on a non-spoofable IP.
   private stampClientIp(req: Request): void {
@@ -62,8 +66,13 @@ export class AuthController {
   @All('*path')
   async handleAuth(@Req() req: Request, @Res() res: Response) {
     this.stampClientIp(req);
-    const authClient = this.authClient;
-    const handler = toPathBoundNodeHandler((webRequest) => authClient.handler(webRequest));
+    const { authClient, ssoEgress } = this;
+    // on these routes the library calls endpoints that an organization chose
+    const handler = toPathBoundNodeHandler((webRequest) =>
+      isSsoIdentityProviderRoute(webRequest.url)
+        ? ssoEgress.run('sign-in', () => authClient.handler(webRequest))
+        : authClient.handler(webRequest),
+    );
     return handler(req, res);
   }
 }

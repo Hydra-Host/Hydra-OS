@@ -1,9 +1,10 @@
 // Proves what the discovery upload service hands to the object store, and what it logs and returns.
+import { S3ObjectStore } from '@repo/utils/s3-object-store';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DiscoveryS3UploadService } from '../discovery-s3-upload.service';
-import { S3ObjectStore } from '../s3-object-store';
 
-vi.mock('../s3-object-store');
+import { DiscoveryS3UploadService } from '../discovery-s3-upload.service';
+
+vi.mock('@repo/utils/s3-object-store');
 
 const CONFIGURED = {
   S3_ENDPOINT_URL: 'https://acct.r2.cloudflarestorage.com',

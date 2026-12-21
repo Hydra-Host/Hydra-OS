@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeliveryStatus, WebhookEventType } from '@repo/database';
 import { createHmac } from 'node:crypto';
-import { createLoggerProvidersForTest } from 'src/common/logger-test-utils';
+import { createLoggerMock, createLoggerProvidersForTest } from 'src/common/logger-test-utils';
 import { Mock, vi } from 'vitest';
 import {
   mockFailedWebhookDelivery,
@@ -32,6 +32,7 @@ vi.mock('../webhook.types', async (importOriginal) => {
 
 describe('WebhookDeliveryService', () => {
   let service: WebhookDeliveryService;
+  let logger: ReturnType<typeof createLoggerMock>;
   let mockWebhookService: {
     resetFailureCount: Mock;
     incrementFailureCount: Mock;
@@ -52,6 +53,7 @@ describe('WebhookDeliveryService', () => {
   let mockWebhookRepo: {
     findById: Mock;
     reactivateWebhook: Mock;
+    isOrganizationSuspended: Mock;
   };
 
   const mockEvent: WebhookEventDTO = {
@@ -86,6 +88,7 @@ describe('WebhookDeliveryService', () => {
     mockWebhookRepo = {
       findById: vi.fn(),
       reactivateWebhook: vi.fn(),
+      isOrganizationSuspended: vi.fn().mockResolvedValue(false),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -112,6 +115,7 @@ describe('WebhookDeliveryService', () => {
     }).compile();
 
     service = module.get<WebhookDeliveryService>(WebhookDeliveryService);
+    logger = module.get('LoggerServiceWebhookDeliveryService');
   });
 
   describe('scheduleDelivery', () => {
@@ -319,6 +323,41 @@ describe('WebhookDeliveryService', () => {
 
       expect(mockDeliveryRepo.updateToFailed).toHaveBeenCalledWith('delivery-123', 'Webhook is inactive');
       expect(postWebhook).not.toHaveBeenCalled();
+    });
+
+    it('fails the delivery of a suspended organization with no request', async () => {
+      mockDeliveryRepo.findById.mockResolvedValue({
+        ...mockPendingWebhookDelivery,
+        webhook: mockWebhook,
+      });
+      mockWebhookRepo.isOrganizationSuspended.mockResolvedValue(true);
+
+      await service.attemptDelivery('delivery-123');
+
+      expect(mockWebhookRepo.isOrganizationSuspended).toHaveBeenCalledWith(mockWebhook.organizationId);
+      expect(mockDeliveryRepo.updateToFailed).toHaveBeenCalledWith('delivery-123', 'Organization is suspended');
+      expect(postWebhook).not.toHaveBeenCalled();
+      expect(mockDeliveryRepo.incrementAttempts).not.toHaveBeenCalled();
+      expect(mockWebhookService.incrementFailureCount).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining(`organization ${mockWebhook.organizationId} is suspended`),
+      );
+    });
+
+    it('fails a delivery to a host name of the hub as a blocked target', async () => {
+      vi.stubEnv('BASE_URL', 'https://example.com');
+      mockDeliveryRepo.findById.mockResolvedValue({
+        ...mockPendingWebhookDelivery,
+        webhook: mockWebhook,
+      });
+      mockDeliveryRepo.incrementAttempts.mockResolvedValue(1);
+
+      await service.attemptDelivery('delivery-123');
+
+      vi.unstubAllEnvs();
+      expect(postWebhook).not.toHaveBeenCalled();
+      expect(assertSafeDeliveryUrl).not.toHaveBeenCalled();
+      expect(mockWebhookService.incrementFailureCount).toHaveBeenCalled();
     });
 
     it('should mark as failed after max retries', async () => {

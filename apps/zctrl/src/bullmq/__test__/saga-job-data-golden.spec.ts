@@ -36,11 +36,11 @@ const corpus = loadCorpus<SagaJobCorpus>({
   minVectors: { jobs: 14 },
 });
 
-const NOT_IN_CORPUS = new Set(['sol', 'enrich_via_pxe', 'secret_reveal']);
+const NOT_IN_CORPUS = new Set(['sol', 'enrich_via_pxe', 'secret_reveal', 'agent_revoke']);
 const SCHEMA_BY_SAGA = new Map(BUILTIN_SAGAS.map((saga) => [saga.name, saga.payloadSchema]));
 
 describe('saga-job-data-v1 golden corpus (zone-controller consumer)', () => {
-  it('covers every core saga except sol, enrich_via_pxe and secret_reveal', () => {
+  it('covers every core saga except sol, enrich_via_pxe, secret_reveal and agent_revoke', () => {
     const covered = [...SCHEMA_BY_SAGA.keys()].filter((name) => !NOT_IN_CORPUS.has(name));
     expect(corpus.jobs.map((j) => j.saga_name).sort()).toEqual(covered.sort());
   });

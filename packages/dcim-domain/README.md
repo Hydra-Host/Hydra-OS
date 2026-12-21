@@ -15,4 +15,4 @@ A handler that lets `InvalidInfraScopeError` escape returns a 500. Map it to **4
 - Log the original error with its stack, since a tenant scope that fails here usually points at a bug in how the caller built it.
 - A failed `operatorScope(gate)` throws whatever the gate throws, not `InvalidInfraScopeError`, so the gate must throw its own `ForbiddenException`.
 
-No package or plugin consumes `@repo/dcim-domain` yet, so the mapping lands with the first consumer, together with a spec that proves the 403.
+Each consumer does this where it calls the domain, with a spec that proves the 403.

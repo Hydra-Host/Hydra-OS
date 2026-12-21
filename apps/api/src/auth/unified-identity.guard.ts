@@ -24,7 +24,12 @@ import { buildApiKeyIdentityContext } from './api-key-identity';
 import { AuthRepository } from './auth.repo';
 import { IS_SESSION_ONLY_KEY } from './decorators/session-only.decorator';
 import { AuthType, IdentityContext } from './identity-context';
-import { assertOrganizationNotDeleted, assertStrictSsoSession, assertUserNotBanned } from './identity-guards';
+import {
+  assertOrganizationNotDeleted,
+  assertOrganizationNotSuspended,
+  assertStrictSsoSession,
+  assertUserNotBanned,
+} from './identity-guards';
 
 @Injectable()
 export class UnifiedIdentityGuard implements CanActivate {
@@ -40,7 +45,7 @@ export class UnifiedIdentityGuard implements CanActivate {
     @Inject(OperatorAudienceService)
     private readonly operatorAudience: Pick<
       OperatorAudienceService,
-      'isOperatorAudience' | 'resolvesOperatorScope' | 'pinnedStaffOrganizationId'
+      'isOperatorAudience' | 'resolvesOperatorScope' | 'pinnedStaffOrganizationId' | 'staffRoleQualifies'
     >,
     private readonly configService: ConfigService,
     @Logger(UnifiedIdentityGuard.name) protected readonly logger: LoggerService,
@@ -149,16 +154,21 @@ export class UnifiedIdentityGuard implements CanActivate {
     const strictSsoGate = await this.repo.findStrictSsoGate(member.organizationId);
 
     assertOrganizationNotDeleted(member.organization);
+    assertOrganizationNotSuspended(member.organization);
     assertUserNotBanned(member.user);
     assertStrictSsoSession(strictSsoGate, { userId, ...sessionFactsOf(session.session) });
 
+    const staffRoleQualifies = await this.operatorAudience.staffRoleQualifies(
+      this.rbacResolver,
+      member.organizationId,
+      member.assignedRoleId,
+      this.contextService.onStaffHost,
+    );
     const operatorAudience = this.operatorAudience.isOperatorAudience(
-      sessionAudienceFacts(
-        member.organization,
-        userId,
-        sessionFactsOf(session.session),
-        this.contextService.onStaffHost,
-      ),
+      sessionAudienceFacts(member.organization, userId, sessionFactsOf(session.session), {
+        onStaffHost: this.contextService.onStaffHost,
+        staffRoleQualifies,
+      }),
     );
     const permissions = await this.rbacResolver.resolveEffectivePermissions(member.assignedRoleId, {
       operatorAudience,
@@ -173,6 +183,7 @@ export class UnifiedIdentityGuard implements CanActivate {
       permissions,
       resolvesOperatorScope: operatorAudience,
       session,
+      staffRoleQualifies,
     };
   }
 

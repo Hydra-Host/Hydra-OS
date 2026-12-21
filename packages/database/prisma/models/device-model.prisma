@@ -1,19 +1,21 @@
 model DeviceModel {
-  id             String       @id @default(uuid())
-  manufacturerId String
-  manufacturer   Manufacturer @relation(fields: [manufacturerId], references: [id], onDelete: Restrict)
-  model          String
+  id               String       @id @default(uuid())
+  manufacturerId   String
+  manufacturer     Manufacturer @relation(fields: [manufacturerId], references: [id], onDelete: Restrict)
+  model            String
   // URL-safe identifier (e.g. "ipmi"). Callers filter device types by slug.
-  slug           String?      @unique
-  formFactor     String?
-  description    String?
-  isFullDepth    Boolean      @default(true)
-  heightU        Int?
-  maxPowerW      Int?
+  slug             String?      @unique
+  formFactor       String?
+  description      String?
+  isFullDepth      Boolean      @default(true)
+  heightU          Int?
+  maxPowerW        Int?
   // Elevation images: an object key under `device-models/{id}/` in the S3 bucket, or an absolute URL.
-  frontImageUrl  String?
-  rearImageUrl   String?
-  airflow        Airflow?
+  frontImageUrl    String?
+  rearImageUrl     String?
+  airflow          Airflow?
+  // kernel command line words the zone controller adds to the live OS boot of this model (e.g. "pci=noats")
+  liveKernelParams String[]     @default([])
 
   // Relations
   devices Device[]

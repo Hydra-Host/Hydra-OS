@@ -13,7 +13,10 @@ import {
   CreatePrefixListRuleRequestSchema,
   PrefixListListQuerySchema,
   PrefixListListResponseSchema,
+  PrefixListRuleListQuerySchema,
+  PrefixListRuleListResponseSchema,
   PrefixListRuleSchema,
+  PrefixListRuleWithListSchema,
   PrefixListSchema,
   UpdateBgpPeerGroupRequestSchema,
   UpdateBgpSessionRequestSchema,
@@ -138,6 +141,25 @@ export const bgpRoutes = c.router({
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
+  listPrefixListRules: {
+    method: 'GET',
+    path: '/bgp/prefix-list-rules',
+    query: PrefixListRuleListQuerySchema,
+    responses: { ...authedErrorResponses, 200: PrefixListRuleListResponseSchema },
+    summary: 'List prefix list rules',
+    description:
+      "Returns a paginated list of the rules of the caller's prefix lists, each with its prefix list, filterable by prefix list or action and searchable by prefix.",
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
+  getPrefixListRule: {
+    method: 'GET',
+    path: '/bgp/prefix-list-rules/:id',
+    pathParams: IdParamSchema,
+    responses: { ...authedErrorResponses, 200: PrefixListRuleWithListSchema, 404: ErrorResponseSchema },
+    summary: 'Get prefix list rule by ID',
+    description: 'Returns a single prefix list rule by its UUID, with its prefix list.',
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
   createPrefixListRule: {
     method: 'POST',
     path: '/bgp/prefix-list-rules',

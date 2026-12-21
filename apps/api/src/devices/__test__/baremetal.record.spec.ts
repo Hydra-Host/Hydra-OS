@@ -154,7 +154,7 @@ describe('BaremetalRecord.findPaginated', () => {
     expect(listedWhere()).toMatchObject({
       zoneId: 'zone-1',
       deviceModelId: 'model-1',
-      rackAssignment: { is: null },
+      NOT: { rackAssignment: { is: { deletedAt: null } } },
     });
     expect(listedWhere()).not.toHaveProperty('status');
   });
@@ -164,7 +164,7 @@ describe('BaremetalRecord.findPaginated', () => {
     expect(listedWhere()).not.toHaveProperty('status');
     expect(listedWhere().AND).toEqual([
       { zone: { name: { equals: 'Andromeda', mode: 'insensitive' } } },
-      { rackAssignment: { is: null } },
+      { NOT: { rackAssignment: { is: { deletedAt: null } } } },
     ]);
   });
 

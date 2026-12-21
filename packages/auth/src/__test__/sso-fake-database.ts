@@ -1,7 +1,7 @@
 import { createPrismaClient } from '@repo/database';
 import { encryptSsoClientSecret, type SsoProvisionUser } from '@repo/sso';
 import { vi } from 'vitest';
-import { createAuthClient, type SecondaryStorage } from '../index';
+import { createAuthClient, type CreateAuthClientOptions, type SecondaryStorage } from '../index';
 
 export type Row = Record<string, unknown>;
 export type Where = Record<string, unknown>;
@@ -198,6 +198,7 @@ export interface SignInOptions {
   sharedCallback?: boolean;
   secondaryStorage?: SecondaryStorage;
   ssoProvisionUser?: SsoProvisionUser;
+  authOptions?: Partial<CreateAuthClientOptions>;
 }
 
 export const attemptSsoSignIn = async (
@@ -209,6 +210,7 @@ export const attemptSsoSignIn = async (
     sharedCallback = false,
     secondaryStorage,
     ssoProvisionUser,
+    authOptions,
   }: SignInOptions = {},
 ) => {
   const tables: Tables = {
@@ -227,6 +229,7 @@ export const attemptSsoSignIn = async (
     relaxRateLimit: true,
     secondaryStorage,
     ssoProvisionUser,
+    ...authOptions,
   });
   stubIdp(claims);
 

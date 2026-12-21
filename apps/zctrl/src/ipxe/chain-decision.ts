@@ -12,13 +12,12 @@ import { getErrorMessage } from '../common/error-utils';
 import { normalizeDiscoveryMac } from '../common/redis/redis-keys';
 import type { DeviceRecord } from '../device-record/device-record.schema';
 import { isPlaceholder } from '../device-record/device-record.schema';
-import { PCI_NOATS_DEVICE_TYPES } from '../lifecycle-deploy/kernel-quirks';
 import { logInfo, logWarning } from '../logger/logger.service';
 
 import { sanitizeChainJobId } from './chain.helpers';
 import { NIL_DEVICE_ID, NO_KERNEL_NETWORK, type RendererCall, type RenderForRecordContext } from './chain.types';
 import { IpxeDeployTokenUnavailableError, IpxeServiceError } from './ipxe-errors';
-import { archSlug, grubChainSupported, needsPciReallocOff, type RenderRequest } from './ipxe-renderer.helpers';
+import { archSlug, grubChainSupported, type RenderRequest } from './ipxe-renderer.helpers';
 
 // C0 control chars (incl. CR/LF) + DEL would break out of the rendered iPXE line; string-built to keep literal control bytes out of source.
 // eslint-disable-next-line no-control-regex -- deliberate: match C0 control chars + DEL
@@ -147,7 +146,7 @@ async function renderUnknownDiscovery(ctx: RenderForRecordContext, arch: string)
     serial_baud: null,
     job_id: jobId,
     kernel_network: [] as string[],
-    pci_realloc_off: false,
+    kernel_params: [] as string[],
     flavor: decision.flavor,
     mac: perMacBuildable ? request.mac_address : undefined,
     is_placeholder_device: perMacBuildable,
@@ -188,7 +187,28 @@ async function maybeRenderCustomIpxe(ctx: RenderForRecordContext): Promise<strin
   if (!ipxeUrl) return null;
   // Even hub-minted URLs get the injection guard; unsafe values fall through to the status-based script instead of a poisoned boot script.
   if (!isSafeIpxeUrl(ipxeUrl)) return null;
-  void request;
+  // an unwired guard refuses: the script carries the deployment OS token
+  let mayServe = false;
+  if (ctx.mayServeToken !== undefined) {
+    try {
+      mayServe = await ctx.mayServeToken(
+        {
+          route: 'chain-custom',
+          clientIp: ctx.clientIp ?? '',
+          deviceId: record.id,
+          mac: null,
+          subject: record.id,
+        },
+        effectiveJobId,
+      );
+    } catch (error) {
+      await logWarning(`token-bearing guard failed for ${record.id}: ${getErrorMessage(error)}`, {
+        jobId: effectiveJobId,
+        appClassName: 'ipxe-chain',
+      });
+    }
+  }
+  if (!mayServe) return null;
 
   const kwargs = {
     ipxe_url: ipxeUrl,
@@ -248,7 +268,6 @@ async function generateScriptByStatus(
     placeholder,
     await liveOsOverrideFor(ctx),
   );
-  const pciReallocOff = needsPciReallocOff(record.device_type);
   // a hub-driven saga keeps its own job id in the marker; a chain that arrived without one names the plan it triggered
   let inventoryPlanId: string | null = null;
 
@@ -265,8 +284,7 @@ async function generateScriptByStatus(
       purge_ttys: record.purge_ttys,
       job_id: effectiveJobId,
       kernel_network: network.params,
-      pci_realloc_off: pciReallocOff,
-      pci_noats: PCI_NOATS_DEVICE_TYPES.has(record.device_type ?? ''),
+      kernel_params: record.live_kernel_params,
       flavor: decision.flavor,
       mac: request.mac_address,
       is_placeholder_device: placeholder,

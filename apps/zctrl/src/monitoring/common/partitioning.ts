@@ -123,13 +123,3 @@ function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
   }
   return true;
 }
-
-let partitioner: ZctrlPartitioner | null = null;
-
-export function getPartitioner(): ZctrlPartitioner | null {
-  return partitioner;
-}
-
-export function installPartitioner(p: ZctrlPartitioner): void {
-  partitioner = p;
-}

@@ -373,6 +373,62 @@ describe('ZctrlResultsConsumer — job log writes', () => {
     });
   });
 
+  describe('rowless zone-keyed saga', () => {
+    beforeEach(() => {
+      jobFindUnique.mockResolvedValue(null);
+    });
+
+    it('writes the completion line under the sending zone for a zone-scope agent_revoke', async () => {
+      await processResult(makeJobCompletedJob({ saga_name: 'agent_revoke', status: 'complete', device_id: ZONE }));
+
+      expect(jobLogWriter.write).toHaveBeenCalledExactlyOnceWith(
+        ZONE,
+        PLAN,
+        'info',
+        'Saga agent_revoke completed: complete',
+        'ZctrlResultsConsumer',
+      );
+    });
+
+    it('writes an error completion line when agent_revoke fails', async () => {
+      await processResult(makeJobCompletedJob({ saga_name: 'agent_revoke', status: 'failed', device_id: ZONE }));
+
+      expect(jobLogWriter.write).toHaveBeenCalledExactlyOnceWith(
+        ZONE,
+        PLAN,
+        'error',
+        'Saga agent_revoke completed: failed',
+        'ZctrlResultsConsumer',
+      );
+    });
+
+    it('writes the failed step line of agent_revoke under the plan', async () => {
+      await processResult(
+        makeStepResultJob({
+          action_type: 'agent_revoke',
+          step_name: 'revoke_agent_tokens',
+          event_type: 'job_failed',
+          status: 'failed',
+          error: { message: 'lock held' },
+        }),
+      );
+
+      expect(jobLogWriter.write).toHaveBeenCalledExactlyOnceWith(
+        ZONE,
+        PLAN,
+        'error',
+        'Step revoke_agent_tokens failed (saga agent_revoke): lock held',
+        'ZctrlResultsConsumer',
+      );
+    });
+
+    it('still writes no line for another saga with no plan row', async () => {
+      await processResult(makeJobCompletedJob({ saga_name: 'provision' }));
+
+      expect(jobLogWriter.write).not.toHaveBeenCalled();
+    });
+  });
+
   describe('plan manifest row', () => {
     const planRow = (overrides: Record<string, unknown> = {}) =>
       makeStepResultJob({ step_name: '__plan__', status: 'running', result: { steps: [] }, ...overrides });

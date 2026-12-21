@@ -16,6 +16,7 @@ function build() {
       delete: vi.fn().mockReturnValue('delete-op'),
     },
     member: { findFirst: vi.fn().mockResolvedValue(null) },
+    organization: { findFirst: vi.fn().mockResolvedValue(null), findUnique: vi.fn().mockResolvedValue(null) },
     account: {
       deleteMany: vi.fn().mockReturnValue('purge-op'),
     },
@@ -327,6 +328,72 @@ describe('findStrictByBreakGlassUser', () => {
   });
 });
 
+describe('findOperatorOrganizationId', () => {
+  it('returns the configured id without a query', async () => {
+    const { prisma, repository } = build();
+
+    await expect(repository.findOperatorOrganizationId('operator-org')).resolves.toBe('operator-org');
+    expect(prisma.organization.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the organization that holds the designation flag', async () => {
+    const { prisma, repository } = build();
+    prisma.organization.findFirst.mockResolvedValue({ id: 'flagged-org' });
+
+    await expect(repository.findOperatorOrganizationId(null)).resolves.toBe('flagged-org');
+    expect(prisma.organization.findFirst).toHaveBeenCalledExactlyOnceWith({
+      where: { isInstanceOperator: true },
+      select: { id: true },
+    });
+  });
+
+  it('returns null when nothing is configured and no organization is flagged', async () => {
+    const { repository } = build();
+
+    await expect(repository.findOperatorOrganizationId(null)).resolves.toBeNull();
+  });
+});
+
+describe('isProviderOfOrganization', () => {
+  it('compares the organization of the provider and reads nothing else', async () => {
+    const { prisma, repository } = build();
+    prisma.ssoProvider.findUnique.mockResolvedValue({ organizationId: 'operator-org' });
+
+    await expect(repository.isProviderOfOrganization(PROVIDER_ID, 'operator-org')).resolves.toBe(true);
+    await expect(repository.isProviderOfOrganization(PROVIDER_ID, 'customer-org')).resolves.toBe(false);
+    expect(prisma.ssoProvider.findUnique).toHaveBeenCalledWith({
+      where: { providerId: PROVIDER_ID },
+      select: { organizationId: true },
+    });
+  });
+
+  it.each([[null], [{ organizationId: null }]])(
+    'is false for an unknown provider and for one with no organization (%j)',
+    async (row) => {
+      const { prisma, repository } = build();
+      prisma.ssoProvider.findUnique.mockResolvedValue(row);
+
+      await expect(repository.isProviderOfOrganization(PROVIDER_ID, 'operator-org')).resolves.toBe(false);
+    },
+  );
+});
+
+describe('findDomainsOfOrganization', () => {
+  it('reads only the domains of the providers of that organization', async () => {
+    const { prisma, repository } = build();
+    prisma.ssoProvider.findMany.mockResolvedValue([{ domain: 'operator.example' }, { domain: 'corp.example' }]);
+
+    await expect(repository.findDomainsOfOrganization('operator-org')).resolves.toEqual([
+      'operator.example',
+      'corp.example',
+    ]);
+    expect(prisma.ssoProvider.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { organizationId: 'operator-org' },
+      select: { domain: true },
+    });
+  });
+});
+
 describe('findBreakGlassCandidate', () => {
   it('reads the break-glass candidate of one organization with the role, the ban and the password account', async () => {
     const { prisma, repository } = build();
@@ -371,5 +438,53 @@ describe('findBreakGlassCandidate', () => {
     const { repository } = build();
 
     await expect(repository.findBreakGlassCandidate('org-1', 'user-9')).resolves.toBeNull();
+  });
+});
+
+describe('claim lookups', () => {
+  it('reads the claims of the operator organization only', async () => {
+    const { prisma, repository } = build();
+    const claims = [{ organizationId: 'org-operator', domain: 'operator.example', issuer: 'https://auth.operator.example' }];
+    prisma.ssoProvider.findMany.mockResolvedValue(claims);
+
+    await expect(repository.findOperatorClaims()).resolves.toEqual(claims);
+    expect(prisma.ssoProvider.findMany).toHaveBeenCalledWith({
+      where: { organization: { isInstanceOperator: true } },
+      select: { organizationId: true, domain: true, issuer: true },
+    });
+  });
+
+  it('reads the claims of the configured operator id beside those of the flagged organization', async () => {
+    const { prisma, repository } = build();
+
+    await repository.findOperatorClaims('org-operator');
+
+    expect(prisma.ssoProvider.findMany).toHaveBeenCalledWith({
+      where: { organization: { OR: [{ isInstanceOperator: true }, { id: 'org-operator' }] } },
+      select: { organizationId: true, domain: true, issuer: true },
+    });
+  });
+
+  it('reads the operator flag of one organization', async () => {
+    const { prisma, repository } = build();
+    prisma.organization.findUnique.mockResolvedValueOnce({ isInstanceOperator: true }).mockResolvedValueOnce(null);
+
+    await expect(repository.isOperatorOrganization('org-operator')).resolves.toBe(true);
+    await expect(repository.isOperatorOrganization('org-gone')).resolves.toBe(false);
+    expect(prisma.organization.findUnique).toHaveBeenCalledWith({
+      where: { id: 'org-operator' },
+      select: { isInstanceOperator: true },
+    });
+  });
+
+  it('reads the verified holder of a domain and no unverified claim', async () => {
+    const { prisma, repository } = build();
+    prisma.ssoProvider.findFirst.mockResolvedValue({ organizationId: 'org-owner' });
+
+    await expect(repository.findVerifiedClaimOfDomain('acme.example')).resolves.toEqual({ organizationId: 'org-owner' });
+    expect(prisma.ssoProvider.findFirst).toHaveBeenCalledWith({
+      where: { domain: 'acme.example', domainVerifiedAt: { not: null } },
+      select: { organizationId: true },
+    });
   });
 });

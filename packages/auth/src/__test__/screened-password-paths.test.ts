@@ -41,7 +41,10 @@ const mountedPasswordWriters = () => {
       return fields.includes('password') || fields.includes('newPassword');
     })
     .map((endpoint) => endpoint.path)
-    .filter((path): path is string => path !== undefined && !VERIFIES_EXISTING_PASSWORD.has(path));
+    .filter(
+      (path): path is string =>
+        path !== undefined && !VERIFIES_EXISTING_PASSWORD.has(path) && !auth.options.disabledPaths?.includes(path),
+    );
 };
 
 describe('screened password paths', () => {

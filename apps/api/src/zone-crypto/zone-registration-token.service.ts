@@ -1,4 +1,5 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { contract } from '@repo/api-client';
 import { Prisma } from '@repo/database';
 import { zoneMintLockKey } from '@repo/utils';
@@ -6,9 +7,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import { AuthType } from 'src/auth/identity-context';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
+import { getErrorMessage } from 'src/common/error-utils';
 import { isLocalSimulationEnabled } from 'src/common/local-simulation';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { ZoneRedisAclService } from 'src/zones/zone-redis-acl.service';
 import type { z } from 'zod';
 import { ZoneCryptoRepository } from './zone-crypto.repository';
 
@@ -27,6 +30,8 @@ export class ZoneRegistrationTokenService {
     private readonly repository: ZoneCryptoRepository,
     private readonly contextService: ContextService,
     @Logger(ZoneRegistrationTokenService.name) private readonly logger: LoggerService,
+    @Inject(ZoneRedisAclService) private readonly zoneRedisAcl: Pick<ZoneRedisAclService, 'issueOnFirstRegistration'>,
+    @Inject(PLUGIN_EVENT_BUS) private readonly eventBus: Pick<PluginEventBus, 'emit'>,
   ) {}
 
   /** Audit-safe metadata only — never the raw token, its hash, or consumed zone_pub. */
@@ -100,6 +105,9 @@ export class ZoneRegistrationTokenService {
     if (!zone || zone.deletedAt) {
       throw new NotFoundException('Zone not found');
     }
+    if (zone.approvalState === 'PENDING') {
+      throw new ConflictException('Zone is pending approval');
+    }
 
     const rawTokenBytes = randomBytes(TOKEN_BYTE_LENGTH);
     const token = rawTokenBytes.toString('base64url');
@@ -134,6 +142,18 @@ export class ZoneRegistrationTokenService {
 
     rawTokenBytes.fill(0);
 
+    let redisCredential: Awaited<ReturnType<ZoneRedisAclService['issueOnFirstRegistration']>>;
+    try {
+      redisCredential = await this.zoneRedisAcl.issueOnFirstRegistration(zoneId);
+    } catch (error) {
+      await this.prisma.zoneRegistrationToken.update({ where: { id: row.id }, data: { expiresAt: new Date() } });
+      this.logger.error(
+        `Redis user issue failed for zone ${zoneId}; expired ZoneRegistrationToken ${row.id}: ${getErrorMessage(error)}`,
+      );
+      throw error;
+    }
+    this.eventBus.emit('zone.registration-approved', { id: zoneId });
+
     return {
       token,
       tokenId: row.id,
@@ -141,6 +161,9 @@ export class ZoneRegistrationTokenService {
       expiresAt: row.expiresAt,
       createdAt: row.createdAt,
       createdById: row.createdById,
+      ...(redisCredential && {
+        redisCredential: { username: redisCredential.username, password: redisCredential.password },
+      }),
     };
   }
 

@@ -242,7 +242,7 @@ describe('OrganizationMembershipsService', () => {
     expect(result.data.map((m: { roleLockedByIdp: boolean }) => m.roleLockedByIdp)).toEqual([true, false]);
   });
 
-  it('redacts private-catalog assigned-role metadata from member projections', async () => {
+  it('names a private-catalog assigned role in member projections and hides its id', async () => {
     const hiddenRole = {
       ...assignedRole,
       id: 'role-local-admin',
@@ -261,7 +261,7 @@ describe('OrganizationMembershipsService', () => {
 
     await expect(
       service.updateOrganizationMembershipRole('member-1', { role: OrganizationMembershipRole.Admin }),
-    ).resolves.toMatchObject({ role: 'Managed role', assignedRoleId: null });
+    ).resolves.toMatchObject({ role: 'Local Admin', assignedRoleId: null });
   });
 
   describe('setDefaultOrganization', () => {

@@ -14,16 +14,27 @@ export class RbacResolverService {
   ) {}
 
   async resolveEffectivePermissions(roleId: string, options?: PermissionAudienceOptions): Promise<Set<string>> {
-    const rolePermissions = await this.prisma.rolePermission.findMany({
-      where: { roleId, role: { archivedAt: null } },
-      include: { permission: true },
-    });
-
     const catalog = this.config.permissions;
-    const held = rolePermissions.map((rp) => permissionKey(rp.permission.resource, rp.permission.action));
+    const held = await this.heldKeys(roleId);
     // an owner-capable role holds every operator-scope key with no row for it; the audience view still decides who gets them
     const keys = isOwnerCapable(catalog, held) ? [...held, ...operatorScopeKeys(catalog)] : held;
 
     return normalizePermissionSet(audienceCatalog(catalog, options), keys);
+  }
+
+  /** Whether the role holds an operator-scope key or is owner-capable. A missing or archived role holds none. Reads the stored rows, so it does not depend on the audience that a request resolves with. */
+  async holdsOperatorScope(roleId: string): Promise<boolean> {
+    const catalog = this.config.permissions;
+    const held = await this.heldKeys(roleId);
+    const operatorKeys = operatorScopeKeys(catalog);
+    return held.some((key) => operatorKeys.has(key)) || isOwnerCapable(catalog, held);
+  }
+
+  private async heldKeys(roleId: string): Promise<string[]> {
+    const rolePermissions = await this.prisma.rolePermission.findMany({
+      where: { roleId, role: { archivedAt: null } },
+      include: { permission: true },
+    });
+    return rolePermissions.map((rp) => permissionKey(rp.permission.resource, rp.permission.action));
   }
 }

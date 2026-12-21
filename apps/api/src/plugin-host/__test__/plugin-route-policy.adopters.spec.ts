@@ -126,10 +126,10 @@ describe('first-party plugin route policies', () => {
     },
   );
 
-  it.skipIf(operatorHub === undefined)('gives each of the 39 operator-hub routes the operator audience', async () => {
+  it.skipIf(operatorHub === undefined)('gives each of the 42 operator-hub routes the operator audience', async () => {
     if (!operatorHub) throw new Error('operator-hub is not in the registry');
     const { routes, problems } = await routeReport(operatorHub);
-    expect(routes.map((route) => route.audience)).toEqual(Array.from({ length: 39 }, () => 'operator'));
+    expect(routes.map((route) => route.audience)).toEqual(Array.from({ length: 42 }, () => 'operator'));
     expect(problems.filter((problem) => problem.level === 'fail')).toEqual([]);
   });
 

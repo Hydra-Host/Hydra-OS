@@ -48,6 +48,7 @@ describe('CircuitRecord', () => {
         zone: { select: { id: true, name: true, region: { select: { id: true, name: true } } } },
         providerNetwork: { select: { id: true, name: true } },
       },
+      where: { deletedAt: null },
       orderBy: { termSide: 'asc' },
     },
     _count: { select: { bgpSessions: { where: { organizationId: orgId } } } },
@@ -121,7 +122,7 @@ describe('CircuitRecord', () => {
       await CircuitRecord.listPaginated({ page: 1, zoneId: 'z-1' });
 
       expect(mockDelegate.findMany.mock.calls[0][0].where.AND).toContainEqual({
-        terminations: { some: { zoneId: 'z-1' } },
+        terminations: { some: { zoneId: 'z-1', deletedAt: null } },
       });
     });
 
@@ -131,8 +132,8 @@ describe('CircuitRecord', () => {
       await CircuitRecord.listPaginated({ page: 1, zoneId: 'z-1', providerNetworkId: 'pn-1' });
 
       const { AND } = mockDelegate.findMany.mock.calls[0][0].where;
-      expect(AND).toContainEqual({ terminations: { some: { zoneId: 'z-1' } } });
-      expect(AND).toContainEqual({ terminations: { some: { providerNetworkId: 'pn-1' } } });
+      expect(AND).toContainEqual({ terminations: { some: { zoneId: 'z-1', deletedAt: null } } });
+      expect(AND).toContainEqual({ terminations: { some: { providerNetworkId: 'pn-1', deletedAt: null } } });
     });
 
     it('turns a zone filter pill into a match on either termination side', async () => {
@@ -141,7 +142,9 @@ describe('CircuitRecord', () => {
       await CircuitRecord.listPaginated({ page: 1, filters: 'zone:eq:AMS1' });
 
       expect(mockDelegate.findMany.mock.calls[0][0].where.AND).toContainEqual({
-        terminations: { some: { zone: { name: { equals: 'AMS1', mode: 'insensitive' } } } },
+        terminations: {
+          some: { AND: [{ deletedAt: null }, { zone: { name: { equals: 'AMS1', mode: 'insensitive' } } }] },
+        },
       });
     });
 
@@ -338,6 +341,7 @@ describe('CircuitRecord', () => {
         providerNetwork: null,
         createdAt: new Date(),
         updatedAt: new Date(),
+        deletedAt: null,
       };
       mockDelegate.findFirst.mockResolvedValue({ ...fullCircuit, terminations: [sideA] });
 

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const EMAIL_MAX_LENGTH = 254;
-const EMAIL_LOCAL_PART_MAX_LENGTH = 64;
+export const EMAIL_LOCAL_PART_MAX_LENGTH = 64;
 
 // zod's .email() checks format only; RFC 5321 caps the address at 254 and the local part at 64.
 export const EmailSchema = z

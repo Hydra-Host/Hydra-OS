@@ -33,3 +33,11 @@ export const ADMIN_ROLE_LIST_PATHS: Partial<
   PDU: '/pdus',
   CDU: '/cdus',
 };
+
+// The zone page of hydra-infra keeps servers, zone controllers, patch panels and rack brushes as plain counts.
+export const HYDRA_INFRA_ROLE_LIST_PATHS: Partial<Record<string, '/switches' | '/routers' | '/pdus' | '/cdus'>> = {
+  Switch: '/switches',
+  Router: '/routers',
+  PDU: '/pdus',
+  CDU: '/cdus',
+};

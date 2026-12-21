@@ -41,6 +41,8 @@ function fabric(p: Omit<HydraOsEventMap['deployment.fabric_applied'], 'pkey'>) {
 // Typed over every hub event name, so a new core event is a compile error until it is decided here.
 export const USAGE_EVENTS: { [E in UsageEvent]: Picker<E> } = {
   'organization.created': (p) => ({ organizationId: p.id, tenantType: p.tenantType }),
+  'organization.suspended': (p) => ({ organizationId: p.id }),
+  'organization.unsuspended': (p) => ({ organizationId: p.id }),
   'member.added': (p) => ({ organizationId: p.organizationId, role: p.role }),
   'member.removed': (p) => ({ organizationId: p.organizationId }),
   'zone.created': (p) => ({ zoneId: p.id, networkType: p.networkType }),

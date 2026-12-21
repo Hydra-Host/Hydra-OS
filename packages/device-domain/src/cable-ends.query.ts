@@ -71,7 +71,7 @@ function endsWhere(cable: Prisma.Sql, joins: Prisma.Sql, predicate: Prisma.Sql):
 }
 
 const DEVICE_JOIN = Prisma.sql`JOIN "Device" d ON d.id = e."deviceId"`;
-const RACK_JOIN = Prisma.sql`JOIN "DeviceRackAssignment" ra ON ra."deviceId" = e."deviceId"`;
+const RACK_JOIN = Prisma.sql`JOIN "DeviceRackAssignment" ra ON ra."deviceId" = e."deviceId" AND ra."deletedAt" IS NULL`;
 
 function unterminated(cable: Prisma.Sql, holds: boolean): Prisma.Sql {
   const twoEnded = Prisma.sql`SELECT "cableId" FROM "CableTermination" GROUP BY "cableId" HAVING count(*) >= 2`;
@@ -108,7 +108,11 @@ const CABLE_PILLS = {
   zone: (cable: Prisma.Sql, value: string) =>
     endsWhere(cable, Prisma.sql`${DEVICE_JOIN} JOIN "Zone" z ON z.id = d."zoneId"`, named(Prisma.sql`z.name`, value)),
   rack: (cable: Prisma.Sql, value: string) =>
-    endsWhere(cable, Prisma.sql`${RACK_JOIN} JOIN "Rack" r ON r.id = ra."rackId"`, named(Prisma.sql`r.name`, value)),
+    endsWhere(
+      cable,
+      Prisma.sql`${RACK_JOIN} JOIN "Rack" r ON r.id = ra."rackId" AND r."deletedAt" IS NULL`,
+      named(Prisma.sql`r.name`, value),
+    ),
   device: (cable: Prisma.Sql, value: string) => endsWhere(cable, DEVICE_JOIN, named(Prisma.sql`d.name`, value)),
   unterminated: flagPill(unterminated),
   typeMismatch: flagPill(typeMismatch),
@@ -257,17 +261,16 @@ export async function findCableEndRows(
     SELECT e."cableId", e."cableSide", e."terminationType", e."terminationId", e."portName", e."interfaceType",
       e."interfaceDeletedAt",
       d.id AS "deviceId", d.name AS "deviceName", d.role AS "deviceRole", d."deletedAt" AS "deviceDeletedAt",
-      circ.id AS "circuitId", circ.cid AS "circuitCid", ctm."termSide" AS "circuitTermSide",
+      circ.id AS "circuitId", circ.cid AS "circuitCid", e."circuitTermSide",
       o.id AS "organizationId", o.name AS "organizationName",
       z.id AS "zoneId", z.name AS "zoneName", r.id AS "rackId", r.name AS "rackName"
     FROM ${CABLE_ENDS} e
     LEFT JOIN "Device" d ON d.id = e."deviceId"
-    LEFT JOIN "CircuitTermination" ctm ON e."terminationType" = 'CIRCUIT_TERMINATION' AND ctm.id = e."terminationId"
     LEFT JOIN "Circuit" circ ON circ.id = e."circuitId"
     LEFT JOIN "Organization" o ON o.id = COALESCE(d."supplierId", circ."organizationId")
-    LEFT JOIN "Zone" z ON z.id = COALESCE(d."zoneId", ctm."zoneId")
-    LEFT JOIN "DeviceRackAssignment" ra ON ra."deviceId" = d.id
-    LEFT JOIN "Rack" r ON r.id = ra."rackId"
+    LEFT JOIN "Zone" z ON z.id = COALESCE(d."zoneId", e."circuitZoneId")
+    LEFT JOIN "DeviceRackAssignment" ra ON ra."deviceId" = d.id AND ra."deletedAt" IS NULL
+    LEFT JOIN "Rack" r ON r.id = ra."rackId" AND r."deletedAt" IS NULL
     WHERE e."cableId" IN (${Prisma.join(cableIds)})
     ORDER BY e."cableId", e."cableSide"
   `;
@@ -298,7 +301,7 @@ export async function hasProviderNetworkCircuitSide(
   const ids = terminations.filter((t) => t.terminationType === 'CIRCUIT_TERMINATION').map((t) => t.terminationId);
   if (ids.length === 0) return false;
   const found = await client.circuitTermination.findFirst({
-    where: { id: { in: ids }, providerNetworkId: { not: null } },
+    where: { id: { in: ids }, providerNetworkId: { not: null }, deletedAt: null },
     select: { id: true },
   });
   return Boolean(found);

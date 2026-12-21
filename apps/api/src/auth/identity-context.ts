@@ -20,6 +20,8 @@ export interface BaseIdentityContext {
 export interface SessionContext {
   authType: AuthType.Session;
   session: Session;
+  /** Whether the role of the member qualifies for staff: it holds an operator-scope key or is owner-capable. */
+  staffRoleQualifies: boolean;
 }
 
 export interface ApiKeyPayload {

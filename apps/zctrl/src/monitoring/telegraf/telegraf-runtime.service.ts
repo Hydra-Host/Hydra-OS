@@ -8,7 +8,6 @@ export const TELEGRAF_CREDS_LOOKUP = Symbol('TELEGRAF_CREDS_LOOKUP');
 export const TELEGRAF_RUNTIME_CONFIG = Symbol('TELEGRAF_RUNTIME_CONFIG');
 export const TELEGRAF_RUNTIME_JOB_ID = Symbol('TELEGRAF_RUNTIME_JOB_ID');
 export const TELEGRAF_RUNTIME_LOGGER = Symbol('TELEGRAF_RUNTIME_LOGGER');
-export const TELEGRAF_PARTITIONER_INSTALLER = Symbol('TELEGRAF_PARTITIONER_INSTALLER');
 
 const APP_CLASS_NAME = 'telegraf-runtime';
 
@@ -26,8 +25,6 @@ export interface TelegrafRuntimeConfig {
   outputPath: string;
 }
 
-export type TelegrafPartitionerInstaller = (p: TelegrafPartitionerLike | null) => void;
-
 @Injectable()
 export class TelegrafRuntimeService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly partitioner: TelegrafPartitionerLike;
@@ -35,11 +32,9 @@ export class TelegrafRuntimeService implements OnApplicationBootstrap, OnApplica
   private readonly config: TelegrafRuntimeConfig;
   private readonly jobId: string;
   private readonly logger: LoggerLike | null;
-  private readonly installPartitioner: TelegrafPartitionerInstaller | null;
 
   private startPromise: Promise<void> | null = null;
   private lookupClosed = false;
-  private installed = false;
 
   constructor(
     @Inject(TELEGRAF_PARTITIONER) partitioner: TelegrafPartitionerLike,
@@ -47,14 +42,12 @@ export class TelegrafRuntimeService implements OnApplicationBootstrap, OnApplica
     @Inject(TELEGRAF_RUNTIME_CONFIG) config: TelegrafRuntimeConfig,
     @Optional() @Inject(TELEGRAF_RUNTIME_JOB_ID) jobId?: string,
     @Optional() @Inject(TELEGRAF_RUNTIME_LOGGER) logger?: LoggerLike,
-    @Optional() @Inject(TELEGRAF_PARTITIONER_INSTALLER) installPartitioner?: TelegrafPartitionerInstaller,
   ) {
     this.partitioner = partitioner;
     this.credsLookup = credsLookup;
     this.config = config;
     this.jobId = jobId ?? '';
     this.logger = logger ?? null;
-    this.installPartitioner = installPartitioner ?? null;
   }
 
   async onApplicationBootstrap(): Promise<void> {
@@ -87,12 +80,6 @@ export class TelegrafRuntimeService implements OnApplicationBootstrap, OnApplica
   }
 
   private async runUntilExit(): Promise<void> {
-    if (!this.installed) {
-      this.installed = true;
-      if (this.installPartitioner !== null) {
-        this.installPartitioner(this.partitioner);
-      }
-    }
     await this.logger?.info(`telegraf runtime starting; output=${String(this.config.outputPath)}`, {
       appClassName: APP_CLASS_NAME,
       jobId: this.jobId,

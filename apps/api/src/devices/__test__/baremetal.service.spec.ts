@@ -37,6 +37,7 @@ import { OrganizationsService } from 'src/organizations/organizations.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { CloudInitProcessor } from '@repo/lifecycle/cloud-init';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { AgentRevokeService } from 'src/zctrl/agent-revoke/agent-revoke.service';
 import { LiveOsRepublisher } from 'src/zctrl/device-record/live-os-republisher.service';
 import { DhcpConfigPublisherService } from 'src/zctrl/dhcp/dhcp-config-publisher.service';
 import { ZctrlCommissioningService } from 'src/zctrl/lifecycle/commissioning.service';
@@ -155,6 +156,7 @@ describe('BaremetalService', () => {
 
   const mockRevokeHydraOsLiveTokens = vi.fn().mockResolvedValue(undefined);
   const mockRevokeDeploymentTokens = vi.fn().mockResolvedValue(undefined);
+  const mockAgentRevokeDevice = vi.fn().mockResolvedValue({ planId: 'plan-1' });
 
   const mockContextService = {
     organizationId: ORG_ID,
@@ -213,6 +215,7 @@ describe('BaremetalService', () => {
             revokeDeploymentTokensForDevice: mockRevokeDeploymentTokens,
           },
         },
+        { provide: AgentRevokeService, useValue: { revokeDevice: mockAgentRevokeDevice } },
         { provide: TagAssignmentRepository, useValue: { tagsByObject: vi.fn().mockResolvedValue(new Map()) } },
         { provide: 'LoggerServiceBaremetalService', useValue: mockLogger },
       ],
@@ -1190,6 +1193,47 @@ describe('BaremetalService', () => {
       );
       expect(mockRevokeDeploymentTokens).toHaveBeenCalledOnce();
       expect(mockLogger.error).toHaveBeenCalledWith(expect.stringContaining('DEPLOYMENT_OS'), expect.any(String));
+      expect(result).toEqual({ success: true });
+    });
+
+    it('decommission calls AgentRevokeService.revokeDevice with reason decommissioned', async () => {
+      mockContextService.requirePermission.mockImplementation(() => undefined);
+      const record = {
+        data: { id: 'device-uuid-1', zoneId: 'zone-uuid-1', server: { deployments: [] } },
+        decommission: vi.fn(),
+        save: vi.fn().mockResolvedValue(undefined),
+      };
+      vi.spyOn(BaremetalRecord, 'findByDeviceIdOrThrow').mockResolvedValue(record as unknown as BaremetalRecord);
+      vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue(decommissionJobFixture);
+      mockTx.interface.findMany.mockResolvedValue([]);
+      mockTx.interface.updateMany.mockResolvedValue({ count: 0 });
+
+      await service.updateServerToDecommissioned('device-uuid-1');
+
+      expect(mockAgentRevokeDevice).toHaveBeenCalledExactlyOnceWith({
+        zoneId: 'zone-uuid-1',
+        deviceId: 'device-uuid-1',
+        reason: 'decommissioned',
+      });
+    });
+
+    it('a revoke error does not fail the decommission', async () => {
+      mockContextService.requirePermission.mockImplementation(() => undefined);
+      const record = {
+        data: { id: 'device-uuid-1', zoneId: 'zone-uuid-1', server: { deployments: [] } },
+        decommission: vi.fn(),
+        save: vi.fn().mockResolvedValue(undefined),
+      };
+      vi.spyOn(BaremetalRecord, 'findByDeviceIdOrThrow').mockResolvedValue(record as unknown as BaremetalRecord);
+      vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue(decommissionJobFixture);
+      mockTx.interface.findMany.mockResolvedValue([]);
+      mockTx.interface.updateMany.mockResolvedValue({ count: 0 });
+      mockAgentRevokeDevice.mockRejectedValueOnce(new Error('zone not enrolled'));
+
+      const result = await service.updateServerToDecommissioned('device-uuid-1');
+
+      expect(mockLogger.error).toHaveBeenCalledWith(expect.stringContaining('agent token revoke'), expect.any(String));
+      expect(mockRevokeHydraOsLiveTokens).toHaveBeenCalledOnce();
       expect(result).toEqual({ success: true });
     });
 

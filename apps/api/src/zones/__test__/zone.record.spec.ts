@@ -26,6 +26,7 @@ describe('ZoneRecord', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
     deletedAt: null,
+    approvalState: 'APPROVED' as const,
   };
 
   beforeEach(() => {
@@ -66,7 +67,7 @@ describe('ZoneRecord', () => {
               select: {
                 contacts: { where: { deletedAt: null } },
                 devices: { where: { deletedAt: null, supplierId: orgId } },
-                racks: { where: { organizationId: orgId } },
+                racks: { where: { organizationId: orgId, deletedAt: null } },
               },
             },
           }),
@@ -256,6 +257,23 @@ describe('ZoneRecord', () => {
           data: expect.objectContaining({ deletedAt: expect.any(Date) }),
         }),
       );
+    });
+  });
+
+  describe('approval state', () => {
+    it('builds an approved record that markPending turns pending', () => {
+      const zone = ZoneRecord.fromCreateRequest({ name: 'phx-az1' } as never, 'zone-aaaa1');
+
+      expect(zone.isPending).toBe(false);
+      expect(zone.markPending().isPending).toBe(true);
+      expect(zone.data.approvalState).toBe('PENDING');
+    });
+
+    it('returns the state from both response methods', () => {
+      const zone = ZoneRecord.fromRow({ ...fullZone, approvalState: 'PENDING' });
+
+      expect(zone.toResponse().approvalState).toBe('PENDING');
+      expect(zone.toListItem().approvalState).toBe('PENDING');
     });
   });
 });

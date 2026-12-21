@@ -1,12 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import {
-  DEFAULT_VENDOR_PROFILE,
-  registerVendorProfile,
-  resetVendorRegistry,
-  resolveVendorProfile,
-  resolveVendorProfileForDiscovery,
-} from '../vendor/base/registry.js';
+import { createVendorRegistry, DEFAULT_VENDOR_PROFILE } from '../vendor/base/registry.js';
 import { BaseVendorProfile } from '../vendor/base/vendor-profile.js';
 
 class FakeDellProfile extends BaseVendorProfile {
@@ -24,41 +18,49 @@ class FakeDellDiscoveryProfile extends BaseVendorProfile {
 }
 
 describe('vendor profile registry', () => {
-  afterEach(() => resetVendorRegistry());
-
   it('falls back to the default profile for an unmatched tag', () => {
-    registerVendorProfile(new FakeDellProfile());
-    expect(resolveVendorProfile('supermicro.aspeed.foo')).toBe(DEFAULT_VENDOR_PROFILE);
+    const registry = createVendorRegistry(() => [new FakeDellProfile()]);
+    expect(registry.resolve('supermicro.aspeed.foo')).toBe(DEFAULT_VENDOR_PROFILE);
+    expect(registry.resolveForDiscovery('supermicro..')).toBe(DEFAULT_VENDOR_PROFILE);
   });
 
-  it('resolves a registered brand by tag pattern', () => {
+  it('resolves a listed brand by tag pattern', () => {
     const dell = new FakeDellProfile();
     const lenovo = new FakeLenovoProfile();
-    registerVendorProfile(dell);
-    registerVendorProfile(lenovo);
-    expect(resolveVendorProfile('dell.idrac9.poweredge')).toBe(dell);
-    expect(resolveVendorProfile('lenovo.xcc3.sr675')).toBe(lenovo);
+    const registry = createVendorRegistry(() => [dell, lenovo]);
+    expect(registry.resolve('dell.idrac9.poweredge')).toBe(dell);
+    expect(registry.resolve('lenovo.xcc3.sr675')).toBe(lenovo);
   });
 
-  it('returns the first registered match (registration order is significant)', () => {
+  it('returns the first listed match (list order is significant)', () => {
     const specific = new FakeDellProfile();
     const catchAll = new FakeDellCatchAll();
-    registerVendorProfile(specific);
-    registerVendorProfile(catchAll);
-    expect(resolveVendorProfile('dell.idrac9.poweredge')).toBe(specific);
-    expect(resolveVendorProfile('dell.idrac8.legacy')).toBe(catchAll);
+    const registry = createVendorRegistry(() => [specific, catchAll]);
+    expect(registry.resolve('dell.idrac9.poweredge')).toBe(specific);
+    expect(registry.resolve('dell.idrac8.legacy')).toBe(catchAll);
+    expect(createVendorRegistry(() => [catchAll, specific]).resolve('dell.idrac9.poweredge')).toBe(catchAll);
   });
 
-  it('reset clears registrations', () => {
-    registerVendorProfile(new FakeDellProfile());
-    resetVendorRegistry();
-    expect(resolveVendorProfile('dell.idrac9.poweredge')).toBe(DEFAULT_VENDOR_PROFILE);
+  it('builds the profile list on the first resolve and only once', () => {
+    const build = vi.fn(() => [new FakeDellDiscoveryProfile()]);
+    const registry = createVendorRegistry(build);
+    expect(build).not.toHaveBeenCalled();
+    registry.resolve('dell.idrac9.poweredge');
+    registry.resolveForDiscovery('dell..');
+    registry.resolve('unmatched.tag.here');
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps separate registries independent', () => {
+    const dell = new FakeDellProfile();
+    expect(createVendorRegistry(() => [dell]).resolve('dell.idrac9.poweredge')).toBe(dell);
+    expect(createVendorRegistry(() => []).resolve('dell.idrac9.poweredge')).toBe(DEFAULT_VENDOR_PROFILE);
   });
 
   it('discovery resolution matches the bare tag via discoveryTagPattern while tagPattern still does not', () => {
     const profile = new FakeDellDiscoveryProfile();
-    registerVendorProfile(profile);
-    expect(resolveVendorProfileForDiscovery('dell..')).toBe(profile);
-    expect(resolveVendorProfile('dell..')).toBe(DEFAULT_VENDOR_PROFILE);
+    const registry = createVendorRegistry(() => [profile]);
+    expect(registry.resolveForDiscovery('dell..')).toBe(profile);
+    expect(registry.resolve('dell..')).toBe(DEFAULT_VENDOR_PROFILE);
   });
 });

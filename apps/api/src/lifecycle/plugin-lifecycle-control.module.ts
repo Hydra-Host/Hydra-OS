@@ -9,6 +9,7 @@ import {
   PLUGIN_LIVE_OS_SETTINGS,
   PLUGIN_NETPLAN_PUBLISHER,
   PLUGIN_NETPLAN_RENDERER,
+  PLUGIN_SERVER_DIAGNOSTICS,
 } from '@hydrahost/plugin-sdk';
 import { Global, Module } from '@nestjs/common';
 
@@ -31,6 +32,7 @@ import { HostPluginDeviceOpsRequests } from './host-plugin-device-ops-requests';
 import { HostPluginLifecycleControl } from './host-plugin-lifecycle-control';
 import { HostPluginLifecycleRequests } from './host-plugin-lifecycle-requests';
 import { HostPluginLiveOsSettings } from './host-plugin-live-os-settings';
+import { HostPluginServerDiagnostics } from './host-plugin-server-diagnostics';
 import { LifecycleModule } from './lifecycle.module';
 
 @Global()
@@ -57,6 +59,7 @@ import { LifecycleModule } from './lifecycle.module';
     HostPluginNetplanPublisher,
     HostPluginFirewallRenderer,
     HostPluginLiveOsSettings,
+    HostPluginServerDiagnostics,
     { provide: PLUGIN_LIFECYCLE, useExisting: HostPluginLifecycleControl },
     { provide: PLUGIN_LIFECYCLE_REQUESTS, useExisting: HostPluginLifecycleRequests },
     { provide: PLUGIN_DEVICE_OPS_REQUESTS, useExisting: HostPluginDeviceOpsRequests },
@@ -67,6 +70,7 @@ import { LifecycleModule } from './lifecycle.module';
     { provide: PLUGIN_NETPLAN_PUBLISHER, useExisting: HostPluginNetplanPublisher },
     { provide: PLUGIN_FIREWALL_RENDERER, useExisting: HostPluginFirewallRenderer },
     { provide: PLUGIN_LIVE_OS_SETTINGS, useExisting: HostPluginLiveOsSettings },
+    { provide: PLUGIN_SERVER_DIAGNOSTICS, useExisting: HostPluginServerDiagnostics },
   ],
   exports: [
     PLUGIN_LIFECYCLE,
@@ -79,6 +83,7 @@ import { LifecycleModule } from './lifecycle.module';
     PLUGIN_NETPLAN_PUBLISHER,
     PLUGIN_FIREWALL_RENDERER,
     PLUGIN_LIVE_OS_SETTINGS,
+    PLUGIN_SERVER_DIAGNOSTICS,
   ],
 })
 export class PluginLifecycleControlModule {}

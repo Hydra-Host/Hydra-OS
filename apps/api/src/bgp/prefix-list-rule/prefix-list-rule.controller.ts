@@ -9,6 +9,22 @@ import { PrefixListRuleService } from './prefix-list-rule.service';
 export class PrefixListRuleController {
   constructor(private readonly service: PrefixListRuleService) {}
 
+  @TsRestHandler(contract.listPrefixListRules)
+  async list() {
+    return tsRestHandler(contract.listPrefixListRules, async ({ query }) => ({
+      status: 200,
+      body: await this.service.list(query),
+    }));
+  }
+
+  @TsRestHandler(contract.getPrefixListRule)
+  async getById() {
+    return tsRestHandler(contract.getPrefixListRule, async ({ params }) => ({
+      status: 200,
+      body: await this.service.findById(params.id),
+    }));
+  }
+
   @TsRestHandler(contract.createPrefixListRule)
   async create() {
     return tsRestHandler(contract.createPrefixListRule, async ({ body }) => ({

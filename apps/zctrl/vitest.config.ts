@@ -1,34 +1,33 @@
-import { junitReporters } from '@repo/vite-config/vitest';
-import { existsSync } from 'fs';
+import { junitReporters, unitAndScriptProjects } from '@repo/vite-config/vitest';
+import { workspaceDist } from '@repo/vite-config/workspace-dist';
 import path from 'path';
 import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
-// test-corpus/ is absent from the public mirror: the goldens and the coverage floor they hold apply only where it exists
-const corpusCommitted = existsSync(path.resolve(__dirname, 'test-corpus'));
+import { CORPUS_COMMITTED, UNIT_PROJECT_FILES } from './src/__test__/unit-project';
+import { KEEP_SOURCE } from './test/setup/workspace-keep-source';
+
+const workspace = workspaceDist(__dirname, { keepSource: KEEP_SOURCE });
 
 export default defineConfig({
   test: {
     globals: true,
     reporters: junitReporters('zctrl'),
     root: './',
-    pool: 'threads',
+    server: { deps: { external: workspace.external } },
     setupFiles: ['test/setup/mock-redis-bullmq.ts'],
-    include: [
-      'src/**/*.spec.ts',
-      'src/**/*.test.ts',
-      'test/integration/**/*.spec.ts',
-      'test/property/**/*.spec.ts',
-      'test/corpus-generators/**/*.spec.ts',
-      'test/live/**/*.spec.ts',
-    ],
-    exclude: ['**/node_modules/**', '**/dist/**', ...(corpusCommitted ? [] : ['src/**/*.golden.test.ts'])],
+    projects: unitAndScriptProjects({
+      pool: 'threads',
+      ...UNIT_PROJECT_FILES,
+    }),
     coverage: {
+      // the ci test jobs set this; `pnpm test:cov` runs the same floor locally
+      enabled: ['true', '1'].includes(process.env.ZCTRL_COVERAGE ?? ''),
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
       include: ['src/redfish/**/*.ts', 'src/oob/**/*.ts'],
       exclude: ['**/__test__/**', '**/*.spec.ts', '**/*.test.ts'],
-      thresholds: corpusCommitted
+      thresholds: CORPUS_COMMITTED
         ? {
             perFile: true,
             'src/redfish/**/*.ts': { statements: 36.2, functions: 50, lines: 36.84 },
@@ -43,9 +42,10 @@ export default defineConfig({
     }),
   ],
   resolve: {
-    alias: {
-      '@': path.resolve(__dirname, './src'),
-      src: path.resolve(__dirname, './src'),
-    },
+    alias: [
+      ...workspace.alias,
+      { find: '@', replacement: path.resolve(__dirname, './src') },
+      { find: 'src', replacement: path.resolve(__dirname, './src') },
+    ],
   },
 });

@@ -35,6 +35,7 @@ function makeService() {
     dnsPublisher as never,
     { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
     eventBus as never,
+    { decide: vi.fn().mockReturnValue('APPROVED') } as never,
   );
   return { service, zoneRedisAcl, eventBus };
 }

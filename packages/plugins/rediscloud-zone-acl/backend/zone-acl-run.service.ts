@@ -219,6 +219,7 @@ export class ZoneAclRunService {
       deactivatedZoneIds: [],
       mode: this.config.mode,
       errors: [],
+      drift: [],
     };
     let failure: string | null = null;
     let lockLost = false;
@@ -293,10 +294,13 @@ export class ZoneAclRunService {
     }
 
     this.logger.log(
-      `RedisCloud zone-ACL ${lastRun.trigger} run (${result.mode})${lastRun.zoneId ? ` for zone ${lastRun.zoneId}` : ''}: created=${result.createdZoneIds.length} adopted=${result.adoptedZoneIds.length} deactivated=${result.deactivatedZoneIds.length} errors=${result.errors.length}`,
+      `RedisCloud zone-ACL ${lastRun.trigger} run (${result.mode})${lastRun.zoneId ? ` for zone ${lastRun.zoneId}` : ''}: created=${result.createdZoneIds.length} adopted=${result.adoptedZoneIds.length} deactivated=${result.deactivatedZoneIds.length} errors=${result.errors.length} drift=${result.drift.length}`,
     );
     for (const { zoneId, message } of result.errors) {
       this.logger.warn(`RedisCloud zone-ACL reconcile zone ${zoneId}: ${message}`);
+    }
+    for (const { zoneId, kind } of result.drift) {
+      this.logger.warn(`RedisCloud zone-ACL drift zone ${zoneId}: ${kind}`);
     }
     if (lastRun.failure !== null) {
       this.logger.warn(`RedisCloud zone-ACL run stopped: ${lastRun.failure}`);

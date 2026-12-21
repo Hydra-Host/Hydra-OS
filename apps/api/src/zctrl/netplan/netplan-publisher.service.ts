@@ -47,7 +47,7 @@ export class NetplanPublisherService {
     const liveResult = await this.writer.set(zonePrefix, deviceId, 'live', liveNetplan);
     if (!liveResult.written) {
       this.logger.warn(
-        `live netplan write skipped (${liveResult.reason ?? 'not-written'}) for device ${deviceId} — a newer atom won (jobId=${jobId})`,
+        `live netplan write skipped (${liveResult.reason ?? 'not-written'}) for device ${deviceId} (jobId=${jobId})`,
         jobId,
       );
     }
@@ -62,7 +62,7 @@ export class NetplanPublisherService {
     const deployResult = await this.writer.set(zonePrefix, deviceId, 'deploy', deployNetplan);
     if (!deployResult.written) {
       this.logger.warn(
-        `deploy netplan write skipped (${deployResult.reason ?? 'not-written'}) for device ${deviceId} — a newer atom won; tolerated (deploy netplan also rides the saga payload) (jobId=${jobId})`,
+        `deploy netplan write skipped (${deployResult.reason ?? 'not-written'}) for device ${deviceId}; tolerated (deploy netplan also rides the saga payload) (jobId=${jobId})`,
         jobId,
       );
     }

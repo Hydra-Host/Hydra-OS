@@ -50,7 +50,11 @@ describe('provider counts for the caller', () => {
 
     expect(client.circuitTermination.groupBy).toHaveBeenCalledWith({
       by: ['providerNetworkId', 'circuitId'],
-      where: { providerNetworkId: { in: ['n-1', 'n-2'] }, circuit: { organizationId: 'org-1' } },
+      where: {
+        providerNetworkId: { in: ['n-1', 'n-2'] },
+        deletedAt: null,
+        circuit: { organizationId: 'org-1' },
+      },
     });
     expect(counts).toEqual(
       new Map([

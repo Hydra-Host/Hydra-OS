@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { z } from 'zod';
 import { ConfigAtomWriter, TTL_SAGA_EPHEMERAL_SECONDS, TTL_STABLE_SECONDS } from '../config-atom-writer.service';
 import { REDIS_CLIENT } from '../redis.module';
+import { SuspendedZoneGate } from '../suspended-zone-gate.service';
 
 const ZONE_ID = '550e8400-e29b-41d4-a716-446655440042';
 const REQUEST_ID = '11111111-2222-4333-8444-555555555555';
@@ -12,6 +13,8 @@ describe('ConfigAtomWriter', () => {
   let writer: ConfigAtomWriter;
   let redis: { set: Mock; get: Mock; mget: Mock; del: Mock; multi: Mock; eval: Mock };
   let pipeline: { set: Mock; del: Mock; incr: Mock; exec: Mock };
+  let gate: { isSuspended: Mock };
+  let logger: { log: Mock; warn: Mock; error: Mock; debug: Mock; verbose: Mock; setContext: Mock };
 
   beforeEach(async () => {
     pipeline = {
@@ -29,21 +32,25 @@ describe('ConfigAtomWriter', () => {
       eval: vi.fn().mockResolvedValue('OK'),
     };
 
+    gate = { isSuspended: vi.fn().mockResolvedValue(false) };
+    logger = {
+      log: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+      verbose: vi.fn(),
+      setContext: vi.fn().mockReturnThis(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConfigAtomWriter,
         { provide: REDIS_CLIENT, useValue: redis },
         {
           provide: `LoggerService${ConfigAtomWriter.name}`,
-          useValue: {
-            log: vi.fn(),
-            warn: vi.fn(),
-            error: vi.fn(),
-            debug: vi.fn(),
-            verbose: vi.fn(),
-            setContext: vi.fn().mockReturnThis(),
-          },
+          useValue: logger,
         },
+        { provide: SuspendedZoneGate, useValue: gate },
       ],
     }).compile();
 
@@ -628,6 +635,53 @@ describe('ConfigAtomWriter', () => {
       await expect(writer.delKey(ZONE_ID, 'device:42:rescue:ssh_pub_keys')).rejects.toThrow(
         /Failed to delete key.*connection refused/,
       );
+    });
+  });
+
+  describe('suspended zone', () => {
+    const schema = z.object({ ips: z.array(z.string()) });
+
+    beforeEach(() => {
+      gate.isSuspended.mockResolvedValue(true);
+    });
+
+    it.each([
+      [
+        'writeAtomJson',
+        () => writer.writeAtomJson(ZONE_ID, 'dns:zone:a:host', { ips: [] }, schema, 60, { request_id: REQUEST_ID }),
+      ],
+      ['writeAtomString', () => writer.writeAtomString(ZONE_ID, 'netplan:device:42:config:live', 'x', 60, { request_id: null })],
+      ['writeAtomError', () => writer.writeAtomError(ZONE_ID, 'netplan:device:42:config:live', 'why', 60, { request_id: null })],
+    ])('refuses %s for a suspended zone', async (_name, call) => {
+      await expect(call()).resolves.toEqual({ written: false, reason: 'suspended' });
+
+      expect(gate.isSuspended).toHaveBeenCalledWith(ZONE_ID);
+      expect(logger.warn).toHaveBeenCalledOnce();
+      expect(logger.warn.mock.calls[0]?.[0]).toContain(ZONE_ID);
+      expect(redis.eval).not.toHaveBeenCalled();
+    });
+
+    it('logs a refusal once for each zone until the interval has passed', async () => {
+      vi.useFakeTimers();
+      try {
+        const write = () => writer.writeAtomString(ZONE_ID, 'netplan:device:42:config:live', 'x', 60, { request_id: null });
+
+        await write();
+        await write();
+        expect(logger.warn).toHaveBeenCalledTimes(1);
+
+        vi.advanceTimersByTime(10 * 60 * 1000);
+        await write();
+        expect(logger.warn).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('still deletes a key of a suspended zone', async () => {
+      await writer.delKey(ZONE_ID, 'device:42:rescue:ssh_pub_keys');
+
+      expect(redis.del).toHaveBeenCalledWith(`${ZONE_ID}:device:42:rescue:ssh_pub_keys`);
     });
   });
 

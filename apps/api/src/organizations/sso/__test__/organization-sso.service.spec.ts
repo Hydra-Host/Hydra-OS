@@ -13,12 +13,15 @@ import { decryptSsoClientSecret, ENTRA_MULTI_TENANT_ISSUER_MESSAGE, isEncryptedS
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthType } from '../../../auth/identity-context';
+import { SsoEgressUnavailableError } from '../../../auth/sso-egress/sso-egress-unavailable.error';
 import type { ContextService } from '../../../common/context/context.service';
+import { ThrottlerException } from '../../../common/errors/throttler.exception';
 import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../../../permissions/permissions.constants';
 import { operatorSsoMappingsFromEnv } from '../operator-sso-seed';
 import type { OrganizationSsoRepository, SsoProviderCreate, SsoProviderWrite } from '../organization-sso.repository';
 import { ssoProviderIdForOrganization, storedConfigForwardsClaim } from '../organization-sso-provider.writer';
 import { OrganizationSsoService } from '../organization-sso.service';
+import type { SsoClaimRefusal } from '../sso-claim-rules';
 import { SsoDomainTxtLookupError } from '../sso-domain-txt-resolver';
 
 const ORG_ID = 'org-1';
@@ -91,6 +94,7 @@ function build(
     txtError?: Error;
     registerError?: Error;
     discoveryError?: Error;
+    claimRefusal?: SsoClaimRefusal;
     apiKeyAuth?: boolean;
     actorOwnerCapable?: boolean;
     actorPermissions?: readonly string[] | ReadonlySet<string>;
@@ -143,8 +147,18 @@ function build(
       const held = opts.actorPermissions === undefined || actorPermissions.has(`${resource}:${action}`);
       if (opts.permitted === false || !held) throw new ForbiddenException('missing permission');
     }),
+    userId: 'u1',
+    requestId: 'req-1',
+    actorFields: () => ({ actorType: 'UI', actorId: 'u1', actorLabel: 'a@example.com' }),
+    requestFields: () => ({}),
     buildAuditPayload: vi.fn(() => ({ triggeredBy: 'u1', triggeredByEmail: 'a@example.com', organizationId: ORG_ID })),
   } as unknown as ContextService;
+  const discoveryBudget = { consume: vi.fn().mockResolvedValue(undefined), recordFailure: vi.fn().mockResolvedValue(undefined) };
+  const eventLog = { recordBestEffort: vi.fn().mockResolvedValue(undefined) };
+  const claimRules = {
+    refusalFor: vi.fn().mockResolvedValue(opts.claimRefusal ?? null),
+    verifiedHolderElsewhere: vi.fn().mockResolvedValue(null),
+  };
   const registerSSOProvider = opts.registerError
     ? vi.fn().mockRejectedValue(opts.registerError)
     : vi.fn().mockResolvedValue(rowFixture());
@@ -213,8 +227,25 @@ function build(
     (opts.rbacService ?? rbac) as never,
     opts.seededRoleMappings ?? null,
     opts.realRbacResolver ?? rbacResolver,
+    discoveryBudget as never,
+    eventLog as never,
+    claimRules as never,
   );
-  return { service, repo, ctx, logger, registerSSOProvider, discover, resolveTxt, roleMappings, rbac, rbacResolver };
+  return {
+    service,
+    repo,
+    ctx,
+    logger,
+    registerSSOProvider,
+    discover,
+    resolveTxt,
+    roleMappings,
+    rbac,
+    rbacResolver,
+    discoveryBudget,
+    eventLog,
+    claimRules,
+  };
 }
 
 const LOCK_TX = { transaction: 'role-lock' };
@@ -393,6 +424,150 @@ describe('upsertProvider domain guardrails', () => {
   });
 });
 
+describe('refused SSO claims', () => {
+  it.each([
+    ['reserved-domain', 'This domain cannot be used for organization SSO'],
+    ['reserved-issuer', 'This issuer cannot be used for organization SSO'],
+  ] as const)('refuses a save with a %s claim before discovery and writes nothing', async (claimRefusal, message) => {
+    const { service, discover, registerSSOProvider, discoveryBudget, repo } = build({ claimRefusal });
+
+    const error: unknown = await service.upsertProvider({}, upsertDto()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as Error).message).toBe(message);
+    expect(discoveryBudget.consume).not.toHaveBeenCalled();
+    expect(discover).not.toHaveBeenCalled();
+    expect(registerSSOProvider).not.toHaveBeenCalled();
+    expect(repo.scopeRegistered).not.toHaveBeenCalled();
+  });
+
+  it('asks the rules with the normalized domain', async () => {
+    const { service, claimRules } = build();
+    await service.upsertProvider({}, upsertDto({ domain: ' Example.COM ' }));
+    expect(claimRules.refusalFor).toHaveBeenCalledWith({
+      organizationId: ORG_ID,
+      domain: 'example.com',
+      issuer: 'https://idp.example.com',
+    });
+  });
+
+  it('saves a claim on a domain that another organization verified, and records it as contested', async () => {
+    const { service, claimRules, eventLog, logger, registerSSOProvider } = build();
+    claimRules.verifiedHolderElsewhere.mockResolvedValue('org-owner');
+
+    await expect(service.upsertProvider({}, upsertDto())).resolves.toMatchObject({ enabled: false });
+
+    expect(registerSSOProvider).toHaveBeenCalledTimes(1);
+    expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionKey: 'sso-provider.claim-contested',
+        actorId: 'u1',
+        metadata: { issuer: 'https://idp.example.com', domain: 'example.com' },
+      }),
+    );
+    expect(logger.warn.mock.calls.map(([line]) => String(line))).toEqual([
+      `SSO claim on a domain that another organization verified domain="example.com" holder=org-owner org=${ORG_ID} user=u1 requestId=req-1`,
+    ]);
+  });
+
+  it('records no contested claim for a save that is refused or that fails discovery', async () => {
+    const refused = build();
+    refused.claimRules.verifiedHolderElsewhere.mockResolvedValue('org-owner');
+    await expect(refused.service.upsertProvider({}, upsertDto({ enabled: true }))).rejects.toThrow(
+      'Verify the domain before enabling or requiring SSO',
+    );
+    const failed = build({ discoveryError: new DiscoveryError('discovery_timeout', 'timed out') });
+    failed.claimRules.verifiedHolderElsewhere.mockResolvedValue('org-owner');
+    await expect(failed.service.upsertProvider({}, upsertDto())).rejects.toBeInstanceOf(BadRequestException);
+
+    for (const { eventLog, claimRules } of [refused, failed]) {
+      expect(claimRules.verifiedHolderElsewhere).not.toHaveBeenCalled();
+      expect(eventLog.recordBestEffort).not.toHaveBeenCalledWith(
+        expect.objectContaining({ actionKey: 'sso-provider.claim-contested' }),
+      );
+    }
+  });
+
+  it('passes a fault of the outbound guard on as a hub error, with no failed discovery on the organization', async () => {
+    const { service, discoveryBudget, eventLog, logger, registerSSOProvider } = build({
+      discoveryError: new SsoEgressUnavailableError(),
+    });
+
+    await expect(service.upsertProvider({}, upsertDto())).rejects.toBeInstanceOf(SsoEgressUnavailableError);
+
+    expect(discoveryBudget.recordFailure).not.toHaveBeenCalled();
+    expect(eventLog.recordBestEffort).not.toHaveBeenCalled();
+    expect(everyLogLine(logger)).toEqual([]);
+    expect(registerSSOProvider).not.toHaveBeenCalled();
+  });
+
+  it('looks for another holder only when the save brings a new domain', async () => {
+    const { service, claimRules } = build({ existing: rowFixture() });
+    await service.upsertProvider({}, upsertDto({ domain: rowFixture().domain }));
+    expect(claimRules.verifiedHolderElsewhere).not.toHaveBeenCalled();
+  });
+
+  it('answers a connection test with the hub error on a fault of the outbound guard, and charges no failure', async () => {
+    const { service, discoveryBudget, eventLog, logger } = build({
+      existing: rowFixture(),
+      discoveryError: new SsoEgressUnavailableError(),
+    });
+
+    await expect(service.testConnection()).rejects.toBeInstanceOf(SsoEgressUnavailableError);
+
+    expect(discoveryBudget.recordFailure).not.toHaveBeenCalled();
+    expect(eventLog.recordBestEffort).not.toHaveBeenCalled();
+    expect(everyLogLine(logger)).toEqual([]);
+  });
+
+  it('refuses a connection test of a stored row that holds a reserved claim, and makes no request', async () => {
+    const { service, discover, discoveryBudget } = build({ existing: rowFixture(), claimRefusal: 'reserved-issuer' });
+    await expect(service.testConnection()).rejects.toBeInstanceOf(BadRequestException);
+    expect(discoveryBudget.consume).not.toHaveBeenCalled();
+    expect(discover).not.toHaveBeenCalled();
+  });
+
+  it('refuses a save of a stored row that holds a reserved claim, so the row cannot change and stay', async () => {
+    const { service, repo } = build({ existing: rowFixture(), claimRefusal: 'reserved-domain' });
+    await expect(service.upsertProvider({}, upsertDto({ domain: rowFixture().domain }))).rejects.toBeInstanceOf(
+      BadRequestException,
+    );
+    expect(repo.updateIfUnchanged).not.toHaveBeenCalled();
+    expect(repo.updateAndUnlinkAccountsIfUnchanged).not.toHaveBeenCalled();
+  });
+
+  it('refuses the verification of a stored reserved claim and makes no DNS lookup', async () => {
+    const { service, resolveTxt, repo } = build({
+      existing: rowFixture({ domainVerifiedAt: null }),
+      claimRefusal: 'reserved-domain',
+    });
+    await expect(service.verifyDomain()).rejects.toBeInstanceOf(BadRequestException);
+    expect(resolveTxt).not.toHaveBeenCalled();
+    expect(repo.markDomainVerified).not.toHaveBeenCalled();
+  });
+
+  it('records a refused claim in the log and in the event log with the actor, the reason and the claim', async () => {
+    const { service, eventLog, logger } = build({ claimRefusal: 'reserved-issuer' });
+    await expect(
+      service.upsertProvider({}, upsertDto({ issuer: 'https://auth.operator.example/realms/x?y=1' })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        actorId: 'u1',
+        actionKey: 'sso-provider.claim-refused',
+        outcome: 'FAILED',
+        targetLabel: 'https://auth.operator.example',
+        metadata: { issuer: 'https://auth.operator.example', reason: 'reserved-issuer', domain: 'example.com' },
+      }),
+    );
+    expect(everyLogLine(logger)).toEqual([
+      `SSO claim refused reason=reserved-issuer domain="example.com" issuer="https://auth.operator.example" org=${ORG_ID} user=u1 requestId=req-1`,
+    ]);
+  });
+});
+
 describe('upsertProvider create path', () => {
   it('requires clientSecret on first configuration', async () => {
     const { service, registerSSOProvider } = build();
@@ -491,36 +666,68 @@ describe('upsertProvider create path', () => {
     expect(repo.scopeRegistered).not.toHaveBeenCalled();
   });
 
-  it('maps discovery failures to a curated 400 without registering or echoing the raw error', async () => {
-    const { service, repo, registerSSOProvider } = build({ discoveryError: new Error('getaddrinfo ENOTFOUND idp') });
-    const rejection = expect(service.upsertProvider({}, upsertDto())).rejects;
-    await rejection.toBeInstanceOf(BadRequestException);
-    await rejection.toThrow('Could not discover the OIDC configuration');
+  it.each([
+    ['a DNS failure', new Error('getaddrinfo ENOTFOUND idp')],
+    ['a refused connection', new Error('connect ECONNREFUSED 10.51.10.4:443')],
+    ['a timeout', new DiscoveryError('discovery_timeout', 'timed out')],
+    ['an address that the guard refuses', new DiscoveryError('discovery_untrusted_origin', 'not trusted')],
+    ['an issuer mismatch', new DiscoveryError('issuer_mismatch', 'raw internal detail')],
+    ['an incomplete document', new DiscoveryError('discovery_incomplete', 'raw internal detail')],
+    ['a private endpoint host', new DiscoveryError('discovery_private_host', 'resolves to 10.0.0.1')],
+  ])('answers %s with the one generic 400 and registers nothing', async (_label, discoveryError) => {
+    const { service, repo, registerSSOProvider } = build({ discoveryError });
+    const error: unknown = await service.upsertProvider({}, upsertDto()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect((error as BadRequestException).message).toBe('The issuer could not be verified.');
     expect(registerSSOProvider).not.toHaveBeenCalled();
     expect(repo.scopeRegistered).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['issuer_mismatch', 'reverse-proxy hostname mismatch'],
-    ['discovery_incomplete', 'missing required fields'],
-    ['discovery_invalid_url', 'invalid or uses an unsupported'],
-    ['discovery_private_host', 'not publicly routable'],
-  ] as const)('maps DiscoveryError code %s to its curated message, never the raw error', async (code, expectedFragment) => {
-    const { service, registerSSOProvider } = build({
-      discoveryError: new DiscoveryError(code, 'raw internal detail that must never reach the client'),
+  it('counts a failed discovery toward the lockout and records it with the issuer origin only', async () => {
+    const { service, discoveryBudget, eventLog, logger } = build({
+      discoveryError: new DiscoveryError('discovery_timeout', 'timed out'),
     });
-    const error: unknown = await service.upsertProvider({}, upsertDto()).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(BadRequestException);
-    expect((error as BadRequestException).message).toContain(expectedFragment);
-    expect((error as BadRequestException).message).not.toContain('raw internal detail');
+    await expect(
+      service.upsertProvider({}, upsertDto({ issuer: 'https://idp.example.com:443/realms/secret-path?token=abc' })),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(discoveryBudget.consume).toHaveBeenCalledWith(ORG_ID, 'u1');
+    expect(discoveryBudget.recordFailure).toHaveBeenCalledWith(ORG_ID, 'u1');
+    expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        organizationId: ORG_ID,
+        actionKey: 'sso-provider.discovery-failed',
+        outcome: 'FAILED',
+        actorId: 'u1',
+        targetLabel: 'https://idp.example.com',
+        metadata: { issuer: 'https://idp.example.com' },
+      }),
+    );
+    const lines = everyLogLine(logger);
+    expect(lines).toEqual([
+      `OIDC discovery failed issuer="https://idp.example.com" code=discovery_timeout org=${ORG_ID} user=u1 requestId=req-1`,
+    ]);
+  });
+
+  it('runs no discovery and writes nothing when the discovery budget is spent', async () => {
+    const { service, discoveryBudget, discover, registerSSOProvider } = build();
+    discoveryBudget.consume.mockRejectedValue(new ThrottlerException());
+    await expect(service.upsertProvider({}, upsertDto())).rejects.toBeInstanceOf(ThrottlerException);
+    expect(discover).not.toHaveBeenCalled();
     expect(registerSSOProvider).not.toHaveBeenCalled();
   });
 
-  it('falls back to the generic message for a DiscoveryError code it does not curate', async () => {
-    const { service } = build({ discoveryError: new DiscoveryError('discovery_timeout', 'timed out') });
-    const rejection = expect(service.upsertProvider({}, upsertDto())).rejects;
-    await rejection.toBeInstanceOf(BadRequestException);
-    await rejection.toThrow('Could not discover the OIDC configuration');
+  it('records the create of a provider with the issuer origin', async () => {
+    const { service, eventLog, discoveryBudget } = build();
+    await service.upsertProvider({}, upsertDto());
+    expect(discoveryBudget.recordFailure).not.toHaveBeenCalled();
+    expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionKey: 'sso-provider.created',
+        outcome: 'SUCCEEDED',
+        targetLabel: 'https://idp.example.com',
+      }),
+    );
   });
 
   it('requests only openid/email/profile scopes, dropping offline_access, for a generic OIDC provider', async () => {
@@ -1733,7 +1940,7 @@ describe('testConnection', () => {
     const result = await service.testConnection();
 
     expect(result.discovery.ok).toBe(false);
-    expect(result.discovery.error).toContain('Could not discover the OIDC configuration');
+    expect(result.discovery.error).toContain('The issuer could not be verified.');
     expect(result.overallStatus).toBe('discovery-failed');
   });
 

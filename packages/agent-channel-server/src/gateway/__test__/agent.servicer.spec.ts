@@ -3,9 +3,18 @@ import { createHash } from 'node:crypto';
 import { PROTOCOL_VERSION } from '@repo/zctrl-agent-protocol';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 
-import type { AuthSubject, BootstrapSubject, DeviceSubject, DiscoverySubject, ZctrlSubject } from '../../auth-subject';
+import {
+  NO_BOOT_BINDING,
+  type AuthSubject,
+  type BootBinding,
+  type BootstrapSubject,
+  type DeviceSubject,
+  type DiscoverySubject,
+  type ZctrlSubject,
+} from '../../auth-subject';
 import { NIL_DEVICE_ID } from '../../constants';
 import { ConnectionRegistry } from '../../registry/connection-registry.service';
+import type { SessionIntegrityDeps, SessionTokenState } from '../../session-integrity';
 import { buildEndpoints } from '../../topology/endpoints';
 import type { ZctrlSnapshot } from '../../topology/topology-types';
 import { AgentServicer, classifyCollectorPartial } from '../agent.servicer';
@@ -127,6 +136,7 @@ interface DepsOverrides {
   leaderConfig?: AgentServicerDeps['leaderConfig'];
   traceRelay?: AgentServicerDeps['traceRelay'];
   consoleStream?: AgentServicerDeps['consoleStream'];
+  sessionIntegrity?: SessionIntegrityDeps;
 }
 
 function buildServicer(overrides: DepsOverrides = {}): {
@@ -199,6 +209,7 @@ function buildServicer(overrides: DepsOverrides = {}): {
     logger,
     traceRelay: overrides.traceRelay ?? traceRelay,
     consoleStream: overrides.consoleStream,
+    sessionIntegrity: overrides.sessionIntegrity,
     buildSessionAcceptedMessage: overrides.buildSessionAcceptedMessage ?? (() => ({ sessionAccepted: {} })),
     buildTopologyUpdateMessage: overrides.buildTopologyUpdateMessage ?? ((args) => ({ topologyUpdate: args })),
     buildBundleChunk: overrides.buildBundleChunk ?? (({ data }) => ({ data })),
@@ -222,11 +233,11 @@ function makePublisher(meta: Record<string, Record<string, unknown> | null> = {}
 }
 
 function dev(id: string): DeviceSubject {
-  return { kind: 'device', deviceId: id, issuedAt: 1 };
+  return { kind: 'device', deviceId: id, issuedAt: 1, ...NO_BOOT_BINDING };
 }
 
 function discovery(id = 'aa:bb'): DiscoverySubject {
-  return { kind: 'discovery', discoveryId: id, issuedAt: 1, expiresAt: 2 };
+  return { kind: 'discovery', discoveryId: id, issuedAt: 1, expiresAt: 2, ...NO_BOOT_BINDING };
 }
 
 function zctrl(id: string): ZctrlSubject {
@@ -245,12 +256,22 @@ function regReq(args: Partial<AgentRegistrationRequest> = {}): AgentRegistration
 }
 
 function bootstrap(grants: BootstrapSubject['grants'] = 'device', subjectId = 'dev-boot'): BootstrapSubject {
-  return { kind: 'bootstrap', grants, subjectId, tokenHash: 'h'.repeat(64), issuedAt: 1, expiresAt: 2 };
+  return {
+    kind: 'bootstrap',
+    grants,
+    subjectId,
+    tokenHash: 'h'.repeat(64),
+    issuedAt: 1,
+    expiresAt: 2,
+    ...NO_BOOT_BINDING,
+  };
 }
 
 interface BootstrapExchangeMock {
   consumeBootstrapHash: Mock<(tokenHash: string) => Promise<BootstrapSubject | null>>;
-  rotate: Mock<(kind: BootstrapSubject['grants'], subjectId: string) => Promise<DeviceCredentialMsg>>;
+  rotate: Mock<
+    (kind: BootstrapSubject['grants'], subjectId: string, binding: BootBinding) => Promise<DeviceCredentialMsg>
+  >;
   isTransientRotateError: Mock<(error: unknown) => boolean>;
 }
 
@@ -1007,7 +1028,7 @@ describe('AgentServicer.ReportResult — auth + work_id ownership', () => {
     expect(publisher.publishResult).not.toHaveBeenCalled();
   });
 
-  it('accepts when dispatch meta device_id is an empty object/array (python-falsy, no abort)', async () => {
+  it('without a session integrity policy, accepts an empty dispatch meta device_id (admin channel)', async () => {
     for (const emptyId of [{}, []] as unknown[]) {
       const publisher = makePublisher({
         'w-1': { device_id: emptyId, operation: 'agent.upgrade' },
@@ -1022,7 +1043,7 @@ describe('AgentServicer.ReportResult — auth + work_id ownership', () => {
     }
   });
 
-  it('fails OPEN with a warning when the dispatch-meta lookup itself throws (transient Redis error)', async () => {
+  it('without a session integrity policy, fails open when the dispatch-meta lookup throws (admin channel)', async () => {
     const publisher = makePublisher();
     publisher.getDispatchMeta.mockRejectedValueOnce(new Error('redis timeout'));
     const { servicer, authContext, logger } = buildServicer({ publisher });
@@ -1063,6 +1084,156 @@ describe('AgentServicer.ReportResult — auth + work_id ownership', () => {
     expect(ack).toEqual({});
     expect(abort).not.toHaveBeenCalled();
     expect(publisher.publishResult).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentServicer — work result session binding', () => {
+  const integrity = (mode: 'observe' | 'enforce'): SessionIntegrityDeps => ({
+    mode,
+    recheckS: 30,
+    allowUnboundSessions: true,
+  });
+
+  function contextFrom(peer: string): { context: ServicerContextLike; abort: Mock<(...args: any[]) => any> } {
+    const base = abortContext();
+    return { context: { ...base.context, peer: () => peer }, abort: base.abort };
+  }
+
+  function metaFor(extra: Record<string, unknown>): Record<string, unknown> {
+    return { device_id: 'device-A', operation: 'x', ...extra };
+  }
+
+  it('observe: a lookup error logs WOULD REFUSE reason=meta_lookup_failed and publishes', async () => {
+    const publisher = makePublisher();
+    publisher.getDispatchMeta.mockRejectedValueOnce(new Error('redis timeout'));
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('observe') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = abortContext();
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(publisher.publishResult).toHaveBeenCalledOnce();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/WOULD REFUSE reason=meta_lookup_failed/));
+  });
+
+  it('enforce: a lookup error aborts UNAVAILABLE and does not publish', async () => {
+    const publisher = makePublisher();
+    publisher.getDispatchMeta.mockRejectedValueOnce(new Error('redis timeout'));
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = abortContext();
+
+    await expect(servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.UNAVAILABLE);
+    expect(publisher.publishResult).not.toHaveBeenCalled();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/REFUSED reason=meta_lookup_failed/));
+  });
+
+  it.each([[''], [{}], [[]]] as unknown[][])(
+    'enforce: an empty meta device_id %j aborts PERMISSION_DENIED',
+    async (emptyId) => {
+      const publisher = makePublisher({ 'w-1': { device_id: emptyId, operation: 'x' } });
+      const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+      authContext.subject = dev('device-A');
+      const { context, abort } = abortContext();
+
+      await expect(servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).rejects.toBeInstanceOf(
+        AbortError,
+      );
+
+      expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+      expect(publisher.publishResult).not.toHaveBeenCalled();
+      expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/REFUSED reason=meta_device_empty/));
+    },
+  );
+
+  it('enforce: meta peer_ip that differs from the caller address aborts PERMISSION_DENIED', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ session_id: 's1', peer_ip: '10.0.0.5' }) });
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    await expect(servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(publisher.publishResult).not.toHaveBeenCalled();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/REFUSED reason=work_session_mismatch .*work_id=w-1/));
+  });
+
+  it('observe: meta peer_ip that differs from the caller address logs WOULD REFUSE and publishes', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ session_id: 's1', peer_ip: '10.0.0.5' }) });
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('observe') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(publisher.publishResult).toHaveBeenCalledOnce();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/WOULD REFUSE reason=work_session_mismatch/));
+  });
+
+  it('enforce: meta peer_ip equal to the caller address publishes', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ session_id: 's1', peer_ip: '10.0.0.5' }) });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.5:5000');
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(publisher.publishResult).toHaveBeenCalledOnce();
+  });
+
+  it('enforce: meta without session_id compares the device only and logs dispatch meta without session', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ peer_ip: '10.0.0.5' }) });
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith(expect.stringMatching(/dispatch meta without session work_id=w-1/));
+  });
+
+  it('enforce: meta with peer_ip null skips the address compare', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ session_id: 's1', peer_ip: null }) });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it('enforce: ReportProgress aborts on a peer address mismatch', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ session_id: 's1', peer_ip: '10.0.0.5' }) });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    await expect(servicer.ReportProgress(workProgressReq('w-1'), context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(publisher.publishProgress).not.toHaveBeenCalled();
+  });
+
+  it('enforce: ReportPartialResult aborts on a peer address mismatch', async () => {
+    const publisher = makePublisher({ 'w-1': metaFor({ session_id: 's1', peer_ip: '10.0.0.5' }) });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = dev('device-A');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    await expect(servicer.ReportPartialResult(partialResultReq({ workId: 'w-1' }), context)).rejects.toBeInstanceOf(
+      AbortError,
+    );
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(publisher.publishPartial).not.toHaveBeenCalled();
   });
 });
 
@@ -1443,6 +1614,245 @@ describe('AgentServicer.RenewToken', () => {
   });
 });
 
+describe('AgentServicer — peer address binding', () => {
+  const integrity = (mode: 'observe' | 'enforce'): SessionIntegrityDeps => ({
+    mode,
+    recheckS: 30,
+    allowUnboundSessions: true,
+  });
+  const bound = (deviceId: string, peerIp: string | null, bootId: string | null = 'boot-1'): DeviceSubject => ({
+    ...dev(deviceId),
+    bootId,
+    peerIp,
+  });
+
+  function contextFrom(peer: string): { context: ServicerContextLike; abort: Mock<(...args: any[]) => any> } {
+    const base = abortContext();
+    return { context: { ...base.context, peer: () => peer }, abort: base.abort };
+  }
+
+  function openWith(mode: 'observe' | 'enforce' | undefined, subject: DeviceSubject, peer: string) {
+    const registry = new ConnectionRegistry();
+    const register = vi.spyOn(registry, 'register');
+    const built = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      buildSessionAcceptedMessage: (a) => ({ sessionAccepted: a }),
+      ...(mode === undefined ? {} : { sessionIntegrity: integrity(mode) }),
+    });
+    built.authContext.subject = subject;
+    const { context, abort } = contextFrom(peer);
+    const iterator = built.servicer.OpenSession(regReq({ deviceId: subject.deviceId }), context)[Symbol.asyncIterator]();
+    return { ...built, register, abort, iterator };
+  }
+
+  it('OpenSession observe: a mismatch logs WOULD REFUSE reason=peer_mismatch and registers the session', async () => {
+    const { iterator, register, logger } = openWith('observe', bound('dev-1', '10.0.0.5'), 'ipv4:10.0.0.9:5000');
+    expect((await iterator.next()).done).toBe(false);
+    expect(register).toHaveBeenCalledOnce();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/WOULD REFUSE reason=peer_mismatch/));
+    await iterator.return?.();
+  });
+
+  it('OpenSession enforce: a mismatch aborts PERMISSION_DENIED before register', async () => {
+    const { iterator, register, abort } = openWith('enforce', bound('dev-1', '10.0.0.5'), 'ipv4:10.0.0.9:5000');
+    await expect(iterator.next()).rejects.toBeInstanceOf(AbortError);
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(register).not.toHaveBeenCalled();
+  });
+
+  it('OpenSession enforce: a matching address registers the session', async () => {
+    const { iterator, register, abort } = openWith('enforce', bound('dev-1', '10.0.0.5'), 'ipv4:10.0.0.5:5000');
+    expect((await iterator.next()).done).toBe(false);
+    expect(register).toHaveBeenCalledOnce();
+    expect(abort).not.toHaveBeenCalled();
+    await iterator.return?.();
+  });
+
+  it('OpenSession: a device subject with no boot ID registers and logs WOULD REFUSE reason=unbound_session', async () => {
+    const { iterator, register, logger } = openWith('enforce', bound('dev-1', null, null), 'ipv4:10.0.0.9:5000');
+    expect((await iterator.next()).done).toBe(false);
+    expect(register).toHaveBeenCalledOnce();
+    expect(logger.warning).toHaveBeenCalledWith('WOULD REFUSE reason=unbound_session rpc=OpenSession device_id=dev-1');
+    await iterator.return?.();
+  });
+
+  it('OpenSession: no policy writes no unbound_session line', async () => {
+    const { iterator, logger } = openWith(undefined, bound('dev-1', null, null), 'ipv4:10.0.0.9:5000');
+    expect((await iterator.next()).done).toBe(false);
+    expect(logger.warning).not.toHaveBeenCalledWith(expect.stringMatching(/unbound_session/));
+    await iterator.return?.();
+  });
+
+  it('RenewToken enforce: a device subject from a different address aborts PERMISSION_DENIED and does not slide', async () => {
+    const tokenService = { slideDeviceTtl: vi.fn(async () => true), deviceTtlS: 3600 };
+    const { servicer, authContext } = buildServicer({ tokenService, sessionIntegrity: integrity('enforce') });
+    authContext.subject = bound('dev-1', '10.0.0.5');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    await expect(servicer.RenewToken({}, context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(tokenService.slideDeviceTtl).not.toHaveBeenCalled();
+  });
+
+  it('RenewToken observe: a device subject from a different address slides and logs WOULD REFUSE', async () => {
+    const tokenService = { slideDeviceTtl: vi.fn(async () => true), deviceTtlS: 3600 };
+    const { servicer, authContext, logger } = buildServicer({ tokenService, sessionIntegrity: integrity('observe') });
+    authContext.subject = bound('dev-1', '10.0.0.5');
+    const { context } = contextFrom('ipv4:10.0.0.9:5000');
+
+    await servicer.RenewToken({}, context);
+
+    expect(tokenService.slideDeviceTtl).toHaveBeenCalledWith('dev-1');
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/WOULD REFUSE reason=peer_mismatch rpc=RenewToken/));
+  });
+
+  it('RenewToken enforce: a bootstrap subject from a different address aborts PERMISSION_DENIED and does not consume the bootstrap token', async () => {
+    const tokenService = bootstrapTokenService();
+    const { servicer, authContext } = buildServicer({ tokenService, sessionIntegrity: integrity('enforce') });
+    authContext.subject = { ...bootstrap('device', 'dev-boot'), peerIp: '10.0.0.5', bootId: 'boot-1' };
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    await expect(servicer.RenewToken({}, context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(tokenService.bootstrapExchange.consumeBootstrapHash).not.toHaveBeenCalled();
+  });
+
+  it('RenewToken: no policy keeps the present behavior', async () => {
+    const tokenService = { slideDeviceTtl: vi.fn(async () => true), deviceTtlS: 3600 };
+    const { servicer, authContext, logger } = buildServicer({ tokenService });
+    authContext.subject = bound('dev-1', '10.0.0.5');
+    const { context, abort } = contextFrom('ipv4:10.0.0.9:5000');
+
+    const ack = await servicer.RenewToken({}, context);
+
+    expect(ack.newExpiresInS).toBe(3600);
+    expect(abort).not.toHaveBeenCalled();
+    expect(logger.warning).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentServicer.OpenSession — token recheck', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function openRechecked(mode: 'observe' | 'enforce', initial: SessionTokenState, withState = true) {
+    vi.useFakeTimers();
+    const registry = new ConnectionRegistry();
+    const unregister = vi.spyOn(registry, 'unregister');
+    const state = { value: initial };
+    const tokenService = {
+      slideDeviceTtl: vi.fn(async () => true),
+      deviceTtlS: 3600,
+      ...(withState ? { sessionTokenState: vi.fn(async (_subject: AuthSubject) => state.value) } : {}),
+    };
+    const built = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      tokenService,
+      sessionIntegrity: { mode, recheckS: 30, allowUnboundSessions: true },
+    });
+    built.authContext.subject = dev('dev-1');
+    const { context } = abortContext();
+    const iterator = built.servicer.OpenSession(regReq({ deviceId: 'dev-1' }), context)[Symbol.asyncIterator]();
+    return { ...built, registry, unregister, state, tokenService, iterator };
+  }
+
+  async function reachIdle(iterator: AsyncIterator<unknown>): Promise<void> {
+    await iterator.next();
+    await iterator.next();
+  }
+
+  it('observe: the stream ends inside one interval after the state turns revoked', async () => {
+    const { iterator, state, unregister, logger } = openRechecked('observe', 'live');
+    await reachIdle(iterator);
+    state.value = 'revoked';
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await pending).done).toBe(true);
+    expect(unregister).toHaveBeenCalledOnce();
+    expect(logger.warning).toHaveBeenCalledWith('session ended reason=revoked device_id=dev-1');
+  });
+
+  it('enforce: the stream ends inside one interval after the state turns gone', async () => {
+    const { iterator, state, unregister } = openRechecked('enforce', 'live');
+    await reachIdle(iterator);
+    state.value = 'gone';
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await pending).done).toBe(true);
+    expect(unregister).toHaveBeenCalledOnce();
+  });
+
+  it('observe: a gone state keeps the stream and logs WOULD REFUSE reason=token_gone', async () => {
+    const { iterator, state, registry, logger } = openRechecked('observe', 'live');
+    await reachIdle(iterator);
+    state.value = 'gone';
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(registry.isConnected('dev-1')).toBe(true);
+    expect(logger.warning).toHaveBeenCalledWith(
+      'WOULD REFUSE reason=token_gone device_id=dev-1 cause=recheck',
+    );
+    registry.get('dev-1')!.cancelled.set();
+    expect((await pending).done).toBe(true);
+  });
+
+  it('enforce: the stream ends inside one interval after the state turns expired', async () => {
+    const { iterator, state, logger } = openRechecked('enforce', 'live');
+    await reachIdle(iterator);
+    state.value = 'expired';
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect((await pending).done).toBe(true);
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/REFUSED reason=token_lifetime/));
+  });
+
+  it('observe: an expired state keeps the stream and logs WOULD REFUSE reason=token_lifetime', async () => {
+    const { iterator, state, registry, logger } = openRechecked('observe', 'live');
+    await reachIdle(iterator);
+    state.value = 'expired';
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(registry.isConnected('dev-1')).toBe(true);
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/WOULD REFUSE reason=token_lifetime/));
+    registry.get('dev-1')!.cancelled.set();
+    expect((await pending).done).toBe(true);
+  });
+
+  it('a sessionTokenState error keeps the stream and logs a warning', async () => {
+    const { iterator, tokenService, registry, logger } = openRechecked('enforce', 'live');
+    await reachIdle(iterator);
+    tokenService.sessionTokenState.mockRejectedValueOnce(new Error('redis down'));
+    const pending = iterator.next();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(registry.isConnected('dev-1')).toBe(true);
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/session token recheck failed .*redis down/));
+    registry.get('dev-1')!.cancelled.set();
+    expect((await pending).done).toBe(true);
+  });
+
+  it('no sessionTokenState on the token port: no timer', async () => {
+    const { iterator, registry } = openRechecked('enforce', 'live', false);
+    await reachIdle(iterator);
+    const pending = iterator.next();
+    expect(vi.getTimerCount()).toBe(0);
+    registry.get('dev-1')!.cancelled.set();
+    expect((await pending).done).toBe(true);
+  });
+
+  it('the timer is cleared when the stream ends', async () => {
+    const { iterator, registry } = openRechecked('enforce', 'live');
+    await reachIdle(iterator);
+    const pending = iterator.next();
+    expect(vi.getTimerCount()).toBe(1);
+    registry.get('dev-1')!.cancelled.set();
+    expect((await pending).done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('AgentServicer.PhoneHome', () => {
   function phoneHomeReq(bootId = 'boot-1'): PhoneHomeRequestMsg {
     return { bootId };
@@ -1689,9 +2099,32 @@ describe('AgentServicer.RenewToken — bootstrap exchange', () => {
 
     expect(abort).not.toHaveBeenCalled();
     expect(tokenService.bootstrapExchange.consumeBootstrapHash).toHaveBeenCalledExactlyOnceWith('h'.repeat(64));
-    expect(tokenService.bootstrapExchange.rotate).toHaveBeenCalledExactlyOnceWith('device', 'dev-boot');
+    expect(tokenService.bootstrapExchange.rotate).toHaveBeenCalledExactlyOnceWith('device', 'dev-boot', NO_BOOT_BINDING);
     expect(tokenService.slideDeviceTtl).not.toHaveBeenCalled();
     expect(ack).toEqual({ newExpiresInS: 86_400, credential: { token: 'fresh-token', expiresInS: 86_400 } });
+  });
+
+  it('carries the binding of the consumed bootstrap token to the exchanged token', async () => {
+    const consumed: BootstrapSubject = {
+      ...bootstrap('device', 'dev-boot'),
+      bootId: 'boot-1',
+      peerIp: '10.0.0.5',
+      planId: 'plan-1',
+    };
+    const tokenService = bootstrapTokenService({
+      consumeBootstrapHash: vi.fn(async (_h: string): Promise<BootstrapSubject | null> => consumed),
+    });
+    const { servicer, authContext } = buildServicer({ tokenService });
+    authContext.subject = bootstrap('device', 'dev-boot');
+    const { context } = abortContext();
+
+    await servicer.RenewToken({}, context);
+
+    expect(tokenService.bootstrapExchange.rotate).toHaveBeenCalledExactlyOnceWith('device', 'dev-boot', {
+      bootId: 'boot-1',
+      peerIp: '10.0.0.5',
+      planId: 'plan-1',
+    });
   });
 
   it('rotates the granted class from the consumed record', async () => {
@@ -1706,7 +2139,7 @@ describe('AgentServicer.RenewToken — bootstrap exchange', () => {
 
     await servicer.RenewToken({}, context);
 
-    expect(tokenService.bootstrapExchange.rotate).toHaveBeenCalledExactlyOnceWith('discovery', 'aa:bb:cc:dd:ee:ff');
+    expect(tokenService.bootstrapExchange.rotate).toHaveBeenCalledExactlyOnceWith('discovery', 'aa:bb:cc:dd:ee:ff', NO_BOOT_BINDING);
   });
 
   it('rejects a replayed bootstrap token with UNAUTHENTICATED and does not rotate', async () => {
@@ -1913,5 +2346,112 @@ describe('ConsoleStream', () => {
     const { context } = abortContext();
     await expect(drain(servicer.ConsoleStream(frames(), context))).rejects.toThrow('relay gone');
     expect(logger.info).toHaveBeenCalledWith('console stream closed bridge_id=bridge-7');
+  });
+});
+
+describe('AgentServicer — boot binding', () => {
+  const integrity = (mode: 'observe' | 'enforce'): SessionIntegrityDeps => ({
+    mode,
+    recheckS: 30,
+    allowUnboundSessions: true,
+  });
+  const bound = (deviceId: string, bootId: string | null, planId: string | null = null): DeviceSubject => ({
+    ...dev(deviceId),
+    bootId,
+    peerIp: '10.0.0.5',
+    planId,
+  });
+  const sameHost = (): { context: ServicerContextLike; abort: Mock<(...args: any[]) => any> } => {
+    const base = abortContext();
+    return { context: { ...base.context, peer: () => 'ipv4:10.0.0.5:5000' }, abort: base.abort };
+  };
+
+  it('OpenSession registers the session with the boot id and plan id of the token', async () => {
+    const registry = new ConnectionRegistry();
+    const register = vi.spyOn(registry, 'register');
+    const { servicer, authContext } = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      buildSessionAcceptedMessage: (a) => ({ sessionAccepted: a }),
+    });
+    authContext.subject = bound('dev-1', 'boot-1', 'plan-1');
+    const iterator = servicer.OpenSession(regReq({ deviceId: 'dev-1' }), sameHost().context)[Symbol.asyncIterator]();
+
+    expect((await iterator.next()).done).toBe(false);
+
+    expect(register).toHaveBeenCalledWith(
+      'dev-1',
+      expect.objectContaining({ bootId: 'boot-1', planId: 'plan-1' }),
+    );
+    await iterator.return?.();
+  });
+
+  it('enforce: a result for work dispatched to another boot aborts PERMISSION_DENIED', async () => {
+    const publisher = makePublisher({
+      'w-1': { device_id: 'dev-1', operation: 'x', session_id: 's1', peer_ip: '10.0.0.5', boot_id: 'boot-old' },
+    });
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = bound('dev-1', 'boot-new');
+    const { context, abort } = sameHost();
+
+    await expect(servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+    expect(publisher.publishResult).not.toHaveBeenCalled();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/REFUSED reason=work_session_mismatch .*meta_boot=boot-old/));
+  });
+
+  it('observe: a result for work dispatched to another boot logs WOULD REFUSE and publishes', async () => {
+    const publisher = makePublisher({
+      'w-1': { device_id: 'dev-1', operation: 'x', session_id: 's1', peer_ip: '10.0.0.5', boot_id: 'boot-old' },
+    });
+    const { servicer, authContext, logger } = buildServicer({ publisher, sessionIntegrity: integrity('observe') });
+    authContext.subject = bound('dev-1', 'boot-new');
+    const { context, abort } = sameHost();
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(publisher.publishResult).toHaveBeenCalledOnce();
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringMatching(/WOULD REFUSE reason=work_session_mismatch/));
+  });
+
+  it('enforce: a caller with no boot id is a mismatch against a meta boot id', async () => {
+    const publisher = makePublisher({
+      'w-1': { device_id: 'dev-1', operation: 'x', session_id: 's1', boot_id: 'boot-old' },
+    });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = bound('dev-1', null);
+    const { context, abort } = sameHost();
+
+    await expect(servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).rejects.toBeInstanceOf(AbortError);
+
+    expect(abort.mock.calls[0][0]).toBe(GrpcStatusCode.PERMISSION_DENIED);
+  });
+
+  it('enforce: meta without a boot id skips the boot compare', async () => {
+    const publisher = makePublisher({
+      'w-1': { device_id: 'dev-1', operation: 'x', session_id: 's1', peer_ip: '10.0.0.5' },
+    });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = bound('dev-1', 'boot-new');
+    const { context, abort } = sameHost();
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+  });
+
+  it('enforce: a matching boot id publishes', async () => {
+    const publisher = makePublisher({
+      'w-1': { device_id: 'dev-1', operation: 'x', session_id: 's1', peer_ip: '10.0.0.5', boot_id: 'boot-new' },
+    });
+    const { servicer, authContext } = buildServicer({ publisher, sessionIntegrity: integrity('enforce') });
+    authContext.subject = bound('dev-1', 'boot-new');
+    const { context, abort } = sameHost();
+
+    expect(await servicer.ReportResult(workResponseReq({ workId: 'w-1' }), context)).toEqual({});
+
+    expect(abort).not.toHaveBeenCalled();
+    expect(publisher.publishResult).toHaveBeenCalledOnce();
   });
 });

@@ -2,7 +2,12 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry, type SaveOptions } from '@repo/active-record';
 import { type DeviceCoreUpdate, DeviceCoreUpdateSchema } from '@repo/api-client';
 import type { DeviceStatus, Prisma } from '@repo/database';
-import { findTakenDeviceIdentifier, lockDeviceIdentifiers, takenDeviceIdentifierMessage } from '@repo/device-domain';
+import {
+  findTakenDeviceIdentifier,
+  liveRackAssignment,
+  lockDeviceIdentifiers,
+  takenDeviceIdentifierMessage,
+} from '@repo/device-domain';
 import { sanitizeNickname } from './sanitize-nickname.util';
 import { requireZoneOwnership } from './zone-ownership';
 
@@ -67,10 +72,8 @@ export function buildDeviceCorePatch(input: DeviceCoreUpdate): DeviceCoreUpdate 
   return patch;
 }
 
-/**
- * Refuses a core update that collides with another device or leaves the device's org or rack.
- * Pass the transaction that saves the update: the identifier check only holds while its lock does.
- */
+// Refuses a core update that collides with another device or leaves the device's org or rack.
+// Pass the transaction that saves the update: the identifier check only holds while its lock does.
 export async function checkDeviceCoreUpdate(
   device: DeviceCoreValues,
   input: DeviceCoreUpdate,
@@ -98,7 +101,12 @@ export async function checkDeviceCoreUpdate(
     changed('deviceModelId') && input.deviceModelId
       ? client.deviceModel.findUnique({ where: { id: input.deviceModelId }, select: { id: true } })
       : { id: device.deviceModelId },
-    movesTo ? client.deviceRackAssignment.findUnique({ where: { deviceId: device.id }, select: { id: true } }) : null,
+    movesTo
+      ? client.deviceRackAssignment.findFirst({
+          where: { deviceId: device.id, ...liveRackAssignment },
+          select: { id: true },
+        })
+      : null,
     // The device keeps its supplier, so only that org's zones are valid targets.
     movesTo && device.supplierId ? requireZoneOwnership(client, movesTo, device.supplierId) : null,
   ]);

@@ -8,7 +8,7 @@ import { LoggerService } from 'src/logger/logger.service';
 import {
   SSO_DOMAIN_CHECK_MAX_REQUESTS,
   SSO_DOMAIN_CHECK_WINDOW_SECONDS,
-  shouldSkipSsoDomainCheckThrottle,
+  shouldSkipSsoThrottles,
 } from './sso-domain-check.throttle';
 
 @Injectable()
@@ -19,7 +19,7 @@ export class SsoDomainCheckThrottleGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    if (shouldSkipSsoDomainCheckThrottle()) return true;
+    if (shouldSkipSsoThrottles()) return true;
     const request = context.switchToHttp().getRequest<Request>();
     const key = `sso-domain-check:${request.ip ?? 'unknown'}`;
     return consumeFixedWindowBudget(this.redis, this.logger, {

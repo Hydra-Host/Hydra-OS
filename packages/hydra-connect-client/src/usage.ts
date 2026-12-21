@@ -74,6 +74,8 @@ const failedDeployment = { deploymentId: nullableId, customerOrganizationId: nul
 
 export const USAGE_EVENT_PROPERTIES = {
   'organization.created': { organizationId: id, tenantType: vocab },
+  'organization.suspended': { organizationId: id },
+  'organization.unsuspended': { organizationId: id },
   'member.added': { organizationId: id, role: vocab },
   'member.removed': { organizationId: id },
   'zone.created': { zoneId: id, networkType: vocab },

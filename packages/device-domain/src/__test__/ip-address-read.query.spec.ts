@@ -61,6 +61,14 @@ describe('ipAddressListFrom', () => {
   });
 });
 
+describe('ipAddressListFrom rack joins', () => {
+  it('reads the rack through the live assignment only', () => {
+    const { sql } = ipAddressListFrom(undefined);
+    expect(sql).toContain('"DeviceRackAssignment" dra ON dra."deviceId" = d.id AND dra."deletedAt" IS NULL');
+    expect(sql).toContain('"Rack" r ON r.id = dra."rackId" AND r."deletedAt" IS NULL');
+  });
+});
+
 describe('natInsideError', () => {
   it('rejects the address as its own nat inside address without a lookup', async () => {
     const { client: db, findUnique } = client(null);

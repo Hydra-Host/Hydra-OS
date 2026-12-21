@@ -249,7 +249,7 @@ describe('DeviceSecretService.sealEphemeral', () => {
     });
   });
 
-  it('skips the audit row and stays log-only when the actor is SYSTEM', async () => {
+  it('records a fail-soft DISPATCH row for a SYSTEM actor', async () => {
     const { service, auditRecord, prisma, logger } = makeHarness({ enrollmentGen: 7 });
 
     const envelope = await service.sealEphemeral(
@@ -262,7 +262,16 @@ describe('DeviceSecretService.sealEphemeral', () => {
     );
 
     expect(envelope.keyGen).toBe(7);
-    expect(auditRecord).not.toHaveBeenCalled();
+    expect(auditRecord).toHaveBeenCalledOnce();
+    expect(auditRecord).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'DISPATCH',
+        zoneId: 'zone-eph',
+        actor: { type: 'SYSTEM', id: null },
+        payload: expect.objectContaining({ ephemeral: true }),
+      }),
+    );
+    expect(auditRecord.mock.calls[0]).toHaveLength(1);
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(logger.log).toHaveBeenCalledOnce();
     const line = logger.log.mock.calls[0][0];

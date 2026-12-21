@@ -138,7 +138,10 @@ export async function findPortRows(
       return onDevice(await client.rearPort.findMany({ where, select: portSelect }));
     case CableTerminationType.CIRCUIT_TERMINATION: {
       const sides = await client.circuitTermination.findMany({
-        where: supplierId === null ? { id: { in: ids } } : { id: { in: ids }, circuit: { organizationId: supplierId } },
+        where:
+          supplierId === null
+            ? { id: { in: ids }, deletedAt: null }
+            : { id: { in: ids }, deletedAt: null, circuit: { organizationId: supplierId } },
         select: { id: true, termSide: true, circuit: { select: { id: true, cid: true } } },
       });
       return sides.map(({ id, termSide, circuit }) => ({

@@ -1,5 +1,6 @@
 import {
   ZoneAddressType,
+  ZoneApprovalState,
   ZoneContactType,
   ZoneEastWestNetworkType,
   ZoneInfinibandPartitionManager,
@@ -103,6 +104,9 @@ export const ZoneBridgeSchema = ZoneControllerSchema;
 /** @deprecated Use `ZoneController`. */
 export type ZoneBridge = ZoneController;
 
+export const ZoneApprovalStateSchema = zodEnumFromPrisma(ZoneApprovalState);
+export type { ZoneApprovalState };
+
 export const ZoneSchema = z.object({
   id: z.string().describe('Unique identifier for the zone'),
   name: z.string().describe('Display name of the zone'),
@@ -117,6 +121,9 @@ export const ZoneSchema = z.object({
     .describe('Colocation the zone is attached to, with its facility; null when unattached'),
   primaryAddress: ZoneAddressSchema.nullable().describe('Primary physical address of the zone'),
   shippingAddress: ZoneAddressSchema.nullable().describe('Shipping address for the zone'),
+  approvalState: ZoneApprovalStateSchema.describe(
+    'Approval state of the zone: PENDING until staff approve it, APPROVED after',
+  ),
   bridges: z.array(ZoneControllerSchema).describe('Zone controller devices assigned to this zone'),
   createdAt: z.coerce.date().describe('Timestamp when the zone was created'),
   updatedAt: z.coerce.date().describe('Timestamp when the zone was last updated'),
@@ -133,6 +140,9 @@ export const ZoneListItemSchema = z.object({
   contactCount: z.number().describe('Number of active contacts for this zone'),
   deviceCount: z.number().int().nonnegative().describe('Live devices in the zone'),
   rackCount: z.number().int().nonnegative().describe('Racks in the zone'),
+  approvalState: ZoneApprovalStateSchema.describe(
+    'Approval state of the zone: PENDING until staff approve it, APPROVED after',
+  ),
   createdAt: z.coerce.date().describe('Timestamp when the zone was created'),
 });
 
@@ -270,8 +280,8 @@ export const REDIS_ACL_MANAGEMENT_DISABLED_ERROR = 'RedisAclManagementDisabled';
 export const CreateZoneResponseSchema = z.object({
   id: z.string().describe('Unique identifier of the newly created zone'),
   name: z.string().describe('Name of the newly created zone'),
-  redisCredential: ZoneRedisCredentialSchema.optional().describe(
-    'Per-zone Redis ACL credential; only present when the hub has Redis ACL management enabled',
+  approvalState: ZoneApprovalStateSchema.describe(
+    'Approval state of the zone: PENDING until staff approve it, APPROVED after',
   ),
 });
 

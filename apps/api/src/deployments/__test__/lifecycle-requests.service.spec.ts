@@ -19,7 +19,7 @@ function pendingRequest(over: Record<string, unknown> = {}) {
     type: AdminLifecycleRequestType.REPROVISION,
     status: AdminLifecycleRequestStatus.PENDING,
     requestBody: {},
-    requestedBy: { name: 'Hydra Admin' },
+    requestedBy: { name: 'Ops Admin' },
     approvedAt: null,
     rejectedAt: null,
     executedAt: null,

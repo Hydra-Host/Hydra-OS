@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import type { BootBinding } from '../auth-subject';
+
 export const SESSION_QUEUE_MAXSIZE = 256;
 
 export interface CancelSignal {
@@ -190,9 +193,9 @@ export class CancelEvent {
   }
 }
 
-export interface SessionHandle {
+export interface SessionHandle extends BootBinding {
+  sessionId: string;
   deviceId: string;
-  peerIp: string | null;
   agentVersion: string;
   readiness: string;
   connectedAt: number;
@@ -201,9 +204,8 @@ export interface SessionHandle {
   lastEnqueueTimeoutAt: number | null;
 }
 
-export interface CreateSessionHandleOptions {
+export interface CreateSessionHandleOptions extends Partial<BootBinding> {
   deviceId: string;
-  peerIp?: string | null;
   agentVersion?: string;
   readiness?: string;
   connectedAt?: number;
@@ -212,7 +214,10 @@ export interface CreateSessionHandleOptions {
 
 export function createSessionHandle(opts: CreateSessionHandleOptions): SessionHandle {
   return {
+    sessionId: randomUUID(),
     deviceId: opts.deviceId,
+    bootId: opts.bootId ?? null,
+    planId: opts.planId ?? null,
     peerIp: opts.peerIp ?? null,
     agentVersion: opts.agentVersion ?? '',
     readiness: opts.readiness ?? 'ready',

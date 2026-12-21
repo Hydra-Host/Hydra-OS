@@ -20,10 +20,10 @@ const PHASE_LABELS: Record<RunPhase, string> = {
 };
 
 export function summarizeReconcile(result: LastRun['result']): string {
-  const counts = `${result.createdZoneIds.length} created, ${result.adoptedZoneIds.length} adopted, ${result.deactivatedZoneIds.length} torn down, ${result.errors.length} errors`;
+  const counts = `${result.createdZoneIds.length} created, ${result.adoptedZoneIds.length} adopted, ${result.deactivatedZoneIds.length} torn down, ${result.errors.length} errors, ${result.drift.length} drift findings`;
   return result.mode === 'plan'
     ? `Plan mode, nothing sent to RedisCloud: would have made ${counts}.`
-    : `Created ${result.createdZoneIds.length}, adopted ${result.adoptedZoneIds.length}, torn down ${result.deactivatedZoneIds.length}, errors ${result.errors.length}.`;
+    : `Created ${result.createdZoneIds.length}, adopted ${result.adoptedZoneIds.length}, torn down ${result.deactivatedZoneIds.length}, errors ${result.errors.length}, drift ${result.drift.length}.`;
 }
 
 function RunProgress({
@@ -97,6 +97,24 @@ function LastRunSummary({ lastRun, zoneNames }: { lastRun: LastRun; zoneNames: M
               <TableRow key={`${entry.zoneId}-${index}`}>
                 <TableCell className="font-medium">{zoneNames.get(entry.zoneId) ?? entry.zoneId}</TableCell>
                 <TableCell className="text-sm break-all">{entry.message}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : null}
+      {result.drift.length > 0 ? (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Zone</TableHead>
+              <TableHead>Drift</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result.drift.map((entry) => (
+              <TableRow key={`${entry.zoneId}-${entry.kind}`}>
+                <TableCell className="font-medium">{zoneNames.get(entry.zoneId) ?? entry.zoneId}</TableCell>
+                <TableCell className="text-sm">{entry.kind}</TableCell>
               </TableRow>
             ))}
           </TableBody>

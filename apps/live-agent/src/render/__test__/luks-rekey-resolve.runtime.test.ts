@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -9,6 +9,9 @@ import { renderLuksRekey } from '../luks';
 const SINGLE_VOL = [
   { device: '/dev/md0', mapper: 'data0', mountpoint: '/data0', fsType: 'xfs', label: 'data0' },
 ] as never[];
+
+// under the 30 s testTimeout, so a hung script fails with its output and not as a test timeout
+const SPAWN_TIMEOUT_MS = 20_000;
 
 const work = mkdtempSync(join(tmpdir(), 'luks-rekey-rt-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
@@ -81,7 +84,7 @@ exit 0
 `;
 
   writeFileSync(join(work, 'state.txt'), `${stateLines}\n`);
-  execFileSync('mkdir', ['-p', bin]);
+  mkdirSync(bin, { recursive: true });
   writeFileSync(join(bin, 'cryptsetup'), cryptsetup, { mode: 0o755 });
   writeFileSync(join(bin, 'mdadm'), mdadm, { mode: 0o755 });
 
@@ -102,10 +105,16 @@ resolve_device '${rekeyDev}'
   writeFileSync(harnessPath, harness, { mode: 0o755 });
 
   try {
-    const stdout = execFileSync('bash', [harnessPath], { encoding: 'utf-8' });
+    const stdout = execFileSync('bash', [harnessPath], { encoding: 'utf-8', timeout: SPAWN_TIMEOUT_MS });
     return { stdout: stdout.trim(), code: 0 };
   } catch (e) {
-    const err = e as { stdout?: Buffer | string; status?: number };
+    const err = e as { stdout?: Buffer | string; status?: number; code?: string };
+    if (err.code === 'ETIMEDOUT') {
+      throw new Error(
+        `harness.sh did not exit within ${SPAWN_TIMEOUT_MS} ms; stdout: ${err.stdout?.toString() ?? ''}`,
+        { cause: e },
+      );
+    }
     return { stdout: (err.stdout?.toString() ?? '').trim(), code: err.status ?? 1 };
   }
 }

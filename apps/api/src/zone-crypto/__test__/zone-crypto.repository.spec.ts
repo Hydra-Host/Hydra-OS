@@ -43,7 +43,8 @@ function knownRequestError(code: string) {
 describe('ZoneCryptoRepository', () => {
   let tx: {
     zoneRegistrationToken: { update: Mock };
-    zoneEnrollment: { upsert: Mock };
+    zoneEnrollment: { findUnique: Mock; upsert: Mock };
+    zoneEnrollmentGeneration: { create: Mock };
     deviceSecret: { findMany: Mock; updateMany: Mock };
     zoneSecret: { findMany: Mock; updateMany: Mock };
     deviceSecretAuditEvent: { createMany: Mock };
@@ -54,7 +55,8 @@ describe('ZoneCryptoRepository', () => {
   beforeEach(() => {
     tx = {
       zoneRegistrationToken: { update: vi.fn().mockResolvedValue({}) },
-      zoneEnrollment: { upsert: vi.fn().mockResolvedValue(ENROLLMENT) },
+      zoneEnrollment: { findUnique: vi.fn().mockResolvedValue(null), upsert: vi.fn().mockResolvedValue(ENROLLMENT) },
+      zoneEnrollmentGeneration: { create: vi.fn().mockResolvedValue({}) },
       deviceSecret: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       zoneSecret: { findMany: vi.fn().mockResolvedValue([]), updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       deviceSecretAuditEvent: { createMany: vi.fn().mockResolvedValue({ count: 0 }) },
@@ -71,6 +73,33 @@ describe('ZoneCryptoRepository', () => {
   });
 
   describe('consumeTokenAndUpsertEnrollment', () => {
+    it('appends the superseded generation before it overwrites the enrollment', async () => {
+      const oldPub = Buffer.alloc(32, 0x11);
+      const oldAt = new Date('2026-01-01T00:00:00.000Z');
+      tx.zoneEnrollment.findUnique.mockResolvedValue({
+        zoneId: INPUT.zoneId,
+        generation: 2,
+        zonePub: oldPub,
+        enrolledAt: oldAt,
+        consumedTokenId: 'tok-1',
+      });
+
+      await repo.consumeTokenAndUpsertEnrollment(INPUT);
+
+      expect(tx.zoneEnrollmentGeneration.create).toHaveBeenCalledWith({
+        data: { zoneId: INPUT.zoneId, generation: 2, zonePub: oldPub, enrolledAt: oldAt, consumedTokenId: 'tok-1' },
+      });
+      expect(tx.zoneEnrollmentGeneration.create.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.zoneEnrollment.upsert.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('writes no generation row on a first enrollment', async () => {
+      await repo.consumeTokenAndUpsertEnrollment(INPUT);
+
+      expect(tx.zoneEnrollmentGeneration.create).not.toHaveBeenCalled();
+    });
+
     it('returns the upserted enrollment and runs the invalidation step on the happy path', async () => {
       await expect(repo.consumeTokenAndUpsertEnrollment(INPUT)).resolves.toBe(ENROLLMENT);
 

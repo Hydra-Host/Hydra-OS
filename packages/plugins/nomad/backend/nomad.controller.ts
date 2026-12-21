@@ -154,6 +154,17 @@ export class NomadController {
     });
   }
 
+  @TsRestHandler(contractFragment.nomadVarCopy)
+  varCopy() {
+    return tsRestHandler(contractFragment.nomadVarCopy, async ({ body }) => {
+      this.ctx.requirePermission('nomad', 'manage');
+      return {
+        status: 200 as const,
+        body: await this.jobs.varCopy(body),
+      };
+    });
+  }
+
   @TsRestHandler(contractFragment.nomadVarDelete)
   varDelete() {
     return tsRestHandler(contractFragment.nomadVarDelete, async ({ body }) => {
@@ -161,6 +172,17 @@ export class NomadController {
       return {
         status: 200 as const,
         body: await this.jobs.varDelete(body),
+      };
+    });
+  }
+
+  @TsRestHandler(contractFragment.nomadStart)
+  start() {
+    return tsRestHandler(contractFragment.nomadStart, async ({ body }) => {
+      this.ctx.requirePermission('nomad', 'manage');
+      return {
+        status: 200 as const,
+        body: await this.jobs.start(body),
       };
     });
   }

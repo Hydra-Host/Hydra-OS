@@ -43,13 +43,13 @@ export const zonesRoutes = c.router({
     path: '/zones',
     body: CreateZoneRequestSchema,
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       201: CreateZoneResponseSchema,
       400: ErrorResponseSchema,
     },
     summary: 'Create a new zone',
     description:
-      'Creates a new zone with addresses and contacts. A contact is typed on the form, or copied from a contact that already belongs to the organization. The organization directory row is left in place.',
+      'Creates a new zone with addresses and contacts. A contact is typed on the form, or copied from a contact that already belongs to the organization. The organization directory row is left in place. Returns 403 when the edition allows supply organizations and the organization is of another type. The zone stays PENDING until staff approve it when the organization has no zone approval.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

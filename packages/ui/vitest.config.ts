@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react()],
   test: {
     globals: true,
+    // the values of @repo/vite-config/vitest, written here because this package imports no workspace package
+    testTimeout: 15_000,
     projects: [
       {
         extends: true,

@@ -5,6 +5,7 @@ import type {
   PluginSecretActor,
   PluginSecretRevealStatus,
   PluginSecretVersion,
+  PluginWithdrawDeletedZoneAtomsRequest,
   PluginWriteDeviceSecretRequest,
   PluginWriteZoneSecretRequest,
 } from '@hydrahost/plugin-sdk';
@@ -16,6 +17,7 @@ import {
   refineZoneSecretMaterial,
   SecretActorSchema,
   StoredDeviceSecretPurposeSchema,
+  WithdrawDeletedZoneAtomsBodySchema,
   ZoneSecretPurposeSchema,
 } from '@repo/api-client';
 import { ZONE_SNMP_PURPOSES, ZoneSecretService } from 'src/zone-secret/zone-secret.service';
@@ -26,22 +28,36 @@ import { DeviceSecretAccessService } from './device-secret-access.service';
 // The plugin passes `version` in-process as a number, so this stays non-coercing unlike the `:version` path param.
 const SecretVersionInputSchema = z.number().int().positive().max(INT4_MAX);
 
+const DelegatedActorSchema = SecretActorSchema.extend({
+  ip: z.string().max(64).nullable().optional(),
+  userAgent: z.string().max(512).nullable().optional(),
+  assertedBy: z
+    .object({
+      userId: z.string().min(1),
+      apiKeyId: z.string().min(1).nullable(),
+      ip: z.string().max(64).nullable(),
+      verified: z.boolean(),
+    })
+    .optional(),
+});
+
 const WriteDeviceSecretInputSchema = deviceSecretWriteBodySchema(StoredDeviceSecretPurposeSchema, {
   deviceId: z.string().uuid(),
-  actor: SecretActorSchema,
+  actor: DelegatedActorSchema,
 });
 
 const RequestRevealInputSchema = z.object({
   deviceId: z.string().uuid(),
   purpose: StoredDeviceSecretPurposeSchema,
   version: SecretVersionInputSchema,
-  actor: SecretActorSchema,
+  actor: DelegatedActorSchema,
+  grantId: z.string().uuid().optional(),
 });
 
 const RevealStatusInputSchema = z.object({
   deviceId: z.string().uuid(),
   requestId: z.string().uuid(),
-  actor: SecretActorSchema,
+  actor: DelegatedActorSchema,
 });
 
 const WriteZoneSecretInputSchema = z
@@ -51,7 +67,7 @@ const WriteZoneSecretInputSchema = z
     kind: DeviceSecretKindSchema,
     secret: z.record(z.string()),
     ifAbsent: z.boolean().optional(),
-    actor: SecretActorSchema,
+    actor: DelegatedActorSchema,
   })
   .superRefine(refineZoneSecretMaterial);
 
@@ -59,14 +75,16 @@ const ZoneRevealRequestInputSchema = z.object({
   zoneId: z.string().uuid(),
   purpose: ZoneSecretPurposeSchema,
   version: SecretVersionInputSchema,
-  actor: SecretActorSchema,
+  actor: DelegatedActorSchema,
 });
 
 const ZoneRevealStatusInputSchema = z.object({
   zoneId: z.string().uuid(),
   requestId: z.string().uuid(),
-  actor: SecretActorSchema,
+  actor: DelegatedActorSchema,
 });
+
+const WithdrawDeletedZoneAtomsInputSchema = WithdrawDeletedZoneAtomsBodySchema.extend({ zoneId: z.string().uuid() });
 
 function assertValidInput(schema: z.ZodTypeAny, input: unknown): void {
   const parsed = schema.safeParse(input);
@@ -108,6 +126,7 @@ export class HostPluginSealedSecrets implements PluginSealedSecrets {
       input.deviceId,
       StoredDeviceSecretPurposeSchema.parse(input.purpose),
       input.version,
+      { grantId: input.grantId },
     );
   }
 
@@ -162,5 +181,18 @@ export class HostPluginSealedSecrets implements PluginSealedSecrets {
   }): Promise<PluginSecretRevealStatus> {
     assertValidInput(ZoneRevealStatusInputSchema, input);
     return this.zoneSecrets.getRevealStatusFor(input.actor, input.zoneId, input.requestId);
+  }
+
+  async withdrawDeletedZoneAtoms(input: PluginWithdrawDeletedZoneAtomsRequest): Promise<{ withdrawn: number }> {
+    assertValidInput(WithdrawDeletedZoneAtomsInputSchema, input);
+    return this.access.withdrawDeletedZoneAtomsFor(input.zoneId, {
+      deviceSecrets: input.deviceSecrets.map(({ deviceId, purpose, kind }) => ({
+        deviceId,
+        purpose: StoredDeviceSecretPurposeSchema.parse(purpose),
+        kind: DeviceSecretKindSchema.parse(kind),
+      })),
+      zoneSecretPurposes: input.zoneSecretPurposes.map((purpose) => ZoneSecretPurposeSchema.parse(purpose)),
+      serverTokenDeviceIds: input.serverTokenDeviceIds,
+    });
   }
 }

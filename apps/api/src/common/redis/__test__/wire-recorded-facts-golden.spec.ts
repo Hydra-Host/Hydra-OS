@@ -34,7 +34,7 @@ describe('wire-recorded-facts-v1 golden corpus (hub)', () => {
     const set = vi.fn(async () => 'OK');
     const logger: Pick<LoggerService, 'log'> = { log: vi.fn() };
     // @ts-expect-error setString only touches set on Redis and log on the logger
-    const writer = new ConfigAtomWriter({ set }, logger);
+    const writer = new ConfigAtomWriter({ set }, logger, { isSuspended: async () => false });
 
     await writer.setString(corpus.zone_id, ipxeUrl(fact.device_id), fact.value, TTL_IPXE_URL_SECONDS);
 

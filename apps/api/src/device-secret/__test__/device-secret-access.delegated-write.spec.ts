@@ -35,6 +35,7 @@ function build() {
     eventLog as never,
     {} as never,
     { hubTabEnabled: () => true } as never,
+    {} as never,
     { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
   );
   return {

@@ -577,11 +577,13 @@ in
   };
 
   # Dex — local OIDC IdP so the org-SSO flows (login, JIT provisioning, required-mode) run against
-  # a real issuer with zero external infra. Serves three static test users (password "hydraos";
+  # a real issuer with zero external infra. Serves static test users (password "hydraos";
   # the hash literal is bcrypt of "hydraos") and the brokkr-local client the hub bootstrap SSO seed
   # registers ssoProvider rows against (hub.nix exports the matching LOCAL_SSO_* literals). The
   # config renders at runtime because the sqlite path interpolates $DEVENV_STATE. Redirect URIs
-  # cover both hubApi and hubWeb: better-auth derives the callback base from the request origin.
+  # cover hubApi, hubWeb and the staff hostname of hubWeb: better-auth derives the callback base from
+  # the request origin. The hydraos* users are the seeded local logins, for signing in to the operator
+  # organization through the staff hostname.
   processes.dex = lib.mkIf localStack {
     process-compose = {
       namespace = "datastore";
@@ -601,6 +603,18 @@ in
         skipApprovalScreen: true
       enablePasswordDB: true
       staticPasswords:
+        - email: hydraos@hydraos.local
+          hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
+          username: hydraos
+          userID: 00000000-0000-4000-8000-000000000001
+        - email: hydraos-1@hydraos.local
+          hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
+          username: hydraos-1
+          userID: 00000000-0000-4000-8000-000000000002
+        - email: hydraos-2@hydraos.local
+          hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
+          username: hydraos-2
+          userID: 00000000-0000-4000-8000-000000000003
         - email: sso-member@sso.hydraos.local
           hash: \$2y\$10\$s/FsSpvwkHu86lwKol1mB.KC4CFksPU4haaC2XuTsfbtMp4szOm12
           username: sso-member
@@ -620,6 +634,7 @@ in
           redirectURIs:
             - http://${P.hosts.hubPublic}:${toString P.ports.hubApi.base}/api/v1/auth/sso/callback
             - http://${P.hosts.hubPublic}:${toString P.ports.hubWeb}/api/v1/auth/sso/callback
+            - ${P.urls.staffWeb}/api/v1/auth/sso/callback
       EOF
       exec ${pkgs.dex-oidc}/bin/dex serve "$DEVENV_STATE/dex/config.yaml"
     '';

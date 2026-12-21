@@ -19,6 +19,7 @@ describe('CircuitTerminationRecord', () => {
   const mockProviderNetworkDelegate = { findUnique: vi.fn() };
   const mockTransaction = vi.fn();
   const mockQueryRaw = vi.fn();
+  const mockExecuteRaw = vi.fn();
 
   const orgId = 'org-1';
 
@@ -36,6 +37,7 @@ describe('CircuitTerminationRecord', () => {
     providerNetwork: null,
     createdAt: new Date(),
     updatedAt: new Date(),
+    deletedAt: null,
   };
 
   const mockCableTerminationDelegate = { findFirst: vi.fn() };
@@ -57,7 +59,12 @@ describe('CircuitTerminationRecord', () => {
       }),
     );
     mockTransaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) =>
-      fn({ circuitTermination: mockDelegate, $queryRaw: mockQueryRaw }),
+      fn({
+        circuitTermination: mockDelegate,
+        cableTermination: mockCableTerminationDelegate,
+        $queryRaw: mockQueryRaw,
+        $executeRaw: mockExecuteRaw,
+      }),
     );
   });
 
@@ -70,7 +77,7 @@ describe('CircuitTerminationRecord', () => {
       await CircuitTerminationRecord.findInCircuitOrThrow('circuit-1', 'ct-1');
 
       expect(mockDelegate.findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'ct-1', circuitId: 'circuit-1', circuit: { organizationId: orgId } } }),
+        expect.objectContaining({ where: { id: 'ct-1', circuitId: 'circuit-1', circuit: { organizationId: orgId }, deletedAt: null } }),
       );
     });
 
@@ -230,12 +237,43 @@ describe('CircuitTerminationRecord', () => {
   describe('deleteInCircuit', () => {
     it('pins the delete to the parent-circuit tenant filter', async () => {
       mockDelegate.findFirst.mockResolvedValue(termination);
+      mockDelegate.update.mockResolvedValue({ ...termination, deletedAt: new Date() });
+      mockCableTerminationDelegate.findFirst.mockResolvedValue(null);
 
       await CircuitTerminationRecord.deleteInCircuit('circuit-1', 'ct-1');
 
-      expect(mockDelegate.delete).toHaveBeenCalledWith({
-        where: { id: 'ct-1', circuit: { organizationId: orgId } },
-      });
+      expect(mockDelegate.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'ct-1', circuit: { organizationId: orgId } },
+          data: { deletedAt: expect.any(Date) },
+        }),
+      );
+      expect(mockDelegate.delete).not.toHaveBeenCalled();
+    });
+
+    it('soft deletes under the cable end lock, taken before the cable check', async () => {
+      mockDelegate.findFirst.mockResolvedValue(termination);
+      mockDelegate.update.mockResolvedValue({ ...termination, deletedAt: new Date() });
+      mockCableTerminationDelegate.findFirst.mockResolvedValue(null);
+
+      await CircuitTerminationRecord.deleteInCircuit('circuit-1', 'ct-1');
+
+      expect(mockExecuteRaw.mock.calls[0]?.[1]).toBe('cable_termination:CIRCUIT_TERMINATION:ct-1');
+      expect(mockExecuteRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        mockCableTerminationDelegate.findFirst.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('answers a soft delete that lost a lock race with a 409 asking the caller to retry', async () => {
+      mockDelegate.findFirst.mockResolvedValue(termination);
+      mockCableTerminationDelegate.findFirst.mockResolvedValue(null);
+      mockDelegate.update.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('timeout', { code: 'P2028', clientVersion: 'test' }),
+      );
+
+      await expect(CircuitTerminationRecord.deleteInCircuit('circuit-1', 'ct-1')).rejects.toThrow(
+        new ConflictException('The cable write conflicted with a concurrent change; please retry'),
+      );
     });
 
     it('refuses to delete a side with a cable attached', async () => {
@@ -247,69 +285,55 @@ describe('CircuitTerminationRecord', () => {
         where: { terminationType: 'CIRCUIT_TERMINATION', terminationId: { in: ['ct-1'] }, cable: { deletedAt: null } },
         select: { id: true },
       });
-      expect(mockDelegate.delete).not.toHaveBeenCalled();
+      expect(mockDelegate.update).not.toHaveBeenCalled();
     });
 
     it('throws NotFoundException for a foreign-tenant termination', async () => {
       mockDelegate.findFirst.mockResolvedValue(null);
       await expect(CircuitTerminationRecord.deleteInCircuit('circuit-1', 'ct-1')).rejects.toThrow(NotFoundException);
-      expect(mockDelegate.delete).not.toHaveBeenCalled();
+      expect(mockDelegate.update).not.toHaveBeenCalled();
     });
   });
 
   describe('swapSides', () => {
-    const z = {
-      ...termination,
-      id: 'ct-2',
-      termSide: CircuitTerminationSide.Z,
-      providerNetworkId: 'pn-1',
-      xconnectId: 'XC-9',
-    };
-
-    beforeEach(() => {
-      mockQueryRaw.mockResolvedValue([{ id: 'circuit-1' }]);
-    });
+    // The circuit lock answers the circuit row, the side lock the live sides it returns.
+    const lockSides = (sides: { id: string; termSide: CircuitTerminationSide }[]) =>
+      mockQueryRaw.mockImplementation(async (strings: TemplateStringsArray) =>
+        strings.join('?').includes('"CircuitTermination"') ? sides : [{ id: 'circuit-1' }],
+      );
 
     it('swaps both sides and keeps each termination id', async () => {
       mockCircuitDelegate.findUnique.mockResolvedValue({ id: 'circuit-1' });
-      mockDelegate.findMany.mockResolvedValue([
-        { ...termination, zone: undefined, providerNetwork: undefined },
-        { ...z, zone: undefined, providerNetwork: undefined },
+      lockSides([
+        { id: 'ct-1', termSide: CircuitTerminationSide.A },
+        { id: 'ct-2', termSide: CircuitTerminationSide.Z },
       ]);
 
       await CircuitTerminationRecord.swapSides('circuit-1');
 
-      expect(mockDelegate.delete).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'ct-2' } }));
-      expect(mockDelegate.update).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id: 'ct-1' }, data: { termSide: CircuitTerminationSide.Z } }),
-      );
-      expect(mockDelegate.create.mock.calls[0][0].data).toMatchObject({
-        id: 'ct-2',
-        termSide: CircuitTerminationSide.A,
-        providerNetworkId: 'pn-1',
-        xconnectId: 'XC-9',
-      });
-      const order = [
-        mockDelegate.delete.mock.invocationCallOrder[0],
-        mockDelegate.update.mock.invocationCallOrder[0],
-        mockDelegate.create.mock.invocationCallOrder[0],
-      ];
-      expect(order).toEqual([...order].sort((x, y) => x - y));
+      expect(mockQueryRaw).toHaveBeenCalledTimes(2);
+      expect(mockDelegate.findMany).not.toHaveBeenCalled();
+      expect(mockDelegate.update.mock.calls.map(([args]) => args)).toEqual([
+        { where: { id: 'ct-2' }, data: { deletedAt: expect.any(Date) } },
+        { where: { id: 'ct-1' }, data: { termSide: CircuitTerminationSide.Z } },
+        { where: { id: 'ct-2' }, data: { termSide: CircuitTerminationSide.A, deletedAt: null } },
+      ]);
+      expect(mockDelegate.delete).not.toHaveBeenCalled();
+      expect(mockDelegate.create).not.toHaveBeenCalled();
     });
 
     it('rejects a circuit with only one termination with 409 and leaves it untouched', async () => {
       mockCircuitDelegate.findUnique.mockResolvedValue({ id: 'circuit-1' });
-      mockDelegate.findMany.mockResolvedValue([termination]);
+      lockSides([{ id: 'ct-1', termSide: CircuitTerminationSide.A }]);
 
       await expect(CircuitTerminationRecord.swapSides('circuit-1')).rejects.toThrow(ConflictException);
       expect(mockDelegate.update).not.toHaveBeenCalled();
-      expect(mockDelegate.delete).not.toHaveBeenCalled();
       expect(mockDelegate.create).not.toHaveBeenCalled();
     });
 
     it('rejects a circuit with no terminations with 409', async () => {
       mockCircuitDelegate.findUnique.mockResolvedValue({ id: 'circuit-1' });
-      mockDelegate.findMany.mockResolvedValue([]);
+      lockSides([]);
 
       await expect(CircuitTerminationRecord.swapSides('circuit-1')).rejects.toThrow(ConflictException);
     });

@@ -1,4 +1,5 @@
 import { initContract } from '@ts-rest/core';
+import { z } from 'zod';
 import { ErrorResponseSchema } from '../schemas/responses';
 import {
   EnrollmentParamsSchema,
@@ -81,11 +82,11 @@ export const zoneCryptoRoutes = c.router({
       401: ErrorResponseSchema,
       403: ErrorResponseSchema,
       404: ErrorResponseSchema,
-      409: MintRegistrationTokenConflictSchema,
+      409: z.union([MintRegistrationTokenConflictSchema, ErrorResponseSchema]),
     },
     summary: 'Mint a single-use zone registration token',
     description:
-      'Generates a fresh registration token (32 bytes of CSPRNG entropy, base64url-encoded), stores its SHA-256 hash bound to the target zone, and returns the raw token EXACTLY ONCE in the response body. Operators must copy the token immediately and pass it to the zone controller as BROKKR_REGISTRATION_TOKEN. The 24h expiry applies to unused tokens only; once a zone controller consumes the token, the resulting enrollment is permanent until reset. Gated to Hydrahost-staff Owners/Admins, session auth only. Returns 409 with the existing tokenId if an unused, unexpired token already exists for this zone — invalidate it via DELETE first or wait for it to expire. Returns 404 if the zoneId does not match an existing Zone row.',
+      'Generates a fresh registration token (32 bytes of CSPRNG entropy, base64url-encoded), stores its SHA-256 hash bound to the target zone, and returns the raw token EXACTLY ONCE in the response body. Operators must copy the token immediately and pass it to the zone controller as BROKKR_REGISTRATION_TOKEN. The 24h expiry applies to unused tokens only; once a zone controller consumes the token, the resulting enrollment is permanent until reset. Gated to Hydrahost-staff Owners/Admins, session auth only. Returns 409 with the existing tokenId if an unused, unexpired token already exists for this zone — invalidate it via DELETE first or wait for it to expire. Returns 409 without a token id when the zone is pending approval. Returns 404 if the zoneId does not match an existing Zone row.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

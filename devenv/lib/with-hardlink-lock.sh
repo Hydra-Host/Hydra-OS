@@ -31,3 +31,38 @@ acquire_hardlink_lock() {
     fi
   done
 }
+
+# counting variant: the first free <dir>/slot-N, with $PWD in its .who file; returns 1 after the
+# timeout. a slot is also taken from a live holder that has held it for more than stale-minutes.
+# usage: acquire_hardlink_slot <dir> <slots> <timeout-seconds> [on-wait <seconds waited>] [stale-minutes]
+acquire_hardlink_slot() {
+  local dir="$1" slots="$2" timeout="$3" on_wait="${4:-}" stale="${5:-}" waited=0 n holder
+  mkdir -p "$dir"
+  lock=""
+  lockmine="$dir/claim.$BASHPID"
+  printf '%s\n' "$BASHPID" >"$lockmine"
+  trap 'rm -f "$lockmine"; [ -n "$lock" ] && [ "$(cat "$lock" 2>/dev/null || true)" = "$BASHPID" ] && rm -f "$lock" "$lock.who" 2>/dev/null' EXIT
+  while :; do
+    n=1
+    while [ "$n" -le "$slots" ]; do
+      holder=$(cat "$dir/slot-$n" 2>/dev/null || true)
+      if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then
+        rm -f "$dir/slot-$n" "$dir/slot-$n.who" 2>/dev/null || true
+      elif [ -n "$stale" ] && [ -n "$(find "$dir/slot-$n" -mmin "+$stale" 2>/dev/null)" ]; then
+        rm -f "$dir/slot-$n" "$dir/slot-$n.who" 2>/dev/null || true
+      fi
+      if ln "$lockmine" "$dir/slot-$n" 2>/dev/null; then
+        lock="$dir/slot-$n"
+        # the age of a slot counts from the claim, not from the start of the wait
+        touch "$lock"
+        printf '%s\n' "$PWD" >"$lock.who"
+        return 0
+      fi
+      n=$((n + 1))
+    done
+    [ "$waited" -ge "$timeout" ] && return 1
+    [ -z "$on_wait" ] || "$on_wait" "$waited"
+    sleep 2
+    waited=$((waited + 2))
+  done
+}

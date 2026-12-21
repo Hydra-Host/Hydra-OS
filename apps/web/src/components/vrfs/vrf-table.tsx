@@ -4,12 +4,12 @@ import { TagChips } from '@repo/domain-ui/components/tag-chips';
 import type { ServerColumnDef } from '@repo/domain-ui/hooks/use-server-table';
 import { useServerTable } from '@repo/domain-ui/hooks/use-server-table';
 import { Card, CardContent } from '@repo/ui/components/card';
-import type { FilterFieldConfig } from '@repo/ui/hooks/use-filters';
 import { keepPreviousData } from '@tanstack/react-query';
-import { useMemo, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { EmptyCell } from '~/components/empty-cell';
 import { EntityChip } from '~/components/entity-chip';
 import { EntityPanel } from '~/components/entity-panel';
+import { useZoneFilterFields } from '~/components/filter-fields';
 import { SummaryChip } from '~/components/summary-chips';
 import { TableTagFilter, useTagIdParam } from '~/components/tag-filter';
 import { tsr } from '~/lib/api';
@@ -65,20 +65,9 @@ const columns: ServerColumnDef<Vrf>[] = [
   },
 ];
 
-function useVrfFilterFields(): FilterFieldConfig[] {
-  const zones = tsr.getZones.useQuery({
-    queryKey: ['zones', 'filter-options'],
-    queryData: { query: { pageSize: 100 } },
-  });
-  return useMemo(
-    () => [{ field: 'zone', label: 'Zone', type: 'enum', options: zones.data?.body.data.map((zone) => zone.name) }],
-    [zones.data],
-  );
-}
-
 /** `blankSlate` replaces the card when the unfiltered list is empty. */
 export function VrfsTable({ blankSlate }: { blankSlate?: ReactNode }) {
-  const filterFields = useVrfFilterFields();
+  const filterFields = useZoneFilterFields();
   const table = useServerTable<Vrf>({ name: 'vrfs', columns, filterFields });
   const tagId = useTagIdParam();
 

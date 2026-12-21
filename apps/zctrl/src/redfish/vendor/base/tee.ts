@@ -2,7 +2,6 @@ import { isRecord } from '@repo/utils';
 
 import { isEmptyRecord, logger } from './base.js';
 import { RedfishPowerHandler } from './power.js';
-import './register-brands.js';
 import { resolveVendorProfile } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';

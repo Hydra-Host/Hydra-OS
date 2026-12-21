@@ -3,6 +3,7 @@ import { SSO_SESSION_REQUIRED_ERROR } from '@repo/api-client';
 import { describe, expect, it } from 'vitest';
 import {
   assertOrganizationNotDeleted,
+  assertOrganizationNotSuspended,
   assertStrictSsoSession,
   assertUserNotBanned,
   SSO_SESSION_REQUIRED_MESSAGE,
@@ -45,6 +46,23 @@ describe('assertUserNotBanned', () => {
 
   it('denies a banned user whose ban expires in the future', () => {
     expect(() => assertUserNotBanned({ banned: true, banExpires: future() })).toThrow(HttpException);
+  });
+});
+
+describe('assertOrganizationNotSuspended', () => {
+  it('allows an organization that is not suspended', () => {
+    expect(() => assertOrganizationNotSuspended({ suspendedAt: null })).not.toThrow();
+  });
+
+  it('denies a suspended organization with 403 and the suspension message', () => {
+    const thrown = () => assertOrganizationNotSuspended({ suspendedAt: new Date() });
+    expect(thrown).toThrow(HttpException);
+    expect(thrown).toThrow('This organization is suspended, please contact support.');
+    try {
+      thrown();
+    } catch (error) {
+      expect(error).toMatchObject({ status: HttpStatus.FORBIDDEN });
+    }
   });
 });
 

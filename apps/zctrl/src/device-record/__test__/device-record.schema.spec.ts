@@ -29,6 +29,8 @@ describe('deviceRecordSchema', () => {
     expect(record.is_vpc).toBe(false);
     expect(record.purge_ttys).toBe(false);
     expect(record.location_network_type).toBeUndefined();
+    expect(record.serial_port_recommended).toBeNull();
+    expect(record.serial_baud_recommended).toBeNull();
   });
 
   it('accepts full payload', () => {
@@ -73,5 +75,42 @@ describe('deviceRecordSchema', () => {
 
     const placeholder = deviceRecordSchema.parse({ id: PLACEHOLDER_ID, is_placeholder: true });
     expect(isPlaceholder(placeholder)).toBe(true);
+  });
+
+  it('drops a serial port and baud outside the rule', () => {
+    const record = deviceRecordSchema.parse({
+      id: REAL_ID,
+      serial_port_recommended: 'ttyS1 init=/bin/sh',
+      serial_baud_recommended: 31337,
+    });
+    expect(record.serial_port_recommended).toBeNull();
+    expect(record.serial_baud_recommended).toBeNull();
+  });
+
+  it('keeps a serial port and baud inside the rule', () => {
+    const record = deviceRecordSchema.parse({
+      id: REAL_ID,
+      serial_port_recommended: 'ttyAMA0',
+      serial_baud_recommended: 115200,
+    });
+    expect(record.serial_port_recommended).toBe('ttyAMA0');
+    expect(record.serial_baud_recommended).toBe(115200);
+  });
+
+  it('keeps a boot intent, a null intent and an absent intent apart', () => {
+    const intent = { kind: 'provision', plan_id: 'plan-1', not_after: '2026-12-18T12:00:00.000Z' };
+    expect(deviceRecordSchema.parse({ id: 'd', bootIntent: intent }).bootIntent).toEqual(intent);
+    expect(deviceRecordSchema.parse({ id: 'd', bootIntent: null }).bootIntent).toBeNull();
+    expect(deviceRecordSchema.parse({ id: 'd' }).bootIntent).toBeUndefined();
+  });
+
+  it('reads a malformed boot intent as null', () => {
+    expect(deviceRecordSchema.parse({ id: 'd', bootIntent: { kind: 'x' } }).bootIntent).toBeNull();
+    expect(deviceRecordSchema.parse({ id: 'd', bootIntent: 'provision' }).bootIntent).toBeNull();
+  });
+
+  it('reads a kind that this build does not know as null', () => {
+    const intent = { kind: 'firmware', plan_id: 'plan-1', not_after: '2026-12-18T12:00:00.000Z' };
+    expect(deviceRecordSchema.parse({ id: 'd', bootIntent: intent }).bootIntent).toBeNull();
   });
 });

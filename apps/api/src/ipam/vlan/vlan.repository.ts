@@ -30,7 +30,7 @@ export class VlanRepository extends BaseIpamRepository {
         from: Prisma.sql`
           FROM "Vlan" v
           LEFT JOIN "Zone" z ON z.id = v."zoneId"
-          LEFT JOIN "VlanGroup" g ON g.id = v."vlanGroupId"
+          LEFT JOIN "VlanGroup" g ON g.id = v."vlanGroupId" AND g."deletedAt" IS NULL
           LEFT JOIN "Vrf" f ON f.id = v."vrfId"`,
         alias: 'v',
         scope,
@@ -221,7 +221,7 @@ export class VlanRepository extends BaseIpamRepository {
 
   private async requireVlanGroup(id: string): Promise<{ minVid: number; maxVid: number }> {
     const group = await this.prisma.vlanGroup.findFirst({
-      where: { id, ...customerReadWhere(this.contextService.organizationId) },
+      where: { id, deletedAt: null, ...customerReadWhere(this.contextService.organizationId) },
       select: { minVid: true, maxVid: true },
     });
     if (!group) {
@@ -237,7 +237,7 @@ export class VlanRepository extends BaseIpamRepository {
         id: true,
         vrf: { select: { id: true, name: true } },
         zone: { select: { id: true, name: true } },
-        vlanGroup: { select: { id: true, name: true } },
+        vlanGroup: { select: { id: true, name: true, deletedAt: true } },
         _count: { select: { prefixes: { where: { deletedAt: null } } } },
       },
     });

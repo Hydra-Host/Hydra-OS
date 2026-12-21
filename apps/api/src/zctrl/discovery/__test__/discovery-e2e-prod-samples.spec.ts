@@ -1,3 +1,4 @@
+import type { ConfigService } from '@nestjs/config';
 import { createPrismaClient, PrismaClient } from '@repo/database';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import type { LoggerService } from 'src/logger/logger.service';
@@ -80,6 +81,7 @@ beforeAll(async () => {
     recorder,
     silentLogger,
     createDeviceTelemetrySyncMock(),
+    { get: () => undefined } as unknown as ConfigService,
   );
   void applyMutations;
 }, 60000);

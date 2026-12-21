@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createSsoOidcDiscovery } from '../sso-discovery';
+import { createGuardedSsoOidcDiscovery, createSsoOidcDiscovery } from '../sso-discovery';
 
 const { discoverOIDCConfig } = vi.hoisted(() => ({ discoverOIDCConfig: vi.fn() }));
 
@@ -46,5 +46,39 @@ describe('createSsoOidcDiscovery', () => {
   it('trusts everything when trustAllOrigins is set', async () => {
     const isTrustedOrigin = await capturePredicate({ trustAllOrigins: true });
     expect(isTrustedOrigin('http://127.0.0.1/.well-known/openid-configuration')).toBe(true);
+  });
+});
+
+describe('createGuardedSsoOidcDiscovery', () => {
+  beforeEach(() => {
+    discoverOIDCConfig.mockReset();
+  });
+
+  it('runs the discovery inside the guard and gives the plugin the URL rule of the guard', async () => {
+    const order: string[] = [];
+    const allowsUrl = vi.fn((url: string) => url.startsWith('https://idp.example.com/'));
+    const guard = {
+      run: async <T>(purpose: 'discovery', action: () => Promise<T>): Promise<T> => {
+        order.push(`run:${purpose}`);
+        const result = await action();
+        order.push('end');
+        return result;
+      },
+      allowsUrl,
+    };
+    discoverOIDCConfig.mockImplementation(() => {
+      order.push('discover');
+      return Promise.resolve({ issuer: 'https://idp.example.com' });
+    });
+
+    await expect(createGuardedSsoOidcDiscovery(guard)('https://idp.example.com')).resolves.toEqual({
+      issuer: 'https://idp.example.com',
+    });
+
+    expect(order).toEqual(['run:discovery', 'discover', 'end']);
+    const params = discoverOIDCConfig.mock.calls[0]?.[0];
+    expect(params.issuer).toBe('https://idp.example.com');
+    expect(params.isTrustedOrigin('https://idp.example.com/token')).toBe(true);
+    expect(params.isTrustedOrigin('https://169.254.169.254/latest/meta-data/')).toBe(false);
   });
 });

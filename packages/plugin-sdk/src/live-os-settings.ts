@@ -46,6 +46,11 @@ export interface PluginSetZoneLiveOsRequest extends PluginZoneLiveOsRequest {
   triggeredByEmail: string;
 }
 
+export interface PluginRepublishDeviceModelRequest {
+  /** Device model whose live boot fields changed. */
+  deviceModelId: string;
+}
+
 export interface PluginLiveOsSettings {
   getPlatformLiveOs(): Promise<PluginPlatformLiveOs>;
   setPlatformLiveOs(input: PluginSetPlatformLiveOsRequest): Promise<PluginPlatformLiveOs>;
@@ -53,4 +58,7 @@ export interface PluginLiveOsSettings {
   getZoneLiveOs(input: PluginZoneLiveOsRequest): Promise<PluginZoneLiveOs>;
   /** Writes the zone setting and republishes the boot records of the zone's servers without their own live OS. */
   setZoneLiveOs(input: PluginSetZoneLiveOsRequest): Promise<PluginZoneLiveOs>;
+  /** Queues a background republish of the boot records of the model's devices, one device at a time; calls close
+   * together run one sweep. Call it after the model write commits. Never rejects: a failed enqueue is logged. */
+  republishDeviceModel(input: PluginRepublishDeviceModelRequest): Promise<void>;
 }

@@ -1,4 +1,4 @@
-import { pillValues } from '@repo/utils';
+import { NONE_FILTER_VALUE, pillValues } from '@repo/utils';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 export type AdvancedFilterFieldType = 'string' | 'number' | 'enum' | 'date' | 'absent' | 'boolean';
@@ -19,6 +19,9 @@ export interface AdvancedFilterFieldConfig {
   // To-one relation whose absence counts as null for `neq`: compiles `neq` as
   // NOT EXISTS so missing rows are kept. Ignored for to-many (`.some`/`.every`/`.none`).
   optionalRelation?: boolean;
+  /** The related row must also match this, so a pill never matches a soft deleted one: the row inside the `some` of
+   * a `rel.some.*` path, else the row of the path's first to-one relation (soft-deleted rows count as missing). */
+  relationLiveWhere?: Record<string, unknown>;
   /** `__none__` with eq or neq selects rows where the field is null or empty. */
   allowNone?: boolean;
   /** Nullable column: `neq` also keeps rows where it is null, which SQL `<>`/`NOT ILIKE` would drop. */
@@ -61,6 +64,10 @@ export function createPaginationConfig<TField extends string>(config: {
   callerFilterFields?: Readonly<Record<string, ListFilterFieldSpec>>;
   literalStringFilters?: boolean;
 }): PaginationConfig {
+  // A config can set a spread-in pill to undefined to drop it (the baremetal list drops `status`).
+  for (const fieldConfig of Object.values<AdvancedFilterFieldConfig | undefined>(config.advancedFilterFields ?? {})) {
+    if (fieldConfig?.relationLiveWhere !== undefined) liveRelationPath(fieldConfig);
+  }
   return config;
 }
 
@@ -96,6 +103,47 @@ function buildNestedOrderBy(fieldPath: string, direction: 'asc' | 'desc', nullsL
 
 function buildNestedWhere(fieldPath: string, condition: unknown): Record<string, unknown> {
   return nestPath(fieldPath, condition);
+}
+
+function pinSome(
+  where: Record<string, unknown>,
+  path: string[],
+  pinned: Record<string, unknown>,
+): Record<string, unknown> {
+  const alternatives = where.OR;
+  if (Array.isArray(alternatives)) {
+    return { ...where, OR: alternatives.map((alt: Record<string, unknown>) => pinSome(alt, path, pinned)) };
+  }
+  const [head, ...rest] = path;
+  if (head === undefined) return where.some === undefined ? where : { ...where, some: { AND: [pinned, where.some] } };
+  const inner = where[head];
+  if (inner === null || typeof inner !== 'object') return where;
+  return { ...where, [head]: pinSome(inner as Record<string, unknown>, rest, pinned) };
+}
+
+// The path in front of a `rel.some.*` field's `some` segment, or null for a to-one path; `every`/`none` throw.
+function liveRelationPath(fieldConfig: AdvancedFilterFieldConfig): string[] | null {
+  const segments = fieldConfig.prismaField.split('.');
+  const at = segments.indexOf('some');
+  if (at > 0) return segments.slice(0, at);
+  if (segments.some((segment) => segment === 'some' || segment === 'every' || segment === 'none')) {
+    throw new Error(`relationLiveWhere on "${fieldConfig.prismaField}" needs a rel.some.* or a to-one path`);
+  }
+  return null;
+}
+
+/** The live pin of a to-one path: the row of its first relation must match `relationLiveWhere`. */
+function liveToOne(fieldConfig: AdvancedFilterFieldConfig, liveWhere: Record<string, unknown>) {
+  return { [fieldConfig.prismaField.split('.')[0]!]: { is: liveWhere } };
+}
+
+function pinLive(fieldConfig: AdvancedFilterFieldConfig, condition: Record<string, unknown>): Record<string, unknown> {
+  const liveWhere = fieldConfig.relationLiveWhere;
+  if (liveWhere === undefined) return condition;
+  const somePath = liveRelationPath(fieldConfig);
+  return somePath === null
+    ? { AND: [condition, liveToOne(fieldConfig, liveWhere)] }
+    : pinSome(condition, somePath, liveWhere);
 }
 
 function resolveSortableField(entry: string | { field: string; nullsLast: boolean }): {
@@ -196,8 +244,6 @@ export function enumPill<F extends string, T extends string>(field: F, options: 
     values: (filters: string | undefined) => queryPillValues(filters, field, options),
   };
 }
-
-const NONE_FILTER_VALUE = '__none__';
 
 export interface ListFilterFieldSpec {
   type: AdvancedFilterFieldConfig['type'];
@@ -471,7 +517,7 @@ function buildPaginationArgs(
     }
 
     const literal = config.literalStringFilters === true;
-    const conditionFor = (fieldConfig: AdvancedFilterFieldConfig, operator: string, value: string) =>
+    const baseCondition = (fieldConfig: AdvancedFilterFieldConfig, operator: string, value: string) =>
       isNoneSelector(fieldConfig, operator, value)
         ? noneCondition(operator, fieldConfig.prismaField, fieldConfig.type)
         : buildOperatorCondition(
@@ -482,6 +528,16 @@ function buildPaginationArgs(
             fieldConfig.valueMultiplier,
             literal,
           );
+    const conditionFor = (fieldConfig: AdvancedFilterFieldConfig, operator: string, value: string) => {
+      const liveWhere = fieldConfig.relationLiveWhere;
+      if (liveWhere !== undefined && fieldConfig.type === 'absent') {
+        const live = liveToOne(fieldConfig, liveWhere);
+        const wanted = yesNoWanted(operator, value);
+        return wanted === null ? null : wanted ? { NOT: live } : live;
+      }
+      const condition = baseCondition(fieldConfig, operator, value);
+      return condition === null ? null : pinLive(fieldConfig, condition);
+    };
 
     for (const [field, values] of eqByField) {
       const fieldConfig = config.advancedFilterFields[field]!;
@@ -516,7 +572,7 @@ function buildPaginationArgs(
       if (condition === null) continue;
       whereConditions.push(
         operator === 'neq' && fieldConfig.nullable && !isNoneSelector(fieldConfig, operator, value)
-          ? { OR: [condition, buildNestedWhere(fieldConfig.prismaField, null)] }
+          ? { OR: [condition, pinLive(fieldConfig, buildNestedWhere(fieldConfig.prismaField, null))] }
           : condition,
       );
     }

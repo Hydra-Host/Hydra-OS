@@ -36,7 +36,7 @@ vi.mock('~/lib/api', () => ({
               body: {
                 data: [
                   { id: 'org-1', permissions: state.permissions },
-                  { id: 'org-staff', permissions: ['admin.analytics:read'] },
+                  { id: 'org-staff', permissions: ['admin.servers:read'] },
                 ],
               },
             },
@@ -90,7 +90,7 @@ describe('usePermissions gate', () => {
 
     const { result } = renderHook(() => usePermissions());
 
-    expect(result.current.can('admin.analytics', 'read')).toBe(true);
+    expect(result.current.can('admin.servers', 'read')).toBe(true);
     expect(result.current.can('dcim', 'delete')).toBe(false);
   });
 
@@ -101,7 +101,7 @@ describe('usePermissions gate', () => {
     const { result } = renderHook(() => usePermissions());
 
     expect(result.current.can('dcim', 'delete')).toBe(true);
-    expect(result.current.can('admin.analytics', 'read')).toBe(false);
+    expect(result.current.can('admin.servers', 'read')).toBe(false);
   });
 
   it('loads while the host context is pending', () => {

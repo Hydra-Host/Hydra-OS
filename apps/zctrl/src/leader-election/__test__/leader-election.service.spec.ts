@@ -1,6 +1,7 @@
 import { ZoneControllerPresenceHashSchema } from '@repo/hub-zctrl-protocol';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resetBullmqConfigForTests } from '../../bullmq/bullmq.config';
 import { resetRegistryHashesForTests } from '../../zctrl-network/registry-hashes';
 import {
   resetDhcpStandbyHealthGetterForTests,
@@ -292,6 +293,31 @@ describe('LeaderElectionService — registry payload', () => {
     expect(hset.mapping.brokkr_worker_version).toBe('0.0.0-test');
     expect(hset.mapping.brokkr_live_version).toBe('0.0.0-live');
     expect(hset.ttlSeconds).toBe(120);
+  });
+
+  const resultsQueueCases: { env: Record<string, string | undefined>; mode: string }[] = [
+    { env: { BROKKR_ZONE_ID: 'zone-1', BULLMQ_RESULTS_PREFIX: undefined }, mode: 'zone' },
+    { env: { BROKKR_ZONE_ID: 'zone-1', BULLMQ_RESULTS_PREFIX: 'results' }, mode: 'shared' },
+  ];
+
+  it.each(resultsQueueCases)('reports results_queue $mode for $env', async ({ env, mode }) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    resetBullmqConfigForTests();
+    try {
+      const { cache, calls } = scriptedCache([
+        { op: 'setNx', returns: true },
+        { op: 'hset', returns: 1 },
+      ]);
+
+      await makeService(cache).heartbeat();
+
+      const hset = calls[1];
+      if (hset.op !== 'hset') throw new Error('unexpected');
+      expect(hset.mapping.results_queue).toBe(mode);
+    } finally {
+      vi.unstubAllEnvs();
+      resetBullmqConfigForTests();
+    }
   });
 
   it('writes only fields the hub presence schema declares', async () => {

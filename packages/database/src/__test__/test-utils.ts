@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { PrismaClient } from '../index.js';
 
 export const PG_UNIQUE_VIOLATION = '23505';
@@ -34,3 +35,18 @@ export async function rolledBack<T = void>(
     });
   return result as T;
 }
+
+export const migrationSql = (name: string): string =>
+  readFileSync(new URL(`../../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8');
+
+/** The statements of a migration's SQL, without its `--` comment lines. */
+export const migrationStatements = (sql: string): string[] =>
+  sql
+    .split('\n')
+    .filter((line) => !line.trimStart().startsWith('--'))
+    .join('\n')
+    .split(';')
+    .filter((statement) => statement.trim() !== '');
+
+// CONCURRENTLY can't run in the test's transaction; `prisma migrate deploy` runs it as written.
+export const inTransaction = (sql: string): string => sql.replace(' CONCURRENTLY', '');

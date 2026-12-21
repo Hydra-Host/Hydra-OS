@@ -8,6 +8,10 @@ model Organization {
   updatedAt  DateTime?  @updatedAt
   deletedAt  DateTime?
 
+  /// Set by a staff suspension. Authentication, config publishing and webhook delivery refuse the organization while it is set.
+  suspendedAt     DateTime?
+  suspendedReason String?
+
   email   String?
   country String?
 
@@ -18,6 +22,12 @@ model Organization {
   /// operator org). Gates operator-only capabilities via OperatorPolicy. A
   /// partial unique index enforces the singleton at the database level.
   isInstanceOperator Boolean @default(false)
+
+  /// Set when staff approved this organization to create zones that skip the
+  /// pending state. Null means new zones of this organization start PENDING
+  /// when the edition policy allows supply organizations.
+  zonesApprovedAt   DateTime?
+  zonesApprovedById String?
 
   /// We already have a relationship with this org.
   /// Not billing onboarding — invites do not need this flag.

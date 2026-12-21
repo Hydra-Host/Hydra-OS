@@ -12,9 +12,6 @@ import {
   RedfishBaseHandler,
 } from './base.js';
 import { isHostSystemPath } from './host-system.js';
-// Side-effect import guarantees every brand VendorProfile is registered before
-// discovery resolves one (mirrors the other generic handlers).
-import './register-brands.js';
 import { resolveVendorProfileForDiscovery } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';

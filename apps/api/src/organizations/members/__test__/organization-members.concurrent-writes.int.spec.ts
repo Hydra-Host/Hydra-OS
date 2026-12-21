@@ -6,10 +6,8 @@ import { createPrismaClientOptions, OrganizationMembershipRole, TenantType } fro
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { OrganizationSsoRepository } from 'src/organizations/sso/organization-sso.repository';
-import { seedPermissionRows } from 'src/permissions/__test__/seed-permission-rows';
 import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { seedPermissions } from 'src/scripts/rbac/permissions';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OrganizationMembershipsRepository } from '../organization-members.repository';
 import { OrganizationMembershipsService } from '../organization-members.service';
@@ -83,8 +81,6 @@ describe.skipIf(!connectionString)('member concurrent writes (integration, live 
     prisma = new PrismaClient(createPrismaClientOptions({ connectionString: connectionString! }));
     locker = new Client({ connectionString });
     await locker.connect();
-    await seedPermissionRows(prisma, MAIN_APP_PERMISSIONS);
-    await seedPermissions(prisma);
     memberships = new OrganizationMembershipsRepository(prisma);
     rbac = new RbacService(prisma, { permissions: MAIN_APP_PERMISSIONS, systemRoles: MAIN_APP_SYSTEM_ROLES });
     ownerRoleId = await memberships.requireSystemRoleId(OrganizationMembershipRole.Owner);

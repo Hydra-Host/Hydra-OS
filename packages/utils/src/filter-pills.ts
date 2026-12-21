@@ -1,3 +1,6 @@
+/** Pill value of an `allowNone` field that selects rows where the field is unset. */
+export const NONE_FILTER_VALUE = '__none__';
+
 export interface FilterPill {
   field: string;
   operator: string;

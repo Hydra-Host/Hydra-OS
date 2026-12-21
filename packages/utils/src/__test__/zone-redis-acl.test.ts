@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   generateZoneAclPassword,
   ZONE_ACL_USERNAME_PREFIX,
+  zoneAclLockKey,
   zoneAclRedisCloudRuleTokens,
   zoneAclRuleTokens,
   zoneAclUsername,
@@ -19,6 +20,15 @@ describe('zone acl username scheme', () => {
     expect(zoneIdFromAclUsername(zoneAclUsername(ZONE_ID))).toBe(ZONE_ID);
     expect(zoneIdFromAclUsername('default')).toBeNull();
     expect(zoneIdFromAclUsername('some-other-user')).toBeNull();
+  });
+});
+
+describe('zoneAclLockKey', () => {
+  it('pins the advisory-lock key that every zone delete, archive, init and ACL writer serializes on', () => {
+    expect(zoneAclLockKey(ZONE_ID)).toBe('zone_redis_acl:zone-123');
+    expect(zoneAclLockKey('123e4567-e89b-12d3-a456-426614174000')).toBe(
+      'zone_redis_acl:123e4567-e89b-12d3-a456-426614174000',
+    );
   });
 });
 

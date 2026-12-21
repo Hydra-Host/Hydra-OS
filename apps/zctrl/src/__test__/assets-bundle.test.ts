@@ -93,7 +93,7 @@ describe('renderer integration smoke — non-empty bytes from new asset path', (
       serial_port: null,
       job_id: 'job-test',
       kernel_network: [],
-      pci_realloc_off: false,
+      kernel_params: [],
       flavor: 'full',
     });
     expect(discovery.length).toBeGreaterThan(0);

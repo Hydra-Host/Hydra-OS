@@ -20,7 +20,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer } from '../zctrl-results.consumer';
-import { zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
+import { zctrlQueueServiceProvider, stubCorrelationMode } from './zctrl-results-test-helpers';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440042';
 
@@ -71,7 +71,7 @@ describe('ZctrlResultsConsumer — sanitization report persistence', () => {
   let logger: { warn: Mock; error: Mock; log: Mock; debug: Mock; verbose: Mock; setContext: Mock };
   let processResult: (job: unknown) => Promise<void>;
 
-  beforeEach(async () => {
+  async function buildConsumer(): Promise<void> {
     prisma = {
       device: {
         update: vi.fn().mockResolvedValue({}),
@@ -145,9 +145,19 @@ describe('ZctrlResultsConsumer — sanitization report persistence', () => {
 
     consumer = module.get(ZctrlResultsConsumer);
     processResult = (consumer as any).processResult.bind(consumer);
-  });
+  }
 
-  afterEach(() => vi.restoreAllMocks());
+  async function buildConsumerIn(mode: 'observe' | 'enforce'): Promise<void> {
+    stubCorrelationMode(mode);
+    await buildConsumer();
+  }
+
+  beforeEach(() => buildConsumer());
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   it("persists the report for the provision 'wipe_disks' step", async () => {
     await processResult(makeWipeJob({ action_type: 'provision', step_name: 'wipe_disks' }));
@@ -209,6 +219,7 @@ describe('ZctrlResultsConsumer — sanitization report persistence', () => {
   });
 
   it('persists a failed wipe report even when the plan has no hub row and the device is not failed', async () => {
+    await buildConsumerIn('observe');
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
     prisma.job.findUnique.mockResolvedValue(null);
 
@@ -233,6 +244,28 @@ describe('ZctrlResultsConsumer — sanitization report persistence', () => {
       'plan-1',
     );
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('refusing to fail device'), undefined, 'plan-1');
+  });
+
+  it('persists no failed wipe report when the plan has no hub row in enforce mode', async () => {
+    await buildConsumerIn('enforce');
+    vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
+    prisma.job.findUnique.mockResolvedValue(null);
+
+    await processResult(
+      makeWipeJob({
+        status: 'failed',
+        event_type: 'job_failed',
+        error: { message: 'Disk wipe failed' },
+        result: { sanitization_report: makeReport({ overall_result: 'fail' }) },
+      }),
+    );
+
+    expect(sanitization.createFromStepResult).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('refusing result for device'),
+      undefined,
+      'plan-1',
+    );
   });
 
   it('persists the zone controller tolerant failure shape {mode:full, overall_result:fail} (must not drop)', async () => {

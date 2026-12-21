@@ -4,7 +4,6 @@ import { type SsoProvider } from '@repo/database';
 import {
   decryptSsoClientSecret,
   DEFAULT_OIDC_SCOPES,
-  describeSsoDiscoveryError,
   encryptSsoClientSecret,
   ENTRA_EMAIL_VERIFIED_CLAIM,
   ENTRA_MULTI_TENANT_ISSUER_MESSAGE,
@@ -12,8 +11,11 @@ import {
   isEncryptedSsoClientSecret,
   isEntraIssuer,
   isUnsubstitutedEntraMultiTenantIssuer,
+  ssoDiscoveryErrorCode,
   type SsoOidcDiscovery,
 } from '@repo/sso';
+import { SsoEgressUnavailableError } from 'src/auth/sso-egress/sso-egress-unavailable.error';
+import { redactEgressUrl } from 'src/common/egress/egress-policy';
 import { getErrorMessage } from 'src/common/error-utils';
 import { getDomain } from 'tldts';
 import { z } from 'zod';
@@ -161,7 +163,12 @@ export interface SsoProviderWriterLogger {
 export interface SsoProviderWriterOptions {
   /** Off unless set to true. Only the local simulation seed sets it, for its plain-http Dex issuer. */
   allowHttpIssuer?: boolean;
+  /** The organization and the user of the request, for the log line of a failed discovery. */
+  describeActor?: () => string;
 }
+
+/** One answer for each discovery failure: a caller who could tell them apart could map hosts and ports from the hub. */
+export const SSO_ISSUER_UNVERIFIED_MESSAGE = 'The issuer could not be verified.';
 
 /** Provider writes with no request context: no permission check, no actor, no audit line. Callers own those. */
 export class OrganizationSsoProviderWriter {
@@ -211,11 +218,11 @@ export class OrganizationSsoProviderWriter {
     try {
       return await this.discoverOidcConfig(issuer);
     } catch (error) {
-      this.logger.warn(`OIDC discovery failed for issuer ${issuer}: ${getErrorMessage(error)}`);
-      throw new BadRequestException(
-        describeSsoDiscoveryError(error) ??
-          'Could not discover the OIDC configuration for this issuer. Verify the issuer URL points to a reachable OIDC provider.',
-      );
+      if (error instanceof SsoEgressUnavailableError) throw error;
+      const code = ssoDiscoveryErrorCode(error);
+      const actor = this.options.describeActor?.() ?? 'org=none user=none';
+      this.logger.warn(`OIDC discovery failed issuer=${JSON.stringify(redactEgressUrl(issuer))} code=${code} ${actor}`);
+      throw new BadRequestException(SSO_ISSUER_UNVERIFIED_MESSAGE);
     }
   }
 

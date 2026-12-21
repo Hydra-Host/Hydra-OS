@@ -731,11 +731,11 @@ export const rotateSecret = {
   }),
 } as const;
 
+// One name for a path segment, a shell word or a comma list (elastic-agent --tag): no separator, no leading dot or dash.
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 export const BootstrapHostVolume = z.object({
-  vol_name: z
-    .string()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
-    .describe('host_volume block name, e.g. "shared".'),
+  vol_name: z.string().regex(SAFE_NAME).describe('host_volume block name, e.g. "shared".'),
   path: z
     .string()
     .regex(/^\/\S+$/)
@@ -745,10 +745,7 @@ export const BootstrapHostVolume = z.object({
 export type BootstrapHostVolume = z.infer<typeof BootstrapHostVolume>;
 
 export const BootstrapCaCertificate = z.object({
-  name: z
-    .string()
-    .regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/)
-    .describe('Basename for /usr/local/share/ca-certificates/<name>.crt.'),
+  name: z.string().regex(SAFE_NAME).describe('Basename for /usr/local/share/ca-certificates/<name>.crt.'),
   pem: z
     .string()
     .regex(/^-----BEGIN CERTIFICATE-----[\s\S]+-----END CERTIFICATE-----\s*$/)
@@ -759,6 +756,25 @@ export type BootstrapCaCertificate = z.infer<typeof BootstrapCaCertificate>;
 /** One OpenSSH public key line: type, base64 blob, optional comment. Never a private key. */
 export const SSH_PUBLIC_KEY_LINE =
   /^(?:ssh-rsa|ssh-ed25519|ecdsa-sha2-nistp(?:256|384|521)) [A-Za-z0-9+/]+={0,2}(?: [^\r\n]*)?$/;
+
+export const BootstrapElasticAgent = z.object({
+  fleet_url: z
+    .string()
+    .url()
+    .regex(/^https:\/\/\S+$/)
+    .describe('Fleet Server URL the agent enrolls with (elastic-agent install --url). Public.'),
+  enrollment_token: z
+    .string()
+    .regex(/^\S+$/)
+    .max(1024)
+    .describe('SECRET. Fleet enrollment token of the agent policy, one line. Never logged or reported.'),
+  policy_id: z
+    .string()
+    .regex(SAFE_NAME)
+    .describe('Fleet agent policy the token enrolls into. Public; recorded on the host to detect a policy change.'),
+  tags: z.array(z.string().regex(SAFE_NAME)).describe('Fleet agent tags, e.g. ["stg", "zone-controller"].'),
+});
+export type BootstrapElasticAgent = z.infer<typeof BootstrapElasticAgent>;
 
 export const bootstrapHost = {
   input: z.object({
@@ -796,6 +812,10 @@ export const bootstrapHost = {
           'When set, the ssh-user-ca step makes sshd trust certificates of this CA for the one login account ' +
           'hydra-admin. Absent, the step reports skipped and leaves sshd as it is.',
       ),
+    elastic_agent: BootstrapElasticAgent.optional().describe(
+      'Fleet enrollment of the zone controller in Elastic. When set, the elastic-agent step installs the pinned ' +
+        'Elastic Agent and enrolls it. Absent, the step reports skipped and changes nothing.',
+    ),
     failure_detail_level,
   }),
   output: z.object({

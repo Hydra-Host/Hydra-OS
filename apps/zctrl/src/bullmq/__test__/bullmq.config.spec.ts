@@ -46,6 +46,20 @@ describe('buildBullmqConfig lock policy', () => {
     });
   });
 
+  it('writes results under the zone prefix by default', () => {
+    expect(buildBullmqConfig({ BROKKR_ZONE_ID: 'zone-1' }).resultsQueuePrefix).toBe('zone-1');
+  });
+
+  it('keeps the shared results prefix when no zone id is set', () => {
+    expect(buildBullmqConfig({ BROKKR_ZONE_ID: '' }).resultsQueuePrefix).toBe('results');
+  });
+
+  it('lets BULLMQ_RESULTS_PREFIX override the default results prefix', () => {
+    expect(
+      buildBullmqConfig({ BROKKR_ZONE_ID: 'zone-1', BULLMQ_RESULTS_PREFIX: 'results' }).resultsQueuePrefix,
+    ).toBe('results');
+  });
+
   it.each([
     { lockLostRedelaySeconds: '59', deviceLockTimeoutSeconds: '60' },
     { lockLostRedelaySeconds: '60', deviceLockTimeoutSeconds: '60' },

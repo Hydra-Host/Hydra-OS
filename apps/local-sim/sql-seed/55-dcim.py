@@ -261,13 +261,14 @@ def _extension(out: list[str], table: str, name: str, cols: str, values: list) -
 
 
 def _rack_assign(out: list[str], device_sql: str, label: str, pos: int | None, face: str, height_u: int) -> None:
-    """`pos=None` racks a 0U device: no unit, which the DB CHECK requires when `height_u` is 0."""
+    """`pos=None` racks a 0U device: no unit, which the DB CHECK requires when `height_u` is 0.
+    The NULL `deletedAt` revives a soft-deleted row on refresh: a device unracked in the sim is racked again."""
     position = "NULL" if pos is None else pos
     out.append(
         emit_upsert(
             "DeviceRackAssignment",
-            "id position face heightU deviceId rackId",
-            [q(did(f"rackassign:{label}")), position, qe(face, "RackFace"), height_u, device_sql, q(RACK_ID)],
+            "id position face heightU deviceId rackId deletedAt",
+            [q(did(f"rackassign:{label}")), position, qe(face, "RackFace"), height_u, device_sql, q(RACK_ID), "NULL"],
             "deviceId",
         )
     )
@@ -510,10 +511,11 @@ WHERE id IN ({server_ids});"""
                 "slug",
             )
         )
+    # Keyed on the deterministic id, so a re-seed revives a soft-deleted SIM-R1 instead of hitting Rack_pkey.
     out.append(
         emit_upsert(
             "Rack",
-            "id name status roleId heightU zoneId organizationId description",
+            "id name status roleId heightU zoneId organizationId description deletedAt",
             [
                 q(RACK_ID),
                 q(RACK_NAME),
@@ -524,8 +526,9 @@ WHERE id IN ({server_ids});"""
                 q(zone_id),
                 q(org_id),
                 q("Simulated lab rack — every sim device mounts here"),
+                "NULL",
             ],
-            "zoneId name",
+            "id",
         )
     )
 
@@ -964,6 +967,14 @@ WHERE id IN ({server_ids});"""
             update="status commitRate",
         )
     )
+    # A zone delete soft deletes the termination; revive it unless a live row holds its side, or the insert hits its id.
+    out.append(
+        f"""UPDATE "CircuitTermination" t SET "deletedAt" = NULL, "updatedAt" = NOW()
+WHERE t.id = {q(did("cterm:001:A"))} AND t."deletedAt" IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM "CircuitTermination" live
+    WHERE live."circuitId" = t."circuitId" AND live."termSide" = t."termSide" AND live."deletedAt" IS NULL
+);"""
+    )
     out.append(
         emit_upsert(
             "CircuitTermination",
@@ -978,6 +989,7 @@ WHERE id IN ({server_ids});"""
                 q(zone_id),
             ],
             "circuitId termSide",
+            where='"deletedAt" IS NULL',
             update="portSpeed upstreamSpeed zoneId",
         )
     )

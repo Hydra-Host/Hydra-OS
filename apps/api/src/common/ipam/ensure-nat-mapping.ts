@@ -14,9 +14,15 @@ export interface EnsureNatMappingTx {
 /** Inside lookup is device-scoped (RFC1918 repeats across an org's devices); the outside row stays interface-unattached and only a standalone row is adopted: an attached public IP is never re-pointed, and one in the null VRF, where the insert would collide, is reported as in use. */
 export async function ensureNatMapping(
   tx: EnsureNatMappingTx,
-  params: { outsideAddress: string; insideAddress: string; organizationId: string; deviceId: string },
+  params: {
+    outsideAddress: string;
+    insideAddress: string;
+    organizationId: string;
+    deviceId: string;
+    dryRun?: boolean;
+  },
 ): Promise<EnsureNatMappingOutcome> {
-  const { outsideAddress, insideAddress, organizationId, deviceId } = params;
+  const { outsideAddress, insideAddress, organizationId, deviceId, dryRun } = params;
   if (!isValidInetString(outsideAddress) || !isValidInetString(insideAddress)) return 'invalid';
 
   const insideRows = await tx.$queryRaw<Array<{ id: string }>>(
@@ -58,6 +64,7 @@ export async function ensureNatMapping(
   if (existing?.attached) return 'outside-in-use';
 
   if (!existing) {
+    if (dryRun) return 'linked';
     await tx.ipAddress.create({
       data: { address: outsideAddress, status: IpStatus.ACTIVE, organizationId, natInsideId: insideId },
     });
@@ -69,6 +76,7 @@ export async function ensureNatMapping(
   // A prefix gateway address is not ours to repoint.
   if (existing.reserved) return 'outside-in-use';
 
+  if (dryRun) return 'linked';
   await tx.ipAddress.update({ where: { id: existing.id }, data: { natInsideId: insideId } });
   return 'linked';
 }

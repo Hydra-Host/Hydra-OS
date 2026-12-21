@@ -18,6 +18,7 @@ import { useMemo } from 'react';
 import { EmptyCell } from '~/components/empty-cell';
 import { EntityChip, entityIcon } from '~/components/entity-chip';
 import { EntityPanel } from '~/components/entity-panel';
+import { useZoneFilter } from '~/components/filter-fields';
 import { SummaryChip } from '~/components/summary-chips';
 import { TableTagFilter, useTagIdParam } from '~/components/tag-filter';
 import { tsr } from '~/lib/api';
@@ -104,17 +105,14 @@ const columns: ServerColumnDef<DcimRack>[] = [
 ];
 
 function useRackFilterFields(): FilterFieldConfig[] {
-  const zones = tsr.getZones.useQuery({
-    queryKey: ['zones', 'filter-options'],
-    queryData: { query: { pageSize: 100 } },
-  });
+  const zone = useZoneFilter();
   const roles = tsr.listDcimRackRoles.useQuery({
     queryKey: ['dcim-rack-roles', 'filter-options'],
     queryData: { query: { pageSize: 100 } },
   });
   return useMemo(
     () => [
-      { field: 'zone', label: 'Zone', type: 'enum', options: zones.data?.body.data.map((zone) => zone.name) },
+      zone,
       { field: 'status', label: 'Status', type: 'enum', options: [...DcimRackStatusSchema.options] },
       {
         field: 'role',
@@ -124,7 +122,7 @@ function useRackFilterFields(): FilterFieldConfig[] {
       },
       { field: 'heightU', label: 'Height (U)', type: 'number' },
     ],
-    [zones.data, roles.data],
+    [zone, roles.data],
   );
 }
 

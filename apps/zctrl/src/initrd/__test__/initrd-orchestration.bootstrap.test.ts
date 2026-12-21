@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -121,6 +121,9 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — agent bootstrap a
       kind: 'bootstrap',
       grants: 'discovery',
       subjectId: 'aa:bb:cc:dd:ee:ff',
+      bootId: expect.any(String),
+      peerIp: CLIENT_IP,
+      planId: null,
     });
   });
 
@@ -173,6 +176,84 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — agent bootstrap a
   it('appends nothing to a standard image', async () => {
     const result = await service.resolveDownloadByPath('job', 'brokkr-live.img', CLIENT_IP, 'GET');
 
+    expect(result.appendix).toBeNull();
+    expect(tokenCache.secrets.size).toBe(0);
+  });
+
+  const DEVICE_ID = '11111111-1111-1111-1111-111111111111';
+  const DEVICE_BUILD = `brokkr-discovery-${DEVICE_ID}.img`;
+
+  async function makeDeviceService(bootIntent: unknown): Promise<{
+    deviceService: InitrdOrchestrationService;
+    build: ReturnType<typeof vi.fn>;
+  }> {
+    const lease = JSON.stringify({
+      ip: CLIENT_IP,
+      mac: 'aa:bb:cc:dd:ee:ff',
+      hostname: null,
+      expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    });
+    const envelope = JSON.stringify({
+      status: 'ok',
+      value: { id: DEVICE_ID, bootIntent },
+      written_at: Math.floor(Date.now() / 1000),
+      request_id: null,
+    });
+    const redis = {
+      get: vi.fn(async (key: string) => {
+        if (key === `dhcp:lease:${CLIENT_IP}`) return lease;
+        if (key === `device:${DEVICE_ID}:device_record`) return envelope;
+        return null;
+      }),
+    } as unknown as RedisService;
+    const records = {
+      resolveByPointerOnly: vi.fn(async () => ({ id: DEVICE_ID })),
+    } as unknown as DeviceRecordService;
+    const deviceService = new InitrdOrchestrationService(
+      redis,
+      records,
+      {} as NetplanAtomService,
+      {} as ZctrlIpResolutionService,
+      tokens,
+      vi.fn(async () => false),
+    );
+    const file = join(root, DEVICE_BUILD);
+    await writeFile(file, CACHED_IMAGE);
+    const build = vi.fn(async () => ({ ready: true, grant: { grants: 'device', subjectId: DEVICE_ID } }));
+    vi.spyOn(deviceService, 'createServingService').mockResolvedValue({
+      buildDeviceInitrdOnDemand: build,
+      findInitrdFile: vi.fn(async () => file),
+      scheduleDelayedCleanup: vi.fn(() => undefined),
+    } as never);
+    return { deviceService, build };
+  }
+
+  it('binds a discovery token to the caller address and to no plan', async () => {
+    const mint = vi.spyOn(tokens, 'mintBootstrap');
+
+    await service.resolveDownloadByPath('job', MAC_BUILD, CLIENT_IP, 'GET');
+
+    expect(mint).toHaveBeenCalledWith('discovery', 'aa:bb:cc:dd:ee:ff', { peerIp: CLIENT_IP, planId: null }, 'job');
+  });
+
+  it('binds a device token to the plan of the boot intent', async () => {
+    const mint = vi.spyOn(tokens, 'mintBootstrap');
+    const notAfter = new Date(Date.now() + 3_600_000).toISOString();
+    const { deviceService } = await makeDeviceService({ kind: 'provision', plan_id: 'plan-1', not_after: notAfter });
+
+    const result = await deviceService.resolveDownloadByPath('job', DEVICE_BUILD, CLIENT_IP, 'GET');
+
+    expect(result.initrdFile).not.toBeNull();
+    expect(mint).toHaveBeenCalledWith('device', DEVICE_ID, { peerIp: CLIENT_IP, planId: 'plan-1' }, 'job');
+  });
+
+  it('serves no file and mints nothing when the hub expects no boot', async () => {
+    const { deviceService, build } = await makeDeviceService(null);
+
+    const result = await deviceService.resolveDownloadByPath('job', DEVICE_BUILD, CLIENT_IP, 'GET');
+
+    expect(build).not.toHaveBeenCalled();
+    expect(result.initrdFile).toBeNull();
     expect(result.appendix).toBeNull();
     expect(tokenCache.secrets.size).toBe(0);
   });

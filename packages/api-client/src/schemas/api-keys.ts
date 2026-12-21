@@ -11,9 +11,7 @@ export const ApiKeySchema = z.object({
   prefix: z.string().nullable().describe('Key prefix (e.g. brk_)'),
   userId: z.string().describe('ID of the user who owns this key'),
   organizationId: z.string().nullable().describe('ID of the organization this key is scoped to'),
-  role: z
-    .string()
-    .describe('Role of the key owner, or "Managed role" when the assignment belongs to a private catalog'),
+  role: z.string().describe('Display name of the role of the key owner'),
   enabled: z.boolean().describe('Whether the key is currently active'),
   expiresAt: z.coerce.date().nullable().describe('Expiration date, or null if the key does not expire'),
   createdAt: z.coerce.date().describe('When the key was created'),

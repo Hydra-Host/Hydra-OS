@@ -1,8 +1,7 @@
-// Pins the production brand registration: tag-to-profile resolution, the default fallback, the seven-entry
-// priority order and single registration across repeated imports, all through the real register-brands module.
+// Pins the production brand list: tag-to-profile resolution, the default fallback, the seven-entry
+// priority order and a single build across repeated imports, all through the real registry module.
 import { describe, expect, it, vi } from 'vitest';
 
-import '../vendor/base/register-brands.js';
 import {
   DEFAULT_VENDOR_PROFILE,
   resolveVendorProfile,
@@ -141,9 +140,9 @@ describe('production vendor registration', () => {
     ).toEqual([true, true, true, true, true, true, true]);
   });
 
-  it('does not register twice when the registration and handler modules are imported again', async () => {
+  it('does not build the list twice when the registry and handler modules are imported again', async () => {
     const before = registeredProfiles();
-    await import('../vendor/base/register-brands.js');
+    await import('../vendor/base/registry.js');
     await import('../vendor/base/bios.js');
     await import('../vendor/base/discovery.js');
     await import('../vendor/base/boot.js');

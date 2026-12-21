@@ -15,6 +15,11 @@ export function assertOrganizationNotDeleted(organization: { deletedAt: Date | n
   throw new HttpException('This organization has been deleted.', HttpStatus.FORBIDDEN);
 }
 
+export function assertOrganizationNotSuspended(organization: { suspendedAt: Date | null }): void {
+  if (!organization.suspendedAt) return;
+  throw new HttpException('This organization is suspended, please contact support.', HttpStatus.FORBIDDEN);
+}
+
 export function assertUserNotBanned(user: { banned: boolean; banExpires: Date | null }): void {
   if (!user.banned) return;
   if (user.banExpires && user.banExpires <= new Date()) return;

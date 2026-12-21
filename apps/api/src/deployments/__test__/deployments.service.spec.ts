@@ -179,6 +179,7 @@ describe('DeploymentsService', () => {
     mockResolveZoneContext = vi.fn().mockResolvedValue({ zoneId: 'zone-1' });
     mockConfigAtomSetString = vi.fn().mockResolvedValue(undefined);
     mockConfigAtomDelKey = vi.fn().mockResolvedValue(undefined);
+    vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: randomUUID() } as never);
     mockPrismaClient.device.findUnique.mockReset().mockResolvedValue({ zoneId: 'zone-1' });
     mockPrismaClient.deviceMaintenance.findFirst.mockReset().mockResolvedValue(null);
     mockPrismaClient.zoneMaintenance.findFirst.mockReset().mockResolvedValue(null);

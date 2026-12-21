@@ -204,6 +204,7 @@ export type {
   PluginLiveOsOption,
   PluginLiveOsSettings,
   PluginPlatformLiveOs,
+  PluginRepublishDeviceModelRequest,
   PluginSetPlatformLiveOsRequest,
   PluginSetZoneLiveOsRequest,
   PluginZoneLiveOs,
@@ -324,12 +325,41 @@ export type {
   PluginRequestDeviceSecretRevealRequest,
   PluginSealedSecrets,
   PluginSecretActor,
+  PluginSecretActorAssertion,
   PluginSecretRevealStatus,
   PluginSecretVersion,
+  PluginWithdrawDeletedZoneAtomsRequest,
   PluginWriteDeviceSecretRequest,
   PluginWriteZoneSecretRequest,
 } from './sealed-secrets';
+export { PLUGIN_SERVER_DIAGNOSTICS } from './server-diagnostics';
+export type {
+  PluginBootExpected,
+  PluginBootHandoff,
+  PluginBootTrail,
+  PluginDeviceBootTrail,
+  PluginDeviceHealthSnapshot,
+  PluginJobLogEntry,
+  PluginJobLogsPage,
+  PluginJobSolLogEntry,
+  PluginJobSolLogsPage,
+  PluginReadBootTrailRequest,
+  PluginReadHealthSnapshotRequest,
+  PluginReadJobLogsRequest,
+  PluginReadJobSolLogsRequest,
+  PluginServerDiagnostics,
+} from './server-diagnostics';
 export type { OrganizationMembershipRole, TenantType } from './shared-types';
+export { contributionAllowed } from './contribution-permission';
+export {
+  applicableEntityDetailTabs,
+  entityDetailTabAppliesKey,
+  entityDetailTabs,
+  findEntityDetailTab,
+  readEntityDetailTabApplies,
+} from './entity-detail-tabs';
+export type { EntityDetailTab } from './entity-detail-tabs';
+export { isSlotComponent } from './slot-component';
 export { ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY, defineFrontendModule, defineSlot } from './slots';
 export type {
   ActionSlotContribution,

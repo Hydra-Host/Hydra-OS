@@ -89,7 +89,7 @@ describe('provider counts', () => {
     await expect(operatorProviderNetworkCircuitCounts(['n-1'])).resolves.toEqual(new Map([['n-1', 2]]));
     expect(client.circuitTermination.groupBy).toHaveBeenCalledWith({
       by: ['providerNetworkId', 'circuitId'],
-      where: { providerNetworkId: { in: ['n-1'] }, circuit: {} },
+      where: { providerNetworkId: { in: ['n-1'] }, deletedAt: null, circuit: {} },
     });
   });
 });

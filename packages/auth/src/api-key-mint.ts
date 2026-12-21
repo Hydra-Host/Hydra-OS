@@ -50,6 +50,34 @@ export interface DeleteApiKeyInput extends ApiKeyMintDeps {
   headers?: Record<string, string>;
 }
 
+export interface RevokeApiKeyInput extends DeleteApiKeyInput {
+  recordRevocation(): Promise<void>;
+}
+
+export const API_KEY_REVOKED_ACTION = 'api-key.revoked';
+
+export interface ApiKeyRevocationRow {
+  userId: string;
+  name: string | null;
+  start: string | null;
+  permissions: string | null;
+}
+
+export function apiKeyRevocationDetail(
+  row: ApiKeyRevocationRow,
+  kind: 'service-user-key' | 'deployment-key' | 'staff-key',
+  disabled: boolean,
+) {
+  return {
+    ownerUserId: row.userId,
+    name: row.name,
+    start: row.start,
+    permissions: row.permissions,
+    kind,
+    disabled,
+  };
+}
+
 async function deleteApiKeyRow(
   { authClient, prisma, logger, keyId, headers }: DeleteApiKeyInput,
   unavailableMessage: string,
@@ -62,7 +90,8 @@ async function deleteApiKeyRow(
   await prisma.apiKey.delete({ where: { id: keyId } });
 }
 
-export async function revokeApiKeyWithFallback(input: DeleteApiKeyInput): Promise<void> {
+export async function revokeApiKeyWithFallback(input: RevokeApiKeyInput): Promise<void> {
+  await input.recordRevocation();
   await deleteApiKeyRow(
     input,
     `Better Auth delete unavailable for ${input.logLabel} ${input.keyId}; deleting the row directly`,

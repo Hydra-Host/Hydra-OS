@@ -7,4 +7,7 @@ export const gatewayPaginationConfig = createPaginationConfig<ModelFieldPaths<Ga
   sortableFields: { routingPriority: { field: 'routingPriority', nullsLast: true }, createdAt: 'createdAt' },
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
   defaultPageSize: 50,
+  advancedFilterFields: {
+    zone: { prismaField: 'prefix.zone.name', type: 'string', optionalRelation: true },
+  },
 });

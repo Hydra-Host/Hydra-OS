@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  apiKeyRevocationDetail,
   mintApiKeyWithOrgScope,
   revokeApiKeyWithFallback,
   type ApiKeyMintDeps,
@@ -143,6 +144,17 @@ describe('mintApiKeyWithOrgScope', () => {
     );
   });
 
+  it('writes no revocation record for the rollback of an orphaned key', async () => {
+    apiKeyUpdate.mockRejectedValue(new Error('db down'));
+    const recordRevocation = vi.fn<() => Promise<void>>();
+    const depsWithRecord = { ...deps, recordRevocation };
+
+    await expect(mint(depsWithRecord)).rejects.toThrow('db down');
+
+    expect(recordRevocation).not.toHaveBeenCalled();
+    expect(deleteApiKey).toHaveBeenCalledWith({ body: { keyId: 'key-1' } });
+  });
+
   it('never logs the plaintext key', async () => {
     apiKeyUpdate.mockRejectedValue(new Error('db down'));
     deleteApiKey.mockRejectedValue(new Error('no session'));
@@ -156,7 +168,38 @@ describe('mintApiKeyWithOrgScope', () => {
 });
 
 describe('revokeApiKeyWithFallback', () => {
-  const revoke = () => revokeApiKeyWithFallback({ ...deps, keyId: 'key-1', logLabel: 'service user key' });
+  const recordRevocation = vi.fn<() => Promise<void>>();
+  const revoke = () =>
+    revokeApiKeyWithFallback({ ...deps, keyId: 'key-1', logLabel: 'service user key', recordRevocation });
+
+  beforeEach(() => {
+    recordRevocation.mockResolvedValue(undefined);
+  });
+
+  it('records the revocation before it deletes', async () => {
+    await revoke();
+
+    expect(recordRevocation).toHaveBeenCalledTimes(1);
+    expect(recordRevocation.mock.invocationCallOrder[0]).toBeLessThan(deleteApiKey.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('deletes nothing when the record fails', async () => {
+    recordRevocation.mockRejectedValue(new Error('record failed'));
+
+    await expect(revoke()).rejects.toThrow('record failed');
+
+    expect(deleteApiKey).not.toHaveBeenCalled();
+    expect(apiKeyDelete).not.toHaveBeenCalled();
+  });
+
+  it('records once when Better Auth rejects and the row is deleted directly', async () => {
+    deleteApiKey.mockRejectedValue(new Error('no session'));
+
+    await revoke();
+
+    expect(recordRevocation).toHaveBeenCalledTimes(1);
+    expect(apiKeyDelete).toHaveBeenCalledWith({ where: { id: 'key-1' } });
+  });
 
   it('deletes through Better Auth only when it succeeds', async () => {
     await revoke();
@@ -182,5 +225,20 @@ describe('revokeApiKeyWithFallback', () => {
     apiKeyDelete.mockRejectedValue(new Error('delete failed'));
 
     await expect(revoke()).rejects.toThrow('delete failed');
+  });
+});
+
+describe('apiKeyRevocationDetail', () => {
+  it('names the owner, the scope text and whether the key was only disabled', () => {
+    const row = { userId: 'user-1', name: 'ci', start: 'brk_', permissions: '{"a":["read"]}' };
+
+    expect(apiKeyRevocationDetail(row, 'staff-key', true)).toEqual({
+      ownerUserId: 'user-1',
+      name: 'ci',
+      start: 'brk_',
+      permissions: '{"a":["read"]}',
+      kind: 'staff-key',
+      disabled: true,
+    });
   });
 });

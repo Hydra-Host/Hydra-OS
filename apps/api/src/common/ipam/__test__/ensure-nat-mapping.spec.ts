@@ -40,6 +40,18 @@ describe('ensureNatMapping', () => {
     });
   });
 
+  it('dry run reports a missing outside row as linked and creates nothing', async () => {
+    const tx = makeTx([{ id: 'inside-1' }], []);
+    expect(await ensureNatMapping(tx, { ...params, dryRun: true })).toBe('linked');
+    expect(tx.ipAddress.create).not.toHaveBeenCalled();
+  });
+
+  it('dry run reports a stale outside row as linked and updates nothing', async () => {
+    const tx = makeTx([{ id: 'inside-1' }], [{ id: 'out-1', natInsideId: 'old-inside' }]);
+    expect(await ensureNatMapping(tx, { ...params, dryRun: true })).toBe('linked');
+    expect(tx.ipAddress.update).not.toHaveBeenCalled();
+  });
+
   it('leaves an already-correct mapping unchanged', async () => {
     const tx = makeTx([{ id: 'inside-1' }], [{ id: 'out-1', natInsideId: 'inside-1' }]);
     expect(await ensureNatMapping(tx, params)).toBe('unchanged');

@@ -4,8 +4,8 @@ import { circuitTerminationFilters } from './index';
 describe('circuitTerminationFilters', () => {
   it('matches the zone and the provider network on separate terminations', () => {
     expect(circuitTerminationFilters({ zoneId: 'zone-1', providerNetworkId: 'pn-1' })).toEqual([
-      { terminations: { some: { zoneId: 'zone-1' } } },
-      { terminations: { some: { providerNetworkId: 'pn-1' } } },
+      { terminations: { some: { zoneId: 'zone-1', deletedAt: null } } },
+      { terminations: { some: { providerNetworkId: 'pn-1', deletedAt: null } } },
     ]);
   });
 

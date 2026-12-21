@@ -123,6 +123,16 @@ export const PrefixListRuleSchema = z.object({
 });
 export type PrefixListRule = z.infer<typeof PrefixListRuleSchema>;
 
+export const PrefixListRuleWithListSchema = PrefixListRuleSchema.extend({
+  prefixList: PrefixListSummarySchema.describe('Prefix list this rule belongs to'),
+});
+export type PrefixListRuleWithList = z.infer<typeof PrefixListRuleWithListSchema>;
+
+export const PrefixListRuleListQuerySchema = PaginationQuerySchema;
+export type PrefixListRuleListQuery = z.infer<typeof PrefixListRuleListQuerySchema>;
+export const PrefixListRuleListResponseSchema = createPaginatedResponseSchema(PrefixListRuleWithListSchema);
+export type PrefixListRuleListResponse = z.infer<typeof PrefixListRuleListResponseSchema>;
+
 export const CreatePrefixListRuleRequestSchema = z
   .object({
     ...PrefixListRuleInputFields,

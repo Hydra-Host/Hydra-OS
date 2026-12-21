@@ -50,7 +50,7 @@ describe('listPortPage', () => {
     expect(text).toContain('d."zoneId"::text = $2');
     expect(text).toContain('d."role"::text = $3');
     expect(text).toContain(
-      'EXISTS (SELECT 1 FROM "DeviceRackAssignment" ra WHERE ra."deviceId" = d."id" AND ra."rackId" = $4)',
+      'EXISTS (SELECT 1 FROM "DeviceRackAssignment" ra WHERE ra."deviceId" = d."id" AND ra."rackId" = $4 AND ra."deletedAt" IS NULL)',
     );
     expect(pageSql().values.slice(1, 4)).toEqual(['zone-1', DeviceRole.Server, 'rack-1']);
   });

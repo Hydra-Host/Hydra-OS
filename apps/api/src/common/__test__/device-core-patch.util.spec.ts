@@ -49,7 +49,7 @@ describe('checkDeviceCoreUpdate', () => {
     device: { findFirst: vi.fn() },
     deviceModel: { findUnique: vi.fn() },
     zone: { findUnique: vi.fn() },
-    deviceRackAssignment: { findUnique: vi.fn() },
+    deviceRackAssignment: { findFirst: vi.fn() },
   };
   const device = {
     id: 'dev-1',
@@ -140,9 +140,13 @@ describe('checkDeviceCoreUpdate', () => {
 
   it('refuses a zone move while the device is racked', async () => {
     client.zone.findUnique.mockResolvedValue({ id: 'zone-2', organizationId: 'org-1', deletedAt: null });
-    client.deviceRackAssignment.findUnique.mockResolvedValue({ id: 'ra-1' });
+    client.deviceRackAssignment.findFirst.mockResolvedValue({ id: 'ra-1' });
 
     await expect(checkDeviceCoreUpdate(device, { zoneId: 'zone-2' })).rejects.toBeInstanceOf(ConflictException);
+    expect(client.deviceRackAssignment.findFirst).toHaveBeenCalledWith({
+      where: { deviceId: device.id, deletedAt: null },
+      select: { id: true },
+    });
   });
 
   it('locks only the identifiers that change before checking them', async () => {

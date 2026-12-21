@@ -32,6 +32,15 @@ Open **Organization Settings**, select the **Settings** tab, and find the **Sing
 
 `<hub>` is the public origin of your {BRAND_NAME} instance. The IdP must serve OIDC discovery at `<issuer>/.well-known/openid-configuration` over HTTPS. Copy the client ID and client secret for the next step.
 
+The hub calls the issuer and the token, userinfo and JWKS endpoints of its discovery document only when each of them meets these rules:
+
+- The URL uses HTTPS on port 443 and holds no user name or password.
+- The host is a DNS name, not an IP address.
+- Each address of the host is a public address.
+- The response is no redirect.
+
+A self-hosted install can allow other ports and other origins. See [Configuration reference](/self-host/configuration-reference).
+
 A hub with a staff hostname has one callback URL for each hostname. The card shows the URL of the hostname in the address bar. Add the callback URL of each hostname on which members of the organization sign in.
 
 The hub trusts the `email_verified` claim from your IdP. Make sure your IdP sets it to true for the people who should be allowed to sign in. Microsoft Entra ID does not send `email_verified`; for an Entra issuer the hub reads the `xms_edov` claim instead. See [Account linking](#account-linking).
@@ -215,7 +224,7 @@ group instead of individual users.
 <Warning title="Reverse proxies need KC_HOSTNAME set correctly">
   If your Keycloak instance sits behind a reverse proxy, set `KC_HOSTNAME` to the externally reachable hostname that
   matches the issuer URL above exactly. Otherwise the `issuer` field in Keycloak's own OIDC discovery document won't
-  match what you configured, and the save is rejected with a message naming the mismatch.
+  match what you configured, and the save is rejected with the message "The issuer could not be verified."
 </Warning>
 
 <Warning title="Role claims need their own mapper, added to the ID token">
@@ -691,7 +700,9 @@ You can remove the TXT record after verification. The hub does not re-check it l
 
 ### Domain ownership and conflicts
 
-Several organizations can claim the same domain, but only one can verify it. A claim that is not verified cannot sign anyone in, is never offered on the login page, and does not block anyone else.
+Several organizations can claim the same domain while no one has verified it, but only one can verify it. A claim that is not verified cannot sign anyone in, is never offered on the login page, and does not block anyone else.
+
+A claim on a domain that another organization verified is allowed, because the DNS record decides who owns the domain, and it is recorded in the event log. The domain and the issuer of the organization that operates the instance are reserved: a save that names one of them, or a subdomain or a parent of the reserved domain, answers `400` with "This domain cannot be used for organization SSO" or "This issuer cannot be used for organization SSO". A verification and a connection test of a stored provider with such a claim answer the same. Each refused claim is recorded in the event log. A provider that already holds such a claim signs no one in: the sign-in answers "SSO sign-in is not available for this provider" until its domain and issuer are changed.
 
 If another organization verifies a domain you had verified, your provider moves to **Claimed by another organization**. SSO is switched off and Require is cleared until you publish your record and verify again. Nothing is deleted.
 
@@ -722,7 +733,7 @@ To stop using SSO, untick **Enable SSO sign-in** to keep the configuration but b
 To turn it on:
 
 1. Make sure that **Require SSO** is on.
-2. In **Break-glass account**, select one Owner who has a password. Give that account a second factor and keep its password in a safe place. Your own account is marked **(you)**. An Owner whose role shows as **Managed role** on the Members page is in the list only as their own account: that Owner signs in and selects it, or an Owner sets the account through the API.
+2. In **Break-glass account**, select one Owner who has a password. Give that account a second factor and keep its password in a safe place. Your own account is marked **(you)**. An Owner whose role comes from a private catalog, and so cannot be changed on the Members page, is in the list only as their own account: that Owner signs in and selects it, or an Owner sets the account through the API.
 3. Tick **Strict mode**, confirm the dialog and save.
 
 Only an Owner can turn **Strict mode** on or off, change the **Break-glass account**, remove the provider, or change the issuer, the client credentials, the domain, **Match this domain only** or the roles claim name while the mode is on. Each password sign-in of the break-glass account is recorded in the event log of your organization. If the break-glass account leaves the organization or stops being an Owner, select another account.
@@ -818,7 +829,7 @@ If a user already has an account, for example one created with a password, SSO l
 - The user is already a member of your organization or has a pending invitation to it.
 - The account's own email address is verified in {BRAND_NAME}.
 
-If the IdP does not assert `email_verified` (or `xms_edov` for Entra), or the account's own email address is not verified in {BRAND_NAME}, the sign-in is rejected with a message that the account could not be linked automatically, and the member signs in with the password first, then links SSO from their account settings. If the membership condition fails — the person is not a member of your organization and has no pending invitation — the sign-in is rejected with a message that SSO could not finish linking the account, and an administrator must invite them first. The invitation requirement alone is not enough, because anyone can invite any address. The domain checks are what stop an organization from taking over accounts on a domain it does not control.
+If the IdP does not assert `email_verified` (or `xms_edov` for Entra), or the account's own email address is not verified in {BRAND_NAME}, the sign-in is rejected with a message that the account could not be linked automatically, and the member signs in with the password first, then links SSO from their account settings. If the membership condition fails — the person is not a member of your organization and has no pending invitation — the sign-in is rejected with a message that SSO could not finish linking the account, and an administrator must invite them first. The same holds for a user who exists with no sign-in method yet: a verified domain alone never claims a user who existed before the sign-in. The invitation requirement alone is not enough, because anyone can invite any address. The domain checks are what stop an organization from taking over accounts on a domain it does not control.
 
 ## Verifying your email address
 
@@ -839,9 +850,11 @@ If the server has no email delivery configured, no code can be sent, and the pag
 | Verify is refused with too many attempts                    | The limit is six per minute per organization. Wait a minute.                                                                                                                                                                                   |
 | "SSO domain has not been verified for this provider"        | A sign-in reached a provider whose domain is not verified. Verify the domain.                                                                                                                                                                  |
 | "SSO sign-in is disabled for this provider"                 | Tick **Enable SSO sign-in** and save.                                                                                                                                                                                                          |
-| Save fails with "Could not discover the OIDC configuration" | The issuer URL is wrong or unreachable. Open `<issuer>/.well-known/openid-configuration` in a browser to check it.                                                                                                                             |
+| Save or test fails with "The issuer could not be verified." | The hub gives this one message for each discovery failure. Check the issuer against the rules in [Register the app at your IdP](#register-the-app-at-your-idp). The `issuer` field of its discovery document must equal the issuer URL.        |
+| Save or test fails with status 429                          | An organization and a user each get 10 discovery attempts and 30 saves or tests in an hour. Five failed discoveries in 15 minutes stop further attempts for 15 minutes.                                                                        |
 | The IdP shows a redirect URI mismatch                       | The redirect URI at the IdP differs from the callback URL on the card. Copy it again exactly. It's the same URL for every organization, with no organization-specific path segment.                                                            |
-| "Your account is not eligible for SSO sign-up"              | The email is not on your domain and has no invitation. Invite the person, or sign in with a domain email.                                                                                                                                      |
+| "Your account is not eligible for SSO sign-up"              | The email is not on your domain and has no invitation, or the user existed before this sign-in and is no member of your organization. Invite the person, or sign in with a domain email.                                                       |
+| "SSO sign-in is not available for this provider"            | The domain or the issuer of the provider is reserved for the organization that operates the instance. Change the domain or the issuer of the provider.                                                                                         |
 | "This account could not be linked automatically"            | The IdP did not assert `email_verified` (for Entra, the `xms_edov` optional claim is missing or false), or the account's own email is not verified in {BRAND_NAME}. Sign in with the password first, then link SSO from your account settings. |
 | "SSO sign-in could not finish linking your account"         | The person is not a member of your organization and has no pending invitation, so the automatic link was refused. Ask an administrator to invite them, then sign in with SSO again.                                                            |
 | "SSO sign-in failed" with no detail                         | The IdP may not send `email` or a name claim. Check the claims and the scopes in the app registration.                                                                                                                                         |

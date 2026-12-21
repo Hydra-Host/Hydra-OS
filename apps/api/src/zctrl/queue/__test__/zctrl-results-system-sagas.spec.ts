@@ -20,7 +20,19 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider, stubCorrelationMode } from './zctrl-results-test-helpers';
+
+const { counterAdd } = vi.hoisted(() => ({ counterAdd: vi.fn() }));
+vi.mock('@repo/telemetry', () => ({
+  getTelemetryMeter: () => ({
+    createCounter: (name: string) => ({
+      add: (value: number, attributes?: Record<string, unknown>) => counterAdd(name, value, attributes),
+    }),
+    createHistogram: () => ({ record: vi.fn() }),
+    createObservableGauge: () => ({ addCallback: vi.fn(), removeCallback: vi.fn() }),
+  }),
+  getBullMqTelemetry: () => undefined,
+}));
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440077';
 const PLAN = 'lifecycle-job-1';
@@ -73,6 +85,14 @@ function stepResultJob(actionType: string, data: Record<string, unknown> = {}): 
   };
 }
 
+function deviceHealthJob(): ProcessableJob {
+  return {
+    id: 'h1',
+    name: 'device_health',
+    data: { job_id: PLAN, device_id: DEVICE_UUID, zone_prefix: ZONE, powered_on: null },
+  };
+}
+
 function jobCompletedJob(sagaName: string, data: Record<string, unknown> = {}): ProcessableJob {
   return {
     id: 'c1',
@@ -104,12 +124,15 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
   let warn: Mock;
   let error: Mock;
   let debug: Mock;
+  let healthCreate: Mock;
 
-  beforeEach(async () => {
+  async function buildConsumer(): Promise<void> {
+    counterAdd.mockClear();
+    healthCreate = vi.fn().mockResolvedValue({ id: 'health-1', testedAt: new Date(0) });
     applyStepResult = vi.fn().mockResolvedValue(true);
     applyJobCompleted = vi.fn().mockResolvedValue(true);
     findByIdUnscoped = vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(deviceJob(DEVICE_UUID));
-    deviceFindUnique = vi.fn().mockResolvedValue({ id: DEVICE_UUID });
+    deviceFindUnique = vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: ZONE });
     jobFindUnique = vi.fn().mockResolvedValue(null);
     testRunUpdate = vi.fn().mockResolvedValue({});
     jobLogWrite = vi.fn().mockResolvedValue(undefined);
@@ -139,6 +162,7 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
             },
             job: { findUnique: jobFindUnique },
             lifecycleJob: { findUnique: vi.fn().mockResolvedValue(null) },
+            deviceHealthCheck: { create: healthCreate },
           },
         },
         {
@@ -187,9 +211,19 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
     }).compile();
 
     consumer = module.get(ZctrlResultsConsumer);
-  });
+  }
 
-  afterEach(() => vi.restoreAllMocks());
+  async function buildConsumerIn(mode: 'observe' | 'enforce'): Promise<void> {
+    stubCorrelationMode(mode);
+    await buildConsumer();
+  }
+
+  beforeEach(() => buildConsumer());
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   it.each(SYSTEM_SAGAS)('applies %s step results through the engine', async (saga) => {
     await consumer.invoke(stepResultJob(saga));
@@ -375,7 +409,7 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
 
       expect(findByIdUnscoped).toHaveBeenCalledWith(PLAN);
       expect(applyStepResult).toHaveBeenCalledOnce();
-      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('allowing without correlation check'), PLAN);
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('WOULD REFUSE'), PLAN);
     });
 
     it('rejects a result whose LifecycleJob is bound to another device', async () => {
@@ -388,13 +422,120 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
       expect(applyJobCompleted).not.toHaveBeenCalled();
     });
 
-    it('warns and proceeds without a correlation check when neither table knows the plan', async () => {
+    it('proceeds for a zone-local inventory_collection with no row', async () => {
+      await buildConsumerIn('enforce');
       findByIdUnscoped.mockResolvedValue(null);
 
       await consumer.invoke(stepResultJob('inventory_collection'));
+      await consumer.invoke(jobCompletedJob('inventory_collection'));
 
-      expect(warn).toHaveBeenCalledWith(expect.stringContaining('allowing without correlation check'), PLAN);
       expect(applyStepResult).toHaveBeenCalledOnce();
+      expect(applyJobCompleted).toHaveBeenCalledOnce();
+      expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('WOULD REFUSE'), PLAN);
+      expect(counterAdd).not.toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, expect.anything());
+    });
+
+    it('logs WOULD REFUSE and proceeds in observe mode when neither table knows the plan', async () => {
+      await buildConsumerIn('observe');
+      findByIdUnscoped.mockResolvedValue(null);
+
+      await consumer.invoke(stepResultJob('provision'));
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringMatching(/^WOULD REFUSE result for plan .*: no Job or LifecycleJob row/),
+        PLAN,
+      );
+      expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
+        reason: 'uncorrelated_plan_observed',
+      });
+      expect(applyStepResult).toHaveBeenCalledOnce();
+    });
+
+    it('refuses in enforce mode when neither table knows the plan', async () => {
+      await buildConsumerIn('enforce');
+      findByIdUnscoped.mockResolvedValue(null);
+
+      await consumer.invoke(stepResultJob('provision'));
+
+      expect(applyStepResult).not.toHaveBeenCalled();
+      expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, { reason: 'uncorrelated_plan' });
+    });
+
+    it('proceeds for a device health result with no row in enforce mode', async () => {
+      await buildConsumerIn('enforce');
+      findByIdUnscoped.mockResolvedValue(null);
+
+      await consumer.invoke(deviceHealthJob());
+
+      expect(healthCreate).toHaveBeenCalledOnce();
+      expect(counterAdd).not.toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, expect.anything());
+    });
+
+    it('proceeds for a secret_reveal completion with no row in enforce mode', async () => {
+      await buildConsumerIn('enforce');
+      findByIdUnscoped.mockResolvedValue(null);
+
+      await consumer.invoke(jobCompletedJob('secret_reveal'));
+
+      expect(counterAdd).not.toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, expect.anything());
+    });
+
+    describe('exempt results of a zone that does not own the device', () => {
+      it('logs WOULD REFUSE and writes the health row in observe mode', async () => {
+        await buildConsumerIn('observe');
+        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
+        findByIdUnscoped.mockResolvedValue(null);
+
+        await consumer.invoke(deviceHealthJob());
+
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringMatching(/^WOULD REFUSE result for device .*: zone .* does not own it/),
+          expect.anything(),
+        );
+        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
+          reason: 'exempt_zone_mismatch_observed',
+        });
+        expect(healthCreate).toHaveBeenCalledOnce();
+      });
+
+      it('refuses the health result in enforce mode', async () => {
+        await buildConsumerIn('enforce');
+        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
+        findByIdUnscoped.mockResolvedValue(null);
+
+        await consumer.invoke(deviceHealthJob());
+
+        expect(healthCreate).not.toHaveBeenCalled();
+        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
+          reason: 'exempt_zone_mismatch',
+        });
+      });
+
+      it('logs WOULD REFUSE and settles an inventory_collection completion in observe mode', async () => {
+        await buildConsumerIn('observe');
+        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
+        findByIdUnscoped.mockResolvedValue(null);
+
+        await consumer.invoke(jobCompletedJob('inventory_collection'));
+
+        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
+          reason: 'exempt_zone_mismatch_observed',
+        });
+        expect(applyJobCompleted).toHaveBeenCalledOnce();
+      });
+
+      it('refuses an inventory_collection completion in enforce mode', async () => {
+        await buildConsumerIn('enforce');
+        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
+        findByIdUnscoped.mockResolvedValue(null);
+
+        await consumer.invoke(jobCompletedJob('inventory_collection'));
+
+        expect(applyJobCompleted).not.toHaveBeenCalled();
+        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
+          reason: 'exempt_zone_mismatch',
+        });
+      });
     });
   });
 

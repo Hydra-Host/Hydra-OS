@@ -19,7 +19,7 @@ export interface DiscoveryCompletePayload {
   device_id: string;
   zone_prefix: string;
   fields: string[];
-  job_id: string | null;
+  job_id: string;
   timestamp: number;
 }
 
@@ -124,7 +124,7 @@ export function buildDiscoveryCompletePayload(args: BuildDiscoveryCompletePayloa
     device_id: String(args.device_id),
     zone_prefix: args.zone_prefix,
     fields: args.fields,
-    job_id: args.job_id === undefined ? 'discovery' : args.job_id,
+    job_id: args.job_id ?? 'discovery',
     timestamp: args.timestamp,
   };
 }

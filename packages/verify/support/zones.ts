@@ -27,7 +27,8 @@ const ZoneBody = z.object({
 });
 const ZoneListBody = z.object({ id: z.string(), name: z.string() });
 const CredentialBody = z.object({ username: z.string(), password: z.string() });
-const CreatedZoneBody = z.object({ id: z.string(), name: z.string(), redisCredential: CredentialBody.optional() });
+const CreatedZoneBody = z.object({ id: z.string(), name: z.string() });
+const MintedTokenBody = z.object({ tokenId: z.string(), redisCredential: CredentialBody.optional() });
 const ContactBody = z.object({ id: z.string(), name: z.string(), contactType: z.string().nullable() });
 const TokenBody = z.object({ id: z.string(), status: z.string(), expiresAt: z.coerce.date() });
 const RegionBody = z.object({ id: z.string(), slug: z.string(), name: z.string() });
@@ -52,6 +53,7 @@ export type Zone = z.infer<typeof ZoneBody>;
 export type CreatedZone = z.infer<typeof CreatedZoneBody>;
 export type ZoneContact = z.infer<typeof ContactBody>;
 export type RegistrationToken = z.infer<typeof TokenBody>;
+export type MintedToken = z.infer<typeof MintedTokenBody>;
 export type ContactType = 'Main' | 'Technical';
 
 export interface AddressInput {
@@ -178,6 +180,11 @@ export async function zoneContacts(api: AuthApi, zoneId: string): Promise<ZoneCo
 export async function registrationTokens(api: AuthApi, zoneId: string): Promise<RegistrationToken[]> {
   const response = await api.request('GET', `/api/v1/zones/${zoneId}/registration-tokens`);
   return parseResponse(response, 200, z.array(TokenBody), 'listing registration tokens');
+}
+
+export async function mintRegistrationToken(api: AuthApi, zoneId: string): Promise<MintedToken> {
+  const response = await api.request('POST', `/api/v1/zones/${zoneId}/registration-tokens`, {});
+  return parseResponse(response, 201, MintedTokenBody, 'minting a registration token');
 }
 
 export async function dnsResolvers(api: AuthApi, zoneId: string): Promise<string[]> {

@@ -159,10 +159,10 @@ REDIS_ACL_MANAGEMENT_ENABLED=true
 
 With it on (default **off**, so leave it off if something else owns your Redis ACLs):
 
-- **Creating a zone** provisions a Redis ACL user `brokkr-spoke-<zoneId>` restricted to that zone's key namespace plus the shared results inbox (`~<zoneId>:* ~results:*`), and returns its password **exactly once** in the create response. The hub stores only the SHA-256 hash. Zone creation **fails** if the ACL user can't be provisioned. There is no zone without its credential.
+- **The first registration-token mint for an approved zone** provisions a Redis ACL user `brokkr-spoke-<zoneId>` restricted to that zone's key namespace plus the shared results inbox (`~<zoneId>:* ~results:*`), and returns its password **exactly once** in the mint response. Creating a zone issues no credential: a zone that is pending approval holds no Redis user. The hub stores only the SHA-256 hash. The mint **fails**, and expires the token it just created, if the ACL user can't be provisioned. There is no registration without its zone's credential.
 - Put that credential in the zone controller's `REDIS_URL`: `redis://brokkr-spoke-<zoneId>:<password>@<HUB_HOST>:6379`. All zone controllers in the same zone share the one user.
 - **Deleting a zone** revokes the user immediately (and fails the delete if revocation fails, since a torn-down zone must not keep Redis access).
-- On **startup** the hub reconciles from the stored hashes: it re-applies users (surviving a Redis restart or flush), creates **locked** users for zones that predate the flag (rotate to get a usable password), and removes users for deleted zones.
+- On **startup** the hub reconciles from the stored hashes: it re-applies users (surviving a Redis restart or flush) and removes users for deleted zones. A zone with no stored credential (one that predates the flag, or one pending approval) gets no user until a registration-token mint or a credential rotation issues it.
 
 ### Rotate a zone's Redis credential
 

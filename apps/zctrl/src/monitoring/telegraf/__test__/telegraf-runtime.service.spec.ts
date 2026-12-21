@@ -29,7 +29,7 @@ function defaultConfig(): TelegrafRuntimeConfig {
 }
 
 describe('TelegrafRuntimeService', () => {
-  it('installs the partitioner, logs start, and runs it', async () => {
+  it('logs start and runs the partitioner', async () => {
     const partStart = makeDeferred();
     const partitioner: TelegrafPartitionerLike = {
       start: vi.fn().mockImplementation(async () => {
@@ -46,21 +46,11 @@ describe('TelegrafRuntimeService', () => {
       warning: vi.fn().mockResolvedValue(undefined),
       error: vi.fn().mockResolvedValue(undefined),
     };
-    const installPartitioner = vi.fn();
-
-    const service = new TelegrafRuntimeService(
-      partitioner,
-      credsLookup,
-      defaultConfig(),
-      'job-1',
-      logger,
-      installPartitioner,
-    );
+    const service = new TelegrafRuntimeService(partitioner, credsLookup, defaultConfig(), 'job-1', logger);
 
     await service.onApplicationBootstrap();
     await new Promise((r) => setImmediate(r));
 
-    expect(installPartitioner).toHaveBeenCalledWith(partitioner);
     expect(logger.info).toHaveBeenCalledWith('telegraf runtime starting; output=/local/telegraf.d/owned.conf', {
       appClassName: 'telegraf-runtime',
       jobId: 'job-1',

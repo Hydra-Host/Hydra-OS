@@ -49,6 +49,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
       new OrganizationMembershipsRepository(prisma),
       eventLog,
       logger as never,
+      { assertInvitable: vi.fn().mockResolvedValue(undefined) } as never,
     );
   }
 

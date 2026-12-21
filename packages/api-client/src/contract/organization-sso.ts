@@ -57,10 +57,11 @@ export const organizationSsoRoutes = c.router({
       200: OrganizationSsoProviderSchema,
       400: ErrorResponseSchema,
       409: ErrorResponseSchema,
+      429: ErrorResponseSchema,
     },
     summary: 'Create or update the SSO provider for the active organization',
     description:
-      'Configures the OIDC SSO provider for the active organization. Returns 400 for consumer email domains, a missing client secret on first configuration, or enabling or requiring SSO before the domain is verified. Changing the domain resets verification and disables SSO. Requires organization:configure-sso. Creating the provider, sending a client secret, changing the issuer, domain, domain match mode, client ID, roles claim, or default role, or turning sign-in on for a provider that is off also requires organization:manage-identity-provider (403 otherwise). A changed configuration or domain match mode also needs an owner-capable actor while a role mapping grants an owner-capable role. Returns 400 when defaultRoleId names no role of the organization, and 403 when the caller does not hold every permission of that role or the role is owner-capable. Returns 403 when a caller who cannot assign the stored default role changes the issuer, client credentials, domain, domain match mode, or roles claim. Returns 409 when another request saved or deleted the provider while this one was in progress, so that no write lands on values that this request did not check; read the provider again and repeat the save. Returns 400 for strict mode without required or without a usable break-glass account, and for demotion without a roles claim name and a default role. Returns 403 when a caller who is not an owner changes strict mode, the break-glass account, or the identity provider of a strict provider. A request that omits the client secret and only turns sign-in off or changes required needs organization:configure-sso alone.',
+      'Configures the OIDC SSO provider for the active organization. Returns 400 for consumer email domains, a missing client secret on first configuration, or enabling or requiring SSO before the domain is verified. Changing the domain resets verification and disables SSO. Requires organization:configure-sso. Creating the provider, sending a client secret, changing the issuer, domain, domain match mode, client ID, roles claim, or default role, or turning sign-in on for a provider that is off also requires organization:manage-identity-provider (403 otherwise). A changed configuration or domain match mode also needs an owner-capable actor while a role mapping grants an owner-capable role. Returns 400 when defaultRoleId names no role of the organization, and 403 when the caller does not hold every permission of that role or the role is owner-capable. Returns 403 when a caller who cannot assign the stored default role changes the issuer, client credentials, domain, domain match mode, or roles claim. Returns 409 when another request saved or deleted the provider while this one was in progress, so that no write lands on values that this request did not check; read the provider again and repeat the save. Returns 400 for strict mode without required or without a usable break-glass account, and for demotion without a roles claim name and a default role. Returns 403 when a caller who is not an owner changes strict mode, the break-glass account, or the identity provider of a strict provider. A request that omits the client secret and only turns sign-in off or changes required needs organization:configure-sso alone. Returns 400 with one message, The issuer could not be verified., for each failure of OIDC discovery, and 400 for a domain or an issuer that is reserved for the operator organization. Returns 429 past the save and discovery limits of the organization or the caller.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
@@ -71,13 +72,14 @@ export const organizationSsoRoutes = c.router({
     responses: {
       ...authedRoleGatedErrorResponses,
       200: VerifySsoDomainResponseSchema,
+      400: ErrorResponseSchema,
       404: ErrorResponseSchema,
       409: ErrorResponseSchema,
       429: ErrorResponseSchema,
     },
     summary: 'Verify the SSO domain by its DNS TXT record',
     description:
-      'Looks up the _hydraos-sso TXT record for the provider domain and marks the domain verified when it carries the expected value; answers pending with the record to publish when it is absent and failed when DNS cannot be queried. Rate limited per organization; requires organization:configure-sso and organization:manage-identity-provider.',
+      'Looks up the _hydraos-sso TXT record for the provider domain and marks the domain verified when it carries the expected value; answers pending with the record to publish when it is absent and failed when DNS cannot be queried. Returns 400 for a domain or an issuer that is reserved for the operator organization. Rate limited per organization; requires organization:configure-sso and organization:manage-identity-provider.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
@@ -136,11 +138,13 @@ export const organizationSsoRoutes = c.router({
     responses: {
       ...authedRoleGatedErrorResponses,
       200: TestSsoConnectionResponseSchema,
+      400: ErrorResponseSchema,
       404: ErrorResponseSchema,
+      429: ErrorResponseSchema,
     },
     summary: 'Live-test the SSO provider configuration for the active organization',
     description:
-      "Re-runs OIDC discovery against the provider's issuer right now (never a cached result) and reports the structural validity of its role-claim mapping, together with whether a claim value has ever actually resolved to a mapped role at a member login. Returns 404 when no provider is configured. Requires organization:configure-sso.",
+      "Re-runs OIDC discovery against the provider's issuer right now (never a cached result) and reports the structural validity of its role-claim mapping, together with whether a claim value has ever actually resolved to a mapped role at a member login. Returns 404 when no provider is configured, 400 for a stored domain or issuer that is reserved for the operator organization, and 429 past the test and discovery limits. Requires organization:configure-sso.",
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

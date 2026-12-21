@@ -29,11 +29,7 @@ import {
   type BmcCredentialsLookup,
   type DeviceSecretSource,
 } from '../monitoring/common/bmc-credentials-lookup.service.js';
-import {
-  installPartitioner as installPartitionerSingleton,
-  ZctrlPartitioner,
-  type LeaderServiceProvider,
-} from '../monitoring/common/partitioning.js';
+import { ZctrlPartitioner, type LeaderServiceProvider } from '../monitoring/common/partitioning.js';
 import { buildMonitoringConfig, buildTelegrafManagerPublisherConfig } from '../monitoring/monitoring.config.js';
 import { HealthRecordSensorDemotion } from '../monitoring/telegraf/health-sensor-demotion.js';
 import { classifyPduVendor } from '../monitoring/telegraf/pdu-snmp-profiles.js';
@@ -257,8 +253,9 @@ export function buildTelegrafFactory(options: TelegrafFactoryOptions = {}): Tele
 
   const leaderServiceProvider: LeaderServiceProvider = options.leaderServiceProvider ?? ((): null => null);
 
-  const innerPartitioner = new ZctrlPartitioner(leaderServiceProvider, jobId);
-  const partitioner: ZctrlPartitionerPort & TelegrafPartitionerLike = new StartOncePartitioner(innerPartitioner);
+  const partitioner: ZctrlPartitionerPort & TelegrafPartitionerLike = new StartOncePartitioner(
+    new ZctrlPartitioner(leaderServiceProvider, jobId),
+  );
 
   const secretSourceGetter = options.secretSourceProvider ?? getDeviceSecretSourceOrThrow;
   const credsLookup = buildCredsLookup(options.cacheProvider, secretSourceGetter, jobId);
@@ -287,11 +284,6 @@ export function buildTelegrafFactory(options: TelegrafFactoryOptions = {}): Tele
     runtimeConfig,
     publisherConfig: buildTelegrafManagerPublisherConfig(env),
     jobId,
-    installPartitioner: (p) => {
-      if (p !== null) {
-        installPartitionerSingleton(innerPartitioner);
-      }
-    },
   };
 
   const orchestratorRuntime = createOrchestratorBarrier();

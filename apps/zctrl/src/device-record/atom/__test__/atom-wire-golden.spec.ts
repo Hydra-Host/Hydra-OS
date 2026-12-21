@@ -49,8 +49,8 @@ const envelopes = loadCorpus<EnvelopeCorpus>({
 
 const atoms = loadCorpus<AtomCorpus>({
   name: 'atom-values-v1',
-  sha256: '9daf2a056a47e899cef226c006143a309baa2b5197c90948f619494add4b191a',
-  minVectors: { atoms: 11 },
+  sha256: '0b0fa180d275fcf5beda0199bb46785b4c94de00c699465a013f07f5fad3336f',
+  minVectors: { atoms: 13 },
 });
 
 const ZCTRL_VALUE_SCHEMAS: Readonly<Record<string, ZodTypeAny>> = {

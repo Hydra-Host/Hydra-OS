@@ -12,8 +12,8 @@ GRUB_CMDLINE_LINUX_DEFAULT=""
 {% set pci_params = ' pci=realloc=off' if pci_realloc_off is defined and pci_realloc_off else '' -%}
 {% set ram_args %}{% for key, value in ram_params %} {{ key }}={{ value }}{% endfor %}{% endset -%}
 {% if serial_ports and serial_ports.port -%}
-{% set serial_port = serial_ports.port -%}
-{% set serial_baud = serial_ports.baud or 115200 -%}
+{% set serial_port = serial_ports.port | tty_name -%}
+{% set serial_baud = (serial_ports.baud or 115200) | baud_rate -%}
 {% set serial_unit = (serial_port | last) if (serial_port | startswith('ttyS')) else '0' -%}
 GRUB_CMDLINE_LINUX="quiet splash nohibernate{{ gpu_params }}{{ pci_params }}{{ ram_args }} console=tty0 console={{ serial_port }},{{ serial_baud }}n8 earlyprintk={{ serial_port }},{{ serial_baud }} earlycon={{ serial_port }},{{ serial_baud }}{% if roce_iommu %} intel_iommu=on iommu=pt{% endif %}"
 GRUB_SERIAL_COMMAND="serial --unit={{ serial_unit }} --speed={{ serial_baud }} --word=8 --parity=no --stop=1"

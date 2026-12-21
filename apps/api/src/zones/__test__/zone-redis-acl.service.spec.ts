@@ -1,4 +1,9 @@
-import { ForbiddenException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { REDIS_ACL_MANAGEMENT_DISABLED_ERROR } from '@repo/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZoneRedisAclService } from '../zone-redis-acl.service';
@@ -17,7 +22,12 @@ function makeService(
   const redis = { call: overrides.redisCall ?? vi.fn().mockResolvedValue('OK') };
   const configService = { get: vi.fn().mockReturnValue(overrides.flag) };
   const prisma = {
-    zone: { findUnique: vi.fn().mockResolvedValue({ deletedAt: null }), findMany: vi.fn() },
+    zone: {
+      findUnique: vi
+        .fn()
+        .mockResolvedValue({ deletedAt: null, enrollment: { id: 'enrollment-1' }, _count: { registrationTokens: 1 } }),
+      findMany: vi.fn(),
+    },
     zoneRedisCredential: { upsert: vi.fn(), create: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
     $executeRaw: vi.fn().mockResolvedValue(undefined),
     $transaction: vi.fn(),
@@ -109,11 +119,90 @@ describe('ZoneRedisAclService', () => {
     });
   });
 
+  describe('issueOnFirstRegistration', () => {
+    it('returns null without touching Redis or the database when the flag is off', async () => {
+      const { service, redis, prisma } = makeService({ flag: 'false' });
+
+      await expect(service.issueOnFirstRegistration(ZONE_ID)).resolves.toBeNull();
+
+      expect(redis.call).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('returns null and runs no SETUSER when the zone already has a credential row', async () => {
+      const { service, redis, prisma } = makeService({ flag: 'true' });
+      prisma.zoneRedisCredential.findUnique.mockResolvedValue({ zoneId: ZONE_ID, passwordHash: sha256Hex('x') });
+
+      await expect(service.issueOnFirstRegistration(ZONE_ID)).resolves.toBeNull();
+
+      expect(setUserCalls(redis)).toHaveLength(0);
+      expect(prisma.zoneRedisCredential.create).not.toHaveBeenCalled();
+    });
+
+    it('takes the advisory lock, applies SETUSER, stores the hash and returns the plaintext', async () => {
+      const { service, redis, prisma } = makeService({ flag: 'true' });
+
+      const credential = await service.issueOnFirstRegistration(ZONE_ID);
+
+      expect(credential?.username).toBe(`brokkr-spoke-${ZONE_ID}`);
+      expect(credential?.passwordHash).toBe(sha256Hex(credential?.password ?? ''));
+      const [sqlParts, boundValue] = prisma.$executeRaw.mock.calls[0] as [ReadonlyArray<string>, string];
+      expect(sqlParts.join('?')).toContain('pg_advisory_xact_lock(hashtext(');
+      expect(boundValue).toBe(`zone_redis_acl:${ZONE_ID}`);
+      expect(redis.call).toHaveBeenCalledWith('ACL', ...zoneAclSetUserArgs(ZONE_ID, credential?.passwordHash ?? ''));
+      expect(prisma.zoneRedisCredential.create).toHaveBeenCalledWith({
+        data: { zoneId: ZONE_ID, passwordHash: credential?.passwordHash },
+      });
+      expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(redis.call.mock.invocationCallOrder[0]);
+      expect(redis.call.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.zoneRedisCredential.create.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('removes the Redis user and rethrows when the row create fails', async () => {
+      const dbError = new Error('db down');
+      const { service, redis, prisma } = makeService({ flag: 'true' });
+      prisma.zoneRedisCredential.create.mockRejectedValue(dbError);
+
+      await expect(service.issueOnFirstRegistration(ZONE_ID)).rejects.toBe(dbError);
+
+      expect(redis.call.mock.calls.at(-1)).toEqual(['ACL', 'DELUSER', `brokkr-spoke-${ZONE_ID}`]);
+    });
+  });
+
   describe('deleteUser', () => {
     it('issues ACL DELUSER for the zone user', async () => {
       const { service, redis } = makeService();
       await service.deleteUser(ZONE_ID);
       expect(redis.call).toHaveBeenCalledWith('ACL', 'DELUSER', `brokkr-spoke-${ZONE_ID}`);
+    });
+  });
+
+  describe('restoreUserFromDb', () => {
+    it('applies the stored hash', async () => {
+      const { service, prisma, redis } = makeService();
+      prisma.zoneRedisCredential.findUnique.mockResolvedValue({ zoneId: ZONE_ID, passwordHash: sha256Hex('p') });
+
+      await service.restoreUserFromDb(ZONE_ID);
+
+      expect(redis.call).toHaveBeenCalledWith('ACL', ...zoneAclSetUserArgs(ZONE_ID, sha256Hex('p')));
+    });
+
+    it('deletes the user when no credential is stored', async () => {
+      const { service, prisma, redis } = makeService();
+      prisma.zoneRedisCredential.findUnique.mockResolvedValue(null);
+
+      await service.restoreUserFromDb(ZONE_ID);
+
+      expect(redis.call).toHaveBeenCalledWith('ACL', 'DELUSER', `brokkr-spoke-${ZONE_ID}`);
+    });
+
+    it('rethrows a Redis failure', async () => {
+      const redisCall = vi.fn().mockRejectedValue(new Error('redis down'));
+      const { service, prisma } = makeService({ redisCall });
+      prisma.zoneRedisCredential.findUnique.mockResolvedValue({ zoneId: ZONE_ID, passwordHash: sha256Hex('p') });
+
+      await expect(service.restoreUserFromDb(ZONE_ID)).rejects.toThrow(/Failed to apply Redis ACL user/);
     });
   });
 
@@ -168,6 +257,56 @@ describe('ZoneRedisAclService', () => {
         create: { zoneId: ZONE_ID, passwordHash: credential.passwordHash },
         update: { passwordHash: credential.passwordHash, rotatedAt: expect.any(Date) },
       });
+    });
+
+    it('409s before any SETUSER when no registration is approved for a zone with no credential row', async () => {
+      vi.spyOn(ZoneRecord, 'findActiveById').mockResolvedValue({ data: { id: ZONE_ID } } as never);
+      const { service, prisma, redis } = makeService({ flag: 'true' });
+      prisma.zone.findUnique.mockResolvedValue({ deletedAt: null, enrollment: null, _count: { registrationTokens: 0 } });
+
+      await expect(service.rotateCredential(ZONE_ID)).rejects.toThrow(ConflictException);
+
+      expect(setUserCalls(redis)).toHaveLength(0);
+      expect(prisma.zoneRedisCredential.upsert).not.toHaveBeenCalled();
+    });
+
+    it('issues the first credential for an enrolled zone with no credential row', async () => {
+      vi.spyOn(ZoneRecord, 'findActiveById').mockResolvedValue({ data: { id: ZONE_ID } } as never);
+      const { service, prisma, redis } = makeService({ flag: 'true' });
+      prisma.zone.findUnique.mockResolvedValue({
+        deletedAt: null,
+        enrollment: { id: 'enrollment-1' },
+        _count: { registrationTokens: 0 },
+      });
+
+      const credential = await service.rotateCredential(ZONE_ID);
+
+      expect(setUserCalls(redis)).toHaveLength(1);
+      expect(prisma.zoneRedisCredential.upsert).toHaveBeenCalledTimes(1);
+      expect(credential.password).toHaveLength(24);
+    });
+
+    it('issues the first credential for a zone with a registration token and no enrollment', async () => {
+      vi.spyOn(ZoneRecord, 'findActiveById').mockResolvedValue({ data: { id: ZONE_ID } } as never);
+      const { service, prisma, redis } = makeService({ flag: 'true' });
+      prisma.zone.findUnique.mockResolvedValue({ deletedAt: null, enrollment: null, _count: { registrationTokens: 1 } });
+
+      await service.rotateCredential(ZONE_ID);
+
+      expect(setUserCalls(redis)).toHaveLength(1);
+      expect(prisma.zoneRedisCredential.upsert).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not read the registration state when a credential row already exists', async () => {
+      vi.spyOn(ZoneRecord, 'findActiveById').mockResolvedValue({ data: { id: ZONE_ID } } as never);
+      const { service, prisma, redis } = makeService({ flag: 'true' });
+      prisma.zoneRedisCredential.findUnique.mockResolvedValue({ zoneId: ZONE_ID, passwordHash: sha256Hex('old') });
+      prisma.zone.findUnique.mockResolvedValue({ deletedAt: null, enrollment: null, _count: { registrationTokens: 0 } });
+
+      await service.rotateCredential(ZONE_ID);
+
+      expect(setUserCalls(redis)).toHaveLength(1);
+      expect(prisma.zone.findUnique).toHaveBeenCalledTimes(1);
     });
 
     it('serializes SETUSER and the upsert under one advisory lock: lock → liveness → SETUSER → upsert', async () => {
@@ -318,7 +457,18 @@ describe('ZoneRedisAclService', () => {
   });
 
   describe('reconcileAll', () => {
-    it('re-applies stored hashes, provisions locked users for credential-less zones, and drops orphans', async () => {
+    it('lists only zones of organizations that are not suspended', async () => {
+      const { service, prisma } = makeService({ redisCall: vi.fn().mockResolvedValue([]) });
+      prisma.zone.findMany.mockResolvedValue([]);
+
+      await service.reconcileAll();
+
+      expect(prisma.zone.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { deletedAt: null, organization: { suspendedAt: null } } }),
+      );
+    });
+
+    it('re-applies stored hashes, creates no user for a zone with no credential row, and drops orphans', async () => {
       const storedHash = sha256Hex('known');
       const orphanZoneId = '99999999-9999-9999-9999-999999999999';
       const bareZoneId = '22222222-2222-2222-2222-222222222222';
@@ -338,37 +488,11 @@ describe('ZoneRedisAclService', () => {
       await service.reconcileAll();
 
       expect(redis.call).toHaveBeenCalledWith('ACL', ...zoneAclSetUserArgs(ZONE_ID, storedHash));
-      expect(prisma.zoneRedisCredential.create).toHaveBeenCalledWith({
-        data: { zoneId: bareZoneId, passwordHash: expect.stringMatching(/^[0-9a-f]{64}$/) },
-      });
-      const createdHash = (prisma.zoneRedisCredential.create.mock.calls[0][0] as { data: { passwordHash: string } })
-        .data.passwordHash;
-      expect(redis.call).toHaveBeenCalledWith('ACL', ...zoneAclSetUserArgs(bareZoneId, createdHash));
-      const createOrder = prisma.zoneRedisCredential.create.mock.invocationCallOrder[0];
-      const setUserOrder = redisCall.mock.calls.findIndex(
-        ([, sub, username]) => sub === 'SETUSER' && username === `brokkr-spoke-${bareZoneId}`,
-      );
-      expect(redisCall.mock.invocationCallOrder[setUserOrder]).toBeGreaterThan(createOrder);
+      expect(prisma.zoneRedisCredential.create).not.toHaveBeenCalled();
+      expect(setUserCalls(redis).filter((call) => call[2] === `brokkr-spoke-${bareZoneId}`)).toHaveLength(0);
       expect(redis.call).toHaveBeenCalledWith('ACL', 'DELUSER', `brokkr-spoke-${orphanZoneId}`);
       const delusers = redisCall.mock.calls.filter(([, sub]) => sub === 'DELUSER');
       expect(delusers).toHaveLength(1);
-    });
-
-    it('does not touch Redis for a credential-less zone whose row create fails', async () => {
-      const bareZoneId = '22222222-2222-2222-2222-222222222222';
-      const redisCall = vi.fn().mockImplementation((_acl: string, subcommand: string) => {
-        if (subcommand === 'USERS') return Promise.resolve([]);
-        return Promise.resolve('OK');
-      });
-      const { service, prisma, logger, redis } = makeService({ redisCall });
-      prisma.zone.findMany.mockResolvedValue([{ id: bareZoneId, redisCredential: null }]);
-      prisma.zoneRedisCredential.create.mockRejectedValue(new Error('db down'));
-
-      await service.reconcileAll();
-
-      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(bareZoneId));
-      const setusers = redis.call.mock.calls.filter(([, sub]: string[]) => sub === 'SETUSER');
-      expect(setusers).toHaveLength(0);
     });
 
     it('continues past per-zone failures', async () => {

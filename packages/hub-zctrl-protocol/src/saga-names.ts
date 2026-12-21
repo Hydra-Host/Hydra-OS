@@ -1,4 +1,5 @@
 export const CORE_SAGA_NAMES = [
+  'agent_revoke',
   'bmc_reset',
   'commission',
   'deprovision',

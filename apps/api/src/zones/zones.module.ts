@@ -13,10 +13,12 @@ import { DhcpLeasesController } from './dhcp-leases.controller';
 import { DhcpLeasesService } from './dhcp-leases.service';
 import { DnsConfigController } from './dns-config.controller';
 import { DnsConfigService } from './dns-config.service';
+import { OrganizationSuspensionSubscriber } from './organization-suspension.subscriber';
 import { ServiceTuningController } from './service-tuning.controller';
 import { ServiceTuningService } from './service-tuning.service';
 import { TelemetrySettingsController } from './telemetry-settings.controller';
 import { TelemetrySettingsService } from './telemetry-settings.service';
+import { ZoneCreationPolicy } from './zone-creation-policy';
 import { ZoneLiveOsController } from './zone-live-os.controller';
 import { ZoneLiveOsService } from './zone-live-os.service';
 import { ZoneRedisAclService } from './zone-redis-acl.service';
@@ -46,7 +48,9 @@ import { ZonesService } from './zones.service';
   ],
   providers: [
     ZonesService,
+    ZoneCreationPolicy,
     ZoneRedisAclService,
+    OrganizationSuspensionSubscriber,
     DnsConfigService,
     DhcpLeasesService,
     ServiceTuningService,

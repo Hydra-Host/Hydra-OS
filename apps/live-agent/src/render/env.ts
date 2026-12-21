@@ -1,3 +1,4 @@
+import { assertSerialBaudRate, assertSerialPortName } from '@repo/utils';
 import nunjucks from 'nunjucks';
 
 const startsWith = (input: unknown, prefix: unknown): boolean => String(input ?? '').startsWith(String(prefix ?? ''));
@@ -10,6 +11,8 @@ export function makeRenderEnv(): nunjucks.Environment {
     lstripBlocks: true,
   });
   env.addFilter('startswith', startsWith);
+  env.addFilter('tty_name', assertSerialPortName);
+  env.addFilter('baud_rate', assertSerialBaudRate);
   return env;
 }
 

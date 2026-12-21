@@ -54,8 +54,8 @@ export const IP_ADDRESS_READ_FROM = Prisma.sql`
   LEFT JOIN "Interface" i ON i.id = ip."interfaceId"
   LEFT JOIN "Device" d ON d.id = i."deviceId"
   LEFT JOIN "Zone" z ON z.id = d."zoneId"
-  LEFT JOIN "DeviceRackAssignment" dra ON dra."deviceId" = d.id
-  LEFT JOIN "Rack" r ON r.id = dra."rackId"
+  LEFT JOIN "DeviceRackAssignment" dra ON dra."deviceId" = d.id AND dra."deletedAt" IS NULL
+  LEFT JOIN "Rack" r ON r.id = dra."rackId" AND r."deletedAt" IS NULL
   LEFT JOIN "IpAddress" nat ON nat.id = ip."natInsideId"`;
 
 const IP_ADDRESS_PARENT_PREFIX_JOIN = Prisma.sql`

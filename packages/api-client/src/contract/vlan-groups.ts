@@ -62,7 +62,7 @@ export const vlanGroupsRoutes = c.router({
     body: z.object({}).optional(),
     responses: { ...authedErrorResponses, 204: z.void(), 404: ErrorResponseSchema },
     summary: 'Delete VLAN group',
-    description: 'Deletes a VLAN group by its UUID.',
+    description: 'Soft-deletes a VLAN group by its UUID; its live VLANs stay and leave the group.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

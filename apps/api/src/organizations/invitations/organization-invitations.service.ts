@@ -5,6 +5,7 @@ import { InvitationStatusSchema } from '@repo/api-client';
 import { RbacService } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
 import { PaginatedResult, PaginationQuery } from '@repo/database/pagination';
+import { EmailDomainPolicyService } from 'src/auth/email-domain-policy.service';
 import { AuthType } from 'src/auth/identity-context';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -58,6 +59,7 @@ export class OrganizationInvitationsService {
     private readonly membershipsRepository: OrganizationMembershipsRepository,
     private readonly eventLog: EventLogService,
     @Logger(OrganizationInvitationsService.name) private readonly logger: LoggerService,
+    private readonly emailDomainPolicy: EmailDomainPolicyService,
   ) {}
 
   private mapInvitation(inv: InvitationWithAssignedRole): Invitation {
@@ -70,7 +72,7 @@ export class OrganizationInvitationsService {
       email: inv.email,
       inviterId: inv.inviterId,
       organizationId: inv.organizationId,
-      role: roleVisible ? inv.assignedRole.name : 'Managed role',
+      role: inv.assignedRole.name,
       roleId: roleVisible ? inv.assignedRoleId : null,
       status: effectiveStatus,
       createdAt: inv.createdAt,
@@ -152,6 +154,8 @@ export class OrganizationInvitationsService {
     }
 
     const email = data.email.trim().toLowerCase();
+    // Before any lookup, so the answer for a refused address does not depend on membership or pending state.
+    await this.emailDomainPolicy.assertInvitable(email);
 
     const invitation = await this.rbacService.withOwnerLock(organizationId, async (tx) => {
       const existingMember = await this.repository.findLiveMemberByEmail(email, organizationId, tx);

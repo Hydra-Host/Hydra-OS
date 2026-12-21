@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { DispatchMetaArgs } from '@repo/agent-channel-server';
+import { z } from 'zod';
 import { getErrorMessage } from '../../common/error-utils';
 import {
   RESULT_PUBSUB_TIMEOUT,
@@ -25,11 +27,15 @@ const PARTIAL_TTL_S = 24 * 60 * 60;
 const DISPATCH_META_MIN_TTL_S = 60;
 const PUBSUB_CLEANUP_TIMEOUT_MS = 5_000;
 
-export interface DispatchMeta {
-  device_id: string;
-  operation: string;
-  input_hash?: string;
-}
+export const dispatchMetaSchema = z.object({
+  device_id: z.string(),
+  operation: z.string(),
+  input_hash: z.string().optional(),
+  session_id: z.string().optional(),
+  peer_ip: z.string().nullable().optional(),
+  boot_id: z.string().nullable().optional(),
+});
+export type DispatchMeta = z.infer<typeof dispatchMetaSchema>;
 
 export {
   RESULT_PUBSUB_TIMEOUT,
@@ -69,18 +75,15 @@ export class ResultPublisherService {
     return dispatchMetaKey(this.zonePrefix, workId);
   }
 
-  async publishDispatchMeta(args: {
-    workId: string;
-    deviceId: string;
-    operation: string;
-    ttl: number;
-    inputHash?: string;
-  }): Promise<void> {
+  async publishDispatchMeta(args: DispatchMetaArgs): Promise<void> {
     const meta: DispatchMeta = {
       device_id: String(args.deviceId),
       operation: args.operation,
     };
     if (args.inputHash !== undefined) meta.input_hash = args.inputHash;
+    if (args.sessionId !== undefined) meta.session_id = args.sessionId;
+    if (args.peerIp !== undefined) meta.peer_ip = args.peerIp;
+    if (args.bootId !== undefined) meta.boot_id = args.bootId;
     const ex = Math.max(args.ttl, DISPATCH_META_MIN_TTL_S);
     await this.redis.set(this.dispatchMetaKey(args.workId), JSON.stringify(meta), ex);
   }
@@ -90,7 +93,8 @@ export class ResultPublisherService {
     if (raw === null) return null;
     const text = typeof raw === 'string' ? raw : raw.toString('utf-8');
     try {
-      return JSON.parse(text) as DispatchMeta;
+      const parsed = dispatchMetaSchema.safeParse(JSON.parse(text));
+      return parsed.success ? parsed.data : null;
     } catch {
       return null;
     }

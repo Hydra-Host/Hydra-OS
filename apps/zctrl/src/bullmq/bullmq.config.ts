@@ -1,3 +1,4 @@
+import { SHARED_RESULTS_QUEUE_PREFIX } from '@repo/hub-zctrl-protocol';
 import { z } from 'zod';
 
 import { envInt, STRICT_INT_PATTERN } from '../common/env-utils';
@@ -273,7 +274,7 @@ export function buildBullmqConfig(env: NodeJS.ProcessEnv = process.env): Resolve
     bullmqStalledIntervalMs: parsed.BULLMQ_STALLED_INTERVAL_MS,
     resultsQueueName: (parsed.BULLMQ_RESULTS_QUEUE_NAME ?? 'inbox').trim(),
     resultOffloadMinBytes: parsed.RESULT_OFFLOAD_MIN_BYTES,
-    resultsQueuePrefix: (parsed.BULLMQ_RESULTS_PREFIX ?? 'results').trim(),
+    resultsQueuePrefix: (parsed.BULLMQ_RESULTS_PREFIX ?? (redisPrefix || SHARED_RESULTS_QUEUE_PREFIX)).trim(),
     collectionQueueName: (parsed.BULLMQ_COLLECTION_QUEUE_NAME ?? 'collection').trim(),
     collectionWorkerConcurrency: parsed.COLLECTION_WORKER_CONCURRENCY,
     hydraOsLiveInitialDelaySeconds: parsed.BROKKR_LIVE_INITIAL_DELAY_SECONDS,

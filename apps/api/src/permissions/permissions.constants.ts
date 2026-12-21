@@ -127,6 +127,7 @@ export function buildSystemRoles(plugins: readonly PluginPermissionSource[]): Sy
     'device:update',
     'device:health-check',
     'device-secret:access',
+    'device-agent:revoke',
     'device-token:access',
     'job-log:access',
     'event-log:access',

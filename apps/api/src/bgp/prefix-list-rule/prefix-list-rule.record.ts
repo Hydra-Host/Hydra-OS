@@ -1,9 +1,12 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
-import { PrefixListRuleActionSchema } from '@repo/api-client';
+import { PrefixListRuleActionSchema, type PrefixListRuleListQuery } from '@repo/api-client';
 import { Prisma } from '@repo/database';
+import { paginateQuery, type PaginatedResult } from '@repo/database/pagination';
 import { prefixListRuleViolation } from '@repo/utils';
+import { NameSummaryRowSchema, nameSummarySelect } from 'src/common/summary-select';
 import { z } from 'zod';
+import { prefixListRulePaginationConfig } from './prefix-list-rule.pagination';
 
 const SEQUENCE_TAKEN = 'Rule sequence must be unique within the prefix list';
 
@@ -19,6 +22,11 @@ export const PrefixListRulePersistenceSchema = z.object({
   createdAt: z.date(),
   updatedAt: z.date(),
 });
+
+const prefixListRuleWithListInclude = { prefixList: { select: nameSummarySelect } } as const;
+
+const PrefixListRuleWithListRowSchema = PrefixListRulePersistenceSchema.extend({ prefixList: NameSummaryRowSchema });
+export type PrefixListRuleWithListRow = z.infer<typeof PrefixListRuleWithListRowSchema>;
 
 export interface CreatePrefixListRuleInput {
   action: string;
@@ -42,6 +50,25 @@ export class PrefixListRuleRecord extends createActiveRecord(PrefixListRulePersi
   tenantField: 'prefixList.organizationId',
   actions: { read: 'network:read', create: 'network:create', update: 'network:update', delete: 'network:delete' },
 }) {
+  static async listPaginated(query: PrefixListRuleListQuery): Promise<PaginatedResult<PrefixListRuleWithListRow>> {
+    this.requireAction('read');
+    return paginateQuery<PrefixListRuleWithListRow>(
+      this._paginationDelegate<PrefixListRuleWithListRow>({ schema: PrefixListRuleWithListRowSchema }),
+      query,
+      prefixListRulePaginationConfig,
+      { include: prefixListRuleWithListInclude },
+    );
+  }
+
+  static async findWithListOrThrow(id: string): Promise<PrefixListRuleWithListRow> {
+    this.requireAction('read');
+    const row = await this._delegate().findFirst({ where: { id }, include: prefixListRuleWithListInclude });
+    if (!row) {
+      throw new NotFoundException('Prefix list rule not found');
+    }
+    return PrefixListRuleWithListRowSchema.parse(row);
+  }
+
   static async findByIdOrThrow(id: string, tx?: Prisma.TransactionClient): Promise<PrefixListRuleRecord> {
     this.requireAction('read');
     const record = await this.findOne({ where: { id } }, { tx });

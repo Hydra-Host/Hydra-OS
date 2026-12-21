@@ -2,7 +2,7 @@
 
 // Directories containing workflows
 const S =
-  '(benchmarks|inference-benchmarks|collection|commission|deprovision|device-health-check|enrich-via-pxe|gpu-validation|network-scan|power-ops|provision|redfish-workflow|secret-reveal|sol-workflow)';
+  '(agent-revoke|benchmarks|inference-benchmarks|collection|commission|deprovision|device-health-check|enrich-via-pxe|gpu-validation|network-scan|power-ops|provision|redfish-workflow|secret-reveal|sol-workflow)';
 
 // Zone controller architecture tier map
 const T = {
@@ -40,7 +40,7 @@ const T = {
     '\\.module\\.ts$',
     '^logger/logger\\.provider\\.ts$',
     '^common/(redis/redis\\.service|job-id\\.service|file-serve\\.service)\\.ts$',
-    '^(dhcp/(dhcp-manager\\.service|dhcp-config-reader\\.service|dhcp-atom-mapper)|dns/(dns-config-reader\\.service|dns-serve-interfaces)|tftp/tftp-manager\\.service)\\.ts$',
+    '^(dhcp/(dhcp-manager\\.service|dhcp-config-reader\\.service|dhcp-atom-mapper|dhcp-atom-planner|dhcp-manager-deps|dhcp-manager-engine)|dns/(dns-config-reader\\.service|dns-serve-interfaces)|tftp/tftp-manager\\.service)\\.ts$',
   ],
   foundation: [
     '\\.config\\.ts$',

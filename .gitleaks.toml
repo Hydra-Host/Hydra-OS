@@ -22,6 +22,8 @@ paths = [
   '''packages/verify/\.e2e/cache/''',
   # a throwaway self-signed bmc certificate for the REDFISH_TLS_VERIFY test
   '''apps/telegraf-manager/src/monitoring/__test__/fixtures/bmc-self-signed-key\.txt''',
+  # two throwaway self-signed keys for idp.example.test, for the TLS test of the guarded fetch
+  '''apps/api/src/common/egress/__test__/fixtures/idp-example-test-(trusted|untrusted)-key\.txt''',
   # known-answer crypto test vectors (base64, not secrets)
   '''packages/crypto/test-vectors''',
   # synthetic-credential files

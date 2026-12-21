@@ -141,6 +141,24 @@ describe('renderGrubDefaults', () => {
     });
     expect(out).toContain('GRUB_SERIAL_COMMAND="serial --unit=0');
   });
+
+  it('refuses a serial port outside the port name rule', () => {
+    expect(() =>
+      renderGrubDefaults({
+        grub: { pciReallocOff: false, serialPorts: { port: 'ttyS1" GRUB_CMDLINE_LINUX="init=/bin/sh' } },
+        roceIommu: false,
+      }),
+    ).toThrow(/serial port name/);
+  });
+
+  it('refuses a serial baud outside the allowed list', () => {
+    expect(() =>
+      renderGrubDefaults({
+        grub: { pciReallocOff: false, serialPorts: { port: 'ttyS1', baud: 31337 } },
+        roceIommu: false,
+      }),
+    ).toThrow(/serial baud rate/);
+  });
 });
 
 describe('renderFallbackGrub', () => {

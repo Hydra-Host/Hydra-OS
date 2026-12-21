@@ -12,8 +12,6 @@ const RESET_TOKEN = 'tok-1';
 
 const GATED: Record<string, Row> = {
   '/sign-in/email': { email: MEMBER_EMAIL, password: 'correct horse battery staple' },
-  '/sign-in/email-otp': { email: MEMBER_EMAIL, otp: '123456' },
-  '/email-otp/reset-password': { email: MEMBER_EMAIL, otp: '123456', password: 'a-brand-new-password-42' },
   '/reset-password': { token: RESET_TOKEN, newPassword: 'a-brand-new-password-42' },
 };
 
@@ -31,14 +29,9 @@ const EXEMPT: Record<string, string> = {
   '/change-password': 'needs a session and the current password',
   '/delete-user': NO_CREDENTIAL,
   '/delete-user/callback': NO_CREDENTIAL,
-  '/email-otp/change-email': NO_CREDENTIAL,
-  '/email-otp/check-verification-otp': NO_CREDENTIAL,
-  '/email-otp/request-email-change': NO_CREDENTIAL,
-  '/email-otp/request-password-reset': NO_CREDENTIAL,
   '/email-otp/send-verification-otp': NO_CREDENTIAL,
   '/email-otp/verify-email': 'creates a session only with autoSignInAfterVerification, which is off',
   '/error': NO_CREDENTIAL,
-  '/forget-password/email-otp': NO_CREDENTIAL,
   '/get-access-token': NO_CREDENTIAL,
   '/get-session': NO_CREDENTIAL,
   '/link-social': NO_CREDENTIAL,

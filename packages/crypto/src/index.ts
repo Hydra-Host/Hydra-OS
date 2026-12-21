@@ -37,6 +37,8 @@ export {
   type ZoneRedisCredentialColumns,
 } from './zone-redis-credential';
 
+export { sshKeyFingerprint } from './ssh-key-fingerprint';
+
 export { SealKeyUnknownError, SealOpenError, type SealDirection, type SealErrorContext } from './errors';
 
 export { KEK_WRAP_KEY_BYTES, deriveKekWrappingKey, unwrapWithKek, wrapWithKek } from './kek-wrap';

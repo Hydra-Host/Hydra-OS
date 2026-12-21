@@ -36,7 +36,7 @@ function deferred<T = void>() {
 }
 
 function makeResult(overrides: Partial<ReconcileResult> = {}): ReconcileResult {
-  return { createdZoneIds: [], adoptedZoneIds: [], deactivatedZoneIds: [], mode: 'apply', errors: [], ...overrides };
+  return { createdZoneIds: [], adoptedZoneIds: [], deactivatedZoneIds: [], mode: 'apply', errors: [], drift: [], ...overrides };
 }
 
 function makeRedis(): PluginRedisClient & { store: Map<string, string> } {
@@ -149,6 +149,19 @@ describe('ZoneAclRunService.startZone', () => {
       failure: null,
       result: { createdZoneIds: ['z1'] },
     });
+  });
+
+  it('logs each drift finding of a finished run as a warning', async () => {
+    const reconcile = vi.fn().mockResolvedValue(makeResult({ drift: [{ zoneId: 'z1', kind: 'active_without_user' }] }));
+    const { service, redis } = await makeService({ reconcile });
+    const warn = vi.spyOn(service['logger'], 'warn');
+    const log = vi.spyOn(service['logger'], 'log');
+
+    await service.startZone('z1');
+    await vi.waitFor(() => expect(redis.store.has(RUN_LOCK)).toBe(false));
+
+    expect(warn).toHaveBeenCalledWith('RedisCloud zone-ACL drift zone z1: active_without_user');
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('drift=1'));
   });
 
   it('passes the authenticated operator as the actor so the run can write the zone secret', async () => {

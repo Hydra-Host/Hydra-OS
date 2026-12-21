@@ -183,6 +183,7 @@ describe('operator maintenance routes (HTTP)', () => {
         internalName: null,
         name: 'Zone 1',
         organizationId: OPERATOR_ORG,
+        approvalState: 'APPROVED',
         createdAt: AT,
         updatedAt: AT,
         deletedAt: null,

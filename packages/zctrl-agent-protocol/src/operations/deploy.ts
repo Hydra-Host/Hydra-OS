@@ -1,4 +1,10 @@
-import { isRamParams } from '@repo/utils';
+import {
+  isRamParams,
+  isSerialBaudRate,
+  SERIAL_BAUD_RATES,
+  SERIAL_PORT_NAME_PATTERN,
+  type SerialBaudRate,
+} from '@repo/utils';
 import { z } from 'zod';
 
 import { Sha256Hex } from './agent.js';
@@ -60,9 +66,8 @@ function isLoopbackOrPrivateHost(hostname: string): boolean {
   return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
 }
 
-// Trust boundary for the deployment-OS bearer token: https required for public hosts (a
-// compromised zone controller must not redirect it to plain http); http only for
-// loopback/private.
+// Trust boundary for the deployment-OS bearer token: https for public hosts (a compromised
+// zone controller must not redirect it to plain http); http only for loopback/private.
 function isAllowedPhoneHomeEndpoint(value: string): boolean {
   let url: URL;
   try {
@@ -108,10 +113,14 @@ export type CloudInitVars = z.infer<typeof CloudInitVars>;
 export const SerialPorts = z.object({
   port: z
     .string()
+    .regex(SERIAL_PORT_NAME_PATTERN, 'serial port name is outside the allowed pattern')
     .describe(
-      "Serial port name (e.g. 'ttyS1'). Probe-confirmed when available; the zone controller falls back to the record default otherwise.",
+      `Serial port name matching ${SERIAL_PORT_NAME_PATTERN.source} (e.g. 'ttyS1'). Probe-confirmed when available; the zone controller falls back to the record default otherwise.`,
     ),
-  baud: z.number().int().optional().describe('Baud rate to use; defaults to 115200 when omitted.'),
+  baud: z
+    .custom<SerialBaudRate>(isSerialBaudRate, 'serial baud rate is outside the allowed list')
+    .optional()
+    .describe(`Baud rate to use, one of ${SERIAL_BAUD_RATES.join(', ')}; defaults to 115200 when omitted.`),
 });
 export type SerialPorts = z.infer<typeof SerialPorts>;
 
@@ -227,8 +236,7 @@ export const writeCrypttab = {
 } as const;
 
 // Security: input carries validated parameters, never script bodies — the agent owns the
-// luks-{rekey,unlock,lock} templates, so a compromised zone controller cannot plant
-// executable code in the LUKS path.
+// luks-{rekey,unlock,lock} templates, so a compromised zone controller plants no code.
 export const installLuksScripts = {
   input: z.object({
     target_path: TargetPath.default('/target'),

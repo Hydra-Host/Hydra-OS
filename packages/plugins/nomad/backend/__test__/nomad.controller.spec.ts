@@ -3,6 +3,7 @@ import { createTestRequestContext } from '@hydrahost/plugin-sdk/testing';
 import { ForbiddenException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { contractFragment } from '../../contract';
 import { NomadController } from '../nomad.controller';
 
 function makeCtx(): PluginRequestContext {
@@ -34,7 +35,9 @@ const ROUTES = [
   { route: 'varUpsert', service: 'varUpsert', permission: 'manage', args: { body: { path: 'p', items: {} } } },
   { route: 'varExists', service: 'varExists', permission: 'inspect', args: { body: { paths: ['p'] } } },
   { route: 'varMerge', service: 'varMerge', permission: 'manage', args: { body: { path: 'p', items: {} } } },
+  { route: 'varCopy', service: 'varCopy', permission: 'manage', args: { body: { from: 'a', to: 'b' } } },
   { route: 'varDelete', service: 'varDelete', permission: 'manage', args: { body: { path: 'p' } } },
+  { route: 'start', service: 'start', permission: 'manage', args: { body: { jobId: 'boss' } } },
   { route: 'stop', service: 'stop', permission: 'manage', args: { body: { jobId: 'boss' } } },
 ] as const;
 
@@ -66,6 +69,15 @@ describe('NomadController permissions', () => {
 
     await expect(invoke(handler, r.args)).rejects.toThrow(ForbiddenException);
     expect(jobs[r.service]).not.toHaveBeenCalled();
+  });
+
+  it('checks every route of the contract and every handler of the controller', () => {
+    const contractKey = (route: string) => `nomad${route[0]!.toUpperCase()}${route.slice(1)}`;
+    const checked = [...ROUTES.map((r) => r.route), 'health'];
+    const handlers = Object.getOwnPropertyNames(NomadController.prototype).filter((name) => name !== 'constructor');
+
+    expect(new Set(checked.map(contractKey))).toEqual(new Set(Object.keys(contractFragment)));
+    expect(new Set(handlers)).toEqual(new Set(checked));
   });
 
   it('health answers without a permission beyond the operator guard', async () => {

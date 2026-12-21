@@ -1,11 +1,16 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { IpxeServiceError } from '../ipxe-errors';
-import { IpxeTemplateRenderer, RETRY_SLEEP_SECONDS, type DeployTokenAtomFetcher } from '../ipxe-renderer.service';
+import {
+  IpxeTemplateRenderer,
+  RETRY_SLEEP_SECONDS,
+  type DeployTokenAtomFetcher,
+  type RenderDiscoveryArgs,
+} from '../ipxe-renderer.service';
 import type { IpxeConfig } from '../ipxe.config';
 
 const TEMPLATE_NAMES = [
@@ -25,11 +30,11 @@ function writeJsonEchoTemplates(dir: string): void {
       '"environment":{{ environment | dump }},' +
       '"device_id":{{ device_id | dump }},' +
       '"discovery_initrd_id":{{ discovery_initrd_id | dump }},' +
-      '"serial_port":{{ serial_port | dump }},' +
-      '"serial_baud":{{ serial_baud | dump }},' +
+      '"serial_port":{% if serial_port %}{{ serial_port | tty_name | dump }}{% else %}null{% endif %},' +
+      '"serial_baud":{{ serial_baud | baud_rate | dump }},' +
       '"job_id":{{ job_id | dump }},' +
       '"kernel_network":{{ kernel_network | dump }},' +
-      '"pci_realloc_off":{{ pci_realloc_off | dump }},' +
+      '"kernel_params":{{ kernel_params | dump }},' +
       '"flavor":{{ flavor | dump }}}',
     'disk.ipxe.njk':
       '{"platform":{{ platform | dump }},"arch":{{ arch | dump }},' +
@@ -94,7 +99,7 @@ describe('IpxeTemplateRenderer', () => {
           serial_port: null,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'full',
         }),
       );
@@ -113,7 +118,7 @@ describe('IpxeTemplateRenderer', () => {
           serial_port: null,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'light',
         }),
       );
@@ -129,7 +134,7 @@ describe('IpxeTemplateRenderer', () => {
           serial_port: null,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'full',
           mac: 'AA:BB:CC:DD:EE:FF',
           is_placeholder_device: true,
@@ -147,7 +152,7 @@ describe('IpxeTemplateRenderer', () => {
           serial_port: null,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'light',
         }),
       );
@@ -165,7 +170,7 @@ describe('IpxeTemplateRenderer', () => {
           serial_baud: null,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'full',
           mac: 'AA:BB:CC:DD:EE:FF',
           is_placeholder_device: true,
@@ -185,12 +190,61 @@ describe('IpxeTemplateRenderer', () => {
           serial_baud: 9600,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'light',
         }),
       );
       expect(out.serial_port).toBe('ttyS1');
       expect(out.serial_baud).toBe(9600);
+    });
+
+    it('refuses a serial port outside the port name rule', async () => {
+      const refusal = renderer.render_discovery({
+        arch: 'amd64',
+        platform: 'efi-amd64',
+        device_id: '12121212-1212-1212-1212-121212121212',
+        serial_port: 'ttyS1 init=/bin/sh',
+        job_id: 'j',
+        kernel_network: [],
+        kernel_params: [],
+        flavor: 'full',
+      });
+      await expect(refusal).rejects.toBeInstanceOf(IpxeServiceError);
+      await expect(refusal).rejects.toThrow(/serial port name/);
+    });
+
+    it('refuses a serial baud outside the allowed list', async () => {
+      await expect(
+        renderer.render_discovery({
+          arch: 'amd64',
+          platform: 'efi-amd64',
+          device_id: '12121212-1212-1212-1212-121212121212',
+          serial_port: 'ttyS1',
+          serial_baud: 31337,
+          job_id: 'j',
+          kernel_network: [],
+          kernel_params: [],
+          flavor: 'full',
+        }),
+      ).rejects.toThrow(/serial baud rate/);
+    });
+
+    it('prints the shipped template console arguments for a valid pair and refuses a bad one', async () => {
+      const shipped = new IpxeTemplateRenderer(makeConfig(resolve(__dirname, '../../../assets/ipxe')), tokenFetcher);
+      const args: Omit<RenderDiscoveryArgs, 'serial_port' | 'serial_baud'> = {
+        arch: 'amd64',
+        platform: 'efi-amd64',
+        device_id: '12121212-1212-1212-1212-121212121212',
+        job_id: 'j',
+        kernel_network: [],
+        kernel_params: [],
+        flavor: 'full',
+      };
+      const out = await shipped.render_discovery({ ...args, serial_port: 'ttyS1', serial_baud: 9600 });
+      expect(out).toContain('console=ttyS1,9600n8');
+      await expect(shipped.render_discovery({ ...args, serial_port: 'ttyS1\nkernel x' })).rejects.toThrow(
+        /serial port name/,
+      );
     });
 
     it('names no serial console for a purge_ttys device, even when the record recommends a port', async () => {
@@ -203,7 +257,7 @@ describe('IpxeTemplateRenderer', () => {
           purge_ttys: true,
           job_id: 'j',
           kernel_network: [],
-          pci_realloc_off: false,
+          kernel_params: [],
           flavor: 'full',
         }),
       );

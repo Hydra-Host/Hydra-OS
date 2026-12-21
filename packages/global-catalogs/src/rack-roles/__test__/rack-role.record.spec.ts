@@ -154,7 +154,7 @@ describe('RackRoleRecord', () => {
       expect(tx.$executeRaw.mock.calls[0]?.[1]).toBe('role-1');
       expect(firstCall(tx.$executeRaw)).toBeLessThan(firstCall(txRole.findUnique));
       expect(firstCall(tx.$executeRaw)).toBeLessThan(firstCall(rack.count));
-      expect(rack.count).toHaveBeenCalledWith({ where: { roleId: 'role-1' } });
+      expect(rack.count).toHaveBeenCalledWith({ where: { roleId: 'role-1', deletedAt: null } });
       expect(txRole.delete).toHaveBeenCalledWith({ where: { id: 'role-1' } });
       expect(mockDelegate.findUnique).not.toHaveBeenCalled();
       expect(mockDelegate.delete).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe('RackRoleRecord', () => {
 
       await expect(refusal).rejects.toThrow(ConflictException);
       await expect(refusal).rejects.toThrow('Cannot delete rack role: 3 rack(s) use it; reassign them first');
-      expect(rack.count).toHaveBeenCalledWith({ where: { roleId: 'role-1' } });
+      expect(rack.count).toHaveBeenCalledWith({ where: { roleId: 'role-1', deletedAt: null } });
       expect(txRole.delete).not.toHaveBeenCalled();
       expect(mockDelegate.delete).not.toHaveBeenCalled();
     });

@@ -5,6 +5,7 @@ import type { FilterFieldConfig } from '@repo/ui/hooks/use-filters';
 import { useFilters } from '@repo/ui/hooks/use-filters';
 import { useResponsiveColumns } from '@repo/ui/hooks/use-responsive-columns';
 import type { ColumnDef, HeaderContext, Row, RowData } from '@tanstack/react-table';
+import { useGlobalZoneFilter } from '../components/global-zone';
 import {
   buildTableVisibility,
   defaultVisibleIds,
@@ -75,6 +76,7 @@ export function useServerTable<TData>({ name, columns, defaultPageSize, filterFi
   const pagination = usePagination({ defaultPageSize, sortFieldMap });
   const responsiveVisibility = useResponsiveColumns(breakpointConfig, columnsExpanded);
   const filters = useFilters({ fields: filterFields ?? [] });
+  useGlobalZoneFilter(filterFields, filters.activeFilters, filters.replaceFieldFilter);
 
   const allColumnOptions = useMemo(() => pickableColumns(columns), [columns]);
   const defaultColumnIds = useMemo(() => defaultVisibleIds(columns), [columns]);

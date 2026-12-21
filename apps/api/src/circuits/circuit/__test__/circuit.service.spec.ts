@@ -41,6 +41,7 @@ const row = {
       providerNetwork: null,
       createdAt: new Date('2026-09-01T00:00:00Z'),
       updatedAt: new Date('2026-09-01T00:00:00Z'),
+      deletedAt: null,
     },
     {
       id: 't-z',
@@ -56,6 +57,7 @@ const row = {
       providerNetwork: { id: 'pn-1', name: 'Cogent Peering' },
       createdAt: new Date('2026-09-01T00:00:00Z'),
       updatedAt: new Date('2026-09-01T00:00:00Z'),
+      deletedAt: null,
     },
   ],
   _count: { bgpSessions: 2 },

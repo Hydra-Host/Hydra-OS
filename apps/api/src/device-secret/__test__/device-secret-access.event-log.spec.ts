@@ -63,14 +63,18 @@ function build() {
     }),
   };
 
+  const requestedRow = {
+    actor: USER_ID,
+    createdAt: new Date(),
+    purpose: DeviceSecretPurpose.BMC,
+    kind: DeviceSecretKind.USER,
+    version: 7,
+  };
   const auditEventStore = {
-    findFirst: vi.fn().mockResolvedValue({
-      actor: USER_ID,
-      createdAt: new Date(),
-      purpose: DeviceSecretPurpose.BMC,
-      kind: DeviceSecretKind.USER,
-      version: 7,
-    }),
+    findFirst: vi.fn(
+      async (args: { where: { event: unknown } }): Promise<Partial<typeof requestedRow> | null> =>
+        args.where.event === 'REVEAL_REQUESTED' ? requestedRow : null,
+    ),
   };
   const prisma = {
     device: { findUnique: vi.fn().mockResolvedValue({ id: DEVICE_ID }) },
@@ -88,7 +92,10 @@ function build() {
   };
   const hubPriv = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8');
   const zoneCryptoConfig = { privateKey: hubPriv };
-  const audit = { record: vi.fn().mockResolvedValue(undefined) };
+  const audit = {
+    record: vi.fn().mockResolvedValue(undefined),
+    hasUserTerminalReveal: vi.fn().mockResolvedValue(false),
+  };
   const atomPublisher = { publishCurrent: vi.fn().mockResolvedValue({ written: true }) };
   const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -105,6 +112,7 @@ function build() {
     eventLog as never,
     {} as never,
     { hubTabEnabled: () => true } as never,
+    { check: vi.fn().mockResolvedValue({ allowed: true, grantId: null }) } as never,
     logger as never,
   );
 
@@ -216,7 +224,12 @@ describe('DeviceSecretAccessService mirror projections', () => {
       durability: 'MIRROR',
       actionKey: 'device-secret.reveal-requested',
       targetId: DEVICE_ID,
-      metadata: { purpose: DeviceSecretPurpose.BMC, version: 7, revealRequestId: result.requestId },
+      metadata: expect.objectContaining({
+        purpose: DeviceSecretPurpose.BMC,
+        version: 7,
+        revealRequestId: result.requestId,
+        phase: 'requested',
+      }),
     });
     expect(harness.order).toEqual(['enqueue', 'event']);
   });
@@ -232,6 +245,10 @@ describe('DeviceSecretAccessService mirror projections', () => {
       purpose: DeviceSecretPurpose.BMC,
       version: 7,
       revealRequestId: result.requestId,
+      phase: 'requested',
+      actorUserId: USER_ID,
+      grantId: null,
+      assertedByUserId: null,
     });
   });
 
@@ -248,7 +265,13 @@ describe('DeviceSecretAccessService mirror projections', () => {
       durability: 'MIRROR',
       actionKey: 'device-secret.revealed',
       targetId: DEVICE_ID,
-      metadata: { purpose: DeviceSecretPurpose.BMC, version: 7, revealRequestId: 'req-ready' },
+      metadata: {
+        purpose: DeviceSecretPurpose.BMC,
+        version: 7,
+        revealRequestId: 'req-ready',
+        actorUserId: USER_ID,
+        assertedByUserId: null,
+      },
     });
   });
 
@@ -264,6 +287,8 @@ describe('DeviceSecretAccessService mirror projections', () => {
       purpose: DeviceSecretPurpose.BMC,
       version: 7,
       revealRequestId: 'req-ready',
+      actorUserId: USER_ID,
+      assertedByUserId: null,
     });
   });
 
@@ -276,14 +301,47 @@ describe('DeviceSecretAccessService mirror projections', () => {
     expect(harness.writes).toEqual([]);
   });
 
-  it('projects nothing when the stash is unreadable', async () => {
+  it('projects a FAILED row when the stash is unreadable', async () => {
     const harness = build();
     harness.stash('req-broken', { user: 'admin', pass: SECRET_PASSWORD }, 'req-other');
 
     const status = await harness.inContext(statusRequest('req-broken'), () => statusCall(harness, 'req-broken'));
 
     expect(status).toEqual({ status: 'unavailable', secret: null });
-    expect(harness.writes).toEqual([]);
+    expect(harness.writes).toHaveLength(1);
+    expect(harness.writes[0]).toMatchObject({
+      actionKey: 'device-secret.revealed',
+      outcome: 'FAILED',
+      errorCode: 'STASH_UNREADABLE',
+      targetId: DEVICE_ID,
+    });
+  });
+
+  it('projects a FAILED row when the reveal passed its deadline', async () => {
+    const harness = build();
+    harness.auditEventStore.findFirst.mockImplementation(async (args: { where: { event: unknown } }) =>
+      args.where.event === 'REVEAL_REQUESTED'
+        ? {
+            actor: USER_ID,
+            createdAt: new Date(Date.now() - 600_000),
+            purpose: DeviceSecretPurpose.BMC,
+            kind: DeviceSecretKind.USER,
+            version: 7,
+          }
+        : null,
+    );
+
+    await harness.inContext(statusRequest('req-late'), () => statusCall(harness, 'req-late'));
+
+    expect(harness.writes).toHaveLength(1);
+    expect(harness.writes[0]).toMatchObject({
+      actionKey: 'device-secret.revealed',
+      outcome: 'FAILED',
+      errorCode: 'REVEAL_EXPIRED',
+    });
+    expect(harness.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'REVEAL_FAILED', payload: { cause: 'EXPIRED' } }),
+    );
   });
 
   it('projects a null purpose and version when no reveal request row correlates', async () => {
@@ -295,7 +353,13 @@ describe('DeviceSecretAccessService mirror projections', () => {
 
     await harness.inContext(statusRequest('req-orphan'), () => statusCall(harness, 'req-orphan'));
 
-    expect(harness.writes[0].metadata).toEqual({ purpose: null, version: null, revealRequestId: 'req-orphan' });
+    expect(harness.writes[0].metadata).toEqual({
+      purpose: null,
+      version: null,
+      revealRequestId: 'req-orphan',
+      actorUserId: USER_ID,
+      assertedByUserId: null,
+    });
   });
 
   it('leaves targetLabel null because no device name is loaded on these paths', async () => {

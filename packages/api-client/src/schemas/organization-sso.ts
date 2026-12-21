@@ -68,7 +68,11 @@ export type OrganizationSsoProvider = z.infer<typeof OrganizationSsoProviderSche
 export const UpsertOrganizationSsoProviderRequestSchema = z.object({
   // HTTPS is enforced in OrganizationSsoService, not here: only the service can tell a new
   // issuer (always HTTPS) from an update that leaves a stored one untouched.
-  issuer: z.string().url().describe('OIDC issuer URL of the identity provider (used for endpoint discovery)'),
+  issuer: z
+    .string()
+    .url()
+    .max(2048)
+    .describe('OIDC issuer URL of the identity provider (used for endpoint discovery), 2048 characters at most'),
   domain: z
     .string()
     .max(253, 'Domain must be at most 253 characters')

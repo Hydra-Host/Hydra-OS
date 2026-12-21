@@ -1,5 +1,6 @@
 // Proves: GET .../sso-provider answers a typed 404 JSON body when nothing is configured, never an empty 200.
 // Setup: the real controller over HTTP with a stubbed service; the PUT cases run the real service and RbacService.
+import { DiscoveryError } from '@better-auth/sso';
 import { BadRequestException, INestApplication, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { RbacService } from '@repo/auth/rbac';
@@ -14,6 +15,7 @@ import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../../../permission
 import { OrganizationSsoController } from '../organization-sso.controller';
 import { OrganizationSsoService } from '../organization-sso.service';
 import { SsoDomainCheckThrottleGuard } from '../sso-domain-check.guard';
+import { SsoProviderWriteThrottleGuard } from '../sso-provider-write.guard';
 import { SsoVerifyDomainThrottleGuard } from '../sso-verify-domain.guard';
 
 const PATH = '/api/v1/organizations/sso-provider';
@@ -33,6 +35,8 @@ describe('OrganizationSsoController GET provider (HTTP)', () => {
       .overrideGuard(SsoDomainCheckThrottleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoProviderWriteThrottleGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -117,6 +121,8 @@ describe('OrganizationSsoController POST test-connection (HTTP)', () => {
       .overrideGuard(SsoDomainCheckThrottleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoProviderWriteThrottleGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -224,6 +230,9 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
       rbacService,
       null,
       { resolveEffectivePermissions: vi.fn() },
+      { consume: vi.fn(), recordFailure: vi.fn() } as never,
+      { recordBestEffort: vi.fn() } as never,
+      { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
     );
     const moduleRef = await Test.createTestingModule({
       controllers: [OrganizationSsoController],
@@ -232,6 +241,8 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
       .overrideGuard(SsoDomainCheckThrottleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoProviderWriteThrottleGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -331,6 +342,9 @@ describe('OrganizationSsoController PUT provider as an Admin (HTTP)', () => {
       new RbacService({} as never, { permissions: MAIN_APP_PERMISSIONS, systemRoles: MAIN_APP_SYSTEM_ROLES }),
       null,
       { resolveEffectivePermissions: vi.fn() },
+      { consume: vi.fn(), recordFailure: vi.fn() } as never,
+      { recordBestEffort: vi.fn() } as never,
+      { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
     );
     const moduleRef = await Test.createTestingModule({
       controllers: [OrganizationSsoController],
@@ -339,6 +353,8 @@ describe('OrganizationSsoController PUT provider as an Admin (HTTP)', () => {
       .overrideGuard(SsoDomainCheckThrottleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoProviderWriteThrottleGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -493,6 +509,8 @@ describe('OrganizationSsoController PUT provider (HTTP)', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(SsoProviderWriteThrottleGuard)
+      .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
@@ -529,5 +547,150 @@ describe('OrganizationSsoController PUT provider (HTTP)', () => {
 
     expect(response.status).toBe(400);
     expect(upsertProvider).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrganizationSsoController PUT provider with a failed discovery (HTTP)', () => {
+  let app: INestApplication;
+  let server: Server;
+  const stored = {
+    id: 'row-1',
+    providerId: 'org-org-1',
+    organizationId: 'org-1',
+    issuer: 'https://idp.example.com',
+    domain: 'example.com',
+    oidcConfig: JSON.stringify({ issuer: 'https://idp.example.com', clientId: 'client-1', clientSecret: 'secret-1' }),
+    enabled: false,
+    required: false,
+    exactDomain: false,
+    defaultRoleId: null,
+    strict: false,
+    breakGlassUserId: null,
+    demoteOnMissingClaim: false,
+    rolesClaimName: null,
+    domainVerificationToken: 'tok-1',
+    domainVerifiedAt: null,
+    domainSupersededAt: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-01'),
+  };
+  const discover = vi.fn();
+  const updateAndUnlinkAccountsIfUnchanged = vi.fn();
+  const recordFailure = vi.fn();
+  const recordBestEffort = vi.fn();
+  const warn = vi.fn();
+
+  beforeAll(async () => {
+    vi.stubEnv('BETTER_AUTH_SECRET', 'test-better-auth-secret-at-least-32-chars-long');
+    const ownerPermissions = new Set(MAIN_APP_SYSTEM_ROLES.find((role) => role.slug === 'owner')?.permissions);
+    const contextService = new ContextService(new DesignationOperatorPolicy());
+    const service = new OrganizationSsoService(
+      { findByProviderId: () => Promise.resolve(stored), updateAndUnlinkAccountsIfUnchanged } as never,
+      contextService,
+      {} as never,
+      discover,
+      { resolveTxt: vi.fn() },
+      { log: vi.fn(), error: vi.fn(), warn } as never,
+      { findAllForProvider: () => Promise.resolve([]) } as never,
+      new RbacService({} as never, { permissions: MAIN_APP_PERMISSIONS, systemRoles: MAIN_APP_SYSTEM_ROLES }),
+      null,
+      { resolveEffectivePermissions: vi.fn() },
+      { consume: vi.fn(), recordFailure } as never,
+      { recordBestEffort } as never,
+      { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
+    );
+    const moduleRef = await Test.createTestingModule({
+      controllers: [OrganizationSsoController],
+      providers: [{ provide: OrganizationSsoService, useValue: service }],
+    })
+      .overrideGuard(SsoDomainCheckThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoVerifyDomainThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoProviderWriteThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.use((_req: unknown, _res: unknown, next: () => void) => {
+      contextService.run(
+        {
+          requestId: 'request-1',
+          identity: {
+            authType: AuthType.Session,
+            organizationId: 'org-1',
+            permissions: ownerPermissions,
+            session: { user: { id: 'u1', email: 'owner@example.com' } },
+          } as never,
+        },
+        next,
+      );
+    });
+    await app.init();
+    server = app.getHttpServer() as Server;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  beforeEach(() => {
+    discover.mockReset();
+    updateAndUnlinkAccountsIfUnchanged.mockReset();
+    recordFailure.mockReset();
+    recordBestEffort.mockReset();
+    warn.mockReset();
+  });
+
+  const failures: [string, Error][] = [
+    ['a refused connection', new Error('connect ECONNREFUSED 203.0.113.5:443')],
+    ['a timeout', new DiscoveryError('discovery_timeout', 'Discovery request timed out')],
+    ['a DNS failure', new Error('getaddrinfo ENOTFOUND oob.example.net')],
+    ['an untrusted address', new DiscoveryError('discovery_untrusted_origin', 'not trusted by your trusted origins')],
+    ['a document of another issuer', new DiscoveryError('issuer_mismatch', 'Discovered issuer does not match')],
+    ['a document that is not JSON', new DiscoveryError('discovery_invalid_json', 'invalid JSON')],
+  ];
+
+  it('answers each failure with one 400 body that names no reason', async () => {
+    const bodies: unknown[] = [];
+    for (const [, failure] of failures) {
+      discover.mockRejectedValueOnce(failure);
+      const response = await request(server)
+        .put(PATH)
+        .send({ issuer: 'https://other-idp.example.com:443/realm', domain: 'example.com', clientId: 'client-1' });
+      expect(response.status).toBe(400);
+      bodies.push(response.body);
+    }
+
+    expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
+    expect(bodies[0]).toMatchObject({ statusCode: 400, message: 'The issuer could not be verified.' });
+    expect(updateAndUnlinkAccountsIfUnchanged).not.toHaveBeenCalled();
+    expect(recordFailure).toHaveBeenCalledTimes(failures.length);
+    expect(recordFailure).toHaveBeenCalledWith('org-1', 'u1');
+    expect(recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionKey: 'sso-provider.discovery-failed',
+        organizationId: 'org-1',
+        actorId: 'u1',
+        targetLabel: 'https://other-idp.example.com',
+      }),
+    );
+    expect(warn.mock.calls.map(([line]) => String(line))).toContain(
+      'OIDC discovery failed issuer="https://other-idp.example.com" code=discovery_timeout org=org-1 user=u1 requestId=request-1',
+    );
+  });
+
+  it('answers a failed connection test with the same message for each failure', async () => {
+    const errors: unknown[] = [];
+    for (const [, failure] of failures) {
+      discover.mockRejectedValueOnce(failure);
+      const response = await request(server).post(`${PATH}/test-connection`).send({});
+      expect(response.status).toBe(200);
+      errors.push(response.body.discovery);
+    }
+
+    expect(new Set(errors.map((error) => JSON.stringify(error)))).toEqual(
+      new Set([JSON.stringify({ ok: false, error: 'The issuer could not be verified.' })]),
+    );
   });
 });

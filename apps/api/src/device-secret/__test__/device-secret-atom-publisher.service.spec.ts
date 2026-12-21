@@ -1,7 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeviceSecretActorType, DeviceSecretKind, DeviceSecretPurpose } from '@repo/database';
 import { DeviceTelemetrySync } from '@repo/lifecycle';
-import { ConfigAtomWriter, TTL_DEVICE_SECRET_SECONDS, deviceSecret } from 'src/common/redis';
+import { ConfigAtomWriter, TTL_DEVICE_SECRET_SECONDS, deviceSecret, serverToken } from 'src/common/redis';
 import { MonitoringEventsService } from 'src/zctrl/telegraf/monitoring-events.service';
 import { Mock, vi } from 'vitest';
 import { DeviceSecretAtomPublisher } from '../device-secret-atom-publisher.service';
@@ -251,6 +251,49 @@ describe('DeviceSecretAtomPublisher', () => {
         deviceSecret(DEVICE_UUID, DeviceSecretPurpose.SNMP, DeviceSecretKind.SNMP_V3),
         deviceSecret(DEVICE_UUID, DeviceSecretPurpose.SNMP, DeviceSecretKind.SNMP_V2C),
       ]);
+    });
+  });
+
+  describe('withdrawDeletedZone', () => {
+    it('deletes the sealed secret, zone default and server_token atoms it is named, once each', async () => {
+      const withdrawn = await service.withdrawDeletedZone(ZONE_UUID, {
+        deviceSecrets: [
+          { deviceId: DEVICE_UUID, purpose: DeviceSecretPurpose.BMC, kind: DeviceSecretKind.USER },
+          { deviceId: DEVICE_UUID, purpose: DeviceSecretPurpose.BMC, kind: DeviceSecretKind.USER },
+          { deviceId: DEVICE_UUID, purpose: DeviceSecretPurpose.SNMP, kind: DeviceSecretKind.SNMP_V2C },
+        ],
+        zoneSecretPurposes: ['SNMP_PDU'],
+        serverTokenDeviceIds: [DEVICE_UUID],
+      });
+
+      expect(withdrawn).toBe(4);
+      expect(deleteKeys).toHaveBeenCalledExactlyOnceWith(ZONE_UUID, [
+        `device:${DEVICE_UUID}:secrets:bmc:user`,
+        `device:${DEVICE_UUID}:secrets:snmp:snmp_v2c`,
+        'config:snmp-default:SNMP_PDU',
+        serverToken(DEVICE_UUID),
+      ]);
+    });
+
+    it('deletes in batches of 1,000 keys', async () => {
+      const serverTokenDeviceIds = Array.from({ length: 1_500 }, (_, index) => `device-${String(index)}`);
+
+      const withdrawn = await service.withdrawDeletedZone(ZONE_UUID, {
+        deviceSecrets: [],
+        zoneSecretPurposes: [],
+        serverTokenDeviceIds,
+      });
+
+      expect(withdrawn).toBe(1_500);
+      expect(deleteKeys.mock.calls.map((call) => (call[1] as string[]).length)).toEqual([1_000, 500]);
+    });
+
+    it('rejects when Redis refuses the delete, so the caller can report it', async () => {
+      deleteKeys.mockRejectedValueOnce(new Error('redis down'));
+
+      await expect(
+        service.withdrawDeletedZone(ZONE_UUID, { deviceSecrets: [], zoneSecretPurposes: [], serverTokenDeviceIds: ['d'] }),
+      ).rejects.toThrow('redis down');
     });
   });
 });

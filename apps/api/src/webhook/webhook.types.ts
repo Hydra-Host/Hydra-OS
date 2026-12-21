@@ -5,6 +5,7 @@ import * as http from 'http';
 import * as https from 'https';
 import * as net from 'net';
 import { BRAND_NAME } from 'src/common/branding';
+import { createEgressAddressFilter, egressDenyCidrs } from 'src/common/egress/egress-policy';
 import * as stream from 'stream';
 import * as tls from 'tls';
 import { z } from 'zod';
@@ -22,30 +23,32 @@ export class SsrfBlockedError extends Error {
   }
 }
 
-/** Allowlist — only global unicast (2000::/3) passes; caller must handle IPv6-mapped IPv4 first and pass lowercased input. */
-export function isReservedIPv6(v6Lower: string): boolean {
-  if (v6Lower === '::1' || v6Lower === '::') return true;
-  if (v6Lower.startsWith('ff')) return true;
-  if (/^f[cd]/i.test(v6Lower)) return true;
-  if (/^fe/i.test(v6Lower)) return true;
-  if (/^0*100:/i.test(v6Lower)) return true;
-  if (v6Lower.startsWith('64:ff9b:')) return true;
-  if (!/^[23]/i.test(v6Lower)) return true;
-  if (/^2001:0?db8:/i.test(v6Lower)) return true;
-  if (/^2001:0{0,4}:/i.test(v6Lower)) return true;
-  if (v6Lower.startsWith('2002:')) return true;
-  return false;
+let deliveryAddressFilter: { cidrs: string; isDenied: (address: string) => boolean } | undefined;
+
+// the one address rule of a delivery: the filter of the guarded fetch, with the ranges of EGRESS_DENY_CIDRS
+function isDeniedDeliveryAddress(address: string): boolean {
+  const extra = egressDenyCidrs(process.env);
+  const cidrs = extra.join(',');
+  if (deliveryAddressFilter?.cidrs !== cidrs) {
+    deliveryAddressFilter = { cidrs, isDenied: createEgressAddressFilter(extra) };
+  }
+  return deliveryAddressFilter.isDenied(address);
 }
+
+const BLOCKED_ADDRESS_MESSAGE = 'Webhook endpoint resolves to a private or reserved IP address';
 
 /** Returns a validated public IP for the caller to pin the connection to — closes the DNS TOCTOU window. */
 export async function assertSafeDeliveryUrl(urlString: string): Promise<{ address: string; family: 4 | 6 }> {
   const { hostname } = new URL(urlString);
 
   if (/^\d+\.\d+\.\d+\.\d+$/.test(hostname)) {
+    if (isDeniedDeliveryAddress(hostname)) throw new SsrfBlockedError(BLOCKED_ADDRESS_MESSAGE);
     return { address: hostname, family: 4 };
   }
   if (hostname.startsWith('[') && hostname.endsWith(']')) {
-    return { address: hostname.slice(1, -1), family: 6 };
+    const literal = hostname.slice(1, -1);
+    if (isDeniedDeliveryAddress(literal)) throw new SsrfBlockedError(BLOCKED_ADDRESS_MESSAGE);
+    return { address: literal, family: 6 };
   }
 
   const PERMANENT_DNS_CODES = new Set(['ENODATA', 'ENOTFOUND', 'ENOTIMP', 'EREFUSED']);
@@ -89,36 +92,8 @@ export async function assertSafeDeliveryUrl(urlString: string): Promise<{ addres
     throw new SsrfBlockedError(`Webhook endpoint hostname "${hostname}" could not be resolved`, 'unresolvable');
   }
 
-  for (const addr of ipv4Addresses) {
-    const m = addr.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-    if (m && isPrivateIPv4(Number(m[1]), Number(m[2]))) {
-      throw new SsrfBlockedError(`Webhook endpoint resolves to a private or reserved IP address`);
-    }
-  }
-
-  for (const addr of ipv6Addresses) {
-    const v6 = addr.toLowerCase();
-
-    const mappedHex = v6.match(/^::ffff:([0-9a-f]+):([0-9a-f]+)$/);
-    if (mappedHex) {
-      const hi = parseInt(mappedHex[1], 16);
-      if (isPrivateIPv4((hi >> 8) & 0xff, hi & 0xff)) {
-        throw new SsrfBlockedError(`Webhook endpoint resolves to a private or reserved IP address`);
-      }
-      continue;
-    }
-
-    const mappedDotted = v6.match(/^::ffff:(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
-    if (mappedDotted) {
-      if (isPrivateIPv4(Number(mappedDotted[1]), Number(mappedDotted[2]))) {
-        throw new SsrfBlockedError(`Webhook endpoint resolves to a private or reserved IP address`);
-      }
-      continue;
-    }
-
-    if (isReservedIPv6(v6)) {
-      throw new SsrfBlockedError(`Webhook endpoint resolves to a private or reserved IP address`);
-    }
+  if ([...ipv4Addresses, ...ipv6Addresses].some(isDeniedDeliveryAddress)) {
+    throw new SsrfBlockedError(BLOCKED_ADDRESS_MESSAGE);
   }
 
   if (ipv4Addresses.length > 0) {

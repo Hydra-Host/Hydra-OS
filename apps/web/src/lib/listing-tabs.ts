@@ -51,6 +51,7 @@ export const BGP_GROUP_TABS: NavTab[] = [
   { title: 'Sessions', url: '/bgp/sessions' },
   { title: 'Peer Groups', url: '/bgp/peer-groups' },
   { title: 'Prefix Lists', url: '/bgp/prefix-lists' },
+  { title: 'Prefix List Rules', url: '/bgp/prefix-list-rules' },
   { title: 'ASNs', url: '/ipam/asns' },
 ];
 
@@ -59,4 +60,5 @@ export const CIRCUIT_GROUP_TABS: NavTab[] = [
   { title: 'Providers', url: '/circuits/providers' },
   { title: 'Provider Networks', url: '/circuits/provider-networks' },
   { title: 'Circuit Types', url: '/circuits/circuit-types' },
+  { title: 'Terminations', url: '/circuits/circuit-terminations' },
 ];

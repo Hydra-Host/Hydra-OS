@@ -6,6 +6,8 @@ import type { PaginatedResult } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
 import {
   assertRackPlacementFits,
+  createOrReviveRackAssignment,
+  liveRackAssignment,
   lockRack,
   newRackPlacement,
   rackAssignmentPaginationConfig,
@@ -26,6 +28,7 @@ export const RackAssignmentPersistenceSchema = z.object({
   position: z.coerce.number().nullable(),
   face: z.nativeEnum(RackFace),
   heightU: z.number(),
+  deletedAt: z.date().nullable(),
   device: DeviceRoleSummaryRowSchema.extend({
     deviceModel: z.object({ id: z.string(), model: z.string() }).nullable(),
   }),
@@ -53,6 +56,7 @@ export interface UpdateAssignmentInput {
 
 export class RackAssignmentRecord extends createActiveRecord(RackAssignmentPersistenceSchema, 'deviceRackAssignment', {
   tenantField: 'rack.organizationId',
+  softDeleteField: 'deletedAt',
   include: assignmentInclude,
   actions: { read: 'dcim:read', create: 'dcim:update', update: 'dcim:update', delete: 'dcim:update' },
 }) {
@@ -105,10 +109,12 @@ export class RackAssignmentRecord extends createActiveRecord(RackAssignmentPersi
       () =>
         ActiveRecordRegistry.client.$transaction(async (tx) => {
           await assertRackPlacementFits(tx, await lockedRack(tx, rack.data.id), placement, badRequest);
-          return this._unscopedDelegate(tx).create({
-            data: { rackId: input.rackId, deviceId: input.deviceId, ...placement },
-            include: assignmentInclude,
+          const id = await createOrReviveRackAssignment(tx, {
+            rackId: input.rackId,
+            deviceId: input.deviceId,
+            ...placement,
           });
+          return tx.deviceRackAssignment.findUniqueOrThrow({ where: { id }, include: assignmentInclude });
         }),
       POSITION_TAKEN,
     );
@@ -127,7 +133,11 @@ export class RackAssignmentRecord extends createActiveRecord(RackAssignmentPersi
       () =>
         ActiveRecordRegistry.client.$transaction(async (tx) => {
           await assertRackPlacementFits(tx, await lockedRack(tx, data.rackId), placement, badRequest, id);
-          return this._unscopedDelegate(tx).update({ where: { id }, data: placement, include: assignmentInclude });
+          return this._unscopedDelegate(tx).update({
+            where: { id, ...liveRackAssignment },
+            data: placement,
+            include: assignmentInclude,
+          });
         }),
       POSITION_TAKEN,
     );

@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ContextLogger } from '../../logger/logger.service';
-import {
-  getPartitioner,
-  installPartitioner as installPartitionerSingleton,
-} from '../../monitoring/common/partitioning';
+import { OwnedDevicesResolverService } from '../../monitoring/telegraf/owned-devices-resolver.service';
 import { TelegrafRuntimeService } from '../../monitoring/telegraf/telegraf-runtime.service';
-import { TelegrafModule } from '../../monitoring/telegraf/telegraf.module';
+import {
+  TELEGRAF_PARTITIONER,
+  TELEGRAF_ZCTRL_PARTITIONER,
+  TelegrafModule,
+} from '../../monitoring/telegraf/telegraf.module';
 import { buildTelegrafFactory, type TelegrafCache } from '../telegraf-factory';
 import { resetTelegrafFactoryForTests } from '../telegraf-singleton';
 
@@ -35,14 +36,6 @@ class EmptyCache implements TelegrafCache {
   async scan(): Promise<string[]> {
     return [];
   }
-}
-
-function clearPartitionerSingleton(): void {
-  installPartitionerSingleton({
-    owns: () => false,
-    start: async () => {},
-    stop: async () => {},
-  } as unknown as Parameters<typeof installPartitionerSingleton>[0]);
 }
 
 describe('telegraf factory composition', () => {
@@ -80,20 +73,36 @@ describe('telegraf factory composition', () => {
     }
   });
 
-  it('installPartitioner side effect registers the partitioner singleton via partitioning module', async () => {
-    clearPartitionerSingleton();
+  it('hands the runtime and the resolver the one partitioner that the leader registry drives', async () => {
+    const getRegisteredInstances = vi.fn(async () => [{ instance_id: 'zctrl-a' }]);
     const handle = buildTelegrafFactory({
       cacheProvider: () => new EmptyCache(),
+      leaderServiceProvider: () => ({ instanceId: 'zctrl-a', getRegisteredInstances }),
       env: { TELEGRAF_OWNED_CONF_PATH: join(tmpDir, 'owned.conf') },
     });
+    const { partitioner } = handle.moduleOptions;
 
-    const before = getPartitioner();
+    const moduleRef = await Test.createTestingModule({
+      imports: [LoggerStubModule, TelegrafModule.forRoot(handle.moduleOptions)],
+    }).compile();
+    vi.useFakeTimers();
+    try {
+      expect(moduleRef.get(TELEGRAF_PARTITIONER)).toBe(partitioner);
+      expect(moduleRef.get(TELEGRAF_ZCTRL_PARTITIONER)).toBe(partitioner);
+      expect(moduleRef.get(OwnedDevicesResolverService)).toBeInstanceOf(OwnedDevicesResolverService);
+      expect(partitioner.owns('srv-1')).toBe(false);
 
-    handle.moduleOptions.installPartitioner?.(handle.moduleOptions.partitioner);
+      await moduleRef.get(TelegrafRuntimeService).onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
 
-    const after = getPartitioner();
-    expect(after).not.toBe(before);
-    expect(typeof after?.owns).toBe('function');
+      expect(getRegisteredInstances).toHaveBeenCalledTimes(1);
+      expect(partitioner.owns('srv-1')).toBe(true);
+    } finally {
+      const closing = moduleRef.close();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await closing;
+      vi.useRealTimers();
+    }
   });
 
   it('reports telegrafEnabled from TELEGRAF_ENABLED', () => {

@@ -8,6 +8,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthController } from '../auth.controller';
+import { passthroughSsoEgressProvider } from './passthrough-sso-egress';
 
 const SIGN_UP_PATH = '/api/v1/auth/sign-up/email';
 const SIGN_UP_BODY = { email: 'ada@example.com', password: 'correct horse battery staple', name: 'Ada Lovelace' };
@@ -24,7 +25,7 @@ describe('AuthController sign-up (HTTP)', () => {
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [{ provide: 'AUTH_CLIENT', useValue: { handler } }],
+      providers: [{ provide: 'AUTH_CLIENT', useValue: { handler } }, passthroughSsoEgressProvider],
     }).compile();
     app = moduleRef.createNestApplication({ bodyParser: false });
     await app.init();

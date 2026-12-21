@@ -41,6 +41,21 @@ export class ZoneCryptoRepository {
           where: { id: tokenId, consumedAt: null },
           data: { consumedAt: now, consumedZonePub: zonePublicKey },
         });
+        const previous = await tx.zoneEnrollment.findUnique({
+          where: { zoneId },
+          select: { generation: true, zonePub: true, enrolledAt: true, consumedTokenId: true },
+        });
+        if (previous) {
+          await tx.zoneEnrollmentGeneration.create({
+            data: {
+              zoneId,
+              generation: previous.generation,
+              zonePub: previous.zonePub,
+              enrolledAt: previous.enrolledAt,
+              consumedTokenId: previous.consumedTokenId,
+            },
+          });
+        }
         const enrollment = await tx.zoneEnrollment.upsert({
           where: { zoneId },
           update: {

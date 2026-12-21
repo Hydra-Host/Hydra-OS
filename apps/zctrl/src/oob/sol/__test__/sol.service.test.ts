@@ -83,6 +83,37 @@ describe('SOLService.scanStream', () => {
     expect(matches).toHaveLength(1);
   });
 
+  it('signals ready once when the sol session banner arrives across chunks', async () => {
+    const service = new SOLService('job-1', makeDeps());
+    const onReady = vi.fn();
+    await service.scanStream({
+      tokens: ['##NOPE##'],
+      stream: streamOf(['Info: cipher suites\n[SOL Session ', 'operational.  Use ~? for help]\n', 'login: \n']),
+      timeout: 5,
+      onReady,
+    });
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('signals ready on the raw-mode error ipmitool prints when its stdin is a pipe', async () => {
+    const service = new SOLService('job-1', makeDeps());
+    const onReady = vi.fn();
+    await service.scanStream({
+      tokens: ['##NOPE##'],
+      stream: streamOf(['tcgetattr: Inappropriate ioctl for device\n', 'tcgetattr: again\n']),
+      timeout: 5,
+      onReady,
+    });
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('never signals ready without the sol session banner', async () => {
+    const service = new SOLService('job-1', makeDeps());
+    const onReady = vi.fn();
+    await service.scanStream({ tokens: ['##NOPE##'], stream: streamOf(['a\n', 'b\n']), timeout: 5, onReady });
+    expect(onReady).not.toHaveBeenCalled();
+  });
+
   it('returns no matches when the stream ends quietly', async () => {
     const service = new SOLService('job-1', makeDeps());
     const result = await service.scanStream({
@@ -161,6 +192,25 @@ describe('SOLService.probeForTokens', () => {
     expect(order).toEqual(['deactivate', 'stream', 'deactivate']);
     const matches = result['matches'] as { token: string }[];
     expect(matches.map((m) => m.token)).toEqual(['##TOK##']);
+  });
+
+  it('forwards onReady to the scan so the caller learns when the sol session opened', async () => {
+    const streamFactory = vi.fn(
+      (_device: IPMIDevice): SolStream => streamOf(['[SOL Session ', 'operational.  Use ~? for help]\n']),
+    );
+    const service = new SOLService('job-1', makeDeps({ streamFactory }));
+    const onReady = vi.fn();
+
+    await service.probeForTokens({
+      ipAddress: '10.0.0.9',
+      username: 'admin',
+      password: 'secret',
+      tokens: ['##TOK##'],
+      timeout: 5,
+      onReady,
+    });
+
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 
   it('returns an error envelope carrying the underlying error message when the stream factory throws during setup', async () => {

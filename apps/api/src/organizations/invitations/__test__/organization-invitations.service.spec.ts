@@ -1,6 +1,7 @@
 import { ForbiddenException, HttpException, HttpStatus, NotFoundException } from '@nestjs/common';
 import { OrganizationMembershipRole } from '@repo/database';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EmailDomainPolicyService } from '../../../auth/email-domain-policy.service';
 import { AuthType } from '../../../auth/identity-context';
 import type { ContextService } from '../../../common/context/context.service';
 import type { EmailQueueService } from '../../../email/email-queue.service';
@@ -88,6 +89,7 @@ function build(opts: {
   actorPermissions?: ReadonlySet<string>;
   listedInvitations?: InvitationWithAssignedRole[];
   activeOrganization?: { name: string } | null;
+  flaggedOperatorOrganizationId?: string;
 }) {
   const tx = { transaction: true };
   const role = opts.callerRole ?? Owner;
@@ -162,7 +164,20 @@ function build(opts: {
   };
   const enqueueBestEffort = vi.fn().mockResolvedValue(undefined);
   const emailQueue = { enqueueBestEffort } as unknown as EmailQueueService;
-  const logger = { error: vi.fn() } as unknown as LoggerService;
+  const logger = { error: vi.fn(), warn: vi.fn(), log: vi.fn() } as unknown as LoggerService;
+  const policyEventLog = { recordBestEffort: vi.fn().mockResolvedValue(undefined) };
+  const emailDomainPolicy = new EmailDomainPolicyService(
+    ctx,
+    policyEventLog as never,
+    {
+      findOperatorOrganizationId: vi.fn(
+        async (configuredId: string | null) => configuredId ?? opts.flaggedOperatorOrganizationId ?? null,
+      ),
+      findDomainsOfOrganization: vi.fn().mockResolvedValue(['operator.example']),
+      isProviderOfOrganization: vi.fn(),
+    } as never,
+    logger,
+  );
   const service = new OrganizationInvitationsService(
     ctx,
     rbacService as never,
@@ -172,9 +187,14 @@ function build(opts: {
     membershipsRepository as never,
     eventLog as never,
     logger,
+    emailDomainPolicy,
   );
   return {
     service,
+    ctx,
+    emailDomainPolicy,
+    policyEventLog,
+    logger,
     repository,
     membershipsRepository,
     rbacService,
@@ -434,7 +454,7 @@ describe('OrganizationInvitationsService invitation projection', () => {
     );
   });
 
-  it('redacts role names and IDs outside the public catalog', async () => {
+  it('names a role outside the public catalog and hides its id', async () => {
     const { service } = build({
       findByIdAndOrg: invRow({
         assignedRoleId: 'role-local-admin',
@@ -448,7 +468,7 @@ describe('OrganizationInvitationsService invitation projection', () => {
     });
 
     await expect(service.getInvitation('inv-1')).resolves.toEqual(
-      expect.objectContaining({ role: 'Managed role', roleId: null }),
+      expect.objectContaining({ role: 'Local Admin', roleId: null }),
     );
   });
 });
@@ -695,5 +715,117 @@ describe('OrganizationInvitationsService requireSessionAuth (API-key block)', ()
     const { service, membershipsRepository } = build({ authType: AuthType.ApiKey });
     await expectHttpStatus(service.acceptInvitation('inv-1'), HttpStatus.FORBIDDEN);
     expect(membershipsRepository.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrganizationInvitationsService.createInvitation email domain policy', () => {
+  const inviteAddress = (service: OrganizationInvitationsService, email: string) =>
+    service.createInvitation({ email, roleId: roleSummaries.member.id });
+
+  it.each([
+    ['a blocked domain', 'probe@euploading.com'],
+    ['a subdomain of a blocked domain', 'Probe@Mail.Euploading.com'],
+    ['a disposable domain', 'probe@mailinator.com'],
+    ['an address that does not parse', 'probe@euploading.com@example.com'],
+  ])('refuses %s with the generic 400 before any lookup, and mails nothing', async (_name, email) => {
+    const { service, repository, enqueueBestEffort, eventLog } = build({});
+
+    const error: unknown = await inviteAddress(service, email).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error).toMatchObject({
+      status: HttpStatus.BAD_REQUEST,
+      message: 'This email address cannot be used to register. Contact support.',
+    });
+    expect(repository.findLiveMemberByEmail).not.toHaveBeenCalled();
+    expect(repository.createInvitation).not.toHaveBeenCalled();
+    expect(eventLog.recordInTransaction).not.toHaveBeenCalled();
+    expect(enqueueBestEffort).not.toHaveBeenCalled();
+  });
+
+  it('answers a refused address the same whether or not it is already a member or invited', async () => {
+    const { service } = build({ existingMember: { id: 'm1' }, pendingInvitation: invRow() });
+
+    await expect(inviteAddress(service, 'probe@euploading.com')).rejects.toMatchObject({
+      message: 'This email address cannot be used to register. Contact support.',
+    });
+  });
+
+  it('logs the refusal with the domain and a digest, never the address', async () => {
+    const { service, logger } = build({});
+
+    await inviteAddress(service, 'probeq2bzt8j6@euploading.com').catch(() => undefined);
+
+    const line = vi.mocked(logger.warn).mock.calls[0]?.[0] ?? '';
+    expect(line).toContain('flow=invitation reason=blocked-domain domain=euploading.com');
+    expect(line).not.toContain('probeq2bzt8j6');
+  });
+
+  describe.each([
+    ['named by HYDRAOS_OPERATOR_ORG_ID with no designation flag (the managed edition)', 'operator-org', undefined],
+    ['named by the designation flag with no id configured', '', 'operator-org'],
+  ])('with an operator organization %s', (_name, configuredId, flaggedOperatorOrganizationId) => {
+    beforeEach(() => {
+      vi.stubEnv('HYDRAOS_OPERATOR_ORG_ID', configuredId);
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const buildAs = async (organizationId: string) => {
+      const context = build({ flaggedOperatorOrganizationId });
+      Object.assign(context.ctx, { organizationId });
+      await context.emailDomainPolicy.refresh();
+      return context;
+    };
+
+    it('lets the operator organization invite an address on its own domain', async () => {
+      const { service, enqueueBestEffort, policyEventLog } = await buildAs('operator-org');
+
+      await inviteAddress(service, 'staff@operator.example');
+
+      expect(enqueueBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'organizationInvite', email: 'staff@operator.example' }),
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(policyEventLog.recordBestEffort).not.toHaveBeenCalled();
+    });
+
+    it('refuses the same invitation from a customer organization and records it for the operator', async () => {
+      const { service, repository, enqueueBestEffort, policyEventLog } = await buildAs('org-1');
+
+      await expect(inviteAddress(service, 'staff@operator.example')).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+      });
+
+      expect(repository.createInvitation).not.toHaveBeenCalled();
+      expect(enqueueBestEffort).not.toHaveBeenCalled();
+      expect(policyEventLog.recordBestEffort).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organizationId: 'operator-org',
+          actionKey: 'email-address.refused',
+          errorCode: 'reserved-domain',
+          actorId: 'u1',
+          metadata: expect.objectContaining({ flow: 'invitation', domain: 'operator.example' }),
+        }),
+      );
+    });
+
+    it('does not let the operator organization invite a blocked address', async () => {
+      const { service, repository } = await buildAs('operator-org');
+
+      await expect(inviteAddress(service, 'probe@euploading.com')).rejects.toBeInstanceOf(HttpException);
+      expect(repository.createInvitation).not.toHaveBeenCalled();
+    });
+  });
+
+  it('still invites an address no list names', async () => {
+    const { service, enqueueBestEffort } = build({});
+
+    await inviteAddress(service, 'invitee@example.com');
+
+    expect(enqueueBestEffort).toHaveBeenCalledTimes(1);
   });
 });

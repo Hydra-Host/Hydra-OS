@@ -92,6 +92,7 @@ let
 
     # --- sim behavior ---
     LOCAL_SIMULATION_ENABLED = "true";
+    BRIDGE_DEVICE_BINDING_MODE = "observe";
     # Local dev runs no nginx TLS terminator, so agents dial plaintext gRPC. This is the dedicated
     # knob for that (independent of LOCAL_SIMULATION_ENABLED, which also flips auth-bypass/seeding).
     GRPC_INSECURE = "true";
@@ -326,6 +327,7 @@ let
   # passes. Rendered once, exported in each task's exec.
   simTaskEnv = {
     DATABASE_URL = pgUrl;
+    REDIS_URL = P.urls.redis; # seed:sim-bmc pins the zone controllers' BMC cipher cache
     LOCAL_SIMULATION_ENABLED = "true";
     HH_ENV = "dev";
     inherit (config.env) LOCAL_FLEET_PATH DEVENV_STATE; # DEVENV_STATE: BM seal locates baremetal/bmc-creds.json
@@ -832,6 +834,12 @@ in
         ${cdRepo "HUB_REPO_PATH"}
         ${exportSimTaskEnv}
         export REDIS_URL=${lib.escapeShellArg P.urls.redis}
+        # process-compose runs tasks with --ignore-process-deps, so the redis edge above does not wait
+        # for Redis to answer, and a failure here stops every launcher that runs this task, Redis included
+        for _ in $(seq 60); do
+          ${config.services.redis.package}/bin/redis-cli --no-auth-warning -u "$REDIS_URL" ping >/dev/null 2>&1 && break
+          sleep 1
+        done
         # the zone list sim:seed's 45-zone.py wrote the Zone rows from, so the seeder never looks up a
         # zone the hub has no row for; an eval-time list goes stale once the lab restages fleet.yml
         [ -f "$LOCAL_FLEET_PATH" ] || { echo "no rendered fleet at $LOCAL_FLEET_PATH; sim:seed stages it" >&2; exit 1; }

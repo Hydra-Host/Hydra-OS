@@ -58,6 +58,7 @@ function build(hubTab = true) {
     { record: vi.fn() } as never,
     zoneSecretService as never,
     { hubTabEnabled: () => hubTab } as never,
+    {} as never,
     logger as never,
   );
   const identity = {

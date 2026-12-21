@@ -7,6 +7,7 @@ import { Public } from 'src/auth/decorators/public.decorator';
 import { ThrottlerExceptionFilter } from 'src/common/errors/throttler-exception.filter';
 import { OrganizationSsoService } from './organization-sso.service';
 import { SsoDomainCheckThrottleGuard } from './sso-domain-check.guard';
+import { SsoProviderWriteThrottleGuard } from './sso-provider-write.guard';
 import { SsoVerifyDomainThrottleGuard } from './sso-verify-domain.guard';
 
 @Controller()
@@ -32,6 +33,8 @@ export class OrganizationSsoController {
     });
   }
 
+  @UseGuards(SsoProviderWriteThrottleGuard)
+  @UseFilters(ThrottlerExceptionFilter)
   @TsRestHandler(contract.upsertOrganizationSsoProvider)
   async upsertOrganizationSsoProvider(@Req() req: Request) {
     return tsRestHandler(contract.upsertOrganizationSsoProvider, async ({ body }) => {
@@ -58,6 +61,8 @@ export class OrganizationSsoController {
     });
   }
 
+  @UseGuards(SsoProviderWriteThrottleGuard)
+  @UseFilters(ThrottlerExceptionFilter)
   @TsRestHandler(contract.testOrganizationSsoConnection)
   async testOrganizationSsoConnection() {
     return tsRestHandler(contract.testOrganizationSsoConnection, async () => {

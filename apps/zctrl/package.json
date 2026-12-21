@@ -10,7 +10,7 @@
     "build:watch": "nest build --watch --config nest-cli.watch.json",
     "start": "nest start",
     "start:prod": "NODE_ENV=production node dist/main",
-    "test": "vitest run --passWithNoTests --coverage && node --test tools/tiers.test.cjs",
+    "test": "vitest run --passWithNoTests && node --test tools/tiers.test.cjs",
     "test:redelay": "node scripts/redelay-probe.cjs",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",

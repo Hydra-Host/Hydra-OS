@@ -235,7 +235,7 @@ By default every zone controller connects to the hub's Redis as the **default us
 REDIS_ACL_MANAGEMENT_ENABLED=true
 ```
 
-With it on (default **off**, so leave it off if something else owns your Redis ACLs), creating a zone provisions a Redis ACL user `brokkr-spoke-<zoneId>` restricted to that zone's key namespace, and returns its password exactly once in the create response. Put that credential in the zone controller's `REDIS_URL`. The [Docker Compose](/self-host/docker-compose#per-zone-redis-acls) page describes the full lifecycle: the hash the hub stores, revocation on zone delete, and the reconcile on startup.
+With it on (default **off**, so leave it off if something else owns your Redis ACLs), the first registration-token mint for an approved zone provisions a Redis ACL user `brokkr-spoke-<zoneId>` restricted to that zone's key namespace, and returns its password exactly once in the mint response. Creating a zone issues no credential. Put that credential in the zone controller's `REDIS_URL`. The [Docker Compose](/self-host/docker-compose#per-zone-redis-acls) page describes the full lifecycle: the hash the hub stores, revocation on zone delete, and the reconcile on startup.
 
 ### Rotate a zone's Redis credential
 

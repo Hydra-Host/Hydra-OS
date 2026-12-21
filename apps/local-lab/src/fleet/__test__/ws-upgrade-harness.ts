@@ -36,12 +36,25 @@ export async function socketPair(): Promise<{ client: Socket; accepted: Socket; 
   };
 }
 
+export const OUTCOME_LIMIT_MS = 3_000;
+
+// rejects below the 5 s test limit, so a handler that answers nothing fails with its cause and not as a bare timeout
 export function firstOutcome(client: Socket): Promise<string> {
-  return new Promise((resolve) => {
-    client.once('data', (chunk: Buffer) => resolve(chunk.toString().split('\r\n')[0]!));
-    client.once('close', () => resolve('destroyed'));
-    client.once('error', () => resolve('destroyed'));
-    setTimeout(() => resolve('no outcome'), 2_000).unref();
+  return new Promise((resolve, reject) => {
+    const overdue = setTimeout(
+      () =>
+        reject(
+          new Error(`no upgrade outcome in ${OUTCOME_LIMIT_MS} ms: the handler sent no status line and kept the socket`),
+        ),
+      OUTCOME_LIMIT_MS,
+    );
+    const settle = (outcome: string): void => {
+      clearTimeout(overdue);
+      resolve(outcome);
+    };
+    client.once('data', (chunk: Buffer) => settle(chunk.toString().split('\r\n')[0]!));
+    client.once('close', () => settle('destroyed'));
+    client.once('error', () => settle('destroyed'));
   });
 }
 
@@ -61,7 +74,9 @@ export async function attemptUpgrade(
   req.headers = { ...handshakeHeaders(), ...headers };
   const settled = firstOutcome(client);
   server.emit('upgrade', req, accepted, Buffer.alloc(0));
-  const outcome = await settled;
-  close();
-  return outcome;
+  try {
+    return await settled;
+  } finally {
+    close();
+  }
 }

@@ -24,7 +24,7 @@ interface WriteResult {
   error?: string;
 }
 
-const PORT_NAME_RE = /^tty(S|USB)\d{1,3}$/;
+const PORT_NAME_RE = /^tty(S|USB|AMA)\d{1,3}$/;
 
 function devPath(port: string): string | null {
   return PORT_NAME_RE.test(port) ? `/dev/${port}` : null;

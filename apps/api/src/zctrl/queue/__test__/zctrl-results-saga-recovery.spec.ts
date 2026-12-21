@@ -227,6 +227,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
   });
 
   it('rescues a FAILED device back to provisioning on provision completion and still reconciles teeEnabled', async () => {
+    jobFindUnique.mockResolvedValue({ deviceId: DEVICE });
     serverFindUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.FAILED });
     lifecycleJobFindUnique.mockResolvedValue({
       payload: { operatingSystemSlug: 'ubuntu-noble-vanilla', tee: false, customizations: null },
@@ -245,6 +246,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
   });
 
   it('rescues a FAILED device back to provisioning even when the lifecycle engine handled the completion', async () => {
+    jobFindUnique.mockResolvedValue({ deviceId: DEVICE });
     applyJobCompleted.mockResolvedValue(true);
     serverFindUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.FAILED });
     lifecycleJobFindUnique.mockResolvedValue({
@@ -263,6 +265,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
   });
 
   it('rescues a FAILED device to inventory on deprovision completion even when the lifecycle engine handled the completion', async () => {
+    jobFindUnique.mockResolvedValue({ deviceId: DEVICE });
     applyJobCompleted.mockResolvedValue(true);
     serverFindUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.FAILED });
 
@@ -289,6 +292,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
   });
 
   it('writes inventory on deprovision completion when the lifecycle engine did not handle it', async () => {
+    jobFindUnique.mockResolvedValue({ deviceId: DEVICE });
     serverFindUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.DEPROVISIONING });
 
     await consumer.invoke(makeJobCompleted({ saga_name: 'deprovision' }));

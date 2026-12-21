@@ -64,6 +64,19 @@ describe('diagnostic.write_serial_tokens', () => {
     expect(runMock).toHaveBeenCalledTimes(2);
   });
 
+  it('writes to a pl011 uart, the only serial port on an arm64 machine', async () => {
+    runMock.mockResolvedValue(sttyOk());
+    openMock.mockResolvedValue(mockFileHandle() as never);
+
+    const handler = getHandler('diagnostic.write_serial_tokens')!.handler;
+    const result = (await handler({ writes: [{ port: 'ttyAMA0', token: 'A', baud: 115200 }] }, ctx)) as {
+      writes: { port: string; ok: boolean; error?: string }[];
+    };
+
+    expect(result.writes[0]).toEqual({ port: 'ttyAMA0', ok: true });
+    expect(openMock).toHaveBeenCalledWith('/dev/ttyAMA0', expect.any(Number));
+  });
+
   it('isolates per-port stty failure: surfaces error, continues other ports', async () => {
     runMock.mockResolvedValueOnce(sttyFail('Permission denied')).mockResolvedValueOnce(sttyOk());
     openMock.mockResolvedValue(mockFileHandle() as never);

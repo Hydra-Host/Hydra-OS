@@ -38,6 +38,11 @@ import type {
   SolStreamFactory,
 } from './sol.types';
 
+const SOL_OPERATIONAL_BANNER = '[SOL Session operational.';
+// ipmitool block-buffers the banner on a piped stdout, but right after it reports on stderr that the
+// non-tty stdin cannot enter raw mode, so either line marks an open session.
+const SOL_OPEN_MARKERS = [SOL_OPERATIONAL_BANNER, 'tcgetattr:'];
+
 export { localIsoTimestamp, SOL_LOG_TTL, solLogKey } from './sol-log.js';
 export { decodeUtf8Ignore, detectSolKeyword, processBackspaces, processControlChars } from './sol-text.js';
 export type { DeactivateSessionParams, MonitorSessionParams, ProbeForTokensParams, ScanStreamParams, SOLServiceDeps };
@@ -82,9 +87,10 @@ export class SOLService {
   }
 
   async scanStream(params: ScanStreamParams): Promise<Record<string, unknown>> {
-    const { tokens, stream, timeout, signal } = params;
+    const { tokens, stream, timeout, signal, onReady } = params;
     const start = this.nowFn();
     let buffer = '';
+    let ready = false;
     let linesSeen = 0;
     const matches: { token: string; at_seconds: number }[] = [];
     const seenTokens = new Set<string>();
@@ -100,6 +106,10 @@ export class SOLService {
         const decoded = decodeUtf8Ignore(chunk);
         buffer += decoded;
         linesSeen += countChar(decoded, '\n');
+        if (!ready && SOL_OPEN_MARKERS.some((marker) => buffer.includes(marker))) {
+          ready = true;
+          onReady?.();
+        }
 
         const positions: [number, string][] = [];
         for (const token of tokens) {
@@ -186,7 +196,13 @@ export class SOLService {
     try {
       const timeout = coerceTimeoutStrict(params.timeout);
       try {
-        result = await this.scanStream({ tokens, stream: deferred, timeout, signal: params.signal });
+        result = await this.scanStream({
+          tokens,
+          stream: deferred,
+          timeout,
+          signal: params.signal,
+          onReady: params.onReady,
+        });
       } finally {
         if (inner !== null) {
           await inner.return(undefined);
@@ -305,7 +321,7 @@ export class SOLService {
 
             if (processed.trim() !== '') {
               const message = redactor.redact(processed.trim());
-              if (!processed.includes('[SOL Session operational.  Use ~? for help]')) {
+              if (!processed.includes(SOL_OPERATIONAL_BANNER)) {
                 pendingEntries.push({
                   timestamp: localIsoTimestamp(),
                   message,

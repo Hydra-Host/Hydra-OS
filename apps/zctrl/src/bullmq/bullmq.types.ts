@@ -21,6 +21,7 @@ export const RESULT_JOB_NAME = {
 export type ResultJobName = (typeof RESULT_JOB_NAME)[keyof typeof RESULT_JOB_NAME];
 
 export const LOCKLESS_SAGAS: ReadonlySet<string> = new Set([
+  'agent_revoke',
   'device_health_check',
   'heartbeat',
   'power_status',
@@ -32,7 +33,7 @@ export const LOCKLESS_SAGAS: ReadonlySet<string> = new Set([
 export const DEVICELESS_SAGAS: ReadonlySet<string> = new Set(['enrich_via_pxe']);
 
 // the hub mints a fresh random plan id per job, so no earlier run can have left work results to purge
-export const FRESH_PLAN_ID_SAGAS: ReadonlySet<string> = new Set(['secret_reveal']);
+export const FRESH_PLAN_ID_SAGAS: ReadonlySet<string> = new Set(['agent_revoke', 'secret_reveal']);
 
 export const AGENT_HANDOFF_REDELAY_SECONDS = 5.0;
 export const AGENT_WAIT_REDELAY_SLACK_SECONDS = 60;

@@ -10,6 +10,7 @@ import { deployOS, installLuksScripts } from '../operations/deploy.js';
 import { operations } from '../operations/index.js';
 import {
   BootstrapCaCertificate,
+  BootstrapElasticAgent,
   BootstrapHostVolume,
   FIREWALL_STEP_NAMES,
   FirewallAction,
@@ -257,6 +258,7 @@ describe('proto ↔ zod field parity (setup.* inputs)', () => {
     // ca_certificates entries is caught, not just the opaque parent field names.
     { proto: 'SetupHostVolume', zod: BootstrapHostVolume, label: 'BootstrapHostVolume' },
     { proto: 'SetupCaCertificate', zod: BootstrapCaCertificate, label: 'BootstrapCaCertificate' },
+    { proto: 'SetupElasticAgent', zod: BootstrapElasticAgent, label: 'BootstrapElasticAgent' },
     { proto: 'SetupDeliverZoneFactsInput', zod: setupOperations.deliverZoneFacts.input, label: 'deliverZoneFacts' },
     {
       proto: 'SetupDeliverStaticSecretsInput',

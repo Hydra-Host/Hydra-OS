@@ -48,7 +48,7 @@ export interface UpgradeDeviceServicePort {
 }
 
 export interface UpgradeTokenServicePort {
-  mintOrReuseDevice(deviceId: string, jobId?: string): Promise<string>;
+  reuseDevice(deviceId: string, jobId?: string): Promise<string | null>;
 }
 
 export interface UpgradeZctrlRegistryPort {
@@ -164,7 +164,11 @@ export class AgentUpgradeService {
       const hostnames = await this.zctrlRegistry.getAllZctrlHostnames(logJobId);
       const port = this.grpcConfig.externalPort;
       const zctrlAddresses = hostnames.map((h) => `${h}:${port}`);
-      const agentToken = await this.tokenService.mintOrReuseDevice(deviceId, logJobId);
+      const agentToken = await this.tokenService.reuseDevice(deviceId, logJobId);
+      if (agentToken === null) {
+        await this.logger.info(`agent upgrade: no reusable device token device_id=${deviceId}`, { jobId });
+        return null;
+      }
       rendered = await this.renderAgentYaml({
         deviceId,
         zctrlAddresses,

@@ -12,9 +12,6 @@ export { ZONE_ACL_USERNAME_PREFIX, zoneAclUsername, zoneIdFromAclUsername };
 
 export const REDIS_ACL_MANAGEMENT_FLAG = 'REDIS_ACL_MANAGEMENT_ENABLED';
 
-/** Both the rotate and zone-delete call sites MUST use this — the advisory lock only serializes byte-identical keys. */
-export const zoneAclLockKey = (zoneId: string): string => `zone_redis_acl:${zoneId}`;
-
 export function zoneAclSetUserArgs(zoneId: string, passwordSha256Hex: string): string[] {
   return ['SETUSER', zoneAclUsername(zoneId), 'reset', 'on', `#${passwordSha256Hex}`, ...zoneAclRuleTokens(zoneId)];
 }

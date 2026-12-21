@@ -58,6 +58,9 @@ export class LiveOsRepublishConsumer extends WorkerHost {
       case 'zone':
         await this.republishZone(data.zoneId);
         return;
+      case 'device-model':
+        await this.republishWhere({ ...PUBLISHABLE, deviceModelId: data.deviceModelId });
+        return;
       case 'platform': {
         const zones = await this.prisma.zone.findMany({
           where: { liveLayerId: null, deletedAt: null },

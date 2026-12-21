@@ -1,8 +1,20 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry, conflictOnUniqueViolation, createActiveRecord } from '@repo/active-record';
-import { CableTerminationType, CircuitTerminationSide } from '@repo/database';
-import { hasCableEnd } from '@repo/device-domain';
-import { NameSummaryRowSchema, nameSummarySelect } from 'src/common/summary-select';
+import type { CircuitTerminationListQuery } from '@repo/api-client';
+import { CableTerminationType, CircuitTerminationSide, type Prisma } from '@repo/database';
+import { paginateQuery, type PaginatedResult } from '@repo/database/pagination';
+import {
+  CABLE_WRITE_RETRY_MESSAGE,
+  circuitTerminationPaginationConfig,
+  hasCableEnd,
+  withCableEndLocks,
+} from '@repo/device-domain';
+import {
+  CircuitSummaryRowSchema,
+  circuitSummarySelect,
+  NameSummaryRowSchema,
+  nameSummarySelect,
+} from 'src/common/summary-select';
 import { z } from 'zod';
 
 export const circuitTerminationInclude = {
@@ -24,7 +36,18 @@ export const CircuitTerminationPersistenceSchema = z.object({
   providerNetwork: NameSummaryRowSchema.nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
+  deletedAt: z.date().nullable(),
 });
+
+const circuitTerminationWithCircuitInclude = {
+  ...circuitTerminationInclude,
+  circuit: { select: { ...circuitSummarySelect, provider: { select: nameSummarySelect } } },
+} as const;
+
+const CircuitTerminationWithCircuitRowSchema = CircuitTerminationPersistenceSchema.extend({
+  circuit: CircuitSummaryRowSchema.extend({ provider: NameSummaryRowSchema }),
+});
+export type CircuitTerminationWithCircuitRow = z.infer<typeof CircuitTerminationWithCircuitRowSchema>;
 
 interface TerminationEndpointInput {
   portSpeed?: number | null;
@@ -49,13 +72,39 @@ export class CircuitTerminationRecord extends createActiveRecord(
   {
     tenantField: 'circuit.organizationId',
     include: circuitTerminationInclude,
+    softDeleteField: 'deletedAt',
     actions: { read: 'network:read', create: 'network:create', update: 'network:update', delete: 'network:delete' },
   },
 ) {
-  // Scoped by circuit so a termination cannot be reached through a sibling circuit's URL.
-  static async findInCircuitOrThrow(circuitId: string, id: string): Promise<CircuitTerminationRecord> {
+  static async listPaginated(
+    query: CircuitTerminationListQuery,
+  ): Promise<PaginatedResult<CircuitTerminationWithCircuitRow>> {
     this.requireAction('read');
-    const record = await this.findOne({ where: { id, circuitId } });
+    return paginateQuery<CircuitTerminationWithCircuitRow>(
+      this._paginationDelegate<CircuitTerminationWithCircuitRow>({ schema: CircuitTerminationWithCircuitRowSchema }),
+      query,
+      circuitTerminationPaginationConfig,
+      { include: circuitTerminationWithCircuitInclude },
+    );
+  }
+
+  static async findWithCircuitOrThrow(id: string): Promise<CircuitTerminationWithCircuitRow> {
+    this.requireAction('read');
+    const row = await this._delegate().findFirst({ where: { id }, include: circuitTerminationWithCircuitInclude });
+    if (!row) {
+      throw new NotFoundException('Circuit termination not found');
+    }
+    return CircuitTerminationWithCircuitRowSchema.parse(row);
+  }
+
+  // Scoped by circuit so a termination cannot be reached through a sibling circuit's URL.
+  static async findInCircuitOrThrow(
+    circuitId: string,
+    id: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<CircuitTerminationRecord> {
+    this.requireAction('read');
+    const record = await this.findOne({ where: { id, circuitId } }, { tx });
     if (!record) {
       throw new NotFoundException('Circuit termination not found');
     }
@@ -123,21 +172,26 @@ export class CircuitTerminationRecord extends createActiveRecord(
 
   static async deleteInCircuit(circuitId: string, id: string): Promise<void> {
     this.requireAction('delete');
-    const existing = await this.findInCircuitOrThrow(circuitId, id);
-    if (await hasCableEnd(ActiveRecordRegistry.client, CableTerminationType.CIRCUIT_TERMINATION, [id])) {
-      throw new ConflictException('Cannot delete a circuit termination with a cable attached');
-    }
-    await existing.delete();
+    await withCableEndLocks(
+      ActiveRecordRegistry.client,
+      [{ terminationType: CableTerminationType.CIRCUIT_TERMINATION, terminationId: id }],
+      async (tx) => {
+        const existing = await this.findInCircuitOrThrow(circuitId, id, tx);
+        if (await hasCableEnd(tx, CableTerminationType.CIRCUIT_TERMINATION, [id])) {
+          throw new ConflictException('Cannot delete a circuit termination with a cable attached');
+        }
+        await existing.delete({ tx });
+      },
+      () => new ConflictException(CABLE_WRITE_RETRY_MESSAGE),
+    );
   }
 
-  // The (circuitId, termSide) unique index is not deferrable and the side enum has no spare value to park a
-  // row on, so the Z row is removed and re-inserted under its own id once the A row has taken its side.
+  // The live (circuitId, termSide) index is not deferrable: Z is parked out of it with deletedAt while A moves.
   static async swapSides(circuitId: string): Promise<void> {
     this.requireAction('update');
     await assertParentCircuitReachable(circuitId, requireOrganizationId());
     await ActiveRecordRegistry.client.$transaction(async (tx) => {
-      // The parent circuit row is locked first, so a concurrent swap waits and re-reads instead of deleting the
-      // Z row this one has already replaced, which surfaced as a P2025 "Resource not found".
+      // The parent circuit row is locked first, so a concurrent swap waits and re-reads the sides it moved.
       const circuit = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "Circuit" WHERE id = ${circuitId} FOR UPDATE
       `;
@@ -145,15 +199,19 @@ export class CircuitTerminationRecord extends createActiveRecord(
         throw new NotFoundException('Circuit not found');
       }
       const delegate = this._unscopedDelegate(tx);
-      const rows = await tx.circuitTermination.findMany({ where: { circuitId } });
+      // A side soft deleted while this waits on its lock drops out here, so it is never parked and brought back.
+      const rows = await tx.$queryRaw<{ id: string; termSide: CircuitTerminationSide }[]>`
+        SELECT id, "termSide" FROM "CircuitTermination" WHERE "circuitId" = ${circuitId} AND "deletedAt" IS NULL
+        ORDER BY id FOR UPDATE
+      `;
       const a = rows.find((row) => row.termSide === CircuitTerminationSide.A);
       const z = rows.find((row) => row.termSide === CircuitTerminationSide.Z);
       if (!a || !z) {
         throw new ConflictException('Both an A and a Z termination are needed to swap sides');
       }
-      await delegate.delete({ where: { id: z.id } });
+      await delegate.update({ where: { id: z.id }, data: { deletedAt: new Date() } });
       await delegate.update({ where: { id: a.id }, data: { termSide: CircuitTerminationSide.Z } });
-      await delegate.create({ data: { ...z, termSide: CircuitTerminationSide.A } });
+      await delegate.update({ where: { id: z.id }, data: { termSide: CircuitTerminationSide.A, deletedAt: null } });
     });
   }
 }

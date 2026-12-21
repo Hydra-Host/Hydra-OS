@@ -36,6 +36,9 @@ interface PrefixRow {
 /** Advisory-lock key every IP allocator in one prefix must hold, so concurrent allocators never pick the same host. */
 export const ipamAllocateIpLockKey = (prefixId: string) => `ipam-allocate-ip:${prefixId}`;
 
+/** Advisory-lock key every allocate-next-child-prefix writer must hold on the parent prefix, so concurrent allocators never carve overlapping children. */
+export const ipamAllocatePrefixLockKey = (parentPrefixId: string) => `ipam-allocate-prefix:${parentPrefixId}`;
+
 export async function allocateIpInPrefix(tx: IpamTxClient, params: AllocateIpParams): Promise<AllocatedIp> {
   await tx.$executeRawUnsafe('SELECT pg_advisory_xact_lock(hashtext($1))', ipamAllocateIpLockKey(params.prefixId));
 

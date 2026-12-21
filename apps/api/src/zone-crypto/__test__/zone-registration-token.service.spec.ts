@@ -1,3 +1,4 @@
+import { PLUGIN_EVENT_BUS } from '@hydrahost/plugin-sdk';
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Prisma } from '@repo/database';
@@ -8,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 import { AuthType } from '../../auth/identity-context';
 import { ContextService } from '../../common/context/context.service';
 import { PrismaClient } from '../../prisma/prisma.client';
+import { ZoneRedisAclService } from '../../zones/zone-redis-acl.service';
 import { ZoneCryptoRepository } from '../zone-crypto.repository';
 import { ZoneRegistrationTokenService } from '../zone-registration-token.service';
 
@@ -25,6 +27,8 @@ describe('ZoneRegistrationTokenService', () => {
     $executeRaw: Mock;
   };
   let mockRepository: { findRegistrationTokensByZoneId: Mock };
+  let mockZoneRedisAcl: { issueOnFirstRegistration: Mock };
+  let mockEventBus: { emit: Mock };
   let mockContext: {
     userId: string;
     identity: { authType: AuthType };
@@ -46,6 +50,8 @@ describe('ZoneRegistrationTokenService', () => {
       $executeRaw: vi.fn().mockResolvedValue(undefined),
     };
     mockRepository = { findRegistrationTokensByZoneId: vi.fn().mockResolvedValue([]) };
+    mockZoneRedisAcl = { issueOnFirstRegistration: vi.fn().mockResolvedValue(null) };
+    mockEventBus = { emit: vi.fn() };
     mockContext = {
       userId: ADMIN_USER_ID,
       identity: { authType: AuthType.Session },
@@ -63,6 +69,8 @@ describe('ZoneRegistrationTokenService', () => {
         { provide: PrismaClient, useValue: mockPrisma },
         { provide: ZoneCryptoRepository, useValue: mockRepository },
         { provide: ContextService, useValue: mockContext },
+        { provide: ZoneRedisAclService, useValue: mockZoneRedisAcl },
+        { provide: PLUGIN_EVENT_BUS, useValue: mockEventBus },
         {
           provide: `LoggerService${ZoneRegistrationTokenService.name}`,
           useValue: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -254,6 +262,86 @@ describe('ZoneRegistrationTokenService', () => {
         createdAt: expect.any(Date),
         createdById: ADMIN_USER_ID,
       });
+    });
+  });
+
+  describe('zone approval and first-registration credential', () => {
+    beforeEach(() => {
+      mockPrisma.zoneRegistrationToken.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'token-row-uuid', ...data, createdAt: new Date() }),
+      );
+    });
+
+    it('refuses a pending zone with 409 and creates no token row', async () => {
+      mockPrisma.zone.findUnique.mockResolvedValue({ id: ZONE_ID, approvalState: 'PENDING' });
+
+      await expect(service.mintRegistrationToken(ZONE_ID)).rejects.toThrow(ConflictException);
+
+      expect(mockPrisma.zoneRegistrationToken.create).not.toHaveBeenCalled();
+      expect(mockZoneRedisAcl.issueOnFirstRegistration).not.toHaveBeenCalled();
+      expect(mockEventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('returns the credential and emits the approval event on the first mint', async () => {
+      mockPrisma.zone.findUnique.mockResolvedValue({ id: ZONE_ID, approvalState: 'APPROVED' });
+      mockZoneRedisAcl.issueOnFirstRegistration.mockResolvedValue({
+        username: `brokkr-spoke-${ZONE_ID}`,
+        password: 'plaintext-pass',
+        passwordHash: 'hash',
+      });
+
+      const result = await service.mintRegistrationToken(ZONE_ID);
+
+      expect(mockZoneRedisAcl.issueOnFirstRegistration).toHaveBeenCalledWith(ZONE_ID);
+      expect(result.redisCredential).toEqual({ username: `brokkr-spoke-${ZONE_ID}`, password: 'plaintext-pass' });
+      expect(JSON.stringify(result)).not.toContain('hash');
+      expect(mockEventBus.emit).toHaveBeenCalledTimes(1);
+      expect(mockEventBus.emit).toHaveBeenCalledWith('zone.registration-approved', { id: ZONE_ID });
+    });
+
+    it('returns the credential on the first mint only and emits the event on both', async () => {
+      mockPrisma.zone.findUnique.mockResolvedValue({ id: ZONE_ID, approvalState: 'APPROVED' });
+      mockZoneRedisAcl.issueOnFirstRegistration
+        .mockResolvedValueOnce({ username: `brokkr-spoke-${ZONE_ID}`, password: 'plaintext-pass', passwordHash: 'hash' })
+        .mockResolvedValueOnce(null);
+
+      const first = await service.mintRegistrationToken(ZONE_ID);
+      const second = await service.mintRegistrationToken(ZONE_ID);
+
+      expect(first.redisCredential).toEqual({ username: `brokkr-spoke-${ZONE_ID}`, password: 'plaintext-pass' });
+      expect(second).not.toHaveProperty('redisCredential');
+      expect(mockEventBus.emit).toHaveBeenCalledTimes(2);
+    });
+
+    it('issues the credential after the token row is committed', async () => {
+      mockPrisma.zone.findUnique.mockResolvedValue({ id: ZONE_ID, approvalState: 'APPROVED' });
+      const order: string[] = [];
+      mockPrisma.$transaction.mockImplementation(async (cb: (tx: typeof mockPrisma) => Promise<unknown>) => {
+        const result = await cb(mockPrisma);
+        order.push('committed');
+        return result;
+      });
+      mockZoneRedisAcl.issueOnFirstRegistration.mockImplementation(async () => {
+        order.push('issued');
+        return null;
+      });
+
+      await service.mintRegistrationToken(ZONE_ID);
+
+      expect(order).toEqual(['committed', 'issued']);
+    });
+
+    it('expires the token row and emits no event when issuing the credential rejects', async () => {
+      mockPrisma.zone.findUnique.mockResolvedValue({ id: ZONE_ID, approvalState: 'APPROVED' });
+      mockZoneRedisAcl.issueOnFirstRegistration.mockRejectedValue(new Error('redis down'));
+
+      await expect(service.mintRegistrationToken(ZONE_ID)).rejects.toThrow('redis down');
+
+      expect(mockPrisma.zoneRegistrationToken.update).toHaveBeenCalledExactlyOnceWith({
+        where: { id: 'token-row-uuid' },
+        data: { expiresAt: expect.any(Date) },
+      });
+      expect(mockEventBus.emit).not.toHaveBeenCalled();
     });
   });
 

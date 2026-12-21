@@ -2,6 +2,9 @@ export const ZONE_ACL_USERNAME_PREFIX = 'brokkr-spoke-';
 
 export const zoneAclUsername = (zoneId: string): string => `${ZONE_ACL_USERNAME_PREFIX}${zoneId}`;
 
+/** Serializes zone delete, archive and init with Redis ACL rotation and DHCP changes. Every writer MUST use this key; the advisory lock only serializes byte-identical keys. */
+export const zoneAclLockKey = (zoneId: string): string => `zone_redis_acl:${zoneId}`;
+
 export function zoneIdFromAclUsername(username: string): string | null {
   return username.startsWith(ZONE_ACL_USERNAME_PREFIX) ? username.slice(ZONE_ACL_USERNAME_PREFIX.length) : null;
 }

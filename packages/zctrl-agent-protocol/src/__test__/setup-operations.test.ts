@@ -550,6 +550,47 @@ describe('setup.bootstrapHost input constraints', () => {
     }
   });
 
+  describe('elastic_agent', () => {
+    const ELASTIC = {
+      fleet_url: 'https://abc123.fleet.us-east-1.aws.elastic.cloud:443',
+      enrollment_token: 'synthetic-enrollment-token-not-real',
+      policy_id: 'zone-controller',
+      tags: ['stg', 'zone-controller'],
+    };
+    const parse = (elastic_agent: unknown) => bootstrapHost.input.safeParse({ ...BOOTSTRAP_OK, elastic_agent }).success;
+
+    it('is optional and accepts a well-formed enrollment', () => {
+      expect(bootstrapHost.input.safeParse(BOOTSTRAP_OK).success).toBe(true);
+      expect(parse(ELASTIC)).toBe(true);
+      expect(parse({ ...ELASTIC, tags: [] })).toBe(true);
+    });
+
+    it('rejects a Fleet URL that is not https', () => {
+      for (const fleet_url of ['', 'not a url', 'http://fleet.example.com', 'ftp://fleet.example.com', 'https://a b']) {
+        expect(parse({ ...ELASTIC, fleet_url }), fleet_url).toBe(false);
+      }
+    });
+
+    it('rejects an empty or multi-line enrollment token', () => {
+      for (const enrollment_token of ['', 'abc\ndef', 'abc def', 'abc\r', `${'a'.repeat(1025)}`]) {
+        expect(parse({ ...ELASTIC, enrollment_token }), JSON.stringify(enrollment_token)).toBe(false);
+      }
+    });
+
+    it('rejects a tag with a comma and a policy id with a path', () => {
+      expect(parse({ ...ELASTIC, tags: ['stg,prod'] })).toBe(false);
+      expect(parse({ ...ELASTIC, policy_id: '../x' })).toBe(false);
+    });
+
+    it('requires every field', () => {
+      for (const key of Object.keys(ELASTIC)) {
+        const partial: Record<string, unknown> = { ...ELASTIC };
+        delete partial[key];
+        expect(parse(partial), key).toBe(false);
+      }
+    });
+  });
+
   it('rejects an empty nomad_hosts list (a client with no servers to join is misconfigured)', () => {
     expect(bootstrapHost.input.safeParse({ ...BOOTSTRAP_OK, nomad_hosts: [] }).success).toBe(false);
   });

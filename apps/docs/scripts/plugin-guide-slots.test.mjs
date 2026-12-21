@@ -30,3 +30,16 @@ test('each diagram Code line names files that exist', () => {
     [],
   );
 });
+
+test('the sidebar-nav shape names each member of SidebarNavContribution', () => {
+  const slots = readFileSync(join(ROOT, 'packages', 'plugin-sdk', 'src', 'slots.ts'), 'utf8');
+  const body = /^export interface SidebarNavContribution \{\n([\s\S]*?)\n\}$/m.exec(slots)?.[1] ?? '';
+  const members = [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((match) => match[1]);
+  const shape = GUIDE.find((line) => line.startsWith('| `sidebar-nav`')) ?? '';
+
+  assert.ok(members.length > 0, 'SidebarNavContribution has no members');
+  assert.deepEqual(
+    members.filter((member) => !new RegExp(`[{,] ${member}\\??[,} ]`).test(shape)),
+    [],
+  );
+});

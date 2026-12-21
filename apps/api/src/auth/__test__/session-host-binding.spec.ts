@@ -3,7 +3,12 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { OrganizationMembershipRole } from '@repo/database';
-import { isRecord } from '@repo/utils';
+import { ContextService } from 'src/common/context/context.service';
+import { EmailQueueService } from 'src/email/email-queue.service';
+import { EmailService } from 'src/email/email.service';
+import { EventLogService } from 'src/event-log/event-log.service';
+import { OrganizationSsoRepository } from 'src/organizations/sso/organization-sso.repository';
+import { SsoClaimRules } from 'src/organizations/sso/sso-claim-rules';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,8 +16,10 @@ import { OperatorAudienceService } from '../../common/authz/operator-audience';
 import { DesignationOperatorPolicy } from '../../common/authz/operator-policy';
 import { NoStaffPolicy } from '../../common/authz/staff-policy';
 import { STAFF_HOST, type StaffHost } from '../../common/staff-host';
-import { AuthClientModule, buildAuthClient } from '../auth-client.module';
+import { AUTH_CLIENT_INJECT, buildAuthClient } from '../auth-client.module';
 import { IS_SESSION_ONLY_KEY } from '../decorators/session-only.decorator';
+import { EmailDomainPolicyService } from '../email-domain-policy.service';
+import { SsoProvisioningService } from '../sso-provisioning.service';
 import { UnifiedIdentityGuard } from '../unified-identity.guard';
 import { makeContextWithRequest } from './guard-test-helpers';
 
@@ -50,7 +57,7 @@ function makeGuard(opts: { session?: ReturnType<typeof sessionWith>; onStaffHost
   };
   const prisma = {
     user: { findUnique: vi.fn().mockResolvedValue(null) },
-    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: ORG_ID, permissions: null }) },
+    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: ORG_ID, permissions: null, enabled: true }) },
   };
   const reflector = {
     getAllAndOverride: vi.fn((key: unknown) => Boolean(opts.sessionOnly) && key === IS_SESSION_ONLY_KEY),
@@ -204,15 +211,20 @@ describe('buildAuthClient staff hostname wiring', () => {
     await expect(stamp()).resolves.toMatchObject({ staffHost: false });
   });
 
-  it('injects the staff host at the position of the staffHost parameter', () => {
-    const providers: unknown[] = Reflect.getMetadata('providers', AuthClientModule) ?? [];
-    const authClientProvider = providers.find(
-      (provider): provider is { provide: string; inject: unknown[] } =>
-        isRecord(provider) && provider.provide === 'AUTH_CLIENT' && Array.isArray(provider.inject),
-    );
-
-    expect(authClientProvider?.inject[buildAuthClient.length]).toBe(STAFF_HOST);
-    expect(authClientProvider?.inject).toHaveLength(buildAuthClient.length + 1);
+  it('injects one token for each parameter of buildAuthClient, in order', () => {
+    expect(AUTH_CLIENT_INJECT).toEqual([
+      PrismaClient,
+      EmailService,
+      EmailQueueService,
+      'AUTH_SESSION_CACHE',
+      SsoProvisioningService,
+      EventLogService,
+      ContextService,
+      OrganizationSsoRepository,
+      STAFF_HOST,
+      EmailDomainPolicyService,
+      SsoClaimRules,
+    ]);
   });
 
   it.each<{ staffHost: StaffHost | null | undefined }>([{ staffHost: null }, { staffHost: undefined }])(

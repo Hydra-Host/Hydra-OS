@@ -174,7 +174,11 @@ function keySplitWrites(context: TeeCellContext): BiosWrite[] {
 
 const hasRegistry = (context: TeeCellContext): boolean => registryEndpoints(context.transcript).length > 0;
 const wrote = (context: TeeCellContext): boolean => context.baselineWrites.length > 0;
-const firstWrite = (context: TeeCellContext): BiosWrite => context.baselineWrites[0];
+const firstWrite = (context: TeeCellContext): BiosWrite => {
+  const [write] = context.baselineWrites;
+  if (write === undefined) throw new Error('scenario needs a baseline write');
+  return write;
+};
 const wroteToSettings = (context: TeeCellContext): boolean => wrote(context) && context.endpoints.settings !== '';
 const wroteRegistryKey = (context: TeeCellContext): boolean =>
   wrote(context) && registryEntry(context, firstWrite(context).key) !== undefined;

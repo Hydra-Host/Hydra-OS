@@ -448,6 +448,44 @@ describe('ResultPublisherService', () => {
     expect(rec!.exSeconds).toBeGreaterThan(0);
     expect(rec!.exSeconds).toBeLessThanOrEqual(24 * 60 * 60);
   });
+
+  it('stores session_id and peer_ip in the dispatch meta', async () => {
+    await pub.publishDispatchMeta({
+      workId: 'wid-meta',
+      deviceId: 'dev-1',
+      operation: 'x',
+      ttl: 120,
+      inputHash: 'h',
+      sessionId: 'sess-1',
+      peerIp: '10.0.0.5',
+    });
+    await expect(pub.getDispatchMeta('wid-meta')).resolves.toEqual({
+      device_id: 'dev-1',
+      operation: 'x',
+      input_hash: 'h',
+      session_id: 'sess-1',
+      peer_ip: '10.0.0.5',
+    });
+  });
+
+  it('stores boot_id in the dispatch meta and keeps a null one', async () => {
+    await pub.publishDispatchMeta({ workId: 'wid-boot', deviceId: 'dev-1', operation: 'x', ttl: 120, bootId: 'boot-1' });
+    await pub.publishDispatchMeta({ workId: 'wid-null', deviceId: 'dev-1', operation: 'x', ttl: 120, bootId: null });
+    await expect(pub.getDispatchMeta('wid-boot')).resolves.toMatchObject({ boot_id: 'boot-1' });
+    await expect(pub.getDispatchMeta('wid-null')).resolves.toMatchObject({ boot_id: null });
+  });
+
+  it('getDispatchMeta returns null for a stored value that is not a meta object', async () => {
+    await redis.set('work:dispatch:wid-bad-1', '[1]', 60);
+    await redis.set('work:dispatch:wid-bad-2', '{"operation":1}', 60);
+    await expect(pub.getDispatchMeta('wid-bad-1')).resolves.toBeNull();
+    await expect(pub.getDispatchMeta('wid-bad-2')).resolves.toBeNull();
+  });
+
+  it('getDispatchMeta reads a meta without session_id', async () => {
+    await pub.publishDispatchMeta({ workId: 'wid-legacy', deviceId: 'dev-1', operation: 'x', ttl: 120 });
+    await expect(pub.getDispatchMeta('wid-legacy')).resolves.toEqual({ device_id: 'dev-1', operation: 'x' });
+  });
 });
 
 describe('DispatchStalled', () => {

@@ -25,7 +25,12 @@ import { getErrorMessage } from 'src/common/error-utils';
 import { ConfigAtomWriter, REDIS_CLIENT, TTL_DEVICE_SECRET_SECONDS } from 'src/common/redis';
 import type { DelegatedSecretActor } from 'src/device-secret/device-secret-access.service';
 import { DeviceSecretAtomSchema, type DeviceSecretAtom } from 'src/device-secret/device-secret-atom.schema';
-import { DeviceSecretAuditService, type DeviceSecretActor } from 'src/device-secret/device-secret-audit.service';
+import {
+  DeviceSecretAuditService,
+  toAuditActor,
+  type DeviceSecretActor,
+  type RevealTerminalEvent,
+} from 'src/device-secret/device-secret-audit.service';
 import { sealDeviceSecret } from 'src/device-secret/device-secret.crypto';
 import { resolveUserEmails } from 'src/device-secret/resolve-user-emails';
 import { consumeRevealStash } from 'src/device-secret/reveal-stash.crypto';
@@ -362,7 +367,7 @@ export class ZoneSecretService implements OnApplicationBootstrap {
           kind: row.kind,
           version,
           requestId,
-          actor: { type: DeviceSecretActorType.USER, id: actor.userId },
+          actor: toAuditActor(actor),
           payload: { keyGen: row.keyGen, ...(actor.apiKeyId ? { apiKeyId: actor.apiKeyId } : {}) },
         },
         tx,
@@ -401,31 +406,41 @@ export class ZoneSecretService implements OnApplicationBootstrap {
     );
     if (stash.kind === 'pending') return { status: 'pending', secret: null };
     if (stash.kind === 'consumed') return { status: 'unavailable', secret: null };
-    if (stash.kind === 'expired') {
-      this.logger.warn(
-        `Zone reveal ${zoneId}/${requestId} passed its deadline without a readable zone controller reply`,
-      );
-      return { status: 'unavailable', secret: null };
-    }
 
-    const delivered = (extra?: Prisma.InputJsonObject) =>
+    const record = (event: RevealTerminalEvent, extra?: Prisma.InputJsonObject) =>
       this.audit.record({
         zoneId,
-        event: DeviceSecretAuditEventType.REVEAL_DELIVERED,
+        event,
         zoneSecretPurpose: requested.zoneSecretPurpose,
         kind: requested.kind,
         version: requested.version,
         requestId,
-        actor: { type: DeviceSecretActorType.USER, id: actor.userId },
+        actor: toAuditActor(actor),
         ...(extra ? { payload: extra } : {}),
       });
+    const fail = async (cause: 'EXPIRED' | 'STASH_UNREADABLE') => {
+      try {
+        if (!(await this.audit.hasUserTerminalReveal({ zoneId }, requestId))) {
+          await record(DeviceSecretAuditEventType.REVEAL_FAILED, { cause });
+        }
+      } catch (error) {
+        this.logger.error(`Failed to record REVEAL_FAILED for zone ${zoneId}/${requestId}: ${getErrorMessage(error)}`);
+      }
+    };
+    if (stash.kind === 'expired') {
+      this.logger.warn(
+        `Zone reveal ${zoneId}/${requestId} passed its deadline without a readable zone controller reply`,
+      );
+      await fail('EXPIRED');
+      return { status: 'unavailable', secret: null };
+    }
     if (stash.kind === 'unreadable') {
       this.logger.error(`Unreadable reveal stash for zone ${zoneId}/${requestId}: ${getErrorMessage(stash.error)}`);
-      await delivered({ stashUnreadable: true });
+      await fail('STASH_UNREADABLE');
       return { status: 'unavailable', secret: null };
     }
     // DeviceSecretAuditService.record without a tx fails soft, so audit bookkeeping never drops the delivered secret.
-    await delivered();
+    await record(DeviceSecretAuditEventType.REVEAL_DELIVERED);
     return { status: 'ready', secret: stash.secret };
   }
 

@@ -1,6 +1,6 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 
-import { Dispatcher } from '@repo/agent-channel-server';
+import { ConnectionRegistry, Dispatcher } from '@repo/agent-channel-server';
 
 import { BootWatchModule } from '../boot-watch/boot-watch.module';
 import { WaitForDhcpOfferStep } from '../boot-watch/steps/wait-for-dhcp-offer.step';
@@ -28,6 +28,7 @@ import { PcSetBootDeviceStep } from '../oob/steps/pc-set-boot-device.step';
 import { PcVerifyBootDeviceStep } from '../oob/steps/pc-verify-boot-device.step';
 import { PcVerifyPowerOffStep } from '../oob/steps/pc-verify-power-off.step';
 import { PcVerifyPowerOnStep } from '../oob/steps/pc-verify-power-on.step';
+import { SagaBootGuard, registrySessionBootReader, resolveResultTrustMode } from '../saga-framework/saga-boot';
 import { registerSagaDef } from '../saga-framework/saga-registry';
 import { ATOM_FETCHER, NetplanAtomService, type AtomFetcher } from '../zctrl-network/netplan-atom.service';
 
@@ -98,8 +99,14 @@ function buildDeployFactory(
         atomFetcher: AtomFetcher,
         netplanAtom: NetplanAtomService,
         logger: ContextLogger,
-      ) => new DeployOsStep(buildDeployFactory(dispatcher, redis, atomFetcher, netplanAtom), logger),
-      inject: [Dispatcher, RedisService, ATOM_FETCHER, NetplanAtomService, ContextLogger],
+        registry: ConnectionRegistry,
+      ) =>
+        new DeployOsStep(
+          buildDeployFactory(dispatcher, redis, atomFetcher, netplanAtom),
+          logger,
+          new SagaBootGuard(registrySessionBootReader(registry), resolveResultTrustMode(), logger),
+        ),
+      inject: [Dispatcher, RedisService, ATOM_FETCHER, NetplanAtomService, ContextLogger, ConnectionRegistry],
     },
     {
       provide: PrepareStorageStep,

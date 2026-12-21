@@ -8,6 +8,7 @@ import * as crypto from 'crypto';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
+import { HUB_HOST_WEBHOOK_MESSAGE, isHubHostname } from './hub-hostnames';
 import { WebhookDeliveryRepository } from './webhook-delivery.repository';
 import { postWebhook } from './webhook-post';
 import { WebhookRepository } from './webhook.repository';
@@ -78,6 +79,14 @@ export class WebhookDeliveryService {
         return;
       }
 
+      if (await this.webhookRepository.isOrganizationSuspended(targetWebhook.organizationId)) {
+        this.logger.warn(
+          `Webhook delivery ${delivery.id} refused: organization ${targetWebhook.organizationId} is suspended`,
+        );
+        await this.repo.updateToFailed(deliveryId, 'Organization is suspended');
+        return;
+      }
+
       await this.repo.incrementAttempts(deliveryId);
 
       const signature = this.generateSignature(delivery.payload, targetWebhook.secret);
@@ -97,6 +106,10 @@ export class WebhookDeliveryService {
           `sandbox: webhook delivery ${delivery.id} recorded without a request to ${hostOf(targetWebhook.endpoint)}`,
         );
         return;
+      }
+
+      if (isHubHostname(targetWebhook.endpoint, process.env)) {
+        throw new SsrfBlockedError(HUB_HOST_WEBHOOK_MESSAGE);
       }
 
       // DNS-rebinding guard: pin the pre-validated IP into the agent so there is no TOCTOU window between check and connect

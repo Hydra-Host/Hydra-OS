@@ -1,5 +1,9 @@
-import { LIVE_OS_SLUGS, LIVE_OS_SOURCES } from '@repo/utils';
+import { BootIntentSchema } from '@repo/hub-zctrl-protocol';
+import { isSerialBaudRate, isSerialPortName, LIVE_OS_SLUGS, LIVE_OS_SOURCES } from '@repo/utils';
 import { z } from 'zod';
+
+// bump with each new record field: the first hub boot after the deploy then rewrites every record
+export const DEVICE_RECORD_SCHEMA_VERSION = 4;
 
 export const DeviceRecordSchema = z
   .object({
@@ -50,7 +54,13 @@ export const DeviceRecordSchema = z
       .string()
       .nullable()
       .describe(
-        'DeviceModel slug. The zone controller computes `pci_realloc_off` / `purge_ttys` from this — no change to that logic.',
+        'DeviceModel slug. The zone controller computes the deployed OS `pci_realloc_off` from this — no change to that logic.',
+      ),
+    live_kernel_params: z
+      .array(z.string())
+      .default([])
+      .describe(
+        'DeviceModel.liveKernelParams: kernel command line words the zone controller adds to the live boot of this device; always empty on a placeholder.',
       ),
     netplan: z
       .string()
@@ -61,6 +71,7 @@ export const DeviceRecordSchema = z
     serial_port_recommended: z
       .string()
       .nullable()
+      .transform((value): string | null => (isSerialPortName(value) ? value : null))
       .describe(
         'Console serial port (e.g. ttyS1) — the in-band probed answer when available, else the heuristic recommendation; the zone controller injects it into the kernel cmdline.',
       ),
@@ -68,6 +79,7 @@ export const DeviceRecordSchema = z
       .number()
       .int()
       .nullable()
+      .transform((value): number | null => (isSerialBaudRate(value) ? value : null))
       .describe(
         'Console baud for serial_port_recommended; the zone controller injects it into the kernel cmdline (defaults to 115200 when null).',
       ),
@@ -85,6 +97,11 @@ export const DeviceRecordSchema = z
       .nullable()
       .describe(
         'iPXE buildarch from PXE boot — used for placeholder records only; null on real records (the zone controller has buildarch from the request).',
+      ),
+    bootIntent: BootIntentSchema.nullable()
+      .optional()
+      .describe(
+        'Boot the hub expects from the network: null when it expects none, absent on a record from a hub before the field.',
       ),
   })
   .strict();

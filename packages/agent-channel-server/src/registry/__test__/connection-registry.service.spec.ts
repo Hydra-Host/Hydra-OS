@@ -51,7 +51,7 @@ describe('ConnectionRegistry', () => {
     expect(reg.get('dev-1')).toBe(first);
   });
 
-  it('prefers the newest non-cancelled handle', async () => {
+  it('prefers the newest non-cancelled handle among the eligible handles', async () => {
     const reg = new ConnectionRegistry();
     const oldest = await reg.register('dev-1');
     const newest = await reg.register('dev-1');
@@ -64,6 +64,64 @@ describe('ConnectionRegistry', () => {
 
     newest.cancelled.set();
     expect(reg.get('dev-1')).toBe(middle);
+  });
+
+  it('get with an eligibility filter ignores a newer handle that fails it', async () => {
+    const reg = new ConnectionRegistry();
+    const wanted = await reg.register('dev-1', { bootId: 'boot-a' });
+    const newer = await reg.register('dev-1', { bootId: 'boot-b' });
+    wanted.connectedAt = 100;
+    newer.connectedAt = 200;
+
+    expect(reg.get('dev-1')).toBe(newer);
+    expect(reg.get('dev-1', (h) => h.bootId === 'boot-a')).toBe(wanted);
+  });
+
+  it('get with an eligibility filter returns null when no live handle passes', async () => {
+    const reg = new ConnectionRegistry();
+    await reg.register('dev-1', { bootId: 'boot-a' });
+
+    expect(reg.get('dev-1', (h) => h.bootId === 'boot-z')).toBeNull();
+  });
+
+  it('get with an eligibility filter still skips cancelled handles', async () => {
+    const reg = new ConnectionRegistry();
+    const handle = await reg.register('dev-1', { bootId: 'boot-a' });
+    handle.cancelled.set();
+
+    expect(reg.get('dev-1', (h) => h.bootId === 'boot-a')).toBeNull();
+  });
+
+  it('register records the boot id and plan id on the handle', async () => {
+    const reg = new ConnectionRegistry();
+    const handle = await reg.register('dev-1', { bootId: 'boot-a', planId: 'plan-1' });
+
+    expect(handle.bootId).toBe('boot-a');
+    expect(handle.planId).toBe('plan-1');
+  });
+
+  it('register without a boot binding leaves the boot id and plan id null', async () => {
+    const reg = new ConnectionRegistry();
+    const handle = await reg.register('dev-1');
+
+    expect(handle.bootId).toBeNull();
+    expect(handle.planId).toBeNull();
+  });
+
+  it('a version change on another boot does not cancel the prior boot session', async () => {
+    const reg = new ConnectionRegistry();
+    const prior = await reg.register('dev-1', { agentVersion: 'v1', bootId: 'boot-a' });
+    await reg.register('dev-1', { agentVersion: 'v2', bootId: 'boot-b' });
+
+    expect(prior.cancelled.isSet()).toBe(false);
+  });
+
+  it('a version change on the same boot still cancels the prior session', async () => {
+    const reg = new ConnectionRegistry();
+    const prior = await reg.register('dev-1', { agentVersion: 'v1', bootId: 'boot-a' });
+    await reg.register('dev-1', { agentVersion: 'v2', bootId: 'boot-a' });
+
+    expect(prior.cancelled.isSet()).toBe(true);
   });
 
   it('still demotes a newest handle with a recent enqueue timeout', async () => {

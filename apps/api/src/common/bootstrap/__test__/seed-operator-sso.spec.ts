@@ -23,6 +23,10 @@ const operatorSsoEnv = {
   HYDRAOS_BOOTSTRAP_SSO_DOMAIN: 'example.com',
 };
 
+const HTTP_ISSUER = 'http://127.0.0.1:5556/dex';
+const httpIssuerEnv = { ...operatorSsoEnv, HYDRAOS_BOOTSTRAP_SSO_ISSUER: HTTP_ISSUER };
+const simulationPosture = { NODE_ENV: 'development', HH_ENV: 'dev', LOCAL_SIMULATION_ENABLED: 'true' };
+
 const mappingsOnlyEnv = {
   BETTER_AUTH_SECRET: operatorSsoEnv.BETTER_AUTH_SECRET,
   HYDRAOS_OPERATOR_ORG_ID: ORG_ID,
@@ -138,6 +142,28 @@ describe('seedOperatorSsoProvider', () => {
     expect(repository.create).toHaveBeenCalledTimes(1);
     expect(repository.markDomainVerified).toHaveBeenCalledTimes(1);
     expect(logError).not.toHaveBeenCalled();
+  });
+
+  it('accepts an http issuer in the simulation posture', async () => {
+    const { app, repository } = makeApp();
+
+    await seedOperatorSsoProvider(app, { ...httpIssuerEnv, ...simulationPosture });
+
+    expect(repository.create).toHaveBeenCalledTimes(1);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no simulation flag', { NODE_ENV: 'development', HH_ENV: 'dev' }],
+    ['the flag outside an allowed environment', { ...simulationPosture, HH_ENV: 'prod' }],
+    ['the flag under NODE_ENV production', { ...simulationPosture, NODE_ENV: 'production' }],
+  ])('rejects an http issuer with %s', async (_label, posture) => {
+    const { app, repository } = makeApp();
+
+    await seedOperatorSsoProvider(app, { ...httpIssuerEnv, ...posture });
+
+    expect(repository.create).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining('OIDC issuer must use HTTPS'));
   });
 
   it('logs one line and resolves when the seed fails', async () => {

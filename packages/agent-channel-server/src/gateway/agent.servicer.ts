@@ -4,13 +4,22 @@ import { getErrorMessage } from '@repo/utils';
 import { PROTOCOL_VERSION, REPORTLOGS_MAX_ENTRIES, REPORTTRACES_MAX_BYTES } from '@repo/zctrl-agent-protocol';
 import { normalizeAgentLogEntry } from '../agent-log/agent-log-normalize';
 import { REPORTLOGS_MAX_FIELDS_JSON_BYTES, type AgentLogEmitter } from '../agent-log/logging-constants';
-import type { BootstrapSubject, DeviceSubject, DiscoverySubject, ZctrlSubject } from '../auth-subject';
+import type {
+  AuthSubject,
+  BootBinding,
+  BootstrapSubject,
+  DeviceSubject,
+  DiscoverySubject,
+  ZctrlSubject,
+} from '../auth-subject';
 import { NIL_DEVICE_ID } from '../constants';
 import { encodePartialResult, encodeWorkResponse } from '../dispatch/protobuf-codec';
 import { createSessionHandle, QUEUE_GET_CANCELLED, type SessionHandle } from '../registry/connection-registry.types';
+import { decideRefusal, type RefusalDecision } from '../session-integrity';
 import type { ZctrlSnapshot } from '../topology/topology-types';
 import { coerceEnvelopeId, hasEnvelopeId, pythonTruthy } from '../wire-coerce';
 import { parsePeerIp } from './peer-parse';
+import { peerMatches, subjectBinding } from './subject-binding';
 
 import {
   AgentUpgradeRateLimited,
@@ -227,12 +236,19 @@ export class AgentServicer {
       readinessNameValue = 'READINESS_READY';
     }
     const readinessStr = readinessNameValue.replace(/^READINESS_/, '').toLowerCase();
-    const metadata = context.metadata;
-    const peerIp = parsePeerIp(context.peer(), metadata === undefined ? undefined : (key) => metadata(key));
+    const peerIp = this._caller_peer_ip(context);
+    if (await this._peer_refused(subjectBinding(subject), peerIp, 'OpenSession', effectiveDeviceId, context)) return;
+    if (this.deps.sessionIntegrity !== undefined && isSubjectDevice(subject) && subject.bootId === null) {
+      const unbound = decideRefusal('observe', 'unbound_session', `rpc=OpenSession device_id=${effectiveDeviceId}`);
+      if (unbound.line !== null) await this.deps.logger.warning(unbound.line);
+    }
+    const binding = subjectBinding(subject);
     const handle = await this.deps.registry.register(effectiveDeviceId, {
       agentVersion: request.agentVersion,
       readiness: readinessStr,
       peerIp,
+      bootId: binding.bootId,
+      planId: binding.planId,
     });
     context.onCancelled?.(() => handle.cancelled.set());
     // the live-contact wait's only evidence from a light image, which never calls the health check
@@ -318,6 +334,7 @@ export class AgentServicer {
       );
     }
 
+    const recheckTimer = this._start_token_recheck(subject, effectiveDeviceId, handle);
     try {
       yield this.deps.buildSessionAcceptedMessage({
         bridgeId: this.resolveZctrlId(),
@@ -350,6 +367,7 @@ export class AgentServicer {
       }
       throw exc;
     } finally {
+      if (recheckTimer !== null) clearInterval(recheckTimer);
       // Flip cancelled BEFORE unregister so concurrent dispatchers see the handle as stale immediately.
       handle.cancelled.set();
       await this.deps.registry.unregister(effectiveDeviceId, handle);
@@ -357,7 +375,41 @@ export class AgentServicer {
     }
   }
 
-  /** Defence-in-depth ownership check; returns false after PERMISSION_DENIED abort — caller must return immediately. */
+  private _start_token_recheck(
+    subject: AuthSubject,
+    deviceId: string,
+    handle: SessionHandle,
+  ): ReturnType<typeof setInterval> | null {
+    const tokenService = this.deps.tokenService;
+    const integrity = this.deps.sessionIntegrity;
+    if (tokenService.sessionTokenState === undefined || integrity === undefined) return null;
+    let running = false;
+    const recheck = async (): Promise<void> => {
+      if (running || handle.cancelled.isSet()) return;
+      running = true;
+      try {
+        const state = (await tokenService.sessionTokenState?.(subject)) ?? 'live';
+        if (state === 'revoked') {
+          await this.deps.logger.warning(`session ended reason=revoked device_id=${deviceId}`);
+          handle.cancelled.set();
+        } else if (state !== 'live') {
+          const reason = state === 'gone' ? 'token_gone' : 'token_lifetime';
+          const decision = decideRefusal(integrity.mode, reason, `device_id=${deviceId} cause=recheck`);
+          if (decision.line !== null) await this.deps.logger.warning(decision.line);
+          if (decision.refuse) handle.cancelled.set();
+        }
+      } catch (exc) {
+        await this.deps.logger.warning(`session token recheck failed device_id=${deviceId}: ${getErrorMessage(exc)}`);
+      } finally {
+        running = false;
+      }
+    };
+    const timer = setInterval(() => void recheck(), integrity.recheckS * 1000);
+    timer.unref();
+    return timer;
+  }
+
+  /** Defence-in-depth ownership check; returns false after an abort — caller must return immediately. */
   async _verify_work_id_owned_by_caller(
     publisher: AgentServicerDeps['publisher'],
     workId: string,
@@ -365,16 +417,26 @@ export class AgentServicer {
     context: ServicerContextLike,
     rpcName: string,
   ): Promise<boolean> {
-    let meta: unknown;
+    const mode = this.deps.sessionIntegrity?.mode;
+    const logDecision = async (decision: RefusalDecision): Promise<void> => {
+      if (decision.line !== null) await this.deps.logger.warning(decision.line);
+    };
+    let meta: Record<string, unknown> | null;
     try {
       meta = await publisher.getDispatchMeta(workId);
     } catch (exc) {
-      // Deliberately fail-OPEN on lookup *errors* (vs fail-closed on absent meta below): the bearer token is
-      // the primary auth boundary, and a transient Redis outage must not reject authenticated result delivery.
       await this.deps.logger.warning(
         `${rpcName} dispatch-meta lookup failed work_id=${workId}: ${getErrorMessage(exc)}`,
       );
-      return true;
+      const decision = decideRefusal(
+        mode,
+        'meta_lookup_failed',
+        `rpc=${rpcName} work_id=${workId} device_id=${callerId}`,
+      );
+      await logDecision(decision);
+      if (!decision.refuse) return true;
+      await context.abort(GrpcStatusCode.UNAVAILABLE, `dispatch metadata is unavailable for work_id=${workId}; retry`);
+      return false;
     }
     if (meta === null) {
       await this.deps.logger.warning(
@@ -389,9 +451,23 @@ export class AgentServicer {
     if (typeof meta !== 'object' || Array.isArray(meta)) {
       throw new TypeError(`Expected a plain object but received ${Array.isArray(meta) ? 'array' : typeof meta}`);
     }
-    const rawDeviceId = (meta as Record<string, unknown>)['device_id'];
+    const rawDeviceId = meta['device_id'];
     const metaDevice = coerceEnvelopeId(rawDeviceId);
-    if (pythonTruthy(rawDeviceId) && metaDevice !== callerId) {
+    if (!pythonTruthy(rawDeviceId)) {
+      const decision = decideRefusal(
+        mode,
+        'meta_device_empty',
+        `rpc=${rpcName} work_id=${workId} device_id=${callerId}`,
+      );
+      await logDecision(decision);
+      if (decision.refuse) {
+        await context.abort(
+          GrpcStatusCode.PERMISSION_DENIED,
+          `dispatch metadata for work_id=${workId} has no device_id`,
+        );
+        return false;
+      }
+    } else if (metaDevice !== callerId) {
       await this.deps.logger.warning(
         `${rpcName}: work_id=${workId} dispatched to device_id=${String(metaDevice)} but caller authenticated as device_id=${callerId}`,
       );
@@ -401,7 +477,34 @@ export class AgentServicer {
       );
       return false;
     }
-    return true;
+    if (typeof meta['session_id'] !== 'string') {
+      if (mode !== undefined) await this.deps.logger.info(`dispatch meta without session work_id=${workId}`);
+      return true;
+    }
+    const mismatches: string[] = [];
+    const metaPeerIp = meta['peer_ip'];
+    if (typeof metaPeerIp === 'string') {
+      const callerPeerIp = this._caller_peer_ip(context);
+      if (!peerMatches(metaPeerIp, callerPeerIp)) mismatches.push(`meta_peer=${metaPeerIp} peer=${callerPeerIp}`);
+    }
+    const metaBootId = meta['boot_id'];
+    if (typeof metaBootId === 'string') {
+      const callerBootId = subjectBinding(this.deps.authContext.currentSubject()).bootId;
+      if (metaBootId !== callerBootId) mismatches.push(`meta_boot=${metaBootId} boot=${callerBootId}`);
+    }
+    if (mismatches.length === 0) return true;
+    const decision = decideRefusal(
+      mode,
+      'work_session_mismatch',
+      `rpc=${rpcName} work_id=${workId} device_id=${callerId} ${mismatches.join(' ')}`,
+    );
+    await logDecision(decision);
+    if (!decision.refuse) return true;
+    await context.abort(
+      GrpcStatusCode.PERMISSION_DENIED,
+      `work_id=${workId} was dispatched to a different session of this device`,
+    );
+    return false;
   }
 
   async ReportResult(request: WorkResponseRequest, context: ServicerContextLike): Promise<ReportResultAck> {
@@ -499,13 +602,47 @@ export class AgentServicer {
     return {};
   }
 
+  private _caller_peer_ip(context: ServicerContextLike): string | null {
+    const metadata = context.metadata;
+    return parsePeerIp(context.peer(), metadata === undefined ? undefined : (key) => metadata(key));
+  }
+
+  /** Returns true after a PERMISSION_DENIED abort when the caller address differs from the token address. */
+  private async _peer_refused(
+    binding: BootBinding,
+    callerPeerIp: string | null,
+    rpcName: string,
+    subjectId: string,
+    context: ServicerContextLike,
+  ): Promise<boolean> {
+    if (peerMatches(binding.peerIp, callerPeerIp)) return false;
+    const decision = decideRefusal(
+      this.deps.sessionIntegrity?.mode,
+      'peer_mismatch',
+      `rpc=${rpcName} device_id=${subjectId} token_peer=${binding.peerIp} peer=${callerPeerIp}`,
+    );
+    if (decision.line !== null) await this.deps.logger.warning(decision.line);
+    if (!decision.refuse) return false;
+    await context.abort(GrpcStatusCode.PERMISSION_DENIED, 'session peer address does not match the token');
+    return true;
+  }
+
   async RenewToken(_request: RenewTokenRequestMsg, context: ServicerContextLike): Promise<RenewTokenAck> {
     const subject = this.deps.authContext.currentSubject();
-    if (subject?.kind === 'bootstrap') return this._exchange_bootstrap(subject, context);
+    const callerPeerIp = this._caller_peer_ip(context);
+    if (subject?.kind === 'bootstrap') {
+      if (await this._peer_refused(subjectBinding(subject), callerPeerIp, 'RenewToken', subject.subjectId, context)) {
+        return { newExpiresInS: 0 };
+      }
+      return this._exchange_bootstrap(subject, context);
+    }
     // Zone controller tokens renew too; the host's TokenServicePort owns the sliding per kind.
     const peer = channelPeerOf(subject);
     if (peer === null) {
       await context.abort(GrpcStatusCode.PERMISSION_DENIED, 'device- or bridge-kind token required');
+      return { newExpiresInS: 0 };
+    }
+    if (await this._peer_refused(subjectBinding(subject), callerPeerIp, 'RenewToken', peer.id, context)) {
       return { newExpiresInS: 0 };
     }
 
@@ -568,7 +705,11 @@ export class AgentServicer {
   ): Promise<DeviceCredentialMsg | null> {
     for (let attempt = 0; ; attempt += 1) {
       try {
-        return await tokens.rotate(consumed.grants, consumed.subjectId);
+        return await tokens.rotate(consumed.grants, consumed.subjectId, {
+          bootId: consumed.bootId,
+          peerIp: consumed.peerIp,
+          planId: consumed.planId,
+        });
       } catch (exc) {
         const backoffMs = BOOTSTRAP_ROTATE_BACKOFF_MS[attempt];
         const retrying = backoffMs !== undefined && tokens.isTransientRotateError(exc);

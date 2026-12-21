@@ -1,16 +1,31 @@
 import { Injectable } from '@nestjs/common';
 import { SNMP_DEVICE_SECRET_KINDS } from '@repo/api-client';
-import { DeviceSecretKind, DeviceSecretPurpose } from '@repo/database';
+import { DeviceSecretKind, DeviceSecretPurpose, type ZoneSecretPurpose } from '@repo/database';
 import { DeviceTelemetrySync } from '@repo/lifecycle';
+import { zoneSnmpDefaultKey } from '@repo/monitoring-common';
 import { Logger } from 'src/common/decorators/logger.decorator';
-import { ConfigAtomWriter, TTL_DEVICE_SECRET_SECONDS, deviceSecret, type AtomWriteResult } from 'src/common/redis';
+import {
+  ConfigAtomWriter,
+  TTL_DEVICE_SECRET_SECONDS,
+  deviceSecret,
+  serverToken,
+  type AtomWriteResult,
+} from 'src/common/redis';
 import { LoggerService } from 'src/logger/logger.service';
 import { MonitoringEventsService } from 'src/zctrl/telegraf/monitoring-events.service';
 import { DeviceSecretAtomSchema, type DeviceSecretAtom } from './device-secret-atom.schema';
 import { type DeviceSecretActor } from './device-secret-audit.service';
 import { DeviceSecretService } from './device-secret.service';
 
-export type DeviceSecretAtomWriteResult = { written: boolean; reason?: 'no-secret' | 'stale' };
+export type DeviceSecretAtomWriteResult = { written: boolean; reason?: 'no-secret' | 'stale' | 'suspended' };
+
+export interface DeletedZoneAtoms {
+  deviceSecrets: ReadonlyArray<{ deviceId: string; purpose: DeviceSecretPurpose; kind: DeviceSecretKind }>;
+  zoneSecretPurposes: readonly ZoneSecretPurpose[];
+  serverTokenDeviceIds: readonly string[];
+}
+
+const WITHDRAW_BATCH = 1_000;
 
 @Injectable()
 export class DeviceSecretAtomPublisher {
@@ -64,7 +79,7 @@ export class DeviceSecretAtomPublisher {
     if (!result.written) {
       this.logger.warn(
         `Skipped sealed-secret atom write (${result.reason ?? 'not-written'}) for device ${deviceId} ` +
-          `${purpose}/${kind} (key=${key}) — a newer atom won`,
+          `${purpose}/${kind} (key=${key})`,
       );
       return { written: false, reason: result.reason };
     }
@@ -92,6 +107,22 @@ export class DeviceSecretAtomPublisher {
         SNMP_DEVICE_SECRET_KINDS.map((kind) => deviceSecret(deviceId, DeviceSecretPurpose.SNMP, kind)),
       ),
     );
+  }
+
+  /** The atoms never expire (TTL 0) and no reconcile reads a deleted zone, so they stay until deleted here. */
+  async withdrawDeletedZone(zoneId: string, atoms: DeletedZoneAtoms): Promise<number> {
+    const keys = [
+      ...new Set([
+        ...atoms.deviceSecrets.map(({ deviceId, purpose, kind }) => deviceSecret(deviceId, purpose, kind)),
+        ...atoms.zoneSecretPurposes.map((purpose) => zoneSnmpDefaultKey(purpose)),
+        ...atoms.serverTokenDeviceIds.map((deviceId) => serverToken(deviceId)),
+      ]),
+    ];
+    for (let start = 0; start < keys.length; start += WITHDRAW_BATCH) {
+      await this.atomWriter.deleteKeys(zoneId, keys.slice(start, start + WITHDRAW_BATCH));
+    }
+    this.logger.log(`Withdrew ${keys.length} sealed secret and server_token atom(s) of deleted zone ${zoneId}`);
+    return keys.length;
   }
 
   /** Tells the zone's zone controllers to drop what they resolved for these devices, after a batch of publishes. */

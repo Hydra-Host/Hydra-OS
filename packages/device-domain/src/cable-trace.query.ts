@@ -118,7 +118,7 @@ async function findVisibleCircuitSide(
     SELECT ct.id, ct."termSide", c.id AS "circuitId", c.cid, c."organizationId"
     FROM "CircuitTermination" ct
     JOIN "Circuit" c ON c.id = ct."circuitId"
-    WHERE ct.id = ${id}
+    WHERE ct.id = ${id} AND ct."deletedAt" IS NULL
   `;
   if (!row || (supplierId !== null && row.organizationId !== supplierId)) return null;
   return {
@@ -250,8 +250,8 @@ type CircuitStep = { hop: CircuitHop; next: TraceEnd } | 'providerNetwork' | 'no
 async function crossCircuit({ client }: Lookups, side: TraceEnd): Promise<CircuitStep> {
   if (!side.circuit) return 'noCircuitPeer';
   const toSide = PEER_SIDE[side.circuit.termSide];
-  const peer = await client.circuitTermination.findUnique({
-    where: { circuitId_termSide: { circuitId: side.circuit.id, termSide: toSide } },
+  const peer = await client.circuitTermination.findFirst({
+    where: { circuitId: side.circuit.id, termSide: toSide, deletedAt: null },
     select: { id: true, providerNetworkId: true },
   });
   if (!peer) return 'noCircuitPeer';

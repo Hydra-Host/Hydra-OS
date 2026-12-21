@@ -19,7 +19,7 @@ function recordKey(zoneId: string, deviceId: string): string {
 describe('DeviceDataReconcilerCron', () => {
   let cron: DeviceDataReconcilerCron;
   let prisma: { device: { findMany: Mock } };
-  let publisher: { deleteTombstones: Mock; deleteOrphan: Mock };
+  let publisher: { deleteTombstones: Mock; deleteOrphan: Mock; refreshOpenBootIntents: Mock };
   let redis: { scan: Mock };
   let telemetrySync: { reconcile: Mock };
   let logger: { debug: Mock; warn: Mock };
@@ -31,6 +31,7 @@ describe('DeviceDataReconcilerCron', () => {
         .fn()
         .mockImplementation(async (_zoneId: string, ids: string[]) => ({ tornDown: ids.length, failed: 0 })),
       deleteOrphan: vi.fn().mockResolvedValue('deleted'),
+      refreshOpenBootIntents: vi.fn(async () => ({ refreshed: 2, failed: 0 })),
     };
     redis = { scan: vi.fn().mockResolvedValue(['0', []]) };
     telemetrySync = { reconcile: vi.fn().mockResolvedValue(0) };
@@ -75,6 +76,23 @@ describe('DeviceDataReconcilerCron', () => {
     redis.scan.mockClear();
     await cron.process({} as Job);
     expect(redis.scan).not.toHaveBeenCalled();
+  });
+
+  it('refreshes the open boot intents on the full-purge tick only', async () => {
+    await cron.process({} as Job);
+    await cron.process({} as Job);
+
+    expect(publisher.refreshOpenBootIntents).toHaveBeenCalledTimes(1);
+    expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('2 boot intent(s) refreshed'));
+  });
+
+  it('counts a failed boot intent refresh and still finishes the sweep', async () => {
+    publisher.refreshOpenBootIntents.mockRejectedValueOnce(new Error('db down'));
+
+    await expect(cron.process({} as Job)).resolves.toBeUndefined();
+
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('boot intent refresh failed: db down'));
+    expect(logger.debug).toHaveBeenCalledWith(expect.stringContaining('1 failed'));
   });
 
   it('warns and fails the whole chunk when deleteTombstones rejects', async () => {

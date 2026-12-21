@@ -45,6 +45,7 @@ erDiagram
         string frontImageUrl "object key or URL"
         string rearImageUrl "object key or URL"
         Airflow airflow "nullable = unknown"
+        string[] liveKernelParams "live OS kernel words"
     }
 
     DeviceDocument {
@@ -353,6 +354,18 @@ erDiagram
         datetime createdAt
     }
 
+    DeviceIdentifierConflict {
+        uuid id PK
+        string zoneId
+        string pointerKey "device:lookup:kind:value"
+        string ownerDeviceId
+        string claimantDeviceId "a placeholder id has no Device row"
+        boolean enforced "false: observe mode, pointer moved"
+        datetime firstSeenAt
+        datetime lastSeenAt
+        datetime resolvedAt
+    }
+
     Device ||--o{ DiscoveryRun : "deviceId"
     DiscoveryRun ||--o{ DiscoveryRunIssue : "runId"
 ```
@@ -560,6 +573,10 @@ erDiagram
         string contactNotes "nullable — supply org contact directory note"
         boolean isInstanceOperator "At most one true (partial unique index)"
         boolean knownAccount "Managed GTM relationship flag; default false"
+        datetime suspendedAt "nullable — staff suspension"
+        string suspendedReason "nullable"
+        datetime zonesApprovedAt "nullable; staff approval for zones that skip PENDING"
+        string zonesApprovedById "nullable; approving staff user"
     }
 
     Zone {
@@ -567,6 +584,9 @@ erDiagram
         string name
         string uuidSuffix UK "Last 5 of id; per-zone device-name suffix"
         string internalName "Admin-only label"
+        enum approvalState "PENDING, APPROVED (default APPROVED); PENDING zones cannot register a zone controller"
+        datetime approvedAt "nullable"
+        string approvedById "nullable; approving staff user"
         enum defaultEgressType "Public, NAT, Private (default NAT); egress of devices with null egressType"
         string layerBuildId FK "Pin to a specific LayerBuild (nullable)"
         string liveLayerId FK "Layer (kind=LIVE) — zone live OS default (nullable)"
@@ -784,7 +804,28 @@ erDiagram
     OrganizationMemberRole |o--o{ OrganizationMemberRole : "templateId (clone)"
     OrganizationMemberRole ||--o{ RolePermission : "roleId"
     Permission ||--o{ RolePermission : "permissionId"
+
+    ApiKeyRevocation {
+        uuid id PK
+        string keyId "no FK; the deleted apikey id"
+        string userId "no FK"
+        string organizationId "nullable; no FK"
+        string name "nullable"
+        string start "nullable; key prefix, never the key hash"
+        string permissions "nullable; scope text"
+        boolean operatorScopeGranted
+        boolean enabled
+        datetime expiresAt "nullable"
+        datetime keyCreatedAt
+        datetime lastRequest "nullable"
+        boolean expired "past its end time at delete"
+        string actorId "nullable; brokkr.actor_id of the delete"
+        string actorType "nullable; brokkr.actor_type of the delete"
+        datetime revokedAt
+    }
 ```
+
+`ApiKeyRevocation` is written by a trigger on `apikey` delete, with no FK, so a row outlives the key.
 
 ## Organization SSO
 
@@ -999,8 +1040,8 @@ erDiagram
 erDiagram
     Rack {
         uuid id PK
-        string name "unique per zone"
-        string facilityId "nullable, unique per zone"
+        string name "unique per zone among live racks"
+        string facilityId "nullable, unique per zone among live racks"
         enum status "ACTIVE, PLANNED, RESERVED, DEPRECATED"
         int heightU
         int startingUnit
@@ -1010,6 +1051,7 @@ erDiagram
         string zoneId FK
         string organizationId FK "nullable"
         string roleId FK "nullable"
+        datetime deletedAt "nullable, soft delete"
     }
 
     DcimRackRole {
@@ -1025,8 +1067,9 @@ erDiagram
         decimal position "nullable: not mounted at a unit"
         enum face "FRONT, REAR"
         int heightU
-        string deviceId FK "unique"
+        string deviceId FK "unique, one row per device"
         string rackId FK
+        datetime deletedAt "nullable, soft delete; position unique among live rows"
     }
 
     Zone ||--o{ Rack : "zoneId"
@@ -1060,13 +1103,14 @@ erDiagram
 
     CircuitTermination {
         uuid id PK
-        enum termSide "A, Z"
+        enum termSide "A, Z; one live row per circuit and side"
         int portSpeed "Kbps, nullable"
         int upstreamSpeed "Kbps, nullable"
         string xconnectId "nullable"
         string circuitId FK
         string zoneId FK "nullable"
         string providerNetworkId FK "nullable; at most one of zoneId, providerNetworkId"
+        datetime deletedAt "nullable"
     }
 
     ProviderNetwork {
@@ -1085,6 +1129,8 @@ erDiagram
     Provider ||--o{ ProviderNetwork : "providerId"
     ProviderNetwork |o--o{ CircuitTermination : "providerNetworkId (SetNull)"
 ```
+
+Unique constraint on `CircuitTermination` (partial, active rows only — `WHERE "deletedAt" IS NULL`): `(circuitId, termSide)`, so a soft deleted side never blocks a new one. It is the raw-SQL index `CircuitTermination_active_circuitId_termSide_unique`, which Prisma cannot express, so the model carries no `@@unique` and a database built with `db push` has no uniqueness on a circuit side.
 
 ## Reservations & Deployments
 
@@ -1348,7 +1394,7 @@ erDiagram
     DeviceSecretAuditEvent {
         uuid id PK
         string deviceId FK
-        enum event "WRITE, UPDATE, REVEAL_REQUESTED, REVEAL_DELIVERED, DISPATCH, INVALIDATED"
+        enum event "WRITE, UPDATE, REVEAL_REQUESTED, REVEAL_DELIVERED, REVEAL_FAILED, DISPATCH, INVALIDATED"
         enum purpose "Any DeviceSecretPurpose (nullable)"
         enum zoneSecretPurpose "SNMP_DEFAULT, NETRIS_CREDENTIALS, THANOS_CREDENTIALS, SNMP_PDU, SNMP_SWITCH (nullable; CHECK: at most one purpose set)"
         enum kind "Any DeviceSecretKind (nullable)"
@@ -1358,6 +1404,8 @@ erDiagram
         string requestId "Reveal/dispatch saga correlation id"
         string ip
         string userAgent
+        json onBehalfOf "nullable; who asserted the actor: userId, apiKeyId, ip, verified"
+        string grantId "nullable; bulk reveal grant (no FK)"
         json payload "Cause/context — never secret material"
         datetime createdAt
     }
@@ -1398,6 +1446,35 @@ erDiagram
     }
 
     Zone ||--o| ZoneEnrollment : "zoneId"
+
+    ZoneEnrollmentGeneration {
+        string id PK
+        string zoneId "no FK; the row outlives the zone"
+        int generation "Unique per (zoneId, generation)"
+        bytes zonePub "Superseded zone public key"
+        datetime enrolledAt
+        string consumedTokenId "nullable"
+        datetime supersededAt
+    }
+
+    Zone ||--o{ ZoneEnrollmentGeneration : "zoneId (no FK)"
+
+    SecretRevealGrant {
+        string id PK
+        string zoneId "no FK"
+        string reason
+        string requestedById
+        string requestedByEmail
+        string approvedById "nullable; CHECK: differs from requestedById"
+        string approvedByEmail "nullable"
+        datetime approvedAt "nullable"
+        datetime expiresAt "nullable; CHECK: set with approvedAt, at most 24 hours after it"
+        datetime revokedAt "nullable"
+        string revokedById "nullable"
+        datetime createdAt
+    }
+
+    Zone ||--o{ SecretRevealGrant : "zoneId (no FK)"
 ```
 
 ## Layers & Artifacts (OS Customization)

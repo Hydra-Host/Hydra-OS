@@ -10,8 +10,16 @@ import type {
 import { RackFace, RackStatus, TagObjectType, type Prisma, type PrismaClient } from '@repo/database';
 import type { PaginatedResult } from '@repo/database/pagination';
 import { paginateQuery } from '@repo/database/pagination';
-import { lockRack, rackableDevices, rackElevation, unrackedDeviceCounts, type RackGeometry } from '@repo/device-domain';
-import { deleteObjectTagAssignments, taggedWhereClause } from '@repo/tags';
+import {
+  liveRackAssignment,
+  lockRack,
+  rackableDevices,
+  rackElevation,
+  softDeleteRack,
+  unrackedDeviceCounts,
+  type RackGeometry,
+} from '@repo/device-domain';
+import { taggedWhereClause } from '@repo/tags';
 import { NameSummaryRowSchema, nameSummarySelect, rackSummary } from 'src/common/summary-select';
 import { z } from 'zod';
 import { rackPaginationConfig } from './rack.pagination';
@@ -38,6 +46,7 @@ export const RackPersistenceSchema = z.object({
   organization: NameSummaryRowSchema.nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
+  deletedAt: z.date().nullable(),
 });
 
 const RackRoleGroupCountRowSchema = z.object({
@@ -78,6 +87,7 @@ export interface UpdateRackInput {
 
 export class RackRecord extends createActiveRecord(RackPersistenceSchema, 'rack', {
   tenantField: 'organizationId',
+  softDeleteField: 'deletedAt',
   actions: { read: 'dcim:read', create: 'dcim:create', update: 'dcim:update', delete: 'dcim:delete' },
 }) {
   static async listByZone(zoneId: string): Promise<RackRecord[]> {
@@ -190,7 +200,7 @@ export class RackRecord extends createActiveRecord(RackPersistenceSchema, 'rack'
     // Pin WHERE to the record's known org: TOCTOU defense against concurrent admin reassignment.
     const update = (tx?: Prisma.TransactionClient) =>
       this._unscopedDelegate(tx).update({
-        where: { id, organizationId: existing.data.organizationId },
+        where: { id, organizationId: existing.data.organizationId, deletedAt: null },
         data: safeUpdates,
         include: rackInclude,
       });
@@ -220,17 +230,14 @@ export class RackRecord extends createActiveRecord(RackPersistenceSchema, 'rack'
     this.requireAction('delete');
     const existing = await this.findByIdOrThrow(id);
     await ActiveRecordRegistry.client.$transaction(async (tx) => {
-      const racked = await tx.deviceRackAssignment.count({ where: { rackId: id, device: { deletedAt: null } } });
+      // Pin WHERE to the record's known org: same TOCTOU defense-in-depth as updateById.
+      const racked = await softDeleteRack(tx, id, { organizationId: existing.data.organizationId });
+      if (racked === null) throw new NotFoundException('Rack not found');
       if (racked > 0) {
         throw new ConflictException(
           `Rack still holds ${racked} ${racked === 1 ? 'device' : 'devices'}; unrack them before deleting it`,
         );
       }
-      // Decommissioned devices keep their placement but no longer occupy the rack.
-      await tx.deviceRackAssignment.deleteMany({ where: { rackId: id } });
-      await deleteObjectTagAssignments(tx, TagObjectType.RACK, id);
-      // The record scope pins WHERE to its org: same TOCTOU defense-in-depth as updateById.
-      await existing.delete({ tx });
     });
   }
 
@@ -312,7 +319,7 @@ export class RackRecord extends createActiveRecord(RackPersistenceSchema, 'rack'
   ) {
     const maxUnit = startingUnit + newHeightU - 1;
     const assignments = await client.deviceRackAssignment.findMany({
-      where: { rackId, device: { deletedAt: null } },
+      where: { rackId, ...liveRackAssignment, device: { deletedAt: null } },
       select: { position: true, heightU: true },
     });
 

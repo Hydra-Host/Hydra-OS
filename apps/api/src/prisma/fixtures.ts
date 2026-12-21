@@ -61,9 +61,13 @@ export const mockDemandOrganization: Organization & {
   country: 'US',
   contactNotes: null,
   deletedAt: null,
+  suspendedAt: null,
+  suspendedReason: null,
   members: [],
   isInstanceOperator: false,
   knownAccount: false,
+  zonesApprovedAt: null,
+  zonesApprovedById: null,
 };
 
 export const mockSupplyOrganization: Organization & {
@@ -80,9 +84,13 @@ export const mockSupplyOrganization: Organization & {
   country: 'US',
   contactNotes: null,
   deletedAt: null,
+  suspendedAt: null,
+  suspendedReason: null,
   members: [],
   isInstanceOperator: false,
   knownAccount: false,
+  zonesApprovedAt: null,
+  zonesApprovedById: null,
 };
 
 export const mockSupplyOrganizationMembership: Member = {
@@ -312,9 +320,13 @@ export const mockCustomerOrganization: Organization & {
   country: 'US',
   contactNotes: null,
   deletedAt: null,
+  suspendedAt: null,
+  suspendedReason: null,
   members: [],
   isInstanceOperator: false,
   knownAccount: false,
+  zonesApprovedAt: null,
+  zonesApprovedById: null,
 };
 
 export const mockCustomerOrganizationMembership: Member = {

@@ -8,6 +8,7 @@ import { DeviceRole, DeviceStatus, InterfaceType, Prisma } from '@repo/database'
 import { formatMacAddress } from '@repo/database/extensions/mac-address';
 import { assignInternalName, describeReleasedSlots, releasePrimaryIpSlots } from '@repo/device-domain';
 import { ZoneControllerPresenceHashSchema } from '@repo/hub-zctrl-protocol';
+import { ipamGatewayLockKey, ipamScopeLockKey } from '@repo/ipam';
 import { DeviceTelemetrySync } from '@repo/lifecycle';
 import { ipInCidr } from '@repo/utils';
 import { parseZctrlHostname, uuidSuffix } from '@repo/zctrl-agent-protocol';
@@ -25,7 +26,6 @@ import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { uuidv5 } from 'src/zctrl/device-record/placeholder-id';
 import { z } from 'zod';
-import { gatewayLockName, prefixLockName } from './ipam-lock-names';
 import { ZctrlPresenceInterfaceSchema } from './zctrl-presence.schema';
 
 const ZCTRL_DEVICE_NAMESPACE = 'b1d6e0c2-7a3f-5e64-9c18-2f4a6b8d0e11';
@@ -776,7 +776,9 @@ export class ZctrlPresenceReconcilerService {
     }
     if (subnets.size === 0) return;
 
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${prefixLockName(organizationId)}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${ipamScopeLockKey('prefix', organizationId, null)}))`,
+    );
 
     // a zoneless prefix is looked for among its organization's own
     const sameScope =
@@ -835,7 +837,9 @@ export class ZctrlPresenceReconcilerService {
         );
         const supernet = supernetRows[0];
         if (!supernet) continue;
-        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${prefixLockName(organizationId)}))`);
+        await tx.$executeRaw(
+          Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${ipamScopeLockKey('prefix', organizationId, null)}))`,
+        );
         // Inherit the supernet's vlan/role/parent so the child never shadows operator config.
         // The NOT-EXISTS mirrors Prefix_active_unique so a same-CIDR row elsewhere cannot abort the sync.
         await tx.$executeRaw(Prisma.sql`
@@ -931,7 +935,9 @@ export class ZctrlPresenceReconcilerService {
     organizationId: string,
     vrfId: string | null,
   ): Promise<void> {
-    await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${gatewayLockName(organizationId, vrfId)}))`);
+    await tx.$executeRaw(
+      Prisma.sql`SELECT pg_advisory_xact_lock(hashtext(${ipamGatewayLockKey(organizationId, vrfId)}))`,
+    );
   }
 
   // Pointers left at a soft-deleted address drop the DHCP router or the VRRP VIP: re-point them at the

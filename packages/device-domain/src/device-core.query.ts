@@ -19,6 +19,7 @@ import {
   parseFiltersString,
 } from '@repo/database/pagination';
 import { z } from 'zod';
+import type { PortRef } from './cable-far-end.query';
 import {
   devicePrimaryIps,
   devicePrimaryIpsInclude,
@@ -42,12 +43,22 @@ export const DeviceZoneRowSchema = NameRowSchema.extend({
   defaultEgressType: z.nativeEnum(EgressType).optional(),
 });
 
+/** Assignments that count: not soft deleted themselves. */
+export const liveRackAssignment = { deletedAt: null } satisfies Prisma.DeviceRackAssignmentWhereInput;
+
+export const noLiveRackAssignment = {
+  NOT: { rackAssignment: { is: liveRackAssignment } },
+} satisfies Prisma.DeviceWhereInput;
+
 export const deviceCoreInclude = {
   ...devicePrimaryIpsInclude,
   zone: { select: { ...deviceZoneSelect, region: nameSelect } },
   supplier: nameSelect,
   deviceModel: { select: { id: true, manufacturer: nameSelect, model: true, heightU: true } },
-  rackAssignment: { select: { position: true, face: true, heightU: true, rack: nameSelect } },
+  rackAssignment: {
+    where: liveRackAssignment,
+    select: { position: true, face: true, heightU: true, rack: nameSelect },
+  },
   _count: {
     select: {
       interfaces: { where: { deletedAt: null } },
@@ -161,11 +172,16 @@ const deviceListPaginationFields = {
 
 export const deviceListPills = {
   zone: { prismaField: 'zone.name', type: 'string', optionalRelation: true },
-  rack: { prismaField: 'rackAssignment.rack.name', type: 'string', optionalRelation: true },
+  rack: {
+    prismaField: 'rackAssignment.rack.name',
+    type: 'string',
+    optionalRelation: true,
+    relationLiveWhere: liveRackAssignment,
+  },
   model: { prismaField: 'deviceModel.model', type: 'string', optionalRelation: true },
   manufacturer: { prismaField: 'deviceModel.manufacturer.name', type: 'string', optionalRelation: true },
   status: { prismaField: 'status', type: 'enum', allowedValues: Object.values(DeviceStatus) },
-  unracked: { prismaField: 'rackAssignment', type: 'absent' },
+  unracked: { prismaField: 'rackAssignment', type: 'absent', relationLiveWhere: liveRackAssignment },
 } satisfies Record<string, AdvancedFilterFieldConfig>;
 
 type DeviceListField = ModelFieldPaths<Device, { zone: Zone; deviceModel: DeviceModel }>;
@@ -203,8 +219,9 @@ export function deviceListWhere(filters: DeviceListFilters): Prisma.DeviceWhereI
   if (filters.deviceModelId) where.deviceModelId = filters.deviceModelId;
   if (filters.manufacturer)
     where.deviceModel = { manufacturer: { name: { equals: filters.manufacturer, mode: 'insensitive' } } };
-  if (filters.rackId) where.rackAssignment = { is: { rackId: filters.rackId } };
-  else if (filters.unracked !== undefined) where.rackAssignment = filters.unracked ? { is: null } : { isNot: null };
+  if (filters.rackId) where.rackAssignment = { is: { rackId: filters.rackId, ...liveRackAssignment } };
+  else if (filters.unracked === false) where.rackAssignment = { is: liveRackAssignment };
+  else if (filters.unracked === true) Object.assign(where, noLiveRackAssignment);
   return where;
 }
 
@@ -232,6 +249,28 @@ const CABLED_PORT_TABLES = {
   keyof typeof deviceCoreInclude._count.select,
   readonly [Prisma.ModelName, CableTerminationType]
 >;
+
+type CabledPortRelation = keyof typeof CABLED_PORT_TABLES;
+
+function isCabledPortRelation(key: string): key is CabledPortRelation {
+  return Object.hasOwn(CABLED_PORT_TABLES, key);
+}
+
+const CABLED_PORT_RELATIONS = Object.keys(CABLED_PORT_TABLES).filter(isCabledPortRelation);
+
+export interface DeviceLocalPort extends PortRef {
+  name: string;
+}
+
+/** Every cable-terminable port of a device, in relation order. A device read that omits a port relation fails to compile here. */
+export function deviceLocalPorts(
+  device: Readonly<Record<CabledPortRelation, ReadonlyArray<{ id: string; name: string }>>>,
+): DeviceLocalPort[] {
+  return CABLED_PORT_RELATIONS.flatMap((relation) => {
+    const [, terminationType] = CABLED_PORT_TABLES[relation];
+    return device[relation].map(({ id, name }) => ({ terminationType, terminationId: id, name }));
+  });
+}
 
 /** Cables with a termination on each device; devices with none are absent from the map. */
 export async function deviceCableCounts(

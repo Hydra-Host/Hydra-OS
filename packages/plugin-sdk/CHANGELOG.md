@@ -13,6 +13,60 @@ to the source, to this file, to a runtime field of the manifest or to the list o
 version and a new heading: `check:pack` fails without them. It does not compare the content of `dist`, so a
 change to the build alone needs the new version too, and no check asks for it.
 
+## 1.4.0
+
+### Experimental
+
+- The `entity-detail-tabs` helpers that the hub uses to list the tabs of its server and zone pages, so a plugin page
+  that hosts these tabs lists them the same way: `entityDetailTabs` lists the contributions of one entity that the
+  member may see as `EntityDetailTab` rows (`segment` is `plugin/<pluginId>/<segment>`), `findEntityDetailTab` finds
+  the contribution of one tab path, `entityDetailTabAppliesKey` returns the cache key of a tab's `applies` answer
+  under `ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY`, `readEntityDetailTabApplies` asks a tab's `applies` (a tab with none applies), and
+  `applicableEntityDetailTabs` keeps a tab that asks only after a yes. The page builds its own query from the key and
+  `readEntityDetailTabApplies`, so the SDK exposes no query-library shape.
+- `contributionAllowed`: the permission gate of a contribution with a `requiredPermission`.
+- `isSlotComponent`: whether a value is a component a slot can render, a function or a non-array object with `$$typeof`.
+  The `entity-detail-tabs` helpers use it, and they reject an array as a contribution.
+
+## 1.3.0
+
+### Experimental
+
+- `PLUGIN_SERVER_DIAGNOSTICS` and `PluginServerDiagnostics` (`@experimental`), with the four request types: the zone
+  Redis reads behind a server's diagnostics. The host provides the token to each plugin. The plugin gates its own
+  callers.
+- `readBootTrail`, `readHealthSnapshot`, `readJobLogs` and `readJobSolLogs` return SDK-owned plain interfaces, with no
+  dependency on the hub contracts: `PluginDeviceBootTrail` (with `PluginBootTrail`, `PluginBootHandoff` and
+  `PluginBootExpected`), `PluginDeviceHealthSnapshot` (or null), `PluginJobLogsPage` (with `PluginJobLogEntry`) and
+  `PluginJobSolLogsPage` (with `PluginJobSolLogEntry`). They follow what the hub reads from the zone Redis, and the
+  plugin still validates each answer.
+
+## 1.2.0
+
+### Added
+
+- Optional `rank` and `sectionRank` (numbers) on `SidebarNavContribution`, lowest first. `rank` orders an item inside
+  its section. A section sorts by the lowest `sectionRank` among its items. An item or section without a rank sorts after every ranked one, in plugin order, so a plugin that sets
+  neither renders as before.
+- `markModelDirty` and `deleteModel` on `PluginDeviceTelemetry`: `markModelDirty` rebuilds the `device:{id}:telemetry`
+  atoms of the devices of an updated device model, and `deleteModel` snapshots the model's device ids before the delete
+  callback runs and marks them dirty once it succeeds. A hub that predates a method lacks the member, so a plugin that
+  calls it needs a hub whose SDK has it. An implementer or typed test double of `PluginDeviceTelemetry` must add each
+  member.
+- `republishDeviceModel(input)` on `PluginLiveOsSettings`, with the new type `PluginRepublishDeviceModelRequest`: it
+  queues a background republish of the `device:{id}:device_record` atoms of the devices of a device model, one device
+  at a time, and calls for one model inside 30 seconds run one sweep. It never rejects. An implementer or typed test
+  double of `PluginLiveOsSettings` must add the member, and a plugin that calls it needs a hub whose SDK has it. The
+  member is required, so this minor release breaks an implementer outside this repo until it adds the member.
+
+### Experimental
+
+- `PluginSecretActor` gains the optional `ip`, `userAgent` and `assertedBy`. `PluginRequestDeviceSecretRevealRequest` gains the optional `grantId`. New type `PluginSecretActorAssertion`.
+- `PluginSealedSecrets` gains the required `withdrawDeletedZoneAtoms(input)`, with the new type
+  `PluginWithdrawDeletedZoneAtomsRequest`: it deletes the sealed atoms that a soft-deleted zone left in its Redis
+  keyspace (404 for a live or unknown zone) and returns `{ withdrawn }`. An implementer or a test double of
+  `PluginSealedSecrets` must add the member, and a plugin that calls it needs a hub that has it.
+
 ## 1.1.0
 
 ### Added

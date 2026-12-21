@@ -54,7 +54,7 @@ describe('zoneInventory', () => {
       supplierId: 'org-1',
       deletedAt: null,
     });
-    expect(prisma.rack.count).toHaveBeenCalledWith({ where: { organizationId: 'org-1', zoneId: 'zone-1' } });
+    expect(prisma.rack.count).toHaveBeenCalledWith({ where: { organizationId: 'org-1', zoneId: 'zone-1', deletedAt: null } });
     expect(prisma.interface.count).toHaveBeenCalledWith({
       where: { deletedAt: null, device: { zoneId: 'zone-1', supplierId: 'org-1' } },
     });
@@ -75,7 +75,7 @@ describe('zoneInventory', () => {
     await zoneInventory(client, 'zone-1', null);
 
     expect(prisma.device.groupBy.mock.calls[0][0].where).toEqual({ zoneId: 'zone-1', deletedAt: null });
-    expect(prisma.rack.count).toHaveBeenCalledWith({ where: { zoneId: 'zone-1' } });
+    expect(prisma.rack.count).toHaveBeenCalledWith({ where: { zoneId: 'zone-1', deletedAt: null } });
     expect(prisma.interface.count).toHaveBeenCalledWith({ where: { deletedAt: null, device: { zoneId: 'zone-1' } } });
     expect(prisma.prefix.count).toHaveBeenCalledWith({ where: { zoneId: 'zone-1', deletedAt: null } });
     expect(prisma.bgpSession.count).toHaveBeenCalledWith({ where: { device: { zoneId: 'zone-1' } } });

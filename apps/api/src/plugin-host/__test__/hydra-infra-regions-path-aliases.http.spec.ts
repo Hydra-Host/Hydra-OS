@@ -3,11 +3,15 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  PLUGIN_DEVICE_OPS_REQUESTS,
   PLUGIN_DEVICE_TELEMETRY,
+  PLUGIN_LIVE_OS_SETTINGS,
   PLUGIN_DHCP_REQUESTS,
   PLUGIN_EMAIL,
   PLUGIN_IPAM_PROVISIONING,
+  PLUGIN_NETPLAN_PUBLISHER,
   PLUGIN_SCHEMA_DB,
+  PLUGIN_SERVER_DIAGNOSTICS,
   type PluginManifest,
 } from '@hydrahost/plugin-sdk';
 import type { Type } from '@nestjs/common';
@@ -113,7 +117,11 @@ describe.skipIf(!backend || !manifestModule)('the admin regions paths as aliases
     hostProviders: [
       { provide: PLUGIN_SCHEMA_DB, useValue: {} },
       { provide: PLUGIN_EMAIL, useValue: { send: vi.fn() } },
+      { provide: PLUGIN_DEVICE_OPS_REQUESTS, useValue: {} },
+      { provide: PLUGIN_SERVER_DIAGNOSTICS, useValue: {} },
       { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
+      { provide: PLUGIN_NETPLAN_PUBLISHER, useValue: { refreshForDevice: vi.fn() } },
+      { provide: PLUGIN_LIVE_OS_SETTINGS, useValue: { republishDeviceModel: vi.fn() } },
       {
         provide: PLUGIN_IPAM_PROVISIONING,
         useValue: { setPrefixVrrpVip: vi.fn(), clearPrefixVrrpVip: vi.fn() },
@@ -254,7 +262,11 @@ describe.skipIf(!backend || !manifestModule || !activeRecord)(
       staffOrganizationId: ADMIN_ORG,
       pluginConfig: { adminOrganizationId: ADMIN_ORG },
       hostProviders: [
+        { provide: PLUGIN_DEVICE_OPS_REQUESTS, useValue: {} },
+        { provide: PLUGIN_SERVER_DIAGNOSTICS, useValue: {} },
         { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
+        { provide: PLUGIN_NETPLAN_PUBLISHER, useValue: { refreshForDevice: vi.fn() } },
+        { provide: PLUGIN_LIVE_OS_SETTINGS, useValue: { republishDeviceModel: vi.fn() } },
         {
           provide: PLUGIN_IPAM_PROVISIONING,
           useValue: { setPrefixVrrpVip: vi.fn(), clearPrefixVrrpVip: vi.fn() },

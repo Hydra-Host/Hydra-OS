@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { AgentNotConnected, AgentNotResponsive, DispatchFailed, DispatchStalled } from '@repo/agent-channel-server';
+import { makeBootGuard, makeBootReader } from '../../../saga-framework/__test__/boot-guard.fixture.js';
+import { NonRetryableSagaError } from '../../../saga-framework/saga-runner.service.js';
+import type { ResultTrustMode, SessionBoot } from '../../../saga-framework/saga-boot.js';
 import type { SagaContext } from '../../../saga-framework/saga.types.js';
 import { WipeDisksStep } from '../wipe-disks.step.js';
 
@@ -37,6 +40,8 @@ type DispatchFn = (
 interface StepOptions {
   dispatch?: ReturnType<typeof vi.fn>;
   forceBootDevice?: ReturnType<typeof vi.fn>;
+  reader?: ReturnType<typeof makeBootReader>;
+  mode?: ResultTrustMode;
 }
 
 function makeStep(opts: StepOptions = {}) {
@@ -52,8 +57,9 @@ function makeStep(opts: StepOptions = {}) {
   const efiBootFactory = { create: vi.fn().mockResolvedValue({ forceBootDevice }) };
   const appConfig = { environment: 'development' };
   const logger = makeLogger();
-  const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, appConfig, logger);
-  return { step, dispatch, normalizer, efiBootFactory, forceBootDevice, logger };
+  const { guard, logger: guardLogger } = makeBootGuard(opts.reader ?? makeBootReader(), opts.mode);
+  const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, appConfig, logger, guard);
+  return { step, dispatch, normalizer, efiBootFactory, forceBootDevice, logger, guardLogger };
 }
 
 describe('WipeDisksStep error classification', () => {
@@ -65,6 +71,7 @@ describe('WipeDisksStep error classification', () => {
       mode: 'selective',
       optimal_os_disk: '/dev/nvme0n1',
       sanitization_report: { mode: 'selective', overall_result: 'pass' },
+      boot_id: 'boot-1',
     });
   });
 
@@ -202,7 +209,7 @@ describe('WipeDisksStep error classification', () => {
       create: vi.fn().mockResolvedValue({ forceBootDevice: vi.fn().mockResolvedValue(undefined) }),
     };
     const logger = makeLogger();
-    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'prod' }, logger);
+    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'prod' }, logger, makeBootGuard().guard);
 
     await step.execute(makeCtx());
 
@@ -221,7 +228,7 @@ describe('WipeDisksStep storage.wipeDisks dispatch envelope', () => {
       create: vi.fn().mockResolvedValue({ forceBootDevice: vi.fn().mockResolvedValue(undefined) }),
     };
     const logger = makeLogger();
-    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger);
+    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger, makeBootGuard().guard);
 
     await step.execute(
       makeCtx({
@@ -253,7 +260,7 @@ describe('WipeDisksStep storage.wipeDisks dispatch envelope', () => {
       create: vi.fn().mockResolvedValue({ forceBootDevice: vi.fn().mockResolvedValue(undefined) }),
     };
     const logger = makeLogger();
-    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger);
+    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger, makeBootGuard().guard);
 
     await step.execute(makeCtx({ payload: {}, stepResults: {} }));
 
@@ -275,7 +282,7 @@ describe('WipeDisksStep storage.wipeDisks dispatch envelope', () => {
       create: vi.fn().mockResolvedValue({ forceBootDevice: vi.fn().mockResolvedValue(undefined) }),
     };
     const logger = makeLogger();
-    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger);
+    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger, makeBootGuard().guard);
 
     await step.execute(
       makeCtx({
@@ -301,7 +308,7 @@ describe('WipeDisksStep storage.wipeDisks dispatch envelope', () => {
       create: vi.fn().mockResolvedValue({ forceBootDevice: vi.fn().mockResolvedValue(undefined) }),
     };
     const logger = makeLogger();
-    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger);
+    const step = new WipeDisksStep(dispatcher, normalizer, efiBootFactory, { environment: 'development' }, logger, makeBootGuard().guard);
 
     await step.execute(
       makeCtx({
@@ -311,5 +318,54 @@ describe('WipeDisksStep storage.wipeDisks dispatch envelope', () => {
     );
 
     expect((dispatch.mock.calls[0][2] as Record<string, unknown>).full_wipe).toBe(false);
+  });
+});
+
+describe('WipeDisksStep boot guard', () => {
+  const OTHER_BOOT: SessionBoot = { bootId: 'boot-2', planId: 'plan-1', connectedAt: 200 };
+  const OTHER_PLAN: SessionBoot = { bootId: 'boot-1', planId: 'plan-other', connectedAt: 100 };
+
+  it('refuses a session of another plan before the dispatch in enforce', async () => {
+    const { step, dispatch } = makeStep({ reader: makeBootReader(OTHER_PLAN), mode: 'enforce' });
+    await expect(step.execute(makeCtx())).rejects.toBeInstanceOf(NonRetryableSagaError);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('rejects with AgentNotConnected and no dispatch when the device has no session', async () => {
+    const { step, dispatch } = makeStep({ reader: makeBootReader(null) });
+    await expect(step.execute(makeCtx())).rejects.toBeInstanceOf(AgentNotConnected);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('warns and goes on for a session of another plan in observe', async () => {
+    const { step, dispatch, guardLogger } = makeStep({ reader: makeBootReader(OTHER_PLAN) });
+    const result = await step.execute(makeCtx());
+    expect(result.wiped).toBe(true);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(guardLogger.warning).toHaveBeenCalledTimes(1);
+    expect(guardLogger.warning.mock.calls[0][0]).toContain('WOULD REFUSE wipe_disks');
+  });
+
+  it('fails without a retry when the boot changed after the dispatch in enforce', async () => {
+    const reader = makeBootReader();
+    const { step, forceBootDevice } = makeStep({ reader, mode: 'enforce' });
+    reader.read.mockReturnValueOnce({ bootId: 'boot-1', planId: 'plan-1', connectedAt: 100 }).mockReturnValue(OTHER_BOOT);
+    await expect(step.execute(makeCtx())).rejects.toBeInstanceOf(NonRetryableSagaError);
+    expect(forceBootDevice).not.toHaveBeenCalled();
+  });
+
+  it('returns the report and warns once when the boot changed in observe', async () => {
+    const reader = makeBootReader();
+    const { step, guardLogger } = makeStep({ reader });
+    reader.read.mockReturnValueOnce({ bootId: 'boot-1', planId: 'plan-1', connectedAt: 100 }).mockReturnValue(OTHER_BOOT);
+    const result = await step.execute(makeCtx());
+    expect(result.wiped).toBe(true);
+    expect(guardLogger.warning).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails without a retry when a second live session of another boot answers in enforce', async () => {
+    const reader = makeBootReader(undefined, [{ bootId: 'boot-1', planId: 'plan-1', connectedAt: 100 }, OTHER_BOOT]);
+    const { step } = makeStep({ reader, mode: 'enforce' });
+    await expect(step.execute(makeCtx())).rejects.toBeInstanceOf(NonRetryableSagaError);
   });
 });

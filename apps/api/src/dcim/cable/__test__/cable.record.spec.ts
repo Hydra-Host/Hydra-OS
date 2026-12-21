@@ -155,7 +155,7 @@ describe('CableRecord', () => {
         }),
       ).rejects.toThrow('Circuit terminations attached to a provider network may not be cabled');
       expect(portDelegates.circuitTermination.findFirst).toHaveBeenCalledWith({
-        where: { id: { in: ['ct-1'] }, providerNetworkId: { not: null } },
+        where: { id: { in: ['ct-1'] }, providerNetworkId: { not: null }, deletedAt: null },
         select: { id: true },
       });
       expect(mockDelegate.create).not.toHaveBeenCalled();

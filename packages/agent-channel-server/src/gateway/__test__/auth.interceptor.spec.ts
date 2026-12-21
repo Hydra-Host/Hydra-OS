@@ -1,6 +1,12 @@
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import type { AuthSubject, BootstrapSubject, DeviceSubject, DiscoverySubject } from '../../auth-subject';
+import {
+  NO_BOOT_BINDING,
+  type AuthSubject,
+  type BootstrapSubject,
+  type DeviceSubject,
+  type DiscoverySubject,
+} from '../../auth-subject';
 import {
   DeviceAuthInterceptor,
   GrpcStatusCode,
@@ -50,7 +56,7 @@ function makeCall(metadata: Array<[string, unknown]>): {
 
 describe('DeviceAuthInterceptor', () => {
   it('binds device subject and forwards on valid token', async () => {
-    const subject: DeviceSubject = { kind: 'device', deviceId: '1610', issuedAt: 1 };
+    const subject: DeviceSubject = { kind: 'device', deviceId: '1610', issuedAt: 1, ...NO_BOOT_BINDING };
     const { binder, captured } = bindingBinder();
     const interceptor = new DeviceAuthInterceptor(fakeTokenService({ TKN: subject }), binder, silentLogger());
     const { call } = makeCall([['authorization', 'Bearer TKN']]);
@@ -69,6 +75,7 @@ describe('DeviceAuthInterceptor', () => {
       discoveryId: 'aa:bb',
       issuedAt: 1,
       expiresAt: 2,
+      ...NO_BOOT_BINDING,
     };
     const { binder, captured } = bindingBinder();
     const interceptor = new DeviceAuthInterceptor(fakeTokenService({ TKN: subject }), binder, silentLogger());
@@ -90,6 +97,7 @@ describe('DeviceAuthInterceptor', () => {
       tokenHash: 'h'.repeat(64),
       issuedAt: 1,
       expiresAt: 2,
+      ...NO_BOOT_BINDING,
     };
     const { binder, captured } = bindingBinder();
     const interceptor = new DeviceAuthInterceptor(fakeTokenService({ TKN: subject }), binder, silentLogger());
@@ -130,7 +138,7 @@ describe('DeviceAuthInterceptor', () => {
   });
 
   it('accepts case-insensitive BEARER scheme', async () => {
-    const subject: DeviceSubject = { kind: 'device', deviceId: '42', issuedAt: 1 };
+    const subject: DeviceSubject = { kind: 'device', deviceId: '42', issuedAt: 1, ...NO_BOOT_BINDING };
     const { binder, captured } = bindingBinder();
     const interceptor = new DeviceAuthInterceptor(fakeTokenService({ TKN: subject }), binder, silentLogger());
     const { call } = makeCall([['authorization', 'BEARER TKN']]);

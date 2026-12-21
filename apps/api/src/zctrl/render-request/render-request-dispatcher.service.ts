@@ -325,7 +325,7 @@ export class RenderRequestDispatcher {
       );
     }
 
-    let result: { written: boolean; reason?: 'no-secret' | 'stale' };
+    let result: { written: boolean; reason?: 'no-secret' | 'stale' | 'suspended' };
     try {
       const ctx = await this.deviceContext.resolveZoneContext(device.id);
       if (ctx.zoneId !== req.zone_id) {

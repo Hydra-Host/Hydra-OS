@@ -176,7 +176,7 @@ describe('ZoneAclLedgerRepository', () => {
     expect(sql).toContain('INSERT INTO plugin_rediscloud_zone_acl.zone_acl_ledger');
     expect(sql).toContain("VALUES ($1, NULL, $2, $3, $4, $5, 'pending')");
     expect(sql).toContain("state = 'pending'");
-    expect(sql).toContain("WHERE zone_acl_ledger.state = 'torn_down'");
+    expect(sql).toContain("WHERE zone_acl_ledger.state IN ('torn_down', 'failed')");
     expect(params).toEqual(['zone-1', 'role-9', 'rule-9', 'wrapped-pw', 'wrapped-key']);
     expect(sql).not.toContain('wrapped-pw');
   });
@@ -213,6 +213,23 @@ describe('ZoneAclLedgerRepository', () => {
     expect(sql).toContain('WHERE zone_id = $1');
     expect(params).toEqual(['zone-1']);
   });
+
+  it('markFailed sets the state and keeps the three ids and the wrapped columns', async () => {
+    const { db, repo } = makeDb();
+
+    await repo.markFailed('zone-1');
+
+    const call = db.$executeRawUnsafe.mock.calls[0];
+    if (!call) throw new Error('expected one $executeRawUnsafe call');
+    const [sql, ...params] = call;
+    expect(sql).toContain("state = 'failed'");
+    expect(sql).not.toContain('user_id');
+    expect(sql).not.toContain('role_id');
+    expect(sql).not.toContain('rule_id');
+    expect(sql).not.toContain('wrapped_');
+    expect(sql).toContain('WHERE zone_id = $1');
+    expect(params).toEqual(['zone-1']);
+  });
 });
 
 describe('ZoneAclLedgerRepository in plan mode', () => {
@@ -224,6 +241,7 @@ describe('ZoneAclLedgerRepository in plan mode', () => {
     await expect(repo.upsertProvisioned(input)).rejects.toBeInstanceOf(RedisCloudPlanModeException);
     await expect(repo.upsertPending(input)).rejects.toBeInstanceOf(RedisCloudPlanModeException);
     await expect(repo.markTornDown('zone-1')).rejects.toBeInstanceOf(RedisCloudPlanModeException);
+    await expect(repo.markFailed('zone-1')).rejects.toBeInstanceOf(RedisCloudPlanModeException);
 
     expect(db.$executeRawUnsafe).not.toHaveBeenCalled();
   });

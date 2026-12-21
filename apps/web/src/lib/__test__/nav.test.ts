@@ -142,8 +142,6 @@ describe('buildAppNav', () => {
 
   it('drops the nested and alias pages from the nav', () => {
     const allUrls = getAllLeaves(supplierNav).map((leaf) => leaf.url);
-    expect(allUrls).not.toContain('/circuits/circuit-terminations');
-    expect(allUrls).not.toContain('/bgp/prefix-list-rules');
     expect(allUrls).not.toContain('/dcim/datacenters');
   });
 });

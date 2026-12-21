@@ -956,6 +956,24 @@ message SetupCaCertificate {
   string pem = 2;
 }
 
+// Fleet enrollment of one zone controller (setup.bootstrapHost elastic_agent).
+message SetupElasticAgent {
+  // Fleet Server URL the agent enrolls with (elastic-agent install --url).
+  // https only. Public.
+  string fleet_url = 1;
+
+  // SECRET. Fleet enrollment token of the agent policy, one line. Never
+  // logged or reported; failure text redacts it by exact match.
+  string enrollment_token = 2;
+
+  // Fleet agent policy the token enrolls into. Public; recorded on the host
+  // to detect a policy change.
+  string policy_id = 3;
+
+  // Fleet agent tags, e.g. ["stg", "zone-controller"]. No commas.
+  repeated string tags = 4;
+}
+
 // Bootstrap input: bare Ubuntu host to configured Nomad client (packages,
 // hostname, CA trust, users, nomad.hcl render). Dispatched first; idempotent.
 message SetupBootstrapHostInput {
@@ -999,6 +1017,11 @@ message SetupBootstrapHostInput {
   // certificates of this CA for the one login account hydra-admin. Absent,
   // the step reports skipped and leaves sshd as it is.
   optional string ssh_user_ca_public_key = 11;
+
+  // Fleet enrollment of the zone controller in Elastic. When set, the
+  // elastic-agent step installs the pinned Elastic Agent and enrolls it.
+  // Absent, the step reports skipped and changes nothing.
+  optional SetupElasticAgent elastic_agent = 12;
 
   // Failure detail the hub asks for; see SetupFailureDetailLevel. Field 15 on
   // every setup input.

@@ -35,6 +35,7 @@ function makeService(
     aclEnabled?: boolean;
     requirePermission?: ReturnType<typeof vi.fn>;
     queryRawResult?: unknown[];
+    decision?: 'APPROVED' | 'PENDING' | Error;
   } = {},
 ) {
   const context = {
@@ -65,6 +66,12 @@ function makeService(
   const prefixService = { clearVrrpVipsForZone: vi.fn().mockResolvedValue(undefined) };
   const dnsPublisher = { clearZoneDnsConfig: vi.fn().mockResolvedValue(undefined) };
   const eventBus = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
+  const zoneCreationPolicy = {
+    decide: vi.fn().mockImplementation(() => {
+      if (overrides.decision instanceof Error) throw overrides.decision;
+      return overrides.decision ?? 'APPROVED';
+    }),
+  };
   const service = new ZonesService(
     prisma as never,
     context as never,
@@ -76,8 +83,20 @@ function makeService(
     dnsPublisher as never,
     { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
     eventBus as never,
+    zoneCreationPolicy as never,
   );
-  return { service, regionAssignment, zoneRedisAcl, prefixService, dnsPublisher, prisma, context, logger, eventBus };
+  return {
+    service,
+    regionAssignment,
+    zoneRedisAcl,
+    prefixService,
+    dnsPublisher,
+    prisma,
+    context,
+    logger,
+    eventBus,
+    zoneCreationPolicy,
+  };
 }
 
 describe('ZonesService.createZone uuidSuffix dedup', () => {
@@ -135,9 +154,9 @@ describe('ZonesService createZone Redis ACL integration', () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it('does not touch the ACL service and omits the credential when the flag is off', async () => {
+  it.each([false, true])('creates no Redis user and returns no credential when the flag is %s', async (aclEnabled) => {
     vi.spyOn(ActiveRecordRegistry, 'transaction').mockResolvedValue(undefined);
-    const { service, zoneRedisAcl } = makeService({ aclEnabled: false });
+    const { service, zoneRedisAcl } = makeService({ aclEnabled });
 
     const result = await service.createZone(dto);
 
@@ -145,36 +164,18 @@ describe('ZonesService createZone Redis ACL integration', () => {
     expect(result).not.toHaveProperty('redisCredential');
   });
 
-  it('provisions the ACL user before persisting and returns the show-once credential', async () => {
-    vi.spyOn(zoneUuid, 'generateZoneId').mockReturnValue({ id: 'zone-cccc3', uuidSuffix: 'cccc3' });
-    const order: string[] = [];
-    vi.spyOn(ActiveRecordRegistry, 'transaction').mockImplementation(async () => {
-      order.push('persist');
-    });
-    const { service, zoneRedisAcl } = makeService({ aclEnabled: true });
-    zoneRedisAcl.provisionUser.mockImplementation(async (zoneId: string) => {
-      order.push('provision');
-      return { username: `brokkr-spoke-${zoneId}`, password: 'plaintext-pass', passwordHash: 'h' };
-    });
-
-    const result = await service.createZone(dto);
-
-    expect(order).toEqual(['provision', 'persist']);
-    expect(result.redisCredential).toEqual({ username: 'brokkr-spoke-zone-cccc3', password: 'plaintext-pass' });
-    expect(zoneRedisAcl.deleteUser).not.toHaveBeenCalled();
-  });
-
-  it('compensates (deletes the ACL user) when the persist fails, then rethrows', async () => {
-    vi.spyOn(zoneUuid, 'generateZoneId').mockReturnValue({ id: 'zone-dddd4', uuidSuffix: 'dddd4' });
+  it('leaves the Redis user untouched when the persist fails', async () => {
     const persistError = new Prisma.PrismaClientKnownRequestError('fk', { code: 'P2003', clientVersion: 't' });
     vi.spyOn(ActiveRecordRegistry, 'transaction').mockRejectedValue(persistError);
     const { service, zoneRedisAcl } = makeService({ aclEnabled: true });
 
     await expect(service.createZone(dto)).rejects.toBe(persistError);
-    expect(zoneRedisAcl.deleteUser).toHaveBeenCalledWith('zone-dddd4');
+
+    expect(zoneRedisAcl.provisionUser).not.toHaveBeenCalled();
+    expect(zoneRedisAcl.deleteUser).not.toHaveBeenCalled();
   });
 
-  it('compensates and re-provisions with the fresh id on a uuidSuffix collision', async () => {
+  it('retries a uuidSuffix collision without touching the Redis user', async () => {
     vi.spyOn(zoneUuid, 'generateZoneId')
       .mockReturnValueOnce({ id: 'collide-aaaa1', uuidSuffix: 'aaaa1' })
       .mockReturnValueOnce({ id: 'fresh-bbbb2', uuidSuffix: 'bbbb2' });
@@ -185,20 +186,96 @@ describe('ZonesService createZone Redis ACL integration', () => {
 
     const result = await service.createZone(dto);
 
-    expect(zoneRedisAcl.provisionUser).toHaveBeenNthCalledWith(1, 'collide-aaaa1');
-    expect(zoneRedisAcl.deleteUser).toHaveBeenCalledWith('collide-aaaa1');
-    expect(zoneRedisAcl.provisionUser).toHaveBeenNthCalledWith(2, 'fresh-bbbb2');
-    expect(result.redisCredential?.username).toBe('brokkr-spoke-fresh-bbbb2');
+    expect(result.id).toBe('fresh-bbbb2');
+    expect(zoneRedisAcl.provisionUser).not.toHaveBeenCalled();
+    expect(zoneRedisAcl.deleteUser).not.toHaveBeenCalled();
+  });
+});
+
+describe('ZonesService.createZone approval state', () => {
+  const createDto = {
+    name: 'phx-az1',
+    primaryAddress: {
+      addressLineOne: '1 Main St',
+      city: 'Phoenix',
+      countryCode: 'US',
+      latitude: 33.45,
+      longitude: -112.07,
+      timezone: 'America/Phoenix',
+    },
+    contacts: [],
+  };
+  const ownerRow = { deletedAt: null, tenantType: 'SupplyCustomer', zonesApprovedAt: null };
+
+  beforeEach(() => {
+    ActiveRecordRegistry.configureForTest({ zone: {} }, () => ({
+      organizationId: 'org-1',
+      permissions: new Set(['zone:create', 'zone:update', 'zone:delete']),
+    }));
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  function runTransactionWith(tx: Record<string, unknown>) {
+    vi.spyOn(ActiveRecordRegistry, 'transaction').mockImplementation(async (cb) => {
+      await cb(tx as never);
+    });
+  }
+
+  function makeTx() {
+    return {
+      $queryRaw: vi.fn().mockResolvedValue([ownerRow]),
+      zoneAddress: { create: vi.fn().mockResolvedValue(undefined) },
+      contact: { create: vi.fn().mockResolvedValue(undefined) },
+    };
+  }
+
+  it('persists and returns PENDING when the policy holds the zone', async () => {
+    const save = vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
+    runTransactionWith(makeTx());
+    const { service, zoneCreationPolicy } = makeService({ decision: 'PENDING' });
+
+    const result = await service.createZone(createDto);
+
+    expect(zoneCreationPolicy.decide).toHaveBeenCalledWith({ tenantType: 'SupplyCustomer', zonesApprovedAt: null });
+    expect(save.mock.contexts[0]).toMatchObject({ data: { approvalState: 'PENDING' } });
+    expect(result.approvalState).toBe('PENDING');
   });
 
-  it('surfaces the original persist error even when the compensation itself fails', async () => {
-    vi.spyOn(zoneUuid, 'generateZoneId').mockReturnValue({ id: 'zone-eeee5', uuidSuffix: 'eeee5' });
-    const persistError = new Prisma.PrismaClientKnownRequestError('fk', { code: 'P2003', clientVersion: 't' });
-    vi.spyOn(ActiveRecordRegistry, 'transaction').mockRejectedValue(persistError);
-    const { service, zoneRedisAcl } = makeService({ aclEnabled: true });
-    zoneRedisAcl.deleteUser.mockRejectedValue(new Error('redis down'));
+  it('persists and returns APPROVED when the policy approves the zone', async () => {
+    const save = vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
+    runTransactionWith(makeTx());
+    const { service } = makeService({ decision: 'APPROVED' });
 
-    await expect(service.createZone(dto)).rejects.toBe(persistError);
+    const result = await service.createZone(createDto);
+
+    expect(save.mock.contexts[0]).toMatchObject({ data: { approvalState: 'APPROVED' } });
+    expect(result.approvalState).toBe('APPROVED');
+  });
+
+  it('locks and reads the owner organization row with the columns the policy decides on', async () => {
+    vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
+    const tx = makeTx();
+    runTransactionWith(tx);
+    const { service } = makeService({ decision: 'APPROVED' });
+
+    await service.createZone(createDto);
+
+    const [strings] = tx.$queryRaw.mock.calls[0];
+    const sql = strings.join('?');
+    for (const fragment of ['"deletedAt"', '"tenantType"', '"zonesApprovedAt"', '"Organization"', 'FOR SHARE']) {
+      expect(sql).toContain(fragment);
+    }
+  });
+
+  it('stores no zone row when the policy refuses the organization', async () => {
+    const save = vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
+    const tx = makeTx();
+    runTransactionWith(tx);
+    const { service } = makeService({ decision: new ForbiddenException('no') });
+
+    await expect(service.createZone(createDto)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(save).not.toHaveBeenCalled();
+    expect(tx.zoneAddress.create).not.toHaveBeenCalled();
   });
 });
 
@@ -400,6 +477,7 @@ describe('ZonesService.deleteZone VRRP teardown', () => {
       { clearZoneDnsConfig: vi.fn().mockResolvedValue(undefined) } as never,
       { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn(), on: vi.fn(), off: vi.fn() } as never,
+      { decide: vi.fn().mockReturnValue('APPROVED') } as never,
     );
 
     await expect(service.deleteZone('z1')).rejects.toBeInstanceOf(BadRequestException);
@@ -494,6 +572,7 @@ describe('ZonesService zone:update gate on address and contact writes', () => {
       { clearZoneDnsConfig: vi.fn().mockResolvedValue(undefined) } as never,
       { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn(), on: vi.fn(), off: vi.fn() } as never,
+      { decide: vi.fn().mockReturnValue('APPROVED') } as never,
     );
     const findSpy = vi.spyOn(ZoneRecord, 'findActiveById');
 
@@ -535,6 +614,7 @@ describe('ZonesService.deleteZone DHCP guard', () => {
       { clearZoneDnsConfig: vi.fn().mockResolvedValue(undefined) } as never,
       { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn(), on: vi.fn(), off: vi.fn() } as never,
+      { decide: vi.fn().mockReturnValue('APPROVED') } as never,
     );
 
     await expect(service.deleteZone('z1')).rejects.toBeInstanceOf(BadRequestException);
@@ -574,6 +654,7 @@ describe('ZonesService.deleteZone DHCP guard', () => {
       { clearZoneDnsConfig: vi.fn().mockResolvedValue(undefined) } as never,
       { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn(), on: vi.fn(), off: vi.fn() } as never,
+      { decide: vi.fn().mockReturnValue('APPROVED') } as never,
     );
 
     await expect(service.deleteZone('z1')).rejects.toBeInstanceOf(BadRequestException);
@@ -614,6 +695,7 @@ describe('ZonesService.deleteZone DHCP guard', () => {
       { clearZoneDnsConfig: vi.fn().mockResolvedValue(undefined) } as never,
       { republishForZone: vi.fn().mockResolvedValue(undefined) } as never,
       { emit: vi.fn(), on: vi.fn(), off: vi.fn() } as never,
+      { decide: vi.fn().mockReturnValue('APPROVED') } as never,
     );
 
     await service.deleteZone('z1');
@@ -946,8 +1028,7 @@ describe('ZonesService createZone deleted-organization guard', () => {
 
   function persistTx(deletedAt: Date | null) {
     return {
-      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt }]),
-      zoneRedisCredential: { create: vi.fn() },
+      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt, tenantType: 'DemandCustomer', zonesApprovedAt: null }]),
       zoneAddress: { create: vi.fn() },
       contact: { create: vi.fn() },
     };
@@ -966,7 +1047,7 @@ describe('ZonesService createZone deleted-organization guard', () => {
     expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(save.mock.invocationCallOrder[0]);
   });
 
-  it('refuses a deleted organization with 403 and compensates the redis user', async () => {
+  it('refuses a deleted organization with 403 and creates no redis user', async () => {
     const tx = persistTx(new Date());
     vi.spyOn(ActiveRecordRegistry, 'transaction').mockImplementation(async (fn) => fn(tx as never));
     const save = vi.spyOn(ZoneRecord.prototype, 'save').mockResolvedValue(undefined as never);
@@ -977,7 +1058,7 @@ describe('ZonesService createZone deleted-organization guard', () => {
     expect(error).toBeInstanceOf(HttpException);
     expect(error).toMatchObject({ status: HttpStatus.FORBIDDEN });
     expect(save).not.toHaveBeenCalled();
-    expect(zoneRedisAcl.deleteUser).toHaveBeenCalledTimes(1);
+    expect(zoneRedisAcl.provisionUser).not.toHaveBeenCalled();
     expect(eventBus.emit).not.toHaveBeenCalledWith('zone.created', expect.anything());
   });
 
@@ -988,7 +1069,7 @@ describe('ZonesService createZone deleted-organization guard', () => {
       { id: contactId, name: 'Jo', title: 'Ops', email: 'jo@acme.test', phone: '+12125551234' },
     ]);
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt: null }]),
+      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt: null, tenantType: 'DemandCustomer', zonesApprovedAt: null }]),
       zoneAddress: { create: vi.fn() },
       contact: { create, findMany },
     };
@@ -1021,7 +1102,7 @@ describe('ZonesService createZone deleted-organization guard', () => {
   it('rejects an organization contact that is outside the zone organization', async () => {
     const create = vi.fn();
     const tx = {
-      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt: null }]),
+      $queryRaw: vi.fn().mockResolvedValue([{ deletedAt: null, tenantType: 'DemandCustomer', zonesApprovedAt: null }]),
       zoneAddress: { create: vi.fn() },
       contact: { create, findMany: vi.fn().mockResolvedValue([]) },
     };
@@ -1057,6 +1138,7 @@ describe('ZonesService.getZonesPaginated tie-break', () => {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-01T00:00:00.000Z'),
     deletedAt: null,
+    approvalState: 'APPROVED',
     addresses: [],
     region: null,
     _count: { contacts: 0, devices: 0, racks: 0 },

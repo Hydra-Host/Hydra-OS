@@ -76,7 +76,8 @@ export const rackAssignmentsRoutes = c.router({
     body: z.object({}).optional(),
     responses: { ...authedErrorResponses, 204: z.void(), 404: ErrorResponseSchema },
     summary: 'Unrack a device',
-    description: 'Removes a device from its rack; the device stays in its zone as unracked.',
+    description:
+      'Removes a device from its rack; the device stays in its zone as unracked. The assignment row is kept as soft deleted and is reused when the device is racked again.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

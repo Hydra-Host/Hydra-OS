@@ -13,6 +13,7 @@ const fields: FilterFieldConfig[] = [
   { field: 'status', label: 'Status', type: 'enum', options: ['ACTIVE', 'RESERVED'] },
   { field: 'zone', label: 'Zone', type: 'enum', options: ['sim-zone', 'sim-zone-maintenance'] },
   { field: 'vrf', label: 'VRF', type: 'enum', options: ['sim-vrf'] },
+  { field: 'owner', label: 'Owner', type: 'string', options: ['__none__'], optionLabels: { __none__: 'No owner' } },
   { field: 'organizationId', label: 'Organization ID', type: 'string', hidden: true },
 ];
 
@@ -105,6 +106,37 @@ describe('FilterBuilder with useFilters: a hidden field', () => {
     expect(screen.queryByRole('button', { name: /^Organization ID/ })).toBeNull();
 
     fireEvent.change(screen.getByPlaceholderText('Search fields...'), { target: { value: 'nomatch' } });
-    screen.getByText('0/3');
+    screen.getByText('0/4');
+  });
+});
+
+describe('FilterBuilder with useFilters: labelled options', () => {
+  it('shows the label on the pill and in the option list while the url keeps the value', async () => {
+    const filtersParam = await renderTwoPills('status:eq:RESERVED|owner:eq:__none__');
+    screen.getByRole('option', { name: 'Owner = No owner' });
+    expect(screen.queryByText('__none__')).toBeNull();
+
+    pick('Change value from No owner');
+    pick('No owner');
+
+    await waitFor(() => expect(filtersParam()).toBe('status:eq:RESERVED|owner:eq:__none__'));
+    screen.getByRole('option', { name: 'Owner = No owner' });
+  });
+
+  it('offers no labelled option for the contains operator', async () => {
+    await renderTwoPills('status:neq:RESERVED|owner:eq:__none__');
+
+    pick('Change operator from equals');
+    pick(/contains/);
+
+    screen.getByPlaceholderText('Type a owner value...');
+    expect(screen.queryByRole('button', { name: 'No owner' })).toBeNull();
+  });
+
+  it('shows an unlabelled value as stored, prototype keys included', async () => {
+    await renderTwoPills('status:eq:RESERVED|owner:eq:constructor');
+
+    screen.getByRole('option', { name: 'Owner = constructor' });
+    screen.getByRole('option', { name: 'Status = RESERVED' });
   });
 });

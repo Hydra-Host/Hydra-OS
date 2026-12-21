@@ -1,12 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, ZoneNetworkType } from '@repo/database';
+import { ConfigService } from '@nestjs/config';
+import { JobType, Prisma, ZoneNetworkType } from '@repo/database';
 import { DeviceTelemetrySync } from '@repo/lifecycle';
 import { randomUUID } from 'node:crypto';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
+import { ObserveEnforceMode, parseObserveEnforceMode } from 'src/common/observe-enforce-mode';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { applyMutations } from './apply-mutations';
+import { OPEN_COMMISSION_JOB_STATUSES } from 'src/utils/settle-commission-job';
+import { applyMutations, DISCOVERY_NETWORK_ROWS_MODE_ENV, type NetworkRowsMode } from './apply-mutations';
 import { CollectorRegistry } from './collectors/collector.registry';
 import type { CollectorContext, DeviceMutation, RawCollectorBundle } from './collectors/collector.types';
 import { interfaceNameResolver } from './collectors/interface-name';
@@ -19,6 +22,8 @@ import { countUpserts, mergeMutations } from './merge-mutations';
 
 @Injectable()
 export class DiscoveryOrchestratorService {
+  private readonly networkRowsMode: ObserveEnforceMode;
+
   constructor(
     private readonly prisma: PrismaClient,
     private readonly collectorRegistry: CollectorRegistry,
@@ -28,7 +33,13 @@ export class DiscoveryOrchestratorService {
     private readonly recorder: DiscoveryRunIssueRecorder,
     @Logger(DiscoveryOrchestratorService.name) private readonly logger: LoggerService,
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
-  ) {}
+    configService: ConfigService,
+  ) {
+    this.networkRowsMode = parseObserveEnforceMode(
+      DISCOVERY_NETWORK_ROWS_MODE_ENV,
+      configService.get<string>(DISCOVERY_NETWORK_ROWS_MODE_ENV),
+    );
+  }
 
   async runDiscovery(input: {
     deviceId: string;
@@ -47,6 +58,11 @@ export class DiscoveryOrchestratorService {
       where: { id: deviceId },
       include: {
         server: true,
+        jobs: {
+          where: { jobType: JobType.Commission, status: { in: OPEN_COMMISSION_JOB_STATUSES } },
+          select: { id: true },
+          take: 1,
+        },
         zone: { select: { networkType: true, eastWestNetworkType: true, defaultEgressType: true } },
       },
     });
@@ -82,7 +98,7 @@ export class DiscoveryOrchestratorService {
     });
 
     const resolveInterfaceName = interfaceNameResolver(bundle.ip_a);
-    const { zone, ...deviceRow } = device;
+    const { zone, jobs, ...deviceRow } = device;
     const ctx: CollectorContext = {
       runId,
       deviceId: device.id,
@@ -258,9 +274,17 @@ export class DiscoveryOrchestratorService {
       }
     }
 
+    const inCommissioning = device.role == null || jobs.length > 0;
+    const networkRows: NetworkRowsMode = inCommissioning
+      ? 'apply'
+      : this.networkRowsMode === 'enforce'
+        ? 'hold'
+        : 'observe';
+
     try {
       const applyResult = await applyMutations(this.prisma, device.id, buffered, this.logger, {
         resolveInterfaceName,
+        networkRows,
       });
       this.deviceTelemetrySync.markDirty([device.id]);
       for (const clash of applyResult.interfaceMacClashes) {

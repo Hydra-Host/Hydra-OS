@@ -70,7 +70,7 @@ async function makeGuard({ sessionOnly = false, session = {} }: { sessionOnly?: 
 
   const prisma = {
     user: { findUnique: vi.fn().mockResolvedValue({ banned: false, banExpires: null }) },
-    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: STRICT_ORG_ID, permissions: null }) },
+    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: STRICT_ORG_ID, permissions: null, enabled: true }) },
   };
 
   const repo = {

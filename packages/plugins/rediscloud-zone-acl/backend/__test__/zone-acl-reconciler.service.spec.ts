@@ -7,7 +7,7 @@ import { ZoneAclLedgerRepository } from '../zone-acl-ledger.repository';
 import { type EnsureZoneSecretOutcome, ZoneAclProvisionerService } from '../zone-acl-provisioner.service';
 import { ReconcileStoppedError, ZoneAclReconciler, type ReconcileProgress } from '../zone-acl-reconciler.service';
 
-function ledgerRow(zoneId: string, state: 'pending' | 'active' | 'torn_down') {
+function ledgerRow(zoneId: string, state: 'pending' | 'active' | 'torn_down' | 'failed') {
   return {
     zoneId,
     userId: 'u',
@@ -23,6 +23,7 @@ const target = { subscriptionId: 7, databaseId: 8, planType: 'pro' as const };
 
 async function makeReconciler(opts: {
   zones: { id: string }[];
+  registeredZoneIds?: string[];
   ledger?: ReturnType<typeof ledgerRow>[];
   resolveTarget?: () => Promise<{ subscriptionId: number; databaseId: number }>;
   listExistingZoneAcls?: () => Promise<Map<string, unknown>>;
@@ -31,7 +32,11 @@ async function makeReconciler(opts: {
   ensureZoneSecret?: (zoneId: string, actor: unknown) => Promise<EnsureZoneSecretOutcome>;
   mode?: 'plan' | 'apply';
 }) {
-  const db = { zone: { findMany: vi.fn().mockResolvedValue(opts.zones) } };
+  const registeredZoneIds = opts.registeredZoneIds ?? opts.zones.map((zone) => zone.id);
+  const db = {
+    zone: { findMany: vi.fn().mockResolvedValue(opts.zones) },
+    zoneRegistrationToken: { findMany: vi.fn().mockResolvedValue(registeredZoneIds.map((zoneId) => ({ zoneId }))) },
+  };
   const provisioner = {
     resolveTarget: vi.fn(opts.resolveTarget ?? (async () => target)),
     listExistingZoneAcls: vi.fn(opts.listExistingZoneAcls ?? (async () => new Map())),
@@ -95,7 +100,7 @@ describe('ZoneAclReconciler.reconcile', () => {
     expect(result.createdZoneIds).toEqual(['zone-2']);
   });
 
-  it('does not list existing ACLs when every live zone already has an active ledger row', async () => {
+  it('lists existing ACLs even when every live zone already has an active ledger row', async () => {
     const { reconciler, provisioner } = await makeReconciler({
       zones: [{ id: 'zone-1' }, { id: 'zone-2' }],
       ledger: [ledgerRow('zone-1', 'active'), ledgerRow('zone-2', 'active')],
@@ -103,15 +108,33 @@ describe('ZoneAclReconciler.reconcile', () => {
 
     await reconciler.reconcile();
 
-    expect(provisioner.listExistingZoneAcls).not.toHaveBeenCalled();
+    expect(provisioner.listExistingZoneAcls).toHaveBeenCalledOnce();
+    expect(provisioner.provisionZone).not.toHaveBeenCalled();
   });
 
-  it('does not call listExistingZoneAcls when there are no live zones', async () => {
+  it('lists existing ACLs for drift when there are no live zones', async () => {
     const { reconciler, provisioner } = await makeReconciler({ zones: [] });
 
     await reconciler.reconcile();
 
-    expect(provisioner.listExistingZoneAcls).not.toHaveBeenCalled();
+    expect(provisioner.listExistingZoneAcls).toHaveBeenCalledOnce();
+  });
+
+  it('records one run-scoped error when listing for drift fails with no pending zones', async () => {
+    const { reconciler } = await makeReconciler({
+      zones: [{ id: 'zone-1' }],
+      ledger: [ledgerRow('zone-1', 'active')],
+      listExistingZoneAcls: async () => {
+        throw new Error('RedisCloud is unreachable');
+      },
+    });
+
+    const result = await reconciler.reconcile();
+
+    expect(result.errors).toEqual([
+      { zoneId: '*', message: 'Could not list RedisCloud ACLs for drift: RedisCloud is unreachable' },
+    ]);
+    expect(result.drift).toEqual([]);
   });
 
   it('records a plain error for every pending zone only and provisions nothing when listing existing ACLs fails', async () => {
@@ -219,13 +242,21 @@ describe('ZoneAclReconciler.reconcile', () => {
     const { reconciler, provisioner } = await makeReconciler({
       zones: [{ id: 'zone-1' }],
       ledger: [ledgerRow('zone-1', 'active')],
+      listExistingZoneAcls: async () => new Map([['zone-1', { userId: 30 }]]),
     });
 
     const result = await reconciler.reconcile();
 
     expect(provisioner.resolveTarget).not.toHaveBeenCalled();
     expect(provisioner.provisionZone).not.toHaveBeenCalled();
-    expect(result).toEqual({ createdZoneIds: [], adoptedZoneIds: [], deactivatedZoneIds: [], mode: 'apply', errors: [] });
+    expect(result).toEqual({
+      createdZoneIds: [],
+      adoptedZoneIds: [],
+      deactivatedZoneIds: [],
+      mode: 'apply',
+      errors: [],
+      drift: [],
+    });
   });
 
   it('reports every pending zone as errored and provisions nothing when target resolution fails', async () => {
@@ -312,7 +343,7 @@ describe('ZoneAclReconciler.reconcile', () => {
     await reconciler.reconcile({ zoneId: 'zone-1' });
 
     expect(db.zone.findMany).toHaveBeenCalledWith({
-      where: { deletedAt: null, id: 'zone-1' },
+      where: { deletedAt: null, approvalState: 'APPROVED', organization: { suspendedAt: null }, id: 'zone-1' },
       select: { id: true },
     });
     expect(provisioner.deactivateZone).not.toHaveBeenCalled();
@@ -491,5 +522,96 @@ describe('ZoneAclReconciler.reconcile', () => {
         { phase: 'teardown', done: 1, total: 1 },
       ]);
     });
+  });
+});
+
+describe('ZoneAclReconciler.reconcile registration and drift', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('reads only approved live zones', async () => {
+    const { reconciler, db } = await makeReconciler({ zones: [] });
+
+    await reconciler.reconcile();
+
+    expect(db.zone.findMany).toHaveBeenCalledWith({
+      where: { deletedAt: null, approvalState: 'APPROVED', organization: { suspendedAt: null } },
+      select: { id: true },
+    });
+  });
+
+  it('does not provision a live approved zone that has no registration token row', async () => {
+    const { reconciler, provisioner } = await makeReconciler({
+      zones: [{ id: 'zone-1' }, { id: 'zone-2' }],
+      registeredZoneIds: ['zone-2'],
+    });
+
+    const result = await reconciler.reconcile();
+
+    expect(provisioner.provisionZone).toHaveBeenCalledExactlyOnceWith('zone-2', undefined, undefined);
+    expect(result.createdZoneIds).toEqual(['zone-2']);
+  });
+
+  it('retries the teardown of a failed row whose zone is gone', async () => {
+    const { reconciler, provisioner } = await makeReconciler({
+      zones: [],
+      ledger: [ledgerRow('zone-gone', 'failed')],
+    });
+
+    const result = await reconciler.reconcile();
+
+    expect(provisioner.deactivateZone).toHaveBeenCalledWith('zone-gone', undefined);
+    expect(result.deactivatedZoneIds).toEqual(['zone-gone']);
+  });
+
+  it('reports one drift entry for each kind of difference', async () => {
+    const { reconciler } = await makeReconciler({
+      zones: [{ id: 'zone-ok' }],
+      ledger: [
+        ledgerRow('zone-ok', 'active'),
+        ledgerRow('zone-missing-user', 'active'),
+        ledgerRow('zone-torn', 'torn_down'),
+      ],
+      listExistingZoneAcls: async () =>
+        new Map([
+          ['zone-ok', { userId: 1 }],
+          ['zone-torn', { userId: 2 }],
+          ['zone-orphan', { userId: 3 }],
+        ]),
+    });
+
+    const result = await reconciler.reconcile();
+
+    expect(result.drift).toEqual(
+      expect.arrayContaining([
+        { zoneId: 'zone-missing-user', kind: 'active_without_user' },
+        { zoneId: 'zone-torn', kind: 'torn_down_with_user' },
+        { zoneId: 'zone-orphan', kind: 'user_without_ledger' },
+      ]),
+    );
+    expect(result.drift).toHaveLength(3);
+  });
+
+  it('reports no drift when the ledger and RedisCloud agree', async () => {
+    const { reconciler } = await makeReconciler({
+      zones: [{ id: 'zone-1' }],
+      ledger: [ledgerRow('zone-1', 'active'), ledgerRow('zone-torn', 'torn_down')],
+      listExistingZoneAcls: async () => new Map([['zone-1', { userId: 1 }]]),
+    });
+
+    const result = await reconciler.reconcile();
+
+    expect(result.drift).toEqual([]);
+  });
+
+  it('limits drift to the zone of a zone-scoped run', async () => {
+    const { reconciler } = await makeReconciler({
+      zones: [{ id: 'zone-1' }],
+      ledger: [ledgerRow('zone-1', 'active'), ledgerRow('zone-other', 'active')],
+      listExistingZoneAcls: async () => new Map([['zone-1', { userId: 1 }]]),
+    });
+
+    const result = await reconciler.reconcile({ zoneId: 'zone-1' });
+
+    expect(result.drift).toEqual([]);
   });
 });

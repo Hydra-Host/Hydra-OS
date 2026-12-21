@@ -1,5 +1,6 @@
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+
+import { sshKeyFingerprint } from '@repo/crypto';
 
 import { syncLogWarning } from '../logger/sync-log.js';
 import { resolveZctrlSshPrivkeyPath } from '../ssh/ssh.config.js';
@@ -22,8 +23,7 @@ export function sshFingerprint(pubkey: string): string {
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(blobB64) || blobB64.length % 4 !== 0) return '';
   const blob = Buffer.from(blobB64, 'base64');
   if (blob.toString('base64') !== blobB64) return '';
-  const digest = createHash('sha256').update(blob).digest();
-  return 'SHA256:' + digest.toString('base64').replace(/=+$/, '');
+  return sshKeyFingerprint(blob);
 }
 
 export async function envLoadZctrlSsh(

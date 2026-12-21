@@ -1,9 +1,10 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, HttpException, NotFoundException } from '@nestjs/common';
 import { OrganizationMembershipRole, WebhookEventType } from '@repo/database';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ContextService } from '../../../common/context/context.service';
 import type { EventLogService } from '../../../event-log/event-log.service';
 import type { PrismaClient } from '../../../prisma/prisma.client';
+import { HUB_HOST_WEBHOOK_MESSAGE } from '../../../webhook/hub-hostnames';
 import type { WebhookDeliveryService } from '../../../webhook/webhook-delivery.service';
 import type { WebhookService } from '../../../webhook/webhook.service';
 import type { CreateWebhookDTO, UpdateWebhookDTO } from '../../../webhook/webhook.types';
@@ -174,6 +175,50 @@ describe('OrganizationWebhooksService organization scoping', () => {
     expect(update).not.toHaveBeenCalled();
     expect(remove).not.toHaveBeenCalled();
     expect(retryDelivery).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrganizationWebhooksService hub host refusal', () => {
+  const hubDto: CreateWebhookDTO = { ...createDto, endpoint: 'https://api.hub.example/hook' };
+  const hubUpdateDto: UpdateWebhookDTO = { ...updateDto, endpoint: 'https://api.hub.example/hook' };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('rejects a webhook that targets a host name of the hub on create', async () => {
+    vi.stubEnv('BASE_URL', 'https://api.hub.example');
+    const { service, create } = build(Admin);
+    const error = await service.createWebhook(hubDto).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error).toMatchObject({ status: 422, message: HUB_HOST_WEBHOOK_MESSAGE });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('rejects a change of the endpoint to a host name of the hub on update', async () => {
+    vi.stubEnv('BASE_URL', 'https://api.hub.example');
+    const { service, update, findOne } = build(Admin);
+    findOne.mockResolvedValue({ id: 'wh-1', isActive: true, endpoint: 'https://example.com/hook' });
+    const error = await service.updateWebhook('wh-1', hubUpdateDto).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error).toMatchObject({ status: 422, message: HUB_HOST_WEBHOOK_MESSAGE });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('updates a webhook whose stored endpoint is a host name of the hub when the endpoint is unchanged', async () => {
+    vi.stubEnv('BASE_URL', 'https://api.hub.example');
+    const { service, update, findOne } = build(Admin);
+    findOne.mockResolvedValue({ id: 'wh-1', isActive: true, endpoint: hubUpdateDto.endpoint });
+    await expect(service.updateWebhook('wh-1', { ...hubUpdateDto, isActive: false })).resolves.toBeDefined();
+    expect(update).toHaveBeenCalled();
+  });
+
+  it('answers a missing webhook with not found before the hub host check on update', async () => {
+    vi.stubEnv('BASE_URL', 'https://api.hub.example');
+    const { service, update, findOne } = build(Admin);
+    findOne.mockRejectedValue(new NotFoundException('Webhook not found'));
+    await expect(service.updateWebhook('wh-9', hubUpdateDto)).rejects.toBeInstanceOf(NotFoundException);
+    expect(update).not.toHaveBeenCalled();
   });
 });
 

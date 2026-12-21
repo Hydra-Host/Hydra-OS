@@ -12,7 +12,7 @@ import psycopg
 import pytest
 from local.derived import LOCAL_NS
 from local.process_utils import run
-from local.seed.overlay import ACTIVE_OVERLAY
+from local.seed.overlay import ACTIVE_OVERLAY, vlan_group_uuid
 from local.zones import zone_uuid
 from psycopg import conninfo, sql
 
@@ -32,6 +32,7 @@ _ORG_ID = "00000000-0000-0000-0000-000000000000"
 _ZONE_ID = zone_uuid(0)
 _SEEDED_DATA_VLAN = str(uuid.uuid5(LOCAL_NS, f"vlan:{_ZONE_ID}:data"))
 _SEEDED_RESERVED_VLAN = str(uuid.uuid5(LOCAL_NS, f"vlan:{_ZONE_ID}:reserved"))
+_SEEDED_VLAN_GROUP = vlan_group_uuid(_ZONE_ID)
 _SEEDED_VRF = str(uuid.uuid5(LOCAL_NS, f"vrf:{_ORG_ID}:default"))
 _FLEET = (
     "network: {name: t, cidr: 192.168.200.0/24, domain: t.local, bmc_cidr: 192.168.105.0/24}\n"
@@ -179,6 +180,17 @@ def test_a_reseed_still_revives_an_archived_seeded_vlan_whose_vid_is_free(scratc
 
     with psycopg.connect(scratch_db) as conn:
         assert _one(conn, 'SELECT "deletedAt" IS NULL FROM "Vlan" WHERE id = %s', (_SEEDED_RESERVED_VLAN,)) == (True,)
+
+
+def test_a_reseed_revives_a_soft_deleted_seeded_vlan_group(scratch_db, seed_files):
+    assert _apply(scratch_db, seed_files) == {}
+    with psycopg.connect(scratch_db, autocommit=True) as conn:
+        conn.execute('UPDATE "VlanGroup" SET "deletedAt" = NOW() WHERE id = %s', (_SEEDED_VLAN_GROUP,))
+
+    assert _apply(scratch_db, seed_files) == {}
+
+    with psycopg.connect(scratch_db) as conn:
+        assert _one(conn, 'SELECT "deletedAt" IS NULL FROM "VlanGroup" WHERE id = %s', (_SEEDED_VLAN_GROUP,)) == (True,)
 
 
 def test_a_reseed_never_revives_a_vlan_the_active_overlay_removes(scratch_db, tmp_path, monkeypatch):

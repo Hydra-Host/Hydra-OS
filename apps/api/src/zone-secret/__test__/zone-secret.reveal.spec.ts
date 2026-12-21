@@ -2,7 +2,13 @@ import { ConflictException, NotFoundException } from '@nestjs/common';
 import { DeviceSecretKind, ZoneSecretPurpose } from '@repo/database';
 import { Buffer } from 'node:buffer';
 import { revealRedisFake } from 'src/device-secret/__test__/reveal-redis.fake';
-import { deriveStashKey, encryptStash, revealStashAad, revealStashKey } from 'src/device-secret/reveal-stash.crypto';
+import {
+  REVEAL_DEADLINE_SECONDS,
+  deriveStashKey,
+  encryptStash,
+  revealStashAad,
+  revealStashKey,
+} from 'src/device-secret/reveal-stash.crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ZoneSecretService } from '../zone-secret.service';
 
@@ -41,7 +47,7 @@ function build() {
     },
     $transaction: vi.fn(async (cb: (tx: unknown) => unknown) => cb(prisma)),
   };
-  const audit = { record: vi.fn() };
+  const audit = { record: vi.fn(), hasUserTerminalReveal: vi.fn().mockResolvedValue(false) };
   const zctrlQueue = { enqueueSagaJob: vi.fn() };
   const redis = revealRedisFake(redisStore);
   const service = new ZoneSecretService(
@@ -54,10 +60,10 @@ function build() {
     { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
     {} as never,
   );
-  const stash = (secret: Record<string, string>) =>
+  const stash = (secret: Record<string, string>, aadRequestId = REQUEST_ID) =>
     redisStore.set(
       revealStashKey(AAD_ID, REQUEST_ID),
-      encryptStash(deriveStashKey(HUB_PRIV), Buffer.from(JSON.stringify(secret)), revealStashAad(AAD_ID, REQUEST_ID)),
+      encryptStash(deriveStashKey(HUB_PRIV), Buffer.from(JSON.stringify(secret)), revealStashAad(AAD_ID, aadRequestId)),
     );
   return { service, prisma, audit, zctrlQueue, stash };
 }
@@ -80,7 +86,7 @@ describe('zone-secret reveal', () => {
         kind: ROW.kind,
         version: 2,
         requestId,
-        actor: { type: 'USER', id: ACTOR.userId },
+        actor: { type: 'USER', id: ACTOR.userId, ip: undefined, userAgent: undefined, onBehalfOf: null },
         payload: { keyGen: 3, apiKeyId: ACTOR.apiKeyId },
       },
       ctx.prisma,
@@ -141,8 +147,56 @@ describe('zone-secret reveal', () => {
         zoneId: ZONE_ID,
         event: 'REVEAL_DELIVERED',
         zoneSecretPurpose: ROW.purpose,
-        actor: { type: 'USER', id: ACTOR.userId },
+        actor: expect.objectContaining({ type: 'USER', id: ACTOR.userId }),
       }),
+    );
+  });
+
+  it('writes REVEAL_FAILED when the reveal passed its deadline, once', async () => {
+    const row = {
+      actor: ACTOR.userId,
+      createdAt: new Date(Date.now() - (REVEAL_DEADLINE_SECONDS + 1) * 1000),
+      zoneSecretPurpose: ROW.purpose,
+      kind: ROW.kind,
+      version: ROW.version,
+    };
+    let terminal = false;
+    ctx.prisma.deviceSecretAuditEvent.findFirst.mockResolvedValue(row);
+    ctx.audit.hasUserTerminalReveal.mockImplementation(async () => terminal);
+    ctx.audit.record.mockImplementation(async () => {
+      terminal = true;
+    });
+
+    await ctx.service.getRevealStatusFor(ACTOR, ZONE_ID, REQUEST_ID);
+    await ctx.service.getRevealStatusFor(ACTOR, ZONE_ID, REQUEST_ID);
+
+    expect(ctx.audit.record).toHaveBeenCalledOnce();
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ zoneId: ZONE_ID, event: 'REVEAL_FAILED', payload: { cause: 'EXPIRED' } }),
+    );
+  });
+
+  it('writes REVEAL_FAILED and never REVEAL_DELIVERED when the stash is unreadable', async () => {
+    ctx.prisma.deviceSecretAuditEvent.findFirst.mockImplementation(async (args: { where: { event: unknown } }) =>
+      args.where.event === 'REVEAL_REQUESTED'
+        ? {
+            actor: ACTOR.userId,
+            createdAt: new Date(),
+            zoneSecretPurpose: ROW.purpose,
+            kind: ROW.kind,
+            version: ROW.version,
+          }
+        : null,
+    );
+    ctx.stash({ community: 'x' }, 'other-request');
+
+    expect(await ctx.service.getRevealStatusFor(ACTOR, ZONE_ID, REQUEST_ID)).toEqual({
+      status: 'unavailable',
+      secret: null,
+    });
+    expect(ctx.audit.record).toHaveBeenCalledOnce();
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'REVEAL_FAILED', payload: { cause: 'STASH_UNREADABLE' } }),
     );
   });
 

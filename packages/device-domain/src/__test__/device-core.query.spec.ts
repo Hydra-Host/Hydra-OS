@@ -1,12 +1,15 @@
-import { DeviceRole, DeviceStatus, type PrismaClient, RackFace } from '@repo/database';
+import { CableTerminationType, DeviceRole, DeviceStatus, type PrismaClient, RackFace } from '@repo/database';
 import { paginateQuery } from '@repo/database/pagination';
 import { describe, expect, it, vi } from 'vitest';
+import { DEVICE_PORT_TABLES } from '../port-tables';
 import {
   type DeviceCoreRow,
   deviceCableCounts,
   deviceCountsByRole,
+  deviceCoreInclude,
   deviceListPaginationConfig,
   deviceListWhere,
+  deviceLocalPorts,
   narrowsByDeviceFilters,
   presentDeviceCore,
 } from '../device-core.query';
@@ -113,16 +116,18 @@ describe('deviceListWhere', () => {
   it('keeps only devices without a rack when unracked is true', () => {
     expect(deviceListWhere({ zoneId: 'zone-1', unracked: true })).toEqual({
       zoneId: 'zone-1',
-      rackAssignment: { is: null },
+      NOT: { rackAssignment: { is: { deletedAt: null } } },
     });
   });
 
   it('keeps only racked devices when unracked is false', () => {
-    expect(deviceListWhere({ unracked: false })).toEqual({ rackAssignment: { isNot: null } });
+    expect(deviceListWhere({ unracked: false })).toEqual({ rackAssignment: { is: { deletedAt: null } } });
   });
 
   it('filters by rack', () => {
-    expect(deviceListWhere({ rackId: 'rack-1' })).toEqual({ rackAssignment: { is: { rackId: 'rack-1' } } });
+    expect(deviceListWhere({ rackId: 'rack-1' })).toEqual({
+      rackAssignment: { is: { rackId: 'rack-1', deletedAt: null } },
+    });
   });
 });
 
@@ -208,5 +213,61 @@ describe('deviceListPaginationConfig status pill', () => {
 
   it.each(Object.values(DeviceStatus))('still narrows by %s', async (status) => {
     expect(await paginate(`status:eq:${status}`)).toEqual({ AND: [{ status }] });
+  });
+});
+
+describe('deviceLocalPorts', () => {
+  const ports = (prefix: string) => [{ id: `${prefix}-1`, name: `${prefix}0` }];
+  const device = {
+    interfaces: ports('if'),
+    consolePorts: ports('cp'),
+    consoleServerPorts: ports('csp'),
+    powerPorts: ports('pp'),
+    powerOutlets: ports('po'),
+    frontPorts: ports('fp'),
+    rearPorts: ports('rp'),
+  };
+
+  it('lists the ports of every relation with their termination type, in relation order', () => {
+    expect(deviceLocalPorts(device)).toEqual([
+      { terminationType: CableTerminationType.INTERFACE, terminationId: 'if-1', name: 'if0' },
+      { terminationType: CableTerminationType.CONSOLE_PORT, terminationId: 'cp-1', name: 'cp0' },
+      { terminationType: CableTerminationType.CONSOLE_SERVER_PORT, terminationId: 'csp-1', name: 'csp0' },
+      { terminationType: CableTerminationType.POWER_PORT, terminationId: 'pp-1', name: 'pp0' },
+      { terminationType: CableTerminationType.POWER_OUTLET, terminationId: 'po-1', name: 'po0' },
+      { terminationType: CableTerminationType.FRONT_PORT, terminationId: 'fp-1', name: 'fp0' },
+      { terminationType: CableTerminationType.REAR_PORT, terminationId: 'rp-1', name: 'rp0' },
+    ]);
+  });
+
+  it('is empty for a device without ports', () => {
+    expect(
+      deviceLocalPorts({
+        interfaces: [],
+        consolePorts: [],
+        consoleServerPorts: [],
+        powerPorts: [],
+        powerOutlets: [],
+        frontPorts: [],
+        rearPorts: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it('covers every device port type the cable queries know and every relation the core read counts', () => {
+    const empty = {
+      interfaces: [{ id: 'a', name: 'a' }],
+      consolePorts: [{ id: 'b', name: 'b' }],
+      consoleServerPorts: [{ id: 'c', name: 'c' }],
+      powerPorts: [{ id: 'd', name: 'd' }],
+      powerOutlets: [{ id: 'e', name: 'e' }],
+      frontPorts: [{ id: 'f', name: 'f' }],
+      rearPorts: [{ id: 'g', name: 'g' }],
+    };
+
+    expect(deviceLocalPorts(empty).map((port) => port.terminationType).sort()).toEqual(
+      Object.keys(DEVICE_PORT_TABLES).sort(),
+    );
+    expect(Object.keys(empty).sort()).toEqual(Object.keys(deviceCoreInclude._count.select).sort());
   });
 });

@@ -81,15 +81,20 @@ test('the error messages quoted on the page exist in the code', () => {
   assert.ok(GATE.includes('SSO sign-in is disabled for this provider'));
   assert.ok(ACCOUNT_GATE.includes('Your account is not eligible for SSO sign-up'));
   assert.ok(ACCOUNT_GATE.includes('could not be linked automatically'));
-  assert.ok(WRITER.includes('Could not discover the OIDC configuration'));
+  const unverified = constant(WRITER, 'export const SSO_ISSUER_UNVERIFIED_MESSAGE')?.replaceAll("'", '');
+  assert.equal(unverified, 'The issuer could not be verified.');
+  assert.ok(PAGE.includes(unverified));
+  assert.doesNotMatch(WRITER, /Could not discover the OIDC configuration/);
+  assert.doesNotMatch(PAGE, /Could not discover the OIDC configuration/);
   assert.ok(REQUIRED_GATE.includes('Your organization requires SSO sign-in'));
 });
 
 test('account linking requires a verified provider and a matching email domain, the rules the page lists', () => {
   assert.match(
     ACCOUNT_GATE,
-    /!provider\.domainVerifiedAt \|\| !emailDomain \|\| !domainMatches\(emailDomain, provider\)/,
+    /!ssoProviderCanSignIn\(provider\) \|\| !emailDomain \|\| !domainMatches\(emailDomain, provider\)/,
   );
+  assert.match(GATE, /Boolean\(provider\.domainVerifiedAt\) && provider\.enabled/);
   assert.match(PAGE, /The provider's domain is verified\./);
   assert.match(PAGE, /email address asserted by the IdP is on the provider's domain or one of its subdomains/);
 });
@@ -156,5 +161,35 @@ test('the operator doc names the strict-mode error values and the break-glass ev
   ]) {
     assert.ok(source.includes(value), `the code has ${value}`);
     assert.ok(operatorDoc.includes(value), `docs/sso.md has ${value}`);
+  }
+});
+
+test('each outbound setting that the docs name is read by the hub, and each one that the hub reads is in the docs', () => {
+  const REFERENCE = read('content/self-host/configuration-reference.mdx');
+  const HUB_DOC = read('../../docs/sso.md');
+  const sources = [
+    read('../api/src/common/egress/egress-policy.ts'),
+    read('../api/src/auth/sso-egress/sso-egress-guard.ts'),
+    read('../api/src/organizations/sso/sso-claim-rules.ts'),
+  ].join('\n');
+  const injectionTokens = new Set(['SSO_EGRESS_GUARD', 'SSO_RESERVED_CLAIMS']);
+  const named = (text) =>
+    new Set(
+      (text.match(/\b(?:SSO_)?EGRESS_[A-Z_]+|\bSSO_RESERVED_[A-Z_]+/g) ?? []).filter(
+        (name) => !injectionTokens.has(name),
+      ),
+    );
+  const hubSettings = named(sources);
+  assert.deepEqual([...hubSettings].sort(), [
+    'EGRESS_DENY_CIDRS',
+    'SSO_EGRESS_ALLOWED_PORTS',
+    'SSO_RESERVED_DOMAINS',
+    'SSO_RESERVED_ISSUERS',
+  ]);
+  for (const [label, text] of [
+    ['configuration-reference.mdx', REFERENCE],
+    ['docs/sso.md', HUB_DOC],
+  ]) {
+    assert.deepEqual([...named(text)].sort(), [...hubSettings].sort(), label);
   }
 });

@@ -2,7 +2,7 @@ import { DiscoveryError } from '@better-auth/sso';
 import {
   createSsoOidcDiscovery,
   DEFAULT_OIDC_SCOPES,
-  describeSsoDiscoveryError,
+  ssoDiscoveryErrorCode,
   encryptSsoClientSecret,
   resolveMappedRoleIds,
   type SsoProvisionUser,
@@ -21,13 +21,13 @@ const CLIENT_ID = 'mock-keycloak-client-id';
 const CLIENT_SECRET = 'mock-keycloak-client-secret';
 
 // A reverse-proxied Keycloak with a KC_HOSTNAME mismatch advertises its own internal hostname as
-// `issuer`, failing the library's issuer-equality check; `discoverOrReject` maps that to a curated hint via `describeSsoDiscoveryError`.
+// `issuer`, failing the library's issuer-equality check; `discoverOrReject` answers each such failure with one message and logs the code.
 describe('keycloak (reverse-proxy issuer mismatch + discovery error mapping)', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('maps a KC_HOSTNAME-style issuer mismatch to the curated reverse-proxy message, without leaking the raw issuer values', async () => {
+  it('reports a KC_HOSTNAME-style issuer mismatch as the issuer_mismatch code for the hub log', async () => {
     const internalIssuer = 'http://keycloak-internal.mock-cluster.local:8080/realms/mock-realm';
     const provider = createFakeOidcProvider({
       issuer: ISSUER,
@@ -43,17 +43,12 @@ describe('keycloak (reverse-proxy issuer mismatch + discovery error mapping)', (
     expect(error).toBeInstanceOf(DiscoveryError);
     expect((error as DiscoveryError).code).toBe('issuer_mismatch');
 
-    const message = describeSsoDiscoveryError(error);
-    expect(message).toContain('reverse-proxy hostname mismatch');
-    expect(message).toContain('KC_HOSTNAME');
-    // The curated message is static -- it must never echo the internal hostname back to the admin.
-    expect(message).not.toContain(internalIssuer);
-    expect(message).not.toContain('keycloak-internal');
+    expect(ssoDiscoveryErrorCode(error)).toBe('issuer_mismatch');
 
     restore();
   });
 
-  it('maps a discovery document missing required fields (stripped by a misconfigured proxy) to the curated incomplete-discovery message', async () => {
+  it('maps a discovery document missing required fields (stripped by a misconfigured proxy) as the discovery_incomplete code', async () => {
     const provider = createFakeOidcProvider({
       issuer: ISSUER,
       // A reverse proxy rewriting response bodies can drop fields it doesn't recognize --
@@ -67,7 +62,7 @@ describe('keycloak (reverse-proxy issuer mismatch + discovery error mapping)', (
 
     expect(error).toBeInstanceOf(DiscoveryError);
     expect((error as DiscoveryError).code).toBe('discovery_incomplete');
-    expect(describeSsoDiscoveryError(error)).toContain('missing required fields');
+    expect(ssoDiscoveryErrorCode(error)).toBe('discovery_incomplete');
 
     restore();
   });
@@ -75,11 +70,11 @@ describe('keycloak (reverse-proxy issuer mismatch + discovery error mapping)', (
   // discovery_invalid_url mapping is pinned by packages/sso/src/__test__/sso-oidc-compat.test.ts
   // (not harness-servable here: normalizeUrl re-resolves unparseable endpoints as paths).
 
-  it('falls back to the generic discovery message for an unmapped code (wrong realm path -> 404)', async () => {
+  it('reports a wrong realm path (404) as the discovery_not_found code', async () => {
     const provider = createFakeOidcProvider({
       issuer: ISSUER,
       // A typo'd or not-yet-created realm is the most common real "it just doesn't work" case,
-      // and Keycloak answers it with a plain 404, not a curated OIDC discovery error.
+      // and Keycloak answers it with a plain 404.
       discoveryResponse: { status: 404 },
     });
     const restore = provider.install();
@@ -89,9 +84,7 @@ describe('keycloak (reverse-proxy issuer mismatch + discovery error mapping)', (
 
     expect(error).toBeInstanceOf(DiscoveryError);
     expect((error as DiscoveryError).code).toBe('discovery_not_found');
-    // Not one of the curated codes in SAFE_DISCOVERY_ERROR_MESSAGES: the caller (discoverOrReject)
-    // must fall back to its own generic "could not discover" message instead of this null.
-    expect(describeSsoDiscoveryError(error)).toBeNull();
+    expect(ssoDiscoveryErrorCode(error)).toBe('discovery_not_found');
 
     restore();
   });

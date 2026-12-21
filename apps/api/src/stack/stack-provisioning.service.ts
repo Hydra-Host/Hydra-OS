@@ -1,12 +1,11 @@
-import { randomUUID } from 'node:crypto';
-
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DeploymentType, LayerKind, RequestSource } from '@repo/database';
+import { DeploymentType, JobStatus, JobType, LayerKind, RequestSource } from '@repo/database';
 import { ServerSpecHelper } from '@repo/device-domain';
 import { LayerRecord } from '@repo/layers';
 import { getErrorMessage } from 'src/common/error-utils';
 import { DeploymentsService } from 'src/deployments/services/deployments.service';
+import { BaremetalRecord } from 'src/devices/baremetal.record';
 import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
@@ -79,7 +78,13 @@ export class StackProvisioningService {
       return;
     }
 
-    const jobId = randomUUID();
+    const { id: jobId } = await BaremetalRecord.createJob({
+      deviceId: server.deviceId,
+      jobType: JobType.Provision,
+      job: { reason: 'stack_provision' },
+      status: JobStatus.InProgress,
+    });
+
     try {
       // The deployment must exist before dispatch: provisionDevice writes its layer rows
       // and installed_os resolves from its base layer.
@@ -120,6 +125,10 @@ export class StackProvisioningService {
       );
     } catch (error) {
       this.log.error(`provision failed for ${serverId}: ${getErrorMessage(error)}`);
+      await BaremetalRecord.settleDispatchedJob(jobId, JobStatus.Failed, getErrorMessage(error)).catch(
+        (settleError: unknown) =>
+          this.log.warn(`failed to settle job ${jobId} after a failed provision: ${getErrorMessage(settleError)}`),
+      );
     }
   }
 

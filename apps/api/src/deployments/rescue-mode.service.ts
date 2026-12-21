@@ -1,11 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { JobStatus, JobType } from '@repo/database';
 import { LayerRecord } from '@repo/layers';
 import { isLifecycleLiveBoot, isLiveOsSlug, LIVE_OS_SLUGS } from '@repo/utils';
-import { randomUUID } from 'crypto';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { ConfigAtomWriter } from 'src/common/redis/config-atom-writer.service';
 import { rescueSshKeys, TTL_RESCUE_SSH_KEYS_SECONDS } from 'src/common/redis/redis-keys';
+import { BaremetalRecord } from 'src/devices/baremetal.record';
 import { LoggerService } from 'src/logger/logger.service';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
@@ -114,7 +115,12 @@ export class RescueModeService {
   }
 
   private async rebootIntoNewBootTarget(deviceId: string, opLabel: string): Promise<string> {
-    const planId = randomUUID();
+    const { id: planId } = await BaremetalRecord.createJob({
+      deviceId,
+      jobType: JobType.Reboot,
+      job: { reason: 'rescue_boot_target' },
+      status: JobStatus.InProgress,
+    });
     await this.serverTokenService.writeForDeviceBestEffort(deviceId, { requestId: planId, opLabel });
 
     try {
@@ -124,7 +130,15 @@ export class RescueModeService {
       this.logger.warn(`Failed to publish device_record for ${opLabel} of ${deviceId}: ${getErrorMessage(error)}`);
     }
 
-    await this.zctrlPowerControlService.rebootDevice(deviceId, planId, { bootDevice: 'pxe' });
+    try {
+      await this.zctrlPowerControlService.rebootDevice(deviceId, planId, { bootDevice: 'pxe' });
+    } catch (error) {
+      await BaremetalRecord.settleDispatchedJob(planId, JobStatus.Failed, getErrorMessage(error)).catch(
+        (settleError: unknown) =>
+          this.logger.warn(`Failed to settle Job ${planId} after a failed reboot: ${getErrorMessage(settleError)}`),
+      );
+      throw error;
+    }
     return planId;
   }
 }

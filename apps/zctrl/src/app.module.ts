@@ -21,6 +21,7 @@ import zctrlPluginsConfig from './plugins.config.js';
 
 import { ConnectionRegistry, Dispatcher } from '@repo/agent-channel-server';
 import { AdminModule } from './admin/admin.module.js';
+import { AgentRevokeModule } from './agent-revoke/agent-revoke.module.js';
 import { ConnectionRegistryModule } from './agent/connection-registry/connection-registry.module.js';
 import { DispatchModule } from './agent/dispatch/dispatch.module.js';
 import { GatewayModule } from './agent/gateway/gateway.module.js';
@@ -405,7 +406,19 @@ const sagaFrameworkModule = SagaFrameworkModule.forRoot({
   encryptor: new AtRestEncryptor(loadRedisConfig().encryptionKey),
 });
 
-const authModule = AuthModule.forRoot({ cacheToken: RedisService });
+const authModule = AuthModule.forRoot({
+  cacheToken: RedisService,
+  options: {
+    cancelSessions: (deviceId) => topologyComposition.registry.cancelSessions(deviceId),
+    cancelAllSessions: async () => {
+      let cancelled = 0;
+      for (const deviceId of topologyComposition.registry.deviceIds()) {
+        cancelled += await topologyComposition.registry.cancelSessions(deviceId);
+      }
+      return cancelled;
+    },
+  },
+});
 const resultPublisherModule = ResultPublisherModule.forRoot({
   redisToken: BUFFER_REDIS,
   zonePrefix: (process.env.BROKKR_ZONE_ID ?? '').trim(),
@@ -418,7 +431,9 @@ const dispatchModule = DispatchModule.forRoot({
   ...buildDispatchModuleOptions({
     connectionRegistryToken: ConnectionRegistry,
     resultPublisherToken: ResultPublisherService,
-    imports: [connectionRegistryModule, resultPublisherModule],
+    tokenServiceToken: AgentTokenService,
+    deviceRecordCacheToken: RedisService,
+    imports: [connectionRegistryModule, resultPublisherModule, authModule],
   }),
   global: true,
 });
@@ -595,6 +610,7 @@ class AgentUpgradeServiceModule {}
     PowerOpsModule,
     ProvisionModule,
     SecretRevealModule,
+    AgentRevokeModule.forRoot({ imports: [authModule] }),
     SyncModule,
   ],
   providers: [{ provide: APP_FILTER, useClass: RpcExceptionFilter }],

@@ -41,7 +41,12 @@ interface ProvisionDeviceFactsRow {
   gpus: { model: string }[];
   server: { purgeTtys: boolean | null; ramParams: unknown } | null;
   deviceModel: { slug: string | null } | null;
-  solConfig: { optimalPort: string | null } | null;
+  solConfig: {
+    optimalPort: string | null;
+    resolvedPort?: string | null;
+    resolvedBaud?: number | null;
+    baudRate?: number | null;
+  } | null;
 }
 
 function makeProvisionFactsRow(overrides: Partial<ProvisionDeviceFactsRow> = {}): ProvisionDeviceFactsRow {
@@ -870,6 +875,25 @@ describe('ZctrlProvisionService', () => {
       device_type: DEVICE_MODEL_SLUG,
       network_type: NETWORK_TYPE,
     });
+  });
+
+  it('ships a null serial console and logs a warning when the stored values fail the rule', async () => {
+    mockDeviceFindUnique.mockResolvedValueOnce(
+      makeProvisionFactsRow({
+        solConfig: { resolvedPort: 'ttyS1,9600 x=1', resolvedBaud: 115200, optimalPort: null, baudRate: null },
+      }),
+    );
+
+    await service.provisionDevice(DEVICE_UUID, JOB_ID, 'provisioning', LIFECYCLE_DATA, OS_SLUG);
+
+    const [, , , payload] = mockEnqueueSagaJob.mock.calls[0];
+    expect(payload.device_data.serial_port).toBeNull();
+    expect(payload.device_data.serial_baud).toBeNull();
+    expect(mockLogger.warn).toHaveBeenCalledTimes(1);
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('(invalid: port; shipping port=null baud=null)'),
+      JOB_ID,
+    );
   });
 
   it('coerces null Device fields into the right defaults (null / purge_ttys=false / network_type=null)', async () => {

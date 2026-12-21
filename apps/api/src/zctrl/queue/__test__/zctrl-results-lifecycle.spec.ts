@@ -23,7 +23,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer } from '../zctrl-results.consumer';
-import { zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
+import { zctrlQueueServiceProvider, stubCorrelationMode } from './zctrl-results-test-helpers';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440042';
 /** In production plan_id = Job.id = device UUID. */
@@ -84,7 +84,7 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
   let processResult: (job: unknown) => Promise<void>;
   let eventBus: { emit: Mock; on: Mock; off: Mock };
 
-  beforeEach(async () => {
+  async function buildConsumer(): Promise<void> {
     findByIdUnscoped = vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
     logger = {
       log: vi.fn(),
@@ -162,7 +162,6 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
           provide: DeviceTokensService,
           useValue: {
             revokeHydraOsLiveTokensForDevice: vi.fn().mockResolvedValue(undefined),
-            promoteDeploymentOsTokenForJob: vi.fn().mockResolvedValue(true),
           },
         },
         { provide: RedisPubSubService, useValue: { publish: vi.fn().mockResolvedValue(undefined) } },
@@ -188,9 +187,19 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
     processResult = (consumer as unknown as { processResult: (job: unknown) => Promise<void> }).processResult.bind(
       consumer,
     );
-  });
+  }
 
-  afterEach(() => vi.restoreAllMocks());
+  async function buildConsumerIn(mode: 'observe' | 'enforce'): Promise<void> {
+    stubCorrelationMode(mode);
+    await buildConsumer();
+  }
+
+  beforeEach(() => buildConsumer());
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   it('marks the Commission Job Completed when the wipe saga finishes', async () => {
     await processResult(makeJobCompletedJob({ saga_name: 'commission', status: 'complete' }));
@@ -241,6 +250,42 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
         error: 'bmc unreachable',
       }),
     );
+  });
+
+  it('marks the dispatched Reboot Job Completed when the reboot saga finishes', async () => {
+    await processResult(makeJobCompletedJob({ saga_name: 'reboot', status: 'complete' }));
+
+    expect(prisma.job.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: PLAN,
+        jobType: { in: [JobType.Reboot, JobType.Provision] },
+        status: { in: [JobStatus.Pending, JobStatus.InProgress] },
+      },
+      data: { status: JobStatus.Completed },
+    });
+  });
+
+  it('marks the dispatched Reboot Job Failed with the saga error when the reboot saga fails', async () => {
+    await processResult(
+      makeJobCompletedJob({ saga_name: 'reboot', status: 'failed', error: { message: 'bmc unreachable' } }),
+    );
+
+    expect(prisma.job.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: PLAN,
+        jobType: { in: [JobType.Reboot, JobType.Provision] },
+        status: { in: [JobStatus.Pending, JobStatus.InProgress] },
+      },
+      data: { status: JobStatus.Failed, error: 'bmc unreachable' },
+    });
+  });
+
+  it('logs a dispatched Job settle failure without failing the handler', async () => {
+    prisma.job.updateMany.mockRejectedValue(new Error('db down'));
+
+    await processResult(makeJobCompletedJob({ saga_name: 'reboot', status: 'complete' }));
+
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('db down'), undefined, PLAN);
   });
 
   it('attributes the commission FAILED status write to the plan', async () => {
@@ -443,6 +488,7 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
   it.each(['provision', 'deprovision', 'commission'])(
     'refuses to fail a device on a %s job_failed when neither a Job nor a LifecycleJob row exists for the plan',
     async (saga) => {
+      await buildConsumerIn('observe');
       prisma.job.findUnique.mockResolvedValue(null);
 
       await processResult(
@@ -468,6 +514,58 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
     },
   );
 
+  it.each(['provision', 'deprovision'])(
+    'refuses a %s job_failed result in enforce mode when neither a Job nor a LifecycleJob row exists for the plan',
+    async (saga) => {
+      await buildConsumerIn('enforce');
+      prisma.job.findUnique.mockResolvedValue(null);
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: ZCTRL_PLAN,
+          event_type: 'job_failed',
+          status: 'failed',
+          action_type: saga,
+          step_name: 'agent_wait',
+          error: { message: 'Agent wait exceeded hard cap (3600s): no local gRPC session' },
+        }),
+      );
+
+      expect(prisma.server.createMany).not.toHaveBeenCalled();
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+      expect(prisma.device.update).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('refusing result for device'),
+        undefined,
+        ZCTRL_PLAN,
+      );
+      expect(logger.error).not.toHaveBeenCalledWith(
+        expect.stringContaining('refusing to fail device'),
+        undefined,
+        ZCTRL_PLAN,
+      );
+    },
+  );
+
+  it('still refuses to fail a device on a commission job_failed in enforce mode', async () => {
+    await buildConsumerIn('enforce');
+    prisma.job.findUnique.mockResolvedValue(null);
+
+    await processResult(
+      makeStepResultJob({
+        plan_id: ZCTRL_PLAN,
+        event_type: 'job_failed',
+        status: 'failed',
+        action_type: 'commission',
+        step_name: 'agent_wait',
+        error: { message: 'Agent wait exceeded hard cap (3600s): no local gRPC session' },
+      }),
+    );
+
+    expect(prisma.device.update).not.toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('refusing to fail device'), undefined, ZCTRL_PLAN);
+  });
+
   it('fails the device when only a LifecycleJob row binds the plan', async () => {
     prisma.job.findUnique.mockResolvedValue(null);
     findByIdUnscoped.mockResolvedValue({ data: { deviceId: DEVICE_UUID } });
@@ -488,7 +586,8 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
     expect(logger.error).not.toHaveBeenCalledWith(expect.stringContaining('refusing to fail device'), undefined, PLAN);
   });
 
-  it('still lets an uncorrelated plan drive a non-failing lifecycle write', async () => {
+  it('still lets an uncorrelated plan drive a non-failing lifecycle write in observe mode', async () => {
+    await buildConsumerIn('observe');
     prisma.job.findUnique.mockResolvedValue(null);
 
     await processResult(makeJobCompletedJob({ saga_name: 'deprovision', status: 'complete' }));

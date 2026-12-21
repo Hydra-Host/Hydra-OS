@@ -2,6 +2,8 @@ import type { PluginSecretActor } from '@hydrahost/plugin-sdk';
 import {
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Inject,
   Injectable,
   NotFoundException,
@@ -42,8 +44,8 @@ import { ZoneCryptoConfig } from 'src/zone-crypto/zone-crypto.config';
 import { ZONE_SNMP_PURPOSES, ZoneSecretService } from 'src/zone-secret/zone-secret.service';
 import { ZONE_TELEMETRY_POLICY, type ZoneTelemetryPolicy } from 'src/zones/zone-telemetry-policy';
 import { z } from 'zod';
-import { DeviceSecretAtomPublisher } from './device-secret-atom-publisher.service';
-import { DeviceSecretAuditService } from './device-secret-audit.service';
+import { DeviceSecretAtomPublisher, type DeletedZoneAtoms } from './device-secret-atom-publisher.service';
+import { DeviceSecretAuditService, toAuditActor, type RevealTerminalEvent } from './device-secret-audit.service';
 import {
   DeviceSecretService,
   SecretStorageUnavailableError,
@@ -51,6 +53,7 @@ import {
 } from './device-secret.service';
 import { resolveUserEmails } from './resolve-user-emails';
 import { consumeRevealStash } from './reveal-stash.crypto';
+import { REVEAL_REQUESTED_ZONE_KEY, SecretRevealLimitService } from './secret-reveal-limit.service';
 
 type VersionMeta = z.infer<(typeof contract.listDeviceSecretVersions.responses)[200]>[number];
 export type StoredVersionMeta = Omit<VersionMeta, 'purpose'> & { purpose: StoredDeviceSecretPurpose };
@@ -69,6 +72,11 @@ const REVEAL_REQUESTED = {
   actionKey: 'device-secret.reveal-requested',
 };
 const SECRET_REVEALED = { resource: 'device-secret', action: 'revealed', actionKey: 'device-secret.revealed' };
+
+export interface RevealRequestContext {
+  grantId?: string;
+  intent?: PermissionIntentHandle;
+}
 
 interface RevealCorrelation {
   purpose: DeviceSecretPurpose | null;
@@ -100,6 +108,7 @@ export class DeviceSecretAccessService {
     private readonly eventLog: EventLogService,
     @Inject(forwardRef(() => ZoneSecretService)) private readonly zoneSecretService: ZoneSecretService,
     @Inject(ZONE_TELEMETRY_POLICY) private readonly zoneTelemetryPolicy: ZoneTelemetryPolicy,
+    private readonly revealLimit: SecretRevealLimitService,
     @Logger(DeviceSecretAccessService.name) private readonly logger: LoggerService,
   ) {}
 
@@ -192,13 +201,12 @@ export class DeviceSecretAccessService {
     input: { purpose: PersistedDeviceSecretPurpose; kind: DeviceSecretKind; secret: Record<string, string> },
   ): Promise<VersionMeta> {
     const handle = this.assertInteractiveAdmin('Writing a device secret');
-    const audit = this.contextService.buildAuditPayload();
-    const meta = await this.writeFor(
-      { userId: this.contextService.userId, email: audit.triggeredByEmail },
-      deviceId,
-      input,
-    );
-    await this.projectEvent(handle, SECRET_WRITTEN, deviceId, { purpose: input.purpose, version: meta.version });
+    const meta = await this.writeFor(this.sessionActor(), deviceId, input);
+    await this.projectRevealEvent(SECRET_WRITTEN, deviceId, {
+      outcome: 'SUCCEEDED',
+      metadata: { purpose: input.purpose, version: meta.version },
+      intent: handle,
+    });
     return { ...meta, purpose: input.purpose };
   }
 
@@ -272,22 +280,8 @@ export class DeviceSecretAccessService {
     purpose: PersistedDeviceSecretPurpose,
     version: number,
   ): Promise<{ requestId: string; status: 'pending' }> {
-    const handle = this.assertInteractiveAdmin('Revealing a device secret');
-    const audit = this.contextService.buildAuditPayload();
-    const result = await this.requestRevealFor(
-      { userId: this.contextService.userId, email: audit.triggeredByEmail },
-      deviceId,
-      purpose,
-      version,
-    );
-    // revealRequestId is the only precise join to the DeviceSecretAuditEvent row, and the reveal-status
-    // URL puts it in `path` regardless — excluding it here would hide nothing.
-    await this.projectEvent(handle, REVEAL_REQUESTED, deviceId, {
-      purpose,
-      version,
-      revealRequestId: result.requestId,
-    });
-    return result;
+    const intent = this.assertInteractiveAdmin('Revealing a device secret');
+    return this.requestRevealFor(this.sessionActor(), deviceId, purpose, version, { intent });
   }
 
   /** No permission check: callers gate access (the hub route by session RBAC, the plugin seam by operator org). */
@@ -296,6 +290,7 @@ export class DeviceSecretAccessService {
     deviceId: string,
     purpose: StoredDeviceSecretPurpose,
     version: number,
+    context?: RevealRequestContext,
   ): Promise<{ requestId: string; status: 'pending' }> {
     // Reject up front when hub crypto is dormant: the stash needs the hub key, so the reveal could never complete.
     if (this.zoneCryptoConfig.privateKey === null) {
@@ -319,25 +314,56 @@ export class DeviceSecretAccessService {
     );
     // Hard, not fail-soft: a reveal produces plaintext, so it must never proceed without a durable
     // request record. Mirrors sealEphemeral — a failed insert propagates and skips the enqueue.
-    await this.prisma.$transaction((tx) =>
-      this.audit.record(
-        {
-          deviceId,
-          event: DeviceSecretAuditEventType.REVEAL_REQUESTED,
-          purpose,
-          kind: sealed.kind,
-          version,
-          requestId,
-          actor: { type: DeviceSecretActorType.USER, id: actor.userId },
-          payload: {
-            zoneId: sealed.zoneId,
-            keyGen: sealed.keyGen,
-            ...(actor.apiKeyId ? { apiKeyId: actor.apiKeyId } : {}),
-          },
-        },
+    const decision = await this.prisma.$transaction(async (tx) => {
+      const checked = await this.revealLimit.check(
+        { actorUserId: actor.userId, deviceId, zoneId: sealed.zoneId, grantId: context?.grantId },
         tx,
-      ),
-    );
+      );
+      if (checked.allowed) {
+        await this.audit.record(
+          {
+            deviceId,
+            event: DeviceSecretAuditEventType.REVEAL_REQUESTED,
+            purpose,
+            kind: sealed.kind,
+            version,
+            requestId,
+            grantId: checked.grantId,
+            actor: toAuditActor(actor),
+            payload: {
+              [REVEAL_REQUESTED_ZONE_KEY]: sealed.zoneId,
+              keyGen: sealed.keyGen,
+              ...(actor.apiKeyId ? { apiKeyId: actor.apiKeyId } : {}),
+            },
+          },
+          tx,
+        );
+      }
+      return checked;
+    });
+    if (decision.allowed === false) {
+      await this.projectRevealEvent(REVEAL_REQUESTED, deviceId, {
+        outcome: 'DENIED',
+        metadata: {
+          purpose,
+          version,
+          actorUserId: actor.userId,
+          grantId: context?.grantId ?? null,
+          devicesInWindow: decision.devicesInWindow,
+          limit: decision.limit,
+          windowMinutes: decision.windowMinutes,
+        },
+        errorCode: decision.reason,
+        intent: context?.intent,
+      });
+      if (decision.reason === 'GRANT_INVALID') {
+        throw new ForbiddenException('The bulk reveal grant is not valid for this actor and zone');
+      }
+      throw new HttpException(
+        `Reveal limit reached: ${decision.limit} devices in ${decision.windowMinutes} minutes. A larger reveal needs an approved bulk grant.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     await this.zctrlQueue.enqueueSagaJob(
       sealed.zoneId,
       'secret_reveal',
@@ -345,32 +371,33 @@ export class DeviceSecretAccessService {
       { request_id: requestId, device_id: deviceId, secret: sealed },
       deviceId,
     );
+    await this.projectRevealEvent(REVEAL_REQUESTED, deviceId, {
+      outcome: 'SUCCEEDED',
+      metadata: {
+        purpose,
+        version,
+        revealRequestId: requestId,
+        phase: 'requested',
+        actorUserId: actor.userId,
+        grantId: decision.grantId,
+        assertedByUserId: actor.assertedBy?.userId ?? null,
+      },
+      intent: context?.intent,
+    });
     return { requestId, status: 'pending' };
   }
 
   async getRevealStatus(deviceId: string, requestId: string): Promise<RevealStatus> {
-    const handle = this.assertInteractiveAdmin('Reading a device secret reveal');
-    const requested = await this.findOwnRevealRequest(deviceId, requestId, this.contextService.userId);
-    const { status, correlated } = await this.openReveal(
-      deviceId,
-      requestId,
-      this.contextService.userId,
-      requested.createdAt,
-    );
-    if (status.status === 'ready') {
-      await this.projectEvent(handle, SECRET_REVEALED, deviceId, {
-        purpose: correlated?.purpose ?? null,
-        version: correlated?.version ?? null,
-        revealRequestId: requestId,
-      });
-    }
-    return status;
+    const intent = this.assertInteractiveAdmin('Reading a device secret reveal');
+    const actor = this.sessionActor();
+    const requested = await this.findOwnRevealRequest(deviceId, requestId, actor.userId);
+    return (await this.openReveal(deviceId, requestId, actor, requested.createdAt, intent)).status;
   }
 
   /** No permission check (see requestRevealFor). Only the actor who requested the reveal can read it. */
   async getRevealStatusFor(actor: DelegatedSecretActor, deviceId: string, requestId: string): Promise<RevealStatus> {
     const requested = await this.findOwnRevealRequest(deviceId, requestId, actor.userId);
-    return (await this.openReveal(deviceId, requestId, actor.userId, requested.createdAt)).status;
+    return (await this.openReveal(deviceId, requestId, actor, requested.createdAt)).status;
   }
 
   // Runs before any Redis access, so a foreign poll can never consume the requester's stash.
@@ -393,8 +420,9 @@ export class DeviceSecretAccessService {
   private async openReveal(
     deviceId: string,
     requestId: string,
-    userId: string,
+    actor: DelegatedSecretActor,
     requestedAt: Date,
+    intent?: PermissionIntentHandle,
   ): Promise<{ status: RevealStatus; correlated: RevealCorrelation | null }> {
     const hubPriv = this.zoneCryptoConfig.privateKey;
     if (hubPriv === null) {
@@ -410,34 +438,85 @@ export class DeviceSecretAccessService {
     }
     if (stash.kind === 'expired') {
       this.logger.warn(`Reveal ${deviceId}/${requestId} passed its deadline without a readable zone controller reply`);
+      await this.failReveal(deviceId, requestId, actor, 'EXPIRED', 'REVEAL_EXPIRED', intent);
       return { status: { status: 'unavailable', secret: null }, correlated: null };
     }
     if (stash.kind === 'unreadable') {
       this.logger.error(`Unreadable reveal stash for ${deviceId}/${requestId}: ${getErrorMessage(stash.error)}`);
-      // getdel already consumed the stash; close out the REVEAL_REQUESTED so it isn't left orphaned.
-      await this.recordRevealDelivered(deviceId, requestId, userId, { stashUnreadable: true }).catch(
-        (auditError: unknown) =>
-          this.logger.error(
-            `Failed to record stash-unreadable REVEAL_DELIVERED for ${deviceId}/${requestId}: ${getErrorMessage(auditError)}`,
-          ),
-      );
+      await this.failReveal(deviceId, requestId, actor, 'STASH_UNREADABLE', 'STASH_UNREADABLE', intent);
       return { status: { status: 'unavailable', secret: null }, correlated: null };
     }
     // The stash is already getdel'd and successfully decrypted — audit correlation is bookkeeping
     // and must never drop the delivered secret, so it fails soft.
-    const correlated = await this.recordRevealDelivered(deviceId, requestId, userId).catch((error: unknown) => {
+    const delivered = await this.recordRevealTerminal(
+      deviceId,
+      requestId,
+      actor,
+      DeviceSecretAuditEventType.REVEAL_DELIVERED,
+    ).catch((error: unknown) => {
       this.logger.error(`Failed to record REVEAL_DELIVERED for ${deviceId}/${requestId}: ${getErrorMessage(error)}`);
       return null;
+    });
+    const correlated = delivered?.correlated ?? null;
+    await this.projectRevealEvent(SECRET_REVEALED, deviceId, {
+      outcome: 'SUCCEEDED',
+      metadata: {
+        purpose: correlated?.purpose ?? null,
+        version: correlated?.version ?? null,
+        revealRequestId: requestId,
+        actorUserId: actor.userId,
+        assertedByUserId: actor.assertedBy?.userId ?? null,
+      },
+      intent,
     });
     return { status: { status: 'ready', secret: stash.secret }, correlated };
   }
 
-  private async recordRevealDelivered(
+  // getdel already consumed an unreadable stash, so the REVEAL_REQUESTED is closed here; an audit failure never throws.
+  private async failReveal(
     deviceId: string,
     requestId: string,
-    userId: string,
-    extraPayload?: Prisma.InputJsonObject,
-  ): Promise<RevealCorrelation | null> {
+    actor: DelegatedSecretActor,
+    cause: 'EXPIRED' | 'STASH_UNREADABLE',
+    errorCode: 'REVEAL_EXPIRED' | 'STASH_UNREADABLE',
+    intent?: PermissionIntentHandle,
+  ): Promise<void> {
+    const failed = await this.recordRevealTerminal(
+      deviceId,
+      requestId,
+      actor,
+      DeviceSecretAuditEventType.REVEAL_FAILED,
+      { cause },
+    ).catch((error: unknown) => {
+      this.logger.error(`Failed to record REVEAL_FAILED for ${deviceId}/${requestId}: ${getErrorMessage(error)}`);
+      return null;
+    });
+    if (failed !== null && !failed.written) return;
+    const correlated = failed?.correlated ?? null;
+    await this.projectRevealEvent(SECRET_REVEALED, deviceId, {
+      outcome: 'FAILED',
+      metadata: {
+        purpose: correlated?.purpose ?? null,
+        version: correlated?.version ?? null,
+        revealRequestId: requestId,
+        actorUserId: actor.userId,
+        assertedByUserId: actor.assertedBy?.userId ?? null,
+      },
+      errorCode,
+      intent,
+    });
+  }
+
+  private async recordRevealTerminal(
+    deviceId: string,
+    requestId: string,
+    actor: DelegatedSecretActor,
+    event: RevealTerminalEvent,
+    payload?: Prisma.InputJsonObject,
+  ): Promise<{ correlated: RevealCorrelation | null; written: boolean }> {
+    if (event === DeviceSecretAuditEventType.REVEAL_FAILED) {
+      if (await this.audit.hasUserTerminalReveal({ deviceId }, requestId)) return { correlated: null, written: false };
+    }
     const requested = await this.prisma.deviceSecretAuditEvent.findFirst({
       where: { deviceId, requestId, event: DeviceSecretAuditEventType.REVEAL_REQUESTED },
       orderBy: { createdAt: 'desc' },
@@ -446,34 +525,39 @@ export class DeviceSecretAccessService {
     if (!requested) {
       await this.audit.record({
         deviceId,
-        event: DeviceSecretAuditEventType.REVEAL_DELIVERED,
+        event,
         requestId,
-        actor: { type: DeviceSecretActorType.USER, id: userId },
-        payload: { correlationMissing: true, ...extraPayload },
+        actor: toAuditActor(actor),
+        payload: { correlationMissing: true, ...payload },
       });
-      return null;
+      return { correlated: null, written: true };
     }
     await this.audit.record({
       deviceId,
-      event: DeviceSecretAuditEventType.REVEAL_DELIVERED,
+      event,
       purpose: requested.purpose,
       kind: requested.kind,
       version: requested.version,
       requestId,
-      actor: { type: DeviceSecretActorType.USER, id: userId },
-      ...(extraPayload ? { payload: extraPayload } : {}),
+      actor: toAuditActor(actor),
+      ...(payload ? { payload } : {}),
     });
-    return requested;
+    return { correlated: requested, written: true };
   }
 
   /** Class C: neither this row nor its preferred DeviceSecretAuditEvent is guaranteed, so it supersedes
    *  the access intent only once the row lands — a failed insert must leave tier 2 to record the access. */
-  private async projectEvent(
-    handle: PermissionIntentHandle | undefined,
+  private async projectRevealEvent(
     event: { resource: string; action: string; actionKey: string },
     deviceId: string,
-    metadata: EventLogMetadata,
+    options: {
+      outcome: 'SUCCEEDED' | 'FAILED' | 'DENIED';
+      metadata: EventLogMetadata;
+      errorCode?: string;
+      intent?: PermissionIntentHandle;
+    },
   ): Promise<void> {
+    const { outcome, metadata, errorCode, intent } = options;
     try {
       await this.eventLog.record({
         organizationId: this.contextService.organizationId,
@@ -485,7 +569,8 @@ export class DeviceSecretAccessService {
         targetId: deviceId,
         // No device name is loaded on any of these paths, and the reveal poll reads no device row at all.
         targetLabel: null,
-        outcome: 'SUCCEEDED',
+        outcome,
+        ...(errorCode === undefined ? {} : { errorCode }),
         requestId: this.contextService.requestId ?? null,
         metadata,
       });
@@ -496,7 +581,19 @@ export class DeviceSecretAccessService {
       );
       return;
     }
-    if (handle) this.contextService.finalizeIntents([handle]);
+    if (intent) this.contextService.finalizeIntents([intent]);
+  }
+
+  private sessionActor(): DelegatedSecretActor {
+    const audit = this.contextService.buildAuditPayload();
+    return { userId: this.contextService.userId, email: audit.triggeredByEmail };
+  }
+
+  /** Only for a soft-deleted zone: a live zone's atoms are its zone controllers' working set. */
+  async withdrawDeletedZoneAtomsFor(zoneId: string, atoms: DeletedZoneAtoms): Promise<{ withdrawn: number }> {
+    const zone = await this.prisma.zone.findUnique({ where: { id: zoneId }, select: { deletedAt: true } });
+    if (zone?.deletedAt == null) throw new NotFoundException('Zone not found or not deleted');
+    return { withdrawn: await this.atomPublisher.withdrawDeletedZone(zoneId, atoms) };
   }
 
   // saves the zone default for each chosen role; a device's own SNMP secret is never touched
@@ -509,8 +606,7 @@ export class DeviceSecretAccessService {
     const zone = await this.prisma.zone.findUnique({ where: { id: zoneId, deletedAt: null }, select: { id: true } });
     if (!zone) throw new NotFoundException('Zone not found');
 
-    const audit = this.contextService.buildAuditPayload();
-    const actor = { userId: this.contextService.userId, email: audit.triggeredByEmail };
+    const actor = this.sessionActor();
     let written = 0;
     const purposes: ZoneSecretPurpose[] = [...new Set(roles.flatMap((role) => ZONE_SNMP_PURPOSES[role] ?? []))];
     for (const purpose of purposes) {

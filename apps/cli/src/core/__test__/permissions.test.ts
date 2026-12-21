@@ -44,14 +44,14 @@ describe('requireManagePermission', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  // The API labels a private-catalog assignment "Managed role", so the role name says nothing about
+  // The API names a private-catalog role as it is stored, so the role name says nothing about
   // what the session may do; the granted permission keys do.
-  it('allows a "Managed role" session that holds the permission', () => {
+  it('allows a private-catalog session that holds the permission', () => {
     saveActiveOrg({
       id: 'org-1',
       name: 'BoSS',
       tenantType: 'SupplyCustomer',
-      role: 'Managed role',
+      role: 'Ops Engineer',
       permissions: ['organization:read', 'organization:update'],
     });
 

@@ -5,6 +5,14 @@ zone controller ↔ agent). External code generators and schema validators
 should update in lockstep with entries here. All changes below are additive
 unless marked **breaking**; `protocol_version` only bumps on breaking changes.
 
+## 2026-12-14 — `setup.bootstrapHost` Elastic Fleet enrollment (protocol_version 1, additive)
+
+- `SetupBootstrapHostInput` field 12 (`optional SetupElasticAgent elastic_agent`, optional on the Zod input) and the new
+  message `SetupElasticAgent`: `fleet_url` (https), `enrollment_token` (SECRET, one line), `policy_id` and `tags` (no
+  commas). New agents run a bootstrap step `elastic-agent` that installs Elastic Agent and enrolls it in Fleet. Absent,
+  the step reports `skipped`. `elastic_agent.enrollment_token` is a secret input field, so failure text never carries
+  it. Older agents ignore the field.
+
 ## 2026-12-09 — `setup.bootstrapHost` SSH user CA key (protocol_version 1, additive)
 
 - `SetupBootstrapHostInput` field 11 (`optional string ssh_user_ca_public_key`, optional on the Zod input): the Vault

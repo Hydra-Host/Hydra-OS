@@ -6,6 +6,7 @@ import type {
   DispatcherConnectionRegistry,
   DispatchLogger,
   DispatcherResultPublisher as ResultPublisher,
+  SessionBootPort,
 } from '@repo/agent-channel-server';
 import { Dispatcher } from '@repo/agent-channel-server';
 
@@ -15,6 +16,7 @@ export interface DispatchModuleDeps {
   logger: DispatchLogger;
   versionGate: AgentVersionGate;
   cancelEncoder: CancelWorkEncoder;
+  bootPort?: SessionBootPort;
 }
 
 export type DispatchInjectToken = Type<unknown> | string | symbol;
@@ -33,7 +35,14 @@ export class DispatchModule {
       provide: Dispatcher,
       useFactory: (...injected: unknown[]) => {
         const deps = options.deps(...injected);
-        return new Dispatcher(deps.registry, deps.publisher, deps.logger, deps.versionGate, deps.cancelEncoder);
+        return new Dispatcher(
+          deps.registry,
+          deps.publisher,
+          deps.logger,
+          deps.versionGate,
+          deps.cancelEncoder,
+          deps.bootPort,
+        );
       },
       inject: (options.inject ?? []) as DispatchInjectToken[],
     };

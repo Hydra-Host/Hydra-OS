@@ -98,4 +98,16 @@ describe('ensureIpAddress', () => {
     if (!(query instanceof Prisma.Sql)) return;
     expect(query.values).toEqual(expect.arrayContaining(['zone-1', 'dev-1']));
   });
+
+  it('dry run reports a missing row as created and writes nothing', async () => {
+    const tx = makeTx(null);
+    expect(await ensureIpAddress(tx, { ...params, dryRun: true })).toBe('created');
+    expect(tx.ipAddress.create).not.toHaveBeenCalled();
+  });
+
+  it('dry run reports a standalone row as attached and writes nothing', async () => {
+    const tx = makeTx({ id: 'ip-1', interfaceId: null, deviceId: null });
+    expect(await ensureIpAddress(tx, { ...params, dryRun: true })).toBe('attached');
+    expect(tx.ipAddress.update).not.toHaveBeenCalled();
+  });
 });

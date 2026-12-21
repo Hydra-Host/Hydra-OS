@@ -69,6 +69,7 @@ async function makeBinder(
         organizationId: apiKeyOrgId,
         permissions: null,
         operatorScopeGranted: 'operatorScopeGranted' in opts ? opts.operatorScopeGranted : false,
+        enabled: true,
       }),
     },
   };

@@ -9,6 +9,7 @@ import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 import { keepPreviousData } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import { Boxes, Plus } from 'lucide-react';
+import { useZoneFilterFields } from '~/components/filter-fields';
 import { tsr } from '~/lib/api';
 
 import { StackPhaseBadge } from './-phase-badge';
@@ -64,7 +65,8 @@ export const Route = createFileRoute('/_app/stacks/')({
 function StacksPage() {
   useDocumentTitle('Stacks');
   const navigate = useNavigate();
-  const table = useServerTable<StackSummary>({ name: 'stacks', columns });
+  const filterFields = useZoneFilterFields();
+  const table = useServerTable<StackSummary>({ name: 'stacks', columns, filterFields });
 
   const query = tsr.getStacks.useQuery({
     queryKey: ['stacks', table.query],
@@ -74,7 +76,8 @@ function StacksPage() {
 
   const rows = query.data?.status === 200 ? query.data.body.data : [];
   const meta = query.data?.status === 200 ? query.data.body.meta : undefined;
-  const isBlankSlate = !query.isLoading && !query.isFetching && meta?.totalItems === 0 && !table.search;
+  const hasFilters = Boolean(table.search) || table.activeFilters.length > 0;
+  const isBlankSlate = !query.isLoading && !query.isFetching && meta?.totalItems === 0 && !hasFilters;
 
   const createButton = (size?: 'sm') => (
     <ButtonLink size={size} to="/stacks/create">

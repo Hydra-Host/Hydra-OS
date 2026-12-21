@@ -41,7 +41,6 @@ const RATCHET: readonly string[] = [
   'env src/redfish/bmc-coordinates.ts',
   'env src/redfish/bmc-coordinates.ts',
   'env src/redfish/vendor/base/base.ts',
-  'env src/redfish/vendor/base/registry.ts',
 ];
 
 interface BoundaryRule {

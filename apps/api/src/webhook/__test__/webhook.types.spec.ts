@@ -14,7 +14,6 @@ import {
   assertSafeDeliveryUrl,
   isPrivateIPv4,
   isPublicHttpsUrl,
-  isReservedIPv6,
   PinnedIpHttpsAgent,
   SsrfBlockedError,
 } from '../webhook.types';
@@ -79,34 +78,6 @@ describe('isPublicHttpsUrl (input-time literal guard)', () => {
   });
 });
 
-describe('isReservedIPv6 (delivery-time allowlist)', () => {
-  it.each([
-    ['::1', 'loopback'],
-    ['::', 'unspecified'],
-    ['ff02::1', 'multicast'],
-    ['fc00::1', 'ULA fc'],
-    ['fd12:3456::1', 'ULA fd'],
-    ['fe80::1', 'link-local'],
-    ['fec0::1', 'decommissioned site-local'],
-    ['100::1', 'discard-only 100::/64'],
-    ['64:ff9b::1.2.3.4', 'NAT64'],
-    ['2001:db8::1', 'documentation'],
-    ['2001::abcd', 'Teredo 2001::/32'],
-    ['2002:c0a8:0101::1', '6to4'],
-    ['4000::1', 'outside 2000::/3 global unicast'],
-  ])('blocks %s (%s)', (addr) => {
-    expect(isReservedIPv6(addr)).toBe(true);
-  });
-
-  it.each([
-    '2606:2800:220:1:248:1893:25c8:1946',
-    '2001:4860:4860::8888',
-    '3fff::1',
-  ])('allows public global-unicast %s', (addr) => {
-    expect(isReservedIPv6(addr)).toBe(false);
-  });
-});
-
 describe('assertSafeDeliveryUrl', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -129,6 +100,42 @@ describe('assertSafeDeliveryUrl', () => {
       family: 6,
     });
     expect(h.resolve6).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['carrier grade NAT, which holds the mesh addresses', 'https://100.64.0.10/x'],
+    ['a benchmark range', 'https://198.18.0.1/x'],
+    ['multicast', 'https://224.0.0.1/x'],
+    ['an IPv4-mapped loopback', 'https://[::ffff:127.0.0.1]/x'],
+    ['a unique local IPv6', 'https://[fd00:ec2::254]/x'],
+  ])('blocks an IP literal in %s', async (_label, url) => {
+    await expect(assertSafeDeliveryUrl(url)).rejects.toMatchObject({ reason: 'private' });
+    expect(h.resolve4).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['carrier grade NAT', ['100.110.71.38']],
+    ['a public address beside carrier grade NAT', ['93.184.216.34', '100.64.0.10']],
+    ['a reserved range', ['240.0.0.1']],
+  ])('blocks a hostname that resolves to %s', async (_label, addresses) => {
+    h.resolve4.mockResolvedValue(addresses);
+    await expect(assertSafeDeliveryUrl('https://hooks.example.com/x')).rejects.toMatchObject({ reason: 'private' });
+  });
+
+  it('blocks the ranges of EGRESS_DENY_CIDRS, as a literal and as a resolved address', async () => {
+    vi.stubEnv('EGRESS_DENY_CIDRS', '93.184.216.0/24');
+    try {
+      await expect(assertSafeDeliveryUrl('https://93.184.216.34/x')).rejects.toBeInstanceOf(SsrfBlockedError);
+      h.resolve4.mockResolvedValue(['93.184.216.34']);
+      await expect(assertSafeDeliveryUrl('https://hooks.example.com/x')).rejects.toBeInstanceOf(SsrfBlockedError);
+      h.resolve4.mockResolvedValue(['8.8.8.8']);
+      await expect(assertSafeDeliveryUrl('https://hooks.example.com/x')).resolves.toEqual({
+        address: '8.8.8.8',
+        family: 4,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('returns the resolved public IPv4', async () => {
@@ -159,6 +166,21 @@ describe('assertSafeDeliveryUrl', () => {
     h.resolve6.mockResolvedValue(['::ffff:c0a8:0101']);
     await expect(assertSafeDeliveryUrl('https://rebind.example.com/x')).rejects.toBeInstanceOf(SsrfBlockedError);
     await expect(assertSafeDeliveryUrl('https://rebind.example.com/x')).rejects.toMatchObject({ reason: 'private' });
+  });
+
+  it.each([
+    ['multicast', 'ff02::1'],
+    ['link local', 'fe80::1'],
+    ['site local', 'fec0::1'],
+    ['the discard prefix', '100::1'],
+    ['NAT64', '64:ff9b::102:304'],
+    ['a documentation range', '2001:db8::1'],
+    ['Teredo', '2001::abcd'],
+    ['6to4', '2002:c0a8:101::1'],
+    ['an address outside global unicast', '4000::1'],
+  ])('blocks a hostname that resolves to %s', async (_label, address) => {
+    h.resolve6.mockResolvedValue([address]);
+    await expect(assertSafeDeliveryUrl('https://v6.example.com/x')).rejects.toMatchObject({ reason: 'private' });
   });
 
   it('allows a resolved public global-unicast IPv6', async () => {

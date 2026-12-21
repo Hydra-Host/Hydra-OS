@@ -22,10 +22,14 @@ import {
   type SsoOidcDiscovery,
 } from '@repo/sso';
 import { AuthType } from 'src/auth/identity-context';
+import { SsoEgressUnavailableError } from 'src/auth/sso-egress/sso-egress-unavailable.error';
 import { getSsoSecretPepper } from 'src/auth/sso-secret-pepper';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
+import { redactEgressUrl } from 'src/common/egress/egress-policy';
 import { getErrorMessage } from 'src/common/error-utils';
+import { buildContextEventWrite } from 'src/event-log/context-event-write';
+import { EventLogService } from 'src/event-log/event-log.service';
 import { LoggerService } from 'src/logger/logger.service';
 import { z } from 'zod';
 import {
@@ -40,6 +44,8 @@ import {
   ssoProviderIdForOrganization,
 } from './organization-sso-provider.writer';
 import { OrganizationSsoRepository, UNVERIFIED_DOMAIN_STATE } from './organization-sso.repository';
+import { SsoClaimRules, type SsoClaimRefusal } from './sso-claim-rules';
+import { SsoDiscoveryBudget } from './sso-discovery-budget';
 import { SSO_DOMAIN_TXT_RESOLVER, SsoDomainTxtLookupError, type SsoDomainTxtResolver } from './sso-domain-txt-resolver';
 import { SsoRoleMappingsRepository } from './sso-role-mapping.repository';
 
@@ -97,6 +103,11 @@ const BREAK_GLASS_UNUSABLE_MESSAGE = 'The break-glass account must be an owner o
 const DEFAULT_ROLE_GUARD_MESSAGE =
   'Only a member who can assign the SSO default role can change the identity provider, client credentials, domain, domain match mode, or roles claim';
 
+const CLAIM_REFUSAL_MESSAGES: Record<SsoClaimRefusal, string> = {
+  'reserved-domain': 'This domain cannot be used for organization SSO',
+  'reserved-issuer': 'This issuer cannot be used for organization SSO',
+};
+
 @Injectable()
 export class OrganizationSsoService {
   private readonly providerWriter: OrganizationSsoProviderWriter;
@@ -113,12 +124,16 @@ export class OrganizationSsoService {
     @Inject(OPERATOR_SSO_SEEDED_ROLE_MAPPINGS) private readonly seededRoleMappings: OperatorSsoMappingsConfig | null,
     @Inject(RbacResolverService)
     private readonly rbacResolver: Pick<RbacResolverService, 'resolveEffectivePermissions'>,
+    private readonly discoveryBudget: SsoDiscoveryBudget,
+    private readonly eventLog: EventLogService,
+    private readonly claimRules: SsoClaimRules,
   ) {
     this.providerWriter = new OrganizationSsoProviderWriter(
       repository,
-      discoverOidcConfig,
+      (issuer) => this.discoverForRequest(issuer),
       logger,
       getSsoSecretPepper(),
+      { describeActor: () => this.describeActor() },
     );
   }
 
@@ -149,6 +164,8 @@ export class OrganizationSsoService {
     const domain = normalizeOrganizationSsoDomain(dto.domain);
 
     const existing = await this.repository.findByProviderId(providerId);
+    const claim = { organizationId, domain, issuer: dto.issuer };
+    await this.requireAllowedClaim(claim);
     const verified = Boolean(existing?.domainVerifiedAt) && existing?.domain === domain;
     if (!verified && (dto.enabled === true || dto.required === true || dto.strict === true)) {
       throw new BadRequestException(UNVERIFIED_ENABLE_MESSAGE);
@@ -175,6 +192,9 @@ export class OrganizationSsoService {
       ? await this.updateExisting(existing, dto, domain, organizationId, state)
       : await this.register(dto, domain, providerId, organizationId, headers, state);
     const seeded = existing ? null : await this.writeSeededRoleMappings(providerId, organizationId);
+    await this.recordProviderEvent(existing ? 'updated' : 'created', row.issuer, 'SUCCEEDED');
+    // after the write: a save that was refused or that failed stored no claim to contest
+    if (domain !== existing?.domain) await this.recordContestedClaim(claim);
 
     const audit = this.contextService.buildAuditPayload();
     this.logger.log(
@@ -237,6 +257,7 @@ export class OrganizationSsoService {
     if (!dto.clientSecret) {
       throw new BadRequestException('clientSecret is required when configuring SSO for the first time');
     }
+    await this.consumeDiscoveryBudget();
     const oidcConfig = await this.providerWriter.buildNewConfig({
       issuer: dto.issuer,
       clientId: dto.clientId,
@@ -376,6 +397,7 @@ export class OrganizationSsoService {
       );
     }
 
+    await this.consumeDiscoveryBudget();
     return this.providerWriter.applyConfigChange(existing, plan, organizationId, writeState);
   }
 
@@ -487,6 +509,7 @@ export class OrganizationSsoService {
     if (!found) {
       throw new NotFoundException('No SSO provider is configured for this organization');
     }
+    await this.requireAllowedClaim({ organizationId, domain: found.domain, issuer: found.issuer });
     const row = await this.withVerificationToken(found);
     const record = this.recordFor(row);
     if (row.domainVerifiedAt) {
@@ -529,6 +552,9 @@ export class OrganizationSsoService {
       throw new NotFoundException('No SSO provider is configured for this organization');
     }
 
+    // a stored row that holds a reserved claim gets no request to its issuer
+    await this.requireAllowedClaim({ organizationId, domain: provider.domain, issuer: provider.issuer });
+    await this.consumeDiscoveryBudget();
     const discovery = await this.testDiscovery(provider.issuer);
     const roleMapping = await this.testRoleMapping(provider, organizationId);
 
@@ -538,7 +564,7 @@ export class OrganizationSsoService {
   }
 
   /** Re-runs discovery live (never cached), reusing `discoverOrReject`'s own failure mapping so the
-   *  two paths can never report a different reason for the same failure; reports instead of throwing. */
+   *  two paths can never report a different reason for the same failure; reports a failure of the issuer and throws a fault of the hub. */
   private async testDiscovery(issuer: string): Promise<TestSsoConnectionDiscoveryResult> {
     try {
       await this.discoverOrReject(issuer);
@@ -625,6 +651,71 @@ export class OrganizationSsoService {
 
   private discoverOrReject(issuer: string) {
     return this.providerWriter.discoverOrReject(issuer);
+  }
+
+  /** A refused claim leaves a log line and an event log row, so an attempt on a domain of another party is visible. */
+  private async requireAllowedClaim(claim: Parameters<SsoClaimRules['refusalFor']>[0]): Promise<void> {
+    const refusal = await this.claimRules.refusalFor(claim);
+    if (!refusal) return;
+    this.logger.warn(
+      `SSO claim refused reason=${refusal} domain=${quoted(claim.domain)} issuer=${quoted(redactEgressUrl(claim.issuer))} ${this.describeActor()}`,
+    );
+    await this.recordProviderEvent('claim-refused', claim.issuer, 'FAILED', { reason: refusal, domain: claim.domain });
+    throw new BadRequestException(CLAIM_REFUSAL_MESSAGES[refusal]);
+  }
+
+  /** A claim on a domain that another organization verified is allowed, since a DNS proof decides the owner, but it is recorded. */
+  private async recordContestedClaim(claim: Parameters<SsoClaimRules['refusalFor']>[0]): Promise<void> {
+    const holder = await this.claimRules.verifiedHolderElsewhere(claim);
+    if (!holder) return;
+    this.logger.warn(
+      `SSO claim on a domain that another organization verified domain=${quoted(claim.domain)} holder=${holder} ${this.describeActor()}`,
+    );
+    await this.recordProviderEvent('claim-contested', claim.issuer, 'SUCCEEDED', { domain: claim.domain });
+  }
+
+  private describeActor(): string {
+    const { organizationId, userId, requestId } = this.contextService;
+    return `org=${organizationId} user=${userId} requestId=${requestId ?? 'none'}`;
+  }
+
+  private consumeDiscoveryBudget(): Promise<void> {
+    return this.discoveryBudget.consume(this.contextService.organizationId, this.contextService.userId);
+  }
+
+  /** A failed discovery counts toward the lockout and leaves an event log row, whatever the reason of the issuer. A fault of the outbound guard is no such failure and is thrown on. */
+  private async discoverForRequest(issuer: string) {
+    try {
+      return await this.discoverOidcConfig(issuer);
+    } catch (error) {
+      // a fault of the hub is no failure of the issuer: it counts toward no lockout and is no event of the organization
+      if (error instanceof SsoEgressUnavailableError) throw error;
+      await this.discoveryBudget.recordFailure(this.contextService.organizationId, this.contextService.userId);
+      await this.recordProviderEvent('discovery-failed', issuer, 'FAILED');
+      throw error;
+    }
+  }
+
+  private recordProviderEvent(
+    action: 'created' | 'updated' | 'discovery-failed' | 'claim-refused' | 'claim-contested',
+    issuer: string,
+    outcome: 'SUCCEEDED' | 'FAILED',
+    details: Record<string, string> = {},
+  ): Promise<void> {
+    const issuerOrigin = redactEgressUrl(issuer);
+    return this.eventLog.recordBestEffort({
+      ...buildContextEventWrite(this.contextService, {
+        resource: 'sso-provider',
+        action,
+        actionKey: `sso-provider.${action}`,
+        targetId: ssoProviderIdForOrganization(this.contextService.organizationId),
+        targetLabel: issuerOrigin,
+        metadata: { issuer: issuerOrigin, ...details },
+      }),
+      tier: 'ACTIVITY',
+      durability: 'BEST_EFFORT',
+      outcome,
+    });
   }
 
   /** The provider signs in any account of its domain, so the writes that define it need more than configure-sso. */

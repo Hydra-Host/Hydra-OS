@@ -22,9 +22,7 @@ export const OrganizationMemberSchema = z.object({
   organizationId: z.string().describe('ID of the organization'),
   role: z
     .string()
-    .describe(
-      'Member role display name, or "Managed role" when the assignment belongs to a private application catalog.',
-    ),
+    .describe('Display name of the assigned role, also when the role belongs to a private application catalog.'),
   assignedRoleId: z
     .string()
     .nullable()
@@ -60,7 +58,7 @@ export type OrganizationMemberWithUser = z.infer<typeof OrganizationMemberWithUs
 
 export const OrganizationMembersQuerySchema = PaginationQuerySchema.extend({
   role: OrganizationMembershipRoleSchema.optional().describe(
-    'Filter members by the legacy role enum stored on the membership row. RBAC role assignment does not write this column, so it can disagree with the `role` display name returned for the same member; `sort=role` orders by this same legacy enum. Kept for back-compat — to filter by the displayed role use `filters=role:eq:<role name>`, or `assignedRoleId` to filter by a specific role id. Members displayed as `Managed role` conceal the real name and id of their assigned role, so neither filter can select them.',
+    'Filter members by the legacy role enum stored on the membership row. RBAC role assignment does not write this column, so it can disagree with the `role` display name returned for the same member; `sort=role` orders by this same legacy enum. Kept for back-compat — to filter by the displayed role use `filters=role:eq:<role name>`, or `assignedRoleId` to filter by a specific role id. A member whose role belongs to a private catalog has a null `assignedRoleId` in the response, and both filters still select it.',
   ),
   assignedRoleId: z
     .string()

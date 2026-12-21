@@ -103,8 +103,62 @@ export class OrganizationSsoRepository {
     return this.prisma.ssoProvider.findUnique({ where: { providerId } });
   }
 
+  /** The configured operator organization, or the one that holds the designation flag when none is configured. */
+  async findOperatorOrganizationId(configuredId: string | null): Promise<string | null> {
+    if (configuredId) return configuredId;
+    const flagged = await this.prisma.organization.findFirst({
+      where: { isInstanceOperator: true },
+      select: { id: true },
+    });
+    return flagged?.id ?? null;
+  }
+
+  async isProviderOfOrganization(providerId: string, organizationId: string): Promise<boolean> {
+    const provider = await this.prisma.ssoProvider.findUnique({
+      where: { providerId },
+      select: { organizationId: true },
+    });
+    return provider?.organizationId === organizationId;
+  }
+
+  /** Verified or not: the organization sets its own domains. */
+  async findDomainsOfOrganization(organizationId: string): Promise<string[]> {
+    const providers = await this.prisma.ssoProvider.findMany({ where: { organizationId }, select: { domain: true } });
+    return providers.map((provider) => provider.domain);
+  }
+
   findAllVerified() {
     return this.prisma.ssoProvider.findMany({ where: { domainVerifiedAt: { not: null } } });
+  }
+
+  /** The claims of the operator organization: no other organization can take their domain or their issuer. */
+  findOperatorClaims(
+    operatorOrganizationId: string | null = null,
+  ): Promise<{ organizationId: string | null; domain: string; issuer: string }[]> {
+    return this.prisma.ssoProvider.findMany({
+      where: {
+        organization: operatorOrganizationId
+          ? { OR: [{ isInstanceOperator: true }, { id: operatorOrganizationId }] }
+          : { isInstanceOperator: true },
+      },
+      select: { organizationId: true, domain: true, issuer: true },
+    });
+  }
+
+  async isOperatorOrganization(organizationId: string): Promise<boolean> {
+    const organization = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { isInstanceOperator: true },
+    });
+    return organization?.isInstanceOperator === true;
+  }
+
+  // the partial unique index allows one verified row for a domain, and Prisma cannot name it for findUnique
+  findVerifiedClaimOfDomain(domain: string): Promise<{ organizationId: string | null } | null> {
+    return this.prisma.ssoProvider.findFirst({
+      where: { domain, domainVerifiedAt: { not: null } },
+      select: { organizationId: true },
+    });
   }
 
   async findStrictByBreakGlassUser(userId: string): Promise<{ providerId: string; organizationId: string }[]> {

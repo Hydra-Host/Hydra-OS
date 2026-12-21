@@ -72,7 +72,7 @@ type RevokedPublishedAuthMaterial = {
   deviceId: string;
   context: DeviceTokenContext;
 };
-type LockedTokenRow = { id: string; status: DeviceTokenStatus; jobId: string | null };
+type LockedTokenRow = { id: string; status: DeviceTokenStatus };
 
 @Injectable()
 export class DeviceTokensService {
@@ -99,10 +99,8 @@ export class DeviceTokensService {
     this.pepper = pepper;
   }
 
-  /**
-   * Mints a PENDING token; the device's ACTIVE token stays valid until {@link promotePending} supersedes it.
-   * `jobId` binds it to a provision plan for promotion at deploy_os; null leaves first use as the only promotion.
-   */
+  /** Mints a PENDING token; the ACTIVE one stays valid until first use promotes this one.
+   * `jobId` records the provision plan. */
   async issueDeploymentOsToken(args: {
     deviceId: string;
     deploymentId?: string | null;
@@ -214,22 +212,6 @@ export class DeviceTokensService {
       ),
     );
     await this.clearPublishedAuthMaterialForRevokedTokens(revokedMaterials);
-  }
-
-  /**
-   * Promotes the PENDING token minted by provision plan `jobId` once its OS is on disk. No-op (false) when that
-   * plan has no PENDING token: a duplicate or stale result, or a later mint superseded it.
-   */
-  async promoteDeploymentOsTokenForJob(deviceId: string, jobId: string): Promise<boolean> {
-    const pending = await this.prisma.deviceToken.findFirst({
-      where: { deviceId, context: DeviceTokenContext.DEPLOYMENT_OS, status: DeviceTokenStatus.PENDING, jobId },
-      select: { id: true },
-    });
-    if (!pending) {
-      this.logger.log(`device token promotion skipped: no PENDING token for job context=DEPLOYMENT_OS`, jobId);
-      return false;
-    }
-    return (await this.promotePending(pending.id, { jobId, actor: 'system' })) === DeviceTokenStatus.ACTIVE;
   }
 
   /** True when a PENDING DEPLOYMENT_OS token other than `tokenId` exists, i.e. `tokenId` belongs to a superseded OS. */
@@ -351,8 +333,7 @@ export class DeviceTokensService {
       throw new UnauthorizedException('Device token has expired');
     }
 
-    // First use of a PENDING token proves its OS is installed: the fallback for a lost deploy_os result and the
-    // only promotion path for plan-less (render-on-miss) tokens.
+    // First use of a PENDING token proves its OS is installed, and is the only promotion path.
     if (token.status === DeviceTokenStatus.PENDING) {
       const status = await this.promotePending(token.id, { actor: `device:${token.deviceId}` });
       if (status !== DeviceTokenStatus.ACTIVE) {
@@ -499,15 +480,9 @@ export class DeviceTokensService {
     return result.issued;
   }
 
-  /**
-   * Promotes PENDING token `tokenId` to the device's sole ACTIVE token. Returns the token's resulting status: ACTIVE
-   * when promoted (here or by a concurrent promoter), otherwise unchanged (REVOKED, or PENDING on a `jobId`
-   * mismatch); null when the token does not exist.
-   */
-  private async promotePending(
-    tokenId: string,
-    opts: { jobId?: string; actor: string | null },
-  ): Promise<DeviceTokenStatus | null> {
+  /** Promotes PENDING token `tokenId` to the device's sole ACTIVE token; returns its resulting status, null when
+   * it does not exist. */
+  private async promotePending(tokenId: string, opts: { actor: string | null }): Promise<DeviceTokenStatus | null> {
     return this.prisma.$transaction(async (tx) => {
       const target = await tx.deviceToken.findUnique({
         where: { id: tokenId },
@@ -523,9 +498,6 @@ export class DeviceTokensService {
       const self = locked.find((row) => row.id === tokenId);
       if (!self || self.status !== DeviceTokenStatus.PENDING) {
         return self?.status ?? null;
-      }
-      if (opts.jobId !== undefined && self.jobId !== opts.jobId) {
-        return self.status;
       }
 
       await this.revokeWhereTx(
@@ -544,11 +516,9 @@ export class DeviceTokensService {
       }
       await this.createAuditEvent(tx, tokenId, DeviceTokenAuditEventType.PROMOTED, {
         actor: opts.actor,
-        payload: { jobId: opts.jobId ?? null },
+        payload: { jobId: null },
       });
-      this.logger.log(
-        `device token promoted context=${target.context} token=${target.displayId}${opts.jobId ? ` jobId=${opts.jobId}` : ''}`,
-      );
+      this.logger.log(`device token promoted context=${target.context} token=${target.displayId}`);
       return DeviceTokenStatus.ACTIVE;
     });
   }
@@ -566,10 +536,8 @@ export class DeviceTokensService {
     return this.revokeWhereTx(tx, { deviceId, context, status: { in: statuses } }, reason, note, actor);
   }
 
-  /**
-   * Row-locks the device+context tokens in `statuses` (plus `includeId`) in id order: the one order every
-   * multi-row token transaction locks in, so promotion and bulk revokes cannot deadlock each other.
-   */
+  /** Row-locks the device+context tokens in `statuses` (plus `includeId`) in id order, the one order every
+   * multi-row token transaction uses, so promotion and bulk revokes cannot deadlock. */
   private lockTokensTx(
     tx: Prisma.TransactionClient,
     deviceId: string,
@@ -579,7 +547,7 @@ export class DeviceTokensService {
   ): Promise<LockedTokenRow[]> {
     const includeClause = includeId ? Prisma.sql`id = ${includeId}::uuid OR ` : Prisma.empty;
     return tx.$queryRaw<LockedTokenRow[]>`
-      SELECT id, status, "jobId"
+      SELECT id, status
       FROM "DeviceToken"
       WHERE ${includeClause}("deviceId" = ${deviceId}
         AND context = ${context}::"DeviceTokenContext"
@@ -589,10 +557,8 @@ export class DeviceTokensService {
     `;
   }
 
-  /**
-   * Revokes the rows matching `where`, which must pin the expected prior status: a conditional update, never
-   * load-then-save, so a token a concurrent promotion just made ACTIVE is not overwritten. Audits only rows changed.
-   */
+  /** Revokes the rows matching `where` with a conditional update, never load-then-save, so a token a concurrent
+   * promotion just made ACTIVE is not overwritten. Audits only rows changed. */
   private async revokeWhereTx(
     tx: Prisma.TransactionClient,
     where: Prisma.DeviceTokenWhereInput,

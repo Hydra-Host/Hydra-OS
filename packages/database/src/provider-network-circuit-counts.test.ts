@@ -21,7 +21,11 @@ describe('providerNetworkCircuitCounts', () => {
     );
     expect(groupBy).toHaveBeenCalledWith({
       by: ['providerNetworkId', 'circuitId'],
-      where: { providerNetworkId: { in: ['pn-1', 'pn-2'] }, circuit: { organizationId: 'org-1' } },
+      where: {
+        providerNetworkId: { in: ['pn-1', 'pn-2'] },
+        deletedAt: null,
+        circuit: { organizationId: 'org-1' },
+      },
     });
   });
 

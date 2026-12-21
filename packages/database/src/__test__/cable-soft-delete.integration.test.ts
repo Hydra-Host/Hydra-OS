@@ -1,29 +1,15 @@
 // Runs the three shipped cable soft-delete migrations against a rewound schema, twice: the backfill stamps cables on
 // dead devices, a port then takes a second termination, and a re-run on an already-migrated schema is a no-op.
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPrismaClient, type PrismaClient } from '../index.js';
+import { inTransaction, migrationSql, migrationStatements } from './test-utils.js';
 
 const connectionString = process.env.DATABASE_URL;
 
-const migration = (name: string) =>
-  readFileSync(new URL(`../../prisma/migrations/${name}/migration.sql`, import.meta.url), 'utf8');
-
-const SOFT_DELETE_SQL = migration('20261107100000_cable_soft_delete');
-const INDEX_SQL = migration('20261107100100_cable_termination_port_index');
-const DROP_UNIQUE_SQL = migration('20261107100200_cable_termination_drop_port_unique');
-
-const statements = (sql: string) =>
-  sql
-    .split('\n')
-    .filter((line) => !line.trimStart().startsWith('--'))
-    .join('\n')
-    .split(';')
-    .filter((statement) => statement.trim() !== '');
-
-// CONCURRENTLY can't run in the test's transaction; `prisma migrate deploy` runs it as written.
-const inTransaction = (sql: string) => sql.replace(' CONCURRENTLY', '');
+const SOFT_DELETE_SQL = migrationSql('20261107100000_cable_soft_delete');
+const INDEX_SQL = migrationSql('20261107100100_cable_termination_port_index');
+const DROP_UNIQUE_SQL = migrationSql('20261107100200_cable_termination_drop_port_unique');
 
 class Rollback extends Error {}
 
@@ -40,7 +26,7 @@ describe.skipIf(!connectionString)('cable soft delete migration (shipped SQL)', 
 
   it('builds the port index and drops the unique as lone CONCURRENTLY statements, so neither blocks cable writes', () => {
     for (const sql of [INDEX_SQL, DROP_UNIQUE_SQL]) {
-      expect(statements(sql)).toHaveLength(1);
+      expect(migrationStatements(sql)).toHaveLength(1);
       expect(sql).toMatch(/ CONCURRENTLY IF (NOT )?EXISTS /);
     }
   });

@@ -51,7 +51,7 @@ describe('org select', () => {
               id: BOSS_ID,
               name: 'BoSS',
               tenantType: 'SupplyCustomer',
-              role: 'Managed role',
+              role: 'Ops Engineer',
               permissions: ['organization:read', 'organization:update'],
             },
           ],
@@ -70,12 +70,12 @@ describe('org select', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  it('stores the granted permissions so a "Managed role" session passes the command gate', async () => {
+  it('stores the granted permissions so a private-catalog session passes the command gate', async () => {
     await runSelect(BOSS_ID);
 
     expect(getActiveOrg()).toMatchObject({
       id: BOSS_ID,
-      role: 'Managed role',
+      role: 'Ops Engineer',
       permissions: ['organization:read', 'organization:update'],
     });
     invalidateSessionCaches();

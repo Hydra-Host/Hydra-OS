@@ -3,7 +3,16 @@ export const deploymentQueryKey = (deploymentId: string) => ['deployment', deplo
 export const DEPLOYMENT_PROJECTS_KEY = ['deployment-projects'] as const;
 export const LIFECYCLE_JOBS_KEY = ['lifecycle-jobs'] as const;
 
-const CIRCUIT_QUERY_KEYS = new Set(['circuits', 'circuit', 'providers', 'provider', 'circuit-types', 'circuit-type']);
+const CIRCUIT_QUERY_KEYS = new Set([
+  'circuits',
+  'circuit',
+  'circuit-terminations',
+  'circuit-termination',
+  'providers',
+  'provider',
+  'circuit-types',
+  'circuit-type',
+]);
 
 /** Provider and circuit-type reads carry circuit counts, so a circuit mutation invalidates them with the circuits. */
 export const isCircuitQuery = (query: { queryKey: readonly unknown[] }) =>

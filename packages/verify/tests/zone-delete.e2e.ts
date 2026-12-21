@@ -9,6 +9,7 @@ import {
   createZonePrefix,
   deletePrefix,
   deleteZone,
+  mintRegistrationToken,
   redisAuthenticates,
   SEED_ZONE,
   setDhcpMode,
@@ -21,6 +22,7 @@ test(
   async ({ app, agent, screen }) => {
     const owner = await ownerApi();
     const zone = await createZone(owner, 'delete');
+    const { redisCredential } = await mintRegistrationToken(owner, zone.id);
     const prefixId = await createZonePrefix(owner, zone.id);
     try {
       await setDhcpMode(owner, prefixId, 'AUTHORITATIVE');
@@ -33,8 +35,8 @@ test(
       expect((await owner.request('DELETE', `/api/v1/zones/${zone.id}`)).status).toBe(204);
       expect(await zoneNames(owner)).not.toContain(zone.name);
       expect((await owner.request('GET', `/api/v1/zones/${zone.id}`)).status).toBe(404);
-      if (zone.redisCredential) {
-        expect(await redisAuthenticates(zone.redisCredential.username, zone.redisCredential.password)).toBe(false);
+      if (redisCredential) {
+        expect(await redisAuthenticates(redisCredential.username, redisCredential.password)).toBe(false);
       }
 
       const login = credentials.user('owner');

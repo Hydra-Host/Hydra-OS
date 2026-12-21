@@ -460,7 +460,7 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     expect(organizations.body.data).toContainEqual(
       expect.objectContaining({
         id: owner.org.id,
-        role: 'Managed role',
+        role: 'Local Admin Secret',
         assignedRoleId: null,
       }),
     );
@@ -472,7 +472,7 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     expect(members.body.data).toContainEqual(
       expect.objectContaining({
         id: ownerMember.id,
-        role: 'Managed role',
+        role: 'Local Admin Secret',
         assignedRoleId: null,
       }),
     );
@@ -484,7 +484,7 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
     expect(invitations.body.data).toContainEqual(
       expect.objectContaining({
         id: hiddenInvitation.id,
-        role: 'Managed role',
+        role: 'Local Admin Secret',
         roleId: null,
       }),
     );

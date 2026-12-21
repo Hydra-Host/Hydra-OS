@@ -30,6 +30,7 @@ import {
 import { powerWordToServerPowerStatus, statusSlugToServerLifecycle } from '@repo/device-domain';
 import { type JobResultEnvelope, jobResultEnvelopeSchema, teeConfigStepResultSchema } from '@repo/hub-zctrl-protocol';
 import { DeviceTelemetrySync, LifecycleJobRecord, SYSTEM_JOB_SAGAS } from '@repo/lifecycle';
+import { closeRedisClient } from '@repo/lifecycle/redis-connection';
 import { getBullMqTelemetry, getTelemetryMeter } from '@repo/telemetry';
 import { isLiveOsSlug, isRecord, isSagaPlanManifestRow, SAGA_PLAN_STEP_NAME } from '@repo/utils';
 import { type Job, Queue, Worker } from 'bullmq';
@@ -53,11 +54,15 @@ import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { SanitizationReportService } from 'src/sanitization-reports/sanitization-report.service';
 import { createDeviceLifecycleTransitionsCounter } from 'src/telemetry/domain-metrics';
-import { type SettleCommissionJobExtras, settleCommissionJob } from 'src/utils/settle-commission-job';
+import {
+  type SettleCommissionJobExtras,
+  settleCommissionJob,
+  settleDispatchedJob,
+} from 'src/utils/settle-commission-job';
 import { ZoneCryptoConfig } from 'src/zone-crypto/zone-crypto.config';
 import { zoneIdFromAadDeviceId } from 'src/zone-secret/zone-secret-aad';
 import { z } from 'zod';
-import { RESULTS_PREFIX, RESULTS_QUEUE_NAME, resultsWorkDataKey } from '../constants/queue.constants';
+import { resultsWorkDataKey } from '../constants/queue.constants';
 import { DeviceRecordPublisher } from '../device-record/device-record-publisher.service';
 import { DiscoveryIngressService } from '../discovery/discovery-ingress.service';
 import { discoveryCompleteDataSchema } from '../discovery/discovery.types';
@@ -69,6 +74,13 @@ import { isTeeRequested } from '../lifecycle/tee-requested';
 import { PluginZctrlResultRouter } from '../plugin-sagas/plugin-zctrl-result-router';
 import { RenderRequestDispatcher } from '../render-request/render-request-dispatcher.service';
 import { renderRequestSchema } from '../types/render-request.types';
+import {
+  describeMissingRow,
+  describeResultCorrelationMode,
+  type MissingRowOptions,
+  resolveResultCorrelationMode,
+} from './result-correlation';
+import { initialResultsQueueSources, type ResultsQueueSource, SHARED_RESULTS_SOURCE } from './results-queue-sources';
 import { ZctrlQueueService } from './zctrl-queue.service';
 import {
   type JobCompletedData,
@@ -88,9 +100,10 @@ import {
 
 export type ProcessableJob = Pick<Job, 'id' | 'name' | 'data'>;
 
-const RESULTS_QUEUE_JOBS_LABEL = `${RESULTS_PREFIX}:${RESULTS_QUEUE_NAME}`;
-
 const SYSTEM_SAGA_NAMES: ReadonlySet<string> = new Set(Object.values(SYSTEM_JOB_SAGAS));
+
+// the hub enqueues these with no Job or LifecycleJob row, so their job log is keyed by the authenticated sending zone
+const ZONE_KEYED_JOB_LOG_SAGAS: ReadonlySet<string> = new Set(['agent_revoke']);
 
 // wire saga_name, not JobType — the five actor sagas are listed by hand (the hub keeps no saga↔jobType map for them); the system half comes from the SYSTEM_JOB_SAGAS catalog
 const LIFECYCLE_ENGINE_SAGAS: ReadonlySet<string> = new Set([
@@ -116,10 +129,12 @@ type PlanDeviceGate = 'proceed' | 'skip' | 'reject';
 
 @Injectable()
 export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDestroy {
-  private worker: Worker | null = null;
-  // Count-only handle for the same results queue the worker consumes — Worker
+  // Each source's Queue is a count-only handle for the queue its worker consumes: Worker
   // exposes no job-count reads, so the gauge needs its own Queue.
-  private resultsQueue: Queue | null = null;
+  private readonly sources = new Map<string, { worker: Worker; counts: Queue }>();
+
+  // every source's Queue and Worker main connection use this one instance; each Worker still opens its own blocking socket
+  private sharedConnection: Redis | null = null;
 
   private readonly resultsProcessed = getTelemetryMeter('brokkr-hub').createCounter('brokkr.bridge_results.processed', {
     description: 'Zone controller results consumed from results:inbox, by result kind and outcome',
@@ -135,6 +150,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
   private readonly resultsRejected = getTelemetryMeter('brokkr-hub').createCounter('brokkr.bridge_results.rejected', {
     description: 'Zone controller results rejected by inbound trust gates, by reason',
   });
+  private readonly correlationMode = resolveResultCorrelationMode();
 
   constructor(
     @Inject(REDIS_CONFIG) private readonly redisConfig: RedisTransportConnectionConfig,
@@ -173,53 +189,92 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     // without this the first FAILED transition after a hub restart never fires the saga-failures alert.
     this.lifecycleTransitions.add(0, { to_status: ServerLifecycleStatus.FAILED, source: 'saga_result' });
     this.lifecycleTransitions.add(0, { to_status: ServerLifecycleStatus.FAILED, source: 'saga_completed' });
+    const correlation = describeResultCorrelationMode();
+    this.logger.log(correlation.info);
+    if (correlation.warning !== null) this.logger.warn(correlation.warning);
   }
 
   // Bootstrap, not module init: plugin result handlers subscribe in their onModuleInit, and a result drained before
   // that would find no handler and be dropped.
   onApplicationBootstrap() {
-    this.worker = new Worker(RESULTS_QUEUE_NAME, async (job: Job) => this.processResult(job), {
-      prefix: RESULTS_PREFIX,
-      connection: { ...this.redisConfig },
-      concurrency: 20,
-      telemetry: getBullMqTelemetry('brokkr-hub'),
-    });
-
-    this.worker.on('failed', (job, error) => {
-      this.logger.error(`Results job failed: ${job?.id}: ${error.message}`);
-    });
-
-    const resultsQueue = new Queue(RESULTS_QUEUE_NAME, {
-      prefix: RESULTS_PREFIX,
-      connection: { ...this.redisConfig },
-    });
-    this.resultsQueue = resultsQueue;
-    this.zctrlQueue.trackQueueJobsSource(RESULTS_QUEUE_JOBS_LABEL, resultsQueue, (error) => {
-      this.logger.debug(`queue.jobs gauge: failed to read results inbox counts: ${getErrorMessage(error)}`);
-    });
+    for (const source of initialResultsQueueSources()) this.attachSource(source);
 
     this.logger.log(
-      `Zone controller results consumer started (prefix=${RESULTS_PREFIX}, redis=${this.redisConfig.host}:${this.redisConfig.port})`,
+      `Zone controller results consumer started (prefix=${SHARED_RESULTS_SOURCE.prefix}, redis=${this.redisConfig.host}:${this.redisConfig.port})`,
     );
   }
 
   async onModuleDestroy() {
-    this.zctrlQueue.untrackQueueJobsSource(RESULTS_QUEUE_JOBS_LABEL);
-    if (this.resultsQueue) {
-      await this.resultsQueue.close();
-      this.resultsQueue = null;
+    for (const label of [...this.sources.keys()]) {
+      try {
+        await this.detachSource(label);
+      } catch (error) {
+        this.logger.error(`Failed to close results source ${label}: ${getErrorMessage(error)}`);
+      }
     }
-    if (this.worker) {
-      await this.worker.close();
-      this.worker = null;
-    }
+    const connection = this.sharedConnection;
+    this.sharedConnection = null;
+    if (connection) await closeRedisClient(connection);
   }
 
-  protected async processResult(job: ProcessableJob) {
+  private resultsConnection(): Redis {
+    if (this.sharedConnection) return this.sharedConnection;
+    const connection = new Redis({ ...this.redisConfig, lazyConnect: true });
+    connection.on('error', (error) => {
+      this.logger.error(`Results queue redis connection error: ${getErrorMessage(error)}`);
+    });
+    this.sharedConnection = connection;
+    return connection;
+  }
+
+  attachSource(source: ResultsQueueSource): void {
+    if (this.sources.has(source.label)) throw new Error(`results source already attached: ${source.label}`);
+
+    const connection = this.resultsConnection();
+    const worker = new Worker(source.queueName, async (job: Job) => this.processZoneResult(job, source), {
+      prefix: source.prefix,
+      connection,
+      concurrency: 20,
+      telemetry: getBullMqTelemetry('brokkr-hub'),
+    });
+
+    worker.on('failed', (job, error) => {
+      this.logger.error(`Results job failed: ${job?.id}: ${error.message}`);
+    });
+
+    const counts = new Queue(source.queueName, {
+      prefix: source.prefix,
+      connection,
+    });
+    this.sources.set(source.label, { worker, counts });
+    this.zctrlQueue.trackQueueJobsSource(source.label, counts, (error) => {
+      this.logger.debug(`queue.jobs gauge: failed to read results inbox counts: ${getErrorMessage(error)}`);
+    });
+  }
+
+  async detachSource(label: string): Promise<void> {
+    this.zctrlQueue.untrackQueueJobsSource(label);
+    const attached = this.sources.get(label);
+    if (!attached) return;
+    this.sources.delete(label);
+    const closed = await Promise.allSettled([attached.counts.close(), attached.worker.close()]);
+    for (const result of closed) if (result.status === 'rejected') throw result.reason;
+  }
+
+  protected processResult(job: ProcessableJob) {
+    return this.processZoneResult(job, SHARED_RESULTS_SOURCE);
+  }
+
+  async processZoneResult(job: ProcessableJob, source: Pick<ResultsQueueSource, 'zoneId' | 'queueName'>) {
     let resolved: ProcessableJob;
     try {
-      resolved = await this.resolveInboundData(job);
-      resolved = await this.hydrateResultRef(resolved);
+      const inbound = await this.resolveInboundData(job, source.queueName);
+      if (source.zoneId !== null && source.zoneId !== inbound.zoneId) {
+        throw new ZoneCorrelationError(
+          `queue_zone_mismatch: queue=${source.zoneId}, sender=${inbound.zoneId}, name=${job.name}`,
+        );
+      }
+      resolved = await this.hydrateResultRef(inbound.resolved, source.queueName);
     } catch (error) {
       const reason = inboundRejectionReason(error);
       if (reason !== null) this.resultsRejected.add(1, { reason });
@@ -272,11 +327,12 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
   }
 
-  private async resolveInboundData(job: ProcessableJob): Promise<ProcessableJob> {
+  private async resolveInboundData(
+    job: ProcessableJob,
+    queueName: string,
+  ): Promise<{ resolved: ProcessableJob; zoneId: string }> {
     if (isSealedEnvelope(job.data)) {
-      const { plaintext, zoneId: senderZoneId } = await this.sealedEnvelope.openZctrlToHub(job.data, {
-        queueName: RESULTS_QUEUE_NAME,
-      });
+      const { plaintext, zoneId: senderZoneId } = await this.sealedEnvelope.openZctrlToHub(job.data, { queueName });
       const opened: unknown = JSON.parse(plaintext.toString('utf8'));
       // Tenant isolation (C11 companion): a body carrying a zone MUST name the authenticated sender, else an enrolled zone could drive another zone's devices; zoneless bodies are left to their handler.
       const bodyZone = zonePrefixOf(opened);
@@ -291,7 +347,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       this.logger.log(
         `zone-crypto: opened sealed zone controller→hub result (encrypted creds received) zone=${senderZoneId} job=${job.name}`,
       );
-      return { id: job.id, name: job.name, data: opened };
+      return { resolved: { id: job.id, name: job.name, data: opened }, zoneId: senderZoneId };
     }
 
     // Plaintext results MUST carry their zone; fail CLOSED on a missing one — a forger could omit it to dodge the activation gate.
@@ -307,12 +363,12 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       throw new PlaintextAfterActivationError(`plaintext_after_activation: zone=${zoneId}, name=${job.name}`);
     }
 
-    return job;
+    return { resolved: job, zoneId };
   }
 
   // Splice an offloaded result (results:work:data:{ref}) back into a job.result body. Missing or
   // malformed blobs log and proceed without a result — a retry can't recover more than a logged drop.
-  private async hydrateResultRef(job: ProcessableJob): Promise<ProcessableJob> {
+  private async hydrateResultRef(job: ProcessableJob, queueName: string): Promise<ProcessableJob> {
     if (job.name !== RESULT_JOB_NAME.JOB_RESULT) return job;
     if (!isRecord(job.data)) return job;
     const ref = resultRefOf(job.data);
@@ -339,9 +395,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
 
     if (isSealedEnvelope(opened)) {
-      const { plaintext, zoneId: senderZoneId } = await this.sealedEnvelope.openZctrlToHub(opened, {
-        queueName: RESULTS_QUEUE_NAME,
-      });
+      const { plaintext, zoneId: senderZoneId } = await this.sealedEnvelope.openZctrlToHub(opened, { queueName });
       if (bodyZone !== senderZoneId) {
         throw new ZoneCorrelationError(
           `result_ref zone mismatch: sender=${senderZoneId}, body=${bodyZone}, ref=${ref}`,
@@ -526,6 +580,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       return HANDLER_SOFT_FAIL;
     }
     const data = parsed.data;
+    const observed = new Set<string>();
 
     this.logger.log(
       `Step result: zone=${data.zone_prefix} job=${data.plan_id} step=${data.step_name} status=${data.status} event=${data.event_type}`,
@@ -535,7 +590,10 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     // the plan manifest is timeline data only: the engine stores it and no step side effect runs
     if (isSagaPlanManifestRow(data.step_name, data.status)) {
       if (!LIFECYCLE_ENGINE_SAGAS.has(data.action_type)) return;
-      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, {
+        exemption: { resultKind: RESULT_JOB_NAME.JOB_RESULT, sagaName: data.action_type },
+        observed,
+      });
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
       await this.lifecycleInbound.applyStepResult(data);
       return;
@@ -565,6 +623,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
         'error',
         `Step ${data.step_name} failed (saga ${data.action_type}): ${data.error?.message ?? 'unknown'}`,
         data.action_type,
+        data.zone_prefix,
       );
     } else {
       await this.writeJobLog(
@@ -573,6 +632,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
         'info',
         `Step ${data.step_name}: ${data.event_type === 'job_blocked' ? jobBlockedDetail(data.result) : data.status}`,
         data.action_type,
+        data.zone_prefix,
       );
     }
 
@@ -587,7 +647,10 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     // C11 must gate the engine (it trusts validated input); applyStepResult returns false when no LifecycleJob exists, so the mutations below still run.
     let engineHandled = false;
     if (LIFECYCLE_ENGINE_SAGAS.has(data.action_type)) {
-      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, {
+        exemption: { resultKind: RESULT_JOB_NAME.JOB_RESULT, sagaName: data.action_type },
+        observed,
+      });
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
       engineHandled = await this.lifecycleInbound.applyStepResult(data);
     }
@@ -613,7 +676,10 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
       const lifecycleSagas = ['provision', 'deprovision', 'commission'];
       if (lifecycleSagas.includes(data.action_type)) {
-        const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { requireJobRow: true });
+        const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, {
+          requireJobRow: true,
+          observed,
+        });
         if (gate === 'reject') return HANDLER_SOFT_FAIL;
         // A skip falls through so a failed wipe report is still persisted.
         if (gate === 'proceed') {
@@ -657,14 +723,14 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     if (powerControlSagas.includes(data.action_type) && data.event_type === 'stage_changed') {
       const powerStatus = this.mapPowerStepToStatus(data.step_name, data.status);
       if (powerStatus) {
-        const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+        const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { observed });
         if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
         await this.updateDevicePowerStatus(data.device_id, powerStatus, data.plan_id);
       }
     }
 
     if (data.action_type === 'commission' && data.event_type === 'stage_changed') {
-      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { observed });
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
       await this.settleCommissionAttempt(
         data.plan_id,
@@ -693,7 +759,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     ) {
       // Correlate the plan to the device before persisting so a misrouted message can't
       // attribute a wipe report to the wrong device (parity with the other handlers here).
-      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { observed });
       if (gate === 'reject') return HANDLER_SOFT_FAIL;
       if (gate === 'proceed') {
         const parsed = sanitizationReportSchema.safeParse(data.result.sanitization_report);
@@ -728,20 +794,12 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       data.step_name === 'deploy_os' &&
       data.status === 'complete'
     ) {
-      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+      const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { observed });
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
       // OS is now on disk → release the brokkr-discovery boot override so the post-deploy reboot boots
       // installed_os off disk instead of looping back into Hydra OS Live, then republish (rescue_os=null).
       await this.clearDeploymentRescueOs(data.device_id, data.plan_id);
       await this.republishDeviceRecord(data.device_id, data.plan_id, 'deploy_os complete');
-      // requireJobRow: an uncorrelated plan must not revoke the installed OS's token.
-      const promoteGate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, {
-        requireJobRow: true,
-        refusedAction: 'promote the deployment OS token of',
-      });
-      if (promoteGate === 'proceed') {
-        await this.promoteDeploymentOsToken(data.device_id, data.plan_id);
-      }
     }
 
     if (
@@ -751,7 +809,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       data.status === 'complete' &&
       data.result
     ) {
-      const outcome = await this.recordTeeConfigResult(data);
+      const outcome = await this.recordTeeConfigResult(data, observed);
       if (outcome === HANDLER_SOFT_FAIL) return outcome;
     }
   }
@@ -773,6 +831,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       data.status === 'complete' ? 'info' : 'error',
       `Saga ${data.saga_name} completed: ${data.status}`,
       data.saga_name,
+      data.zone_prefix,
     );
     this.sagasCompleted.add(1, { saga_name: data.saga_name, status: data.status });
     if (typeof data.duration_seconds === 'number') {
@@ -800,6 +859,8 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       return;
     }
 
+    if (data.saga_name === 'agent_revoke') return;
+
     const plugin = parsePluginSagaName(data.saga_name);
     if (plugin !== null) {
       return this.routePluginResult(data.saga_name, {
@@ -816,7 +877,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
     const device = await this.prisma.device.findUnique({
       where: { id: data.device_id, deletedAt: null },
-      select: { id: true },
+      select: { id: true, zoneId: true },
     });
     if (!device && !SYSTEM_SAGA_NAMES.has(data.saga_name)) {
       if (data.saga_name === 'power_status' && data.device_id === data.plan_id) {
@@ -834,8 +895,13 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
 
     // C11: reject messages whose plan_id is bound to a different device (spoofed device_id).
-    const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+    const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, {
+      exemption: { resultKind: RESULT_JOB_NAME.JOB_COMPLETED, sagaName: data.saga_name },
+      exemptZone: device ? { deviceZoneId: device.zoneId, senderZone: data.zone_prefix } : undefined,
+    });
     if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
+
+    if (data.saga_name === 'reboot' || data.saga_name === 'provision') await this.settleDispatchedAttempt(data);
 
     const engineHandled = LIFECYCLE_ENGINE_SAGAS.has(data.saga_name)
       ? await this.lifecycleInbound.applyJobCompleted(data)
@@ -1057,6 +1123,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
         where: { id: data.device_id, deletedAt: null },
         select: {
           id: true,
+          zoneId: true,
           supplierId: true,
           server: { select: { deployments: { where: { endDate: null }, select: { customerId: true }, take: 1 } } },
         },
@@ -1068,9 +1135,11 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       }
       const activeDeployment = device.server?.deployments[0] ?? null;
 
-      // Device health results carry job_id (the saga plan_id); if a hub-side Job row exists it must
-      // point at the same device. Health checks may fire autonomously without a Job, so a missing row is allowed.
-      const gate = await this.assertPlanMatchesDevice(data.job_id, data.device_id);
+      // health checks have no job row by design; the protocol list exempts them
+      const gate = await this.assertPlanMatchesDevice(data.job_id, data.device_id, {
+        exemption: { resultKind: RESULT_JOB_NAME.DEVICE_HEALTH },
+        exemptZone: { deviceZoneId: device.zoneId, senderZone: data.zone_prefix },
+      });
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
 
       const created = await this.prisma.deviceHealthCheck.create({
@@ -1197,6 +1266,24 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
   }
 
+  private async settleDispatchedAttempt(data: JobCompletedData): Promise<void> {
+    const complete = data.status === 'complete';
+    try {
+      await settleDispatchedJob(
+        this.prisma,
+        data.plan_id,
+        complete ? JobStatus.Completed : JobStatus.Failed,
+        complete ? undefined : (data.error?.message ?? `${data.saga_name} saga failed`),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to settle ${data.saga_name} Job ${data.plan_id}: ${getErrorMessage(error)}`,
+        undefined,
+        data.plan_id,
+      );
+    }
+  }
+
   /** plan_id = Job.id. Terminal settles rethrow so BullMQ retries; stage_changed is swallowed. */
   private async settleCommissionAttempt(
     planId: string,
@@ -1231,11 +1318,11 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
   }
 
-  // C11: a device-bound Job or LifecycleJob row's deviceId MUST equal the message's device_id — else a zone controller could mutate another tenant's device; no row in either table → allow (autonomous health checks / legacy flows) but log; requireJobRow callers (destructive writes: failing a device, promoting a deploy token) skip instead.
+  // C11: a device-bound Job or LifecycleJob row's deviceId MUST equal the message's device_id — else a zone controller could mutate another tenant's device; no row in either table → refused unless the result kind is exempt by design (the setting decides refuse vs log); requireJobRow callers (destructive writes: failing a device) always skip.
   private async assertPlanMatchesDevice(
     planId: string,
     deviceIdRaw: string,
-    opts: { requireJobRow?: boolean; refusedAction?: string } = {},
+    opts: MissingRowOptions = {},
   ): Promise<PlanDeviceGate> {
     if (!deviceIdRaw) {
       this.logger.warn(`Skipping zone controller result: missing device_id`, planId);
@@ -1260,16 +1347,13 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
 
     if (!jobRecord) {
-      if (opts.requireJobRow) {
-        this.logger.error(
-          `No Job or LifecycleJob row for plan ${planId}; refusing to ${opts.refusedAction ?? 'fail'} device ${deviceIdRaw} on an uncorrelated zone controller plan`,
-          undefined,
-          planId,
-        );
-        return 'skip';
-      }
-      this.logger.warn(`No Job or LifecycleJob row for plan ${planId}; allowing without correlation check`, planId);
-      return 'proceed';
+      const outcome = describeMissingRow({ ...opts, planId, deviceId: deviceIdRaw, mode: this.correlationMode });
+      if (outcome.reason && opts.observed?.has(outcome.reason)) return outcome.gate;
+      if (outcome.reason) opts.observed?.add(outcome.reason);
+      if (outcome.level === 'error') this.logger.error(outcome.message, undefined, planId);
+      else if (outcome.level === 'warn') this.logger.warn(outcome.message, planId);
+      if (outcome.reason) this.resultsRejected.add(1, { reason: outcome.reason });
+      return outcome.gate;
     }
 
     if (jobRecord.deviceId === null) {
@@ -1340,11 +1424,12 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     level: JobLogLevel,
     message: string,
     sagaName: string,
+    messageZoneId: string | undefined,
   ): Promise<void> {
     if (isJobLogSuppressed(planId, sagaName)) return;
     let zoneId: string | null;
     try {
-      zoneId = await this.resolveJobLogZoneId(planId, deviceId);
+      zoneId = await this.resolveJobLogZoneId(planId, deviceId, sagaName, messageZoneId);
     } catch (error) {
       this.logger.warn(`Skipping job log for plan ${planId}: ${getErrorMessage(error)}`, planId);
       return;
@@ -1353,13 +1438,20 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     await this.jobLogWriter.write(zoneId, planId, level, message, 'ZctrlResultsConsumer');
   }
 
-  private async resolveJobLogZoneId(planId: string, deviceId: string): Promise<string | null> {
+  private async resolveJobLogZoneId(
+    planId: string,
+    deviceId: string,
+    sagaName: string,
+    messageZoneId: string | undefined,
+  ): Promise<string | null> {
     const job: LifecycleJobRecord | null = await LifecycleJobRecord.findByIdUnscoped(planId);
+    const legacyJob =
+      job === null ? await this.prisma.job.findUnique({ where: { id: planId }, select: { deviceId: true } }) : null;
+    if (job === null && legacyJob === null && messageZoneId !== undefined && ZONE_KEYED_JOB_LOG_SAGAS.has(sagaName)) {
+      return messageZoneId;
+    }
     // a found lifecycle job decides on its own: a null deviceId means device-less, not missing
-    const planDeviceId =
-      job !== null
-        ? job.data.deviceId
-        : ((await this.prisma.job.findUnique({ where: { id: planId }, select: { deviceId: true } }))?.deviceId ?? null);
+    const planDeviceId = job !== null ? job.data.deviceId : (legacyJob?.deviceId ?? null);
     if (planDeviceId) {
       if (planDeviceId !== deviceId) return null;
       const device = await this.prisma.device.findUnique({ where: { id: deviceId }, select: { zoneId: true } });
@@ -1428,7 +1520,10 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
   // the observed BIOS state lands before the saga ends, so a plan that fails after this step still leaves the
   // true state behind; reconcileTeeEnabled on job.completed only fills in when no observation landed for the job
-  private async recordTeeConfigResult(data: JobResultEnvelope): Promise<typeof HANDLER_SOFT_FAIL | undefined> {
+  private async recordTeeConfigResult(
+    data: JobResultEnvelope,
+    observed: Set<string>,
+  ): Promise<typeof HANDLER_SOFT_FAIL | undefined> {
     const parsed = teeConfigStepResultSchema.safeParse(data.result);
     if (!parsed.success) {
       this.logger.warn(
@@ -1440,7 +1535,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     const teeEnabled = observedTeeState(parsed.data);
     if (teeEnabled === null) return;
 
-    const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id);
+    const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { observed });
     if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
     if (await this.isSupersededLifecycleWrite(data.device_id, data.plan_id)) {
       this.logger.warn(
@@ -1543,23 +1638,6 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       typeof request.operatingSystemSlug === 'string' ? request.operatingSystemSlug : osSlug,
       customizations,
     );
-  }
-
-  // The old disk is wiped before deploy_os, so the prior OS's token can go. Failure is logged, not thrown: the new
-  // OS's first phone-home promotes the token anyway.
-  private async promoteDeploymentOsToken(deviceId: string, planId: string): Promise<void> {
-    try {
-      const promoted = await this.deviceTokensService.promoteDeploymentOsTokenForJob(deviceId, planId);
-      if (promoted) {
-        this.logger.log(`Promoted plan ${planId}'s deployment OS token for device ${deviceId}`, planId);
-      }
-    } catch (error) {
-      this.logger.error(
-        `Failed to promote deployment OS token for device ${deviceId}: ${getErrorMessage(error)}`,
-        undefined,
-        planId,
-      );
-    }
   }
 
   private async revokeHydraOsLiveAfterDeprovision(deviceId: string, planId: string): Promise<void> {

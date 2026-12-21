@@ -7,7 +7,7 @@ import { VlanGroupRepository, type VlanGroupWithRelations } from './vlan-group.r
 
 const RELATIONS = ['zone'];
 
-function toVlanGroup({ _count, ...group }: VlanGroupWithRelations): VlanGroup {
+function toVlanGroup({ _count, deletedAt: _deletedAt, ...group }: VlanGroupWithRelations): VlanGroup {
   return { ...group, vlanCount: _count.vlans };
 }
 
@@ -57,7 +57,13 @@ export class VlanGroupService {
   async delete(id: string) {
     this.contextService.requirePermission('ipam', 'delete');
     const before = await this.repo.findById(id, this.organizationId);
-    await this.repo.delete(id, this.organizationId);
-    await this.changelog.record('VlanGroup', id, changelogSnapshot(before, RELATIONS), null);
+    const stamped = await this.repo.delete(id, this.organizationId);
+    // A soft delete: the stamped row is the after, as the admin API records it.
+    await this.changelog.record(
+      'VlanGroup',
+      id,
+      changelogSnapshot(before, RELATIONS),
+      changelogSnapshot(stamped, RELATIONS),
+    );
   }
 }

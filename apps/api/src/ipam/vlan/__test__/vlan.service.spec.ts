@@ -51,7 +51,7 @@ describe('VlanService', () => {
         id: 'vlan-1',
         vrf: null,
         zone: { id: ZONE_ID, name: 'phx-1' },
-        vlanGroup: { id: GROUP_ID, name: 'phx-access' },
+        vlanGroup: { id: GROUP_ID, name: 'phx-access', deletedAt: null as Date | null },
         _count: { prefixes: 3 },
       },
     ],
@@ -75,6 +75,35 @@ describe('VlanService', () => {
       tags: [{ id: 't1', name: 'core', slug: 'core', color: 'ff0000' }],
     });
     expect(result.meta.totalItems).toBe(1);
+  });
+
+  it('shows a soft deleted VLAN group as no group, without its id', async () => {
+    const deleted = new Map([
+      ['vlan-1', { ...relations.get('vlan-1')!, vlanGroup: { id: GROUP_ID, name: 'phx-access', deletedAt: new Date() } }],
+    ]);
+    const { service } = makeService({
+      listVlans: vi
+        .fn()
+        .mockResolvedValue({ data: [state], meta: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      relationsFor: vi.fn().mockResolvedValue(deleted),
+    });
+
+    const result = await service.listVlans({ page: 1 });
+
+    expect(result.data[0]).toMatchObject({ vlanGroupId: null, vlanGroup: null });
+  });
+
+  it('keeps the id of a live VLAN group', async () => {
+    const { service } = makeService({
+      listVlans: vi
+        .fn()
+        .mockResolvedValue({ data: [state], meta: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } }),
+      relationsFor: vi.fn().mockResolvedValue(relations),
+    });
+
+    const result = await service.listVlans({ page: 1 });
+
+    expect(result.data[0]).toMatchObject({ vlanGroupId: GROUP_ID, vlanGroup: { id: GROUP_ID } });
   });
 
   it('reports the vlan missing when its row vanished between the read and the relations', async () => {

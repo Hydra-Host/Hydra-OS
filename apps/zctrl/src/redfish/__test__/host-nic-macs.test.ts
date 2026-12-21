@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { JsonRecord } from '../vendor/base/base.js';
 import { RedfishDevice } from '../vendor/base/base.js';
 import { RedfishBootHandler } from '../vendor/base/boot.js';
-import '../vendor/base/register-brands.js';
 
 interface FetchCall {
   method: string;

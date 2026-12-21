@@ -111,7 +111,7 @@ describe('manufacturer routes (HTTP)', () => {
           const organizationId = /session=(org-\d)/.exec(headers.cookie ?? '')?.[1];
           if (!organizationId) return null;
           return {
-            session: { activeOrganizationId: organizationId },
+            session: { activeOrganizationId: organizationId, staffHost: managed && staff },
             user: { id: USER_ID, email: 'user@example.com' },
           };
         }),
@@ -147,7 +147,7 @@ describe('manufacturer routes (HTTP)', () => {
     const contextService = moduleRef.get(ContextService);
     app = moduleRef.createNestApplication();
     app.use((_req: unknown, _res: unknown, next: () => void) => {
-      contextService.run({ requestId: randomUUID() }, next);
+      contextService.run({ requestId: randomUUID(), onStaffHost: managed && staff }, next);
     });
     await app.init();
     server = app.getHttpServer() as Server;

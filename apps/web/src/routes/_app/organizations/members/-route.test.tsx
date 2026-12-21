@@ -137,7 +137,7 @@ describe('MembersPage role column', () => {
     const members = [
       membership('m-owner', 'owner@example.test', 'role-owner', 'Owner'),
       membership('m-plain', 'plain@example.test', 'role-member', 'Member'),
-      membership('m-managed', 'managed@example.test', null, 'Managed role'),
+      membership('m-managed', 'managed@example.test', null, 'Ops Engineer'),
       membership('m-locked', 'locked@example.test', 'role-member', 'Member', true),
     ];
     listMemberships.mockReturnValue({
@@ -150,11 +150,11 @@ describe('MembersPage role column', () => {
     });
   });
 
-  it('shows a private-catalog member as a read-only "Managed role" badge', async () => {
+  it('shows a private-catalog member as a read-only role badge', async () => {
     await renderMembersPage();
 
     const managed = await roleCell('managed@example.test');
-    expect(managed.getByText('Managed role')).toBeInTheDocument();
+    expect(managed.getByText('Ops Engineer')).toBeInTheDocument();
     expect(managed.queryByRole('combobox')).not.toBeInTheDocument();
     expect(managed.queryByText('No role assigned')).not.toBeInTheDocument();
   });

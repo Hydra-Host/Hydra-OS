@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { sleep } from '@repo/utils';
 
@@ -20,7 +20,12 @@ function makeSpec(overrides: Partial<CronSpec> & Pick<CronSpec, 'run'>): CronSpe
   };
 }
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   resetStopGraceMsForTests();
   resetUniformRandomForTests();
 });
@@ -37,7 +42,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(120);
+    await vi.advanceTimersByTimeAsync(120);
     await task.stop();
     expect(calls).toBeGreaterThanOrEqual(3);
     expect(task.state.lastSuccessAt).not.toBeNull();
@@ -56,9 +61,9 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(15);
+    await vi.advanceTimersByTimeAsync(15);
     expect(calls).toBe(0);
-    await sleep(60);
+    await vi.advanceTimersByTimeAsync(60);
     await task.stop();
     expect(calls).toBeGreaterThanOrEqual(1);
   });
@@ -75,7 +80,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(60);
+    await vi.advanceTimersByTimeAsync(60);
     await task.stop();
     expect(invocations).toBeGreaterThanOrEqual(2);
     expect(task.state.lastError).not.toBeNull();
@@ -99,7 +104,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(80);
+    await vi.advanceTimersByTimeAsync(80);
     await task.stop();
     expect(invocations).toBeGreaterThanOrEqual(3);
     expect(task.state.lastError).toBeNull();
@@ -120,8 +125,10 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(80);
-    await task.stop();
+    await vi.advanceTimersByTimeAsync(80);
+    const stopping = task.stop();
+    await vi.advanceTimersByTimeAsync(20);
+    await stopping;
     expect(invocations).toBeGreaterThanOrEqual(1);
     expect(task.state.consecutiveFailures).toBeGreaterThanOrEqual(1);
     expect(task.state.lastError).not.toBeNull();
@@ -140,14 +147,14 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(40);
+    await vi.advanceTimersByTimeAsync(40);
     expect(calls).toBe(0);
     expect(task.state.lastRunAt).toBeNull();
     expect(task.state.lastSuccessAt).toBeNull();
     expect(task.state.consecutiveFailures).toBe(0);
 
     gateValue = true;
-    await sleep(50);
+    await vi.advanceTimersByTimeAsync(50);
     await task.stop();
     expect(calls).toBeGreaterThanOrEqual(1);
     expect(task.state.lastRunAt).not.toBeNull();
@@ -167,7 +174,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(50);
+    await vi.advanceTimersByTimeAsync(50);
     await task.stop();
     expect(calls).toBe(0);
     expect(task.state.lastRunAt).toBeNull();
@@ -238,15 +245,17 @@ describe('PeriodicTask', () => {
     );
     setStopGraceMsForTests(50);
     await task.start();
-    const deadline = Date.now() + 1000;
-    while (!started.value && Date.now() < deadline) {
-      await sleep(5);
-    }
+    await vi.advanceTimersByTimeAsync(5);
     expect(started.value).toBe(true);
-    const before = Date.now();
-    await task.stop();
-    const elapsed = Date.now() - before;
-    expect(elapsed).toBeLessThan(500);
+    let stopped = false;
+    const stopping = task.stop().then(() => {
+      stopped = true;
+    });
+    await vi.advanceTimersByTimeAsync(49);
+    expect(stopped).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    await stopping;
+    expect(stopped).toBe(true);
   });
 
   it('aborts the run signal when the iteration times out', async () => {
@@ -268,7 +277,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(80);
+    await vi.advanceTimersByTimeAsync(80);
     await task.stop();
     expect(captured).toBeDefined();
     expect(captured!.aborted).toBe(true);
@@ -289,7 +298,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    for (let i = 0; i < 50 && captured === undefined; i += 1) await sleep(5);
+    await vi.advanceTimersByTimeAsync(10);
     expect(captured).toBeDefined();
     expect(captured!.aborted).toBe(false);
 
@@ -310,7 +319,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(30);
+    await vi.advanceTimersByTimeAsync(30);
     await task.stop();
     expect(captured).toBeDefined();
     expect(captured!.aborted).toBe(false);
@@ -327,7 +336,7 @@ describe('PeriodicTask', () => {
       }),
     );
     await task.start();
-    await sleep(50);
+    await vi.advanceTimersByTimeAsync(50);
     await task.stop();
     expect(seen.length).toBeGreaterThanOrEqual(2);
     expect(seen[0]).not.toBeNull();
@@ -354,7 +363,7 @@ describe('PeriodicTask — orphan-tail (post-timeout) logging', () => {
         }),
       );
       await task.start();
-      await sleep(120);
+      await vi.advanceTimersByTimeAsync(120);
       await task.stop();
       expect(orphanCall(infoSpy, /orphan iteration \(post-timeout\) completed successfully/)).toBe(true);
     } finally {
@@ -376,7 +385,7 @@ describe('PeriodicTask — orphan-tail (post-timeout) logging', () => {
         }),
       );
       await task.start();
-      await sleep(120);
+      await vi.advanceTimersByTimeAsync(120);
       await task.stop();
       expect(orphanCall(errSpy, /orphan iteration \(post-timeout\) failed/)).toBe(true);
     } finally {

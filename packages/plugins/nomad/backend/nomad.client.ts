@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 import type { NomadConfig } from '../schemas';
 import { NOMAD_CONFIG_TOKEN } from './config.token';
-import { NomadHttpError } from './nomad.errors';
+import { isNomadNotFound, NomadHttpError } from './nomad.errors';
 import {
   type DeleteVariableParams,
   type DeregisterJobParams,
@@ -212,7 +212,7 @@ export class NomadClient {
         signal: options.signal,
       });
     } catch (error) {
-      if (error instanceof NomadHttpError && error.status === 404) return null;
+      if (isNomadNotFound(error)) return null;
       throw error;
     }
   }
@@ -254,7 +254,7 @@ export class NomadClient {
       });
       return true;
     } catch (error) {
-      if (error instanceof NomadHttpError && error.status === 404) return false;
+      if (isNomadNotFound(error)) return false;
       throw error;
     }
   }

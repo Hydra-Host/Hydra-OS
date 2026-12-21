@@ -16,10 +16,12 @@ let
   maxCommentLinesScript = ../../scripts/agent-hooks/max-comment-lines.mjs;
 
   # ported from the former .husky/pre-push: link the workspace first (catches newly added
-  # packages), then typecheck and test the packages changed since the merge-base with
-  # origin/master. The store copy, not the checkout path, so a push from a branch that
-  # predates the script still runs the hook.
+  # packages), then typecheck the packages changed since the merge-base with origin/master and
+  # their consumers, and test the changed packages. The store copy, not the checkout path, so a
+  # push from a branch that predates the script still runs the hook. The lock helper goes along
+  # as its own store path, because the store copy of the script has no devenv/lib beside it.
   prePush = pkgs.writeShellScript "hydraos-pre-push" ''
+    export HYDRAOS_HARDLINK_LOCK_LIB=${../lib/with-hardlink-lock.sh}
     exec ${pkgs.bash}/bin/bash ${../scripts/hydraos-pre-push.sh} "$@"
   '';
 

@@ -69,6 +69,7 @@ export interface SolProbeServiceLike {
     port: number;
     deviceId: string;
     signal: AbortSignal;
+    onReady?: () => void;
   }): Promise<SolProbeResult>;
 }
 
@@ -251,6 +252,10 @@ export class SerialPortProbeService {
     const solService = await this.getSolService();
     const abort = new AbortController();
     this.probeTaskAbort = abort;
+    let markSolReady: () => void = () => undefined;
+    const solReady = new Promise<void>((resolve) => {
+      markSolReady = resolve;
+    });
     this.probeTask = solService.probeForTokens({
       ipAddress: bmcIp,
       username: bmcUsername,
@@ -260,12 +265,21 @@ export class SerialPortProbeService {
       port: bmcPort,
       deviceId,
       signal: abort.signal,
+      onReady: () => markSolReady(),
     });
     // Marks an early listener rejection handled; it is consumed below, and an unhandled one would shut
     // the zone controller down.
     void this.probeTask.catch(() => undefined);
     const probeTask = this.probeTask;
 
+    // Opening SOL can take seconds (a BMC without Get Channel Cipher Suites costs ipmitool ~10s), and a
+    // token the agent writes before the session is open never reaches the listener.
+    const listenerSettled = probeTask.then(
+      () => undefined,
+      () => undefined,
+    );
+    await raceAbort(Promise.race([solReady, listenerSettled]), signal);
+    if (signal.aborted) throw new AbortedError();
     await raceAbort(this.sleepFn(PROBE_SOL_WARMUP_S * 1000), signal);
     if (signal.aborted) throw new AbortedError();
 

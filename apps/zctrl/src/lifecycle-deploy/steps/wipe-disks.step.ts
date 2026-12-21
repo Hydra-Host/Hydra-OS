@@ -4,6 +4,8 @@ import { getErrorMessage } from '../../common/error-utils';
 import type { OperationName, OperationOutput } from '@repo/zctrl-agent-protocol';
 
 import { AgentNotConnected, AgentNotResponsive, DispatchFailed, DispatchStalled } from '@repo/agent-channel-server';
+import type { SagaBootGuard } from '../../saga-framework/saga-boot';
+import { NonRetryableSagaError } from '../../saga-framework/saga-runner.service';
 import type { SagaContext } from '../../saga-framework/saga.types';
 import { EFI_BOOT_SERVICE_FACTORY } from '../efi-boot.service';
 import { getWipeTimeoutConfig } from '../wipe-timeout.config';
@@ -53,6 +55,7 @@ interface WipeDisksResult {
   mode: WipeDisksOutput['sanitization_report']['mode'];
   optimal_os_disk: WipeDisksOutput['optimal_os_disk'];
   sanitization_report: WipeDisksOutput['sanitization_report'];
+  boot_id: string | null;
 }
 
 @Injectable()
@@ -64,6 +67,7 @@ export class WipeDisksStep {
     private readonly efiBootFactory: EfiBootServiceFactoryLike,
     private readonly appConfig: AppConfigLike,
     private readonly logger: LoggerLike,
+    private readonly bootGuard: SagaBootGuard,
   ) {}
 
   async execute(ctx: SagaContext): Promise<WipeDisksResult> {
@@ -106,6 +110,8 @@ export class WipeDisksStep {
       jobId,
     });
 
+    const pin = await this.bootGuard.begin(ctx);
+
     let response: WipeDisksOutput;
     try {
       response = await this.dispatcher.dispatchTyped(deviceId, 'storage.wipeDisks', wipePayload, {
@@ -115,6 +121,8 @@ export class WipeDisksStep {
         signal: ctx.signal,
         workId: ctx.workId,
       });
+
+      await this.bootGuard.confirm(ctx, pin);
 
       const sanitizationReport = response.sanitization_report;
       const optimalOsDisk = response.optimal_os_disk;
@@ -143,8 +151,12 @@ export class WipeDisksStep {
         mode: sanitizationReport.mode,
         optimal_os_disk: optimalOsDisk,
         sanitization_report: sanitizationReport,
+        boot_id: pin.bootId,
       };
     } catch (error) {
+      if (error instanceof NonRetryableSagaError) {
+        throw error;
+      }
       if (error instanceof AgentNotConnected || error instanceof AgentNotResponsive) {
         throw error;
       }

@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../../..', import.meta.url));
 const at = (path: string) => new URL(path, `file://${root}`).pathname;
 
 const PUBLIC_FILES = ['apps/api/Dockerfile', 'devenv/modules/hub.nix'];
-const PRIVATE_FILES = ['apps/admin-api/Dockerfile', '.gitlab-ci.yml'].filter((path) => existsSync(at(path)));
+const PRIVATE_FILES = ['apps/admin-api/Dockerfile', '.gitlab/ci/oss.yml'].filter((path) => existsSync(at(path)));
 const BOSS_PRESET_FILE = 'packages/managed-edition/src/hydraos-preset-boss.json';
 const ManagedPackage = z.object({ name: z.string(), exports: z.record(z.unknown()) });
 

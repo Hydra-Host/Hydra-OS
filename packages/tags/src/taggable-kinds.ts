@@ -19,10 +19,8 @@ export interface TaggableObject {
   zone: { id: string; name: string } | null;
 }
 
-/**
- * `organizationId === null` is the admin scope (no tenant pin, soft-delete pins kept); raw client because half the kinds
- * have no record. `findVisible` and `visibleIds` must encode the same predicate: one resolves names, the other counts and pages.
- */
+/** `organizationId === null` is the admin scope (no tenant pin, soft-delete pins kept); raw client: half the kinds have no record. */
+// `findVisible` and `visibleIds` must encode the same predicate: one resolves names, the other counts and pages.
 export interface TaggableKind {
   label: string;
   findVisible(prisma: PrismaClient, ids: string[], organizationId: string | null): Promise<TaggableObject[]>;
@@ -279,12 +277,12 @@ export const TAGGABLE_KINDS: Record<TagObjectType, TaggableKind> = {
     label: 'Rack',
     findVisible: async (prisma, ids, organizationId) => {
       const rows = await prisma.rack.findMany({
-        where: { id: { in: ids }, ...orgWhere(organizationId) },
+        where: { id: { in: ids }, deletedAt: null, ...orgWhere(organizationId) },
         select: { ...nameSelect, organizationId: true, zone: { select: nameSelect } },
       });
       return rows.map((row) => ({ ...row, device: null }));
     },
-    visibleIds: (organizationId) => orgIds('Rack', organizationId),
+    visibleIds: (organizationId) => orgOwnedIds('Rack', organizationId),
   },
   [TagObjectType.CIRCUIT]: {
     label: 'Circuit',

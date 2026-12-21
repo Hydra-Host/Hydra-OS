@@ -218,6 +218,30 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
   });
 
+  it('rejects a member of the organization when the provider is verified and off', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ enabled: false })),
+      accountCount: vi.fn().mockResolvedValue(1),
+      memberFindUnique: vi.fn().mockResolvedValue(memberFixture()),
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+    });
+  });
+
+  it('rejects and deletes a fresh new user when the provider is verified and off', async () => {
+    const userDelete = vi.fn();
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ enabled: false })),
+      accountCount: vi.fn().mockResolvedValue(0),
+      userDelete,
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+    });
+    expect(userDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
+  });
+
   it('rejects and deletes a fresh new user when the provider domain is not verified', async () => {
     const userDelete = vi.fn();
     const prismaClient = buildPrisma({
@@ -354,6 +378,132 @@ describe('assertSsoAccountCreationAllowed', () => {
     expect(userDelete).not.toHaveBeenCalled();
   });
 
+  it('rejects a zero-account user from before this sign-up on the provider domain and keeps the user row', async () => {
+    const userDelete = vi.fn();
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ domain: 'example.com' })),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 86_400_000))),
+      accountCount: vi.fn().mockResolvedValue(0),
+      userDelete,
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+    });
+    expect(userDelete).not.toHaveBeenCalled();
+  });
+
+  it('rejects a zero-account user on the provider domain who is a member of another organization', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ domain: 'example.com' })),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com')),
+      accountCount: vi.fn().mockResolvedValue(0),
+      memberCount: vi.fn().mockResolvedValue(1),
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+    });
+  });
+
+  it('rejects a zero-account user on the provider domain who holds a session', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ domain: 'example.com' })),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com')),
+      accountCount: vi.fn().mockResolvedValue(0),
+      sessionCount: vi.fn().mockResolvedValue(1),
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+    });
+  });
+
+  it('links a zero-account user from before this sign-up who holds a pending invitation', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ domain: 'example.com' })),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 86_400_000))),
+      accountCount: vi.fn().mockResolvedValue(0),
+      invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture()),
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).resolves.toBeUndefined();
+  });
+
+  it('rejects a member of the organization when the host refuses the claim of the provider', async () => {
+    const isClaimRefused = vi.fn().mockResolvedValue(true);
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(1),
+      memberFindUnique: vi.fn().mockResolvedValue(memberFixture()),
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow(), isClaimRefused)).rejects.toMatchObject({
+      status: 'FORBIDDEN',
+      body: { message: 'SSO sign-in is not available for this provider' },
+    });
+    expect(isClaimRefused).toHaveBeenCalledWith({
+      providerId: 'org-1',
+      organizationId: 'org-1',
+      domain: 'example.com',
+      issuer: 'https://idp.example.com',
+    });
+  });
+
+  it('deletes the user row that this sign-up made when the host refuses the claim of the provider', async () => {
+    const userDelete = vi.fn();
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(0),
+      userDelete,
+    });
+    await expect(
+      assertSsoAccountCreationAllowed(prismaClient, accountRow(), vi.fn().mockResolvedValue(true)),
+    ).rejects.toMatchObject({ status: 'FORBIDDEN' });
+    expect(userDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
+  });
+
+  it('keeps a user row with an account when the host refuses the claim of the provider', async () => {
+    const userDelete = vi.fn();
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(1),
+      userDelete,
+    });
+    await expect(
+      assertSsoAccountCreationAllowed(prismaClient, accountRow(), vi.fn().mockResolvedValue(true)),
+    ).rejects.toMatchObject({ status: 'FORBIDDEN' });
+    expect(userDelete).not.toHaveBeenCalled();
+  });
+
+  it.each<{ name: string; mocks: Mocks }>([
+    { name: 'was created before the sign-up window', mocks: { userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 120_000))) } },
+    { name: 'holds a membership', mocks: { memberCount: vi.fn().mockResolvedValue(1) } },
+    { name: 'holds a session', mocks: { sessionCount: vi.fn().mockResolvedValue(1) } },
+  ])('keeps a zero-account user row that $name when the host refuses the claim of the provider', async ({ mocks }) => {
+    const userDelete = vi.fn();
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(0),
+      ...mocks,
+      userDelete,
+    });
+    await expect(
+      assertSsoAccountCreationAllowed(prismaClient, accountRow(), vi.fn().mockResolvedValue(true)),
+    ).rejects.toMatchObject({
+      status: 'FORBIDDEN',
+      body: { message: 'SSO sign-in is not available for this provider' },
+    });
+    expect(userDelete).not.toHaveBeenCalled();
+  });
+
+  it('links a member of the organization when the host holds no objection to the claim', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(1),
+      memberFindUnique: vi.fn().mockResolvedValue(memberFixture()),
+    });
+    await expect(
+      assertSsoAccountCreationAllowed(prismaClient, accountRow(), vi.fn().mockResolvedValue(false)),
+    ).resolves.toBeUndefined();
+  });
+
   it('queries only the pending unexpired invitation matching the email for the provider org', async () => {
     const invitationFindFirst = vi.fn().mockResolvedValue(null);
     const prismaClient = buildPrisma({
@@ -462,6 +612,17 @@ describe('createAuthClient account gate wiring', () => {
     const before = auth.options.databaseHooks?.account?.create?.before;
     expect(before).toBeDefined();
     await expect(before?.(accountFixture, null)).rejects.toMatchObject({ status: 'UNAUTHORIZED' });
+  });
+
+  it('rejects the sso account of a member through the account create hook when the host refuses the claim', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(1),
+      memberFindUnique: vi.fn().mockResolvedValue(memberFixture()),
+    });
+    const auth = createAuthClient({ prismaClient, isSsoClaimRefused: vi.fn().mockResolvedValue(true) });
+    const before = auth.options.databaseHooks?.account?.create?.before;
+    await expect(before?.(accountFixture, null)).rejects.toMatchObject({ status: 'FORBIDDEN' });
   });
 
   it('allows a credential account for a verified owner through the account create hook', async () => {

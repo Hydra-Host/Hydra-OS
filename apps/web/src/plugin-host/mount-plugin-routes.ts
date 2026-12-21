@@ -1,4 +1,4 @@
-import type { PluginRequiredPermission } from '@hydrahost/plugin-sdk';
+import { contributionAllowed, type PluginRequiredPermission } from '@hydrahost/plugin-sdk';
 import type { QueryClient } from '@tanstack/react-query';
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router';
 
@@ -8,7 +8,6 @@ import { permissionOrganizationId } from '~/hooks/use-permission-organization-id
 import { tsr } from '~/lib/api';
 
 import { compilePluginRoutes } from './compile-plugin-routes';
-import { contributionAllowed } from './contribution-permission';
 import { audienceAllows, type PluginAudience } from './plugin-audience';
 import { publicPathOfPlugin } from './public-routes';
 import type { PluginRegistry } from './registry';

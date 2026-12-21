@@ -18,6 +18,9 @@ case "$1 $2" in
 esac
 `;
 
+// under the 30 s testTimeout, so a hung script fails with its output and not as a test timeout
+const SPAWN_TIMEOUT_MS = 20_000;
+
 const BASH = which('bash');
 const HOST_TOOLS = ['cat', 'readlink', 'grep', 'tr', 'sed'].map((tool) => ({ tool, path: which(tool) }));
 
@@ -78,6 +81,7 @@ function runQos(opts: {
   writeFileSync(log, '');
   const r = spawnSync(BASH, [script], {
     encoding: 'utf-8',
+    timeout: SPAWN_TIMEOUT_MS,
     env: {
       PATH: bin,
       DCB_LOG: log,
@@ -86,6 +90,11 @@ function runQos(opts: {
       DCB_FAIL: opts.dcbFail ?? '',
     },
   });
+  if (r.error) {
+    throw new Error(`hydra-roce-qos.sh did not run to its exit: ${r.error.message}; stderr: ${r.stderr}`, {
+      cause: r.error,
+    });
+  }
   const calls = readFileSync(log, 'utf-8').split('\n').filter(Boolean);
   return { code: r.status, stderr: r.stderr, calls };
 }

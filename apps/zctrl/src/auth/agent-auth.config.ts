@@ -1,3 +1,5 @@
+import type { SessionIntegrityMode } from '@repo/agent-channel-server';
+
 const MIN_TOKEN_BYTES = 16;
 
 export interface AgentAuthConfig {
@@ -6,6 +8,10 @@ export interface AgentAuthConfig {
   deviceTtlS: number;
   bootstrapTtlS: number;
   bootstrapEnabled: boolean;
+  deviceMaxLifetimeS: number;
+  sessionIntegrityMode: SessionIntegrityMode;
+  sessionRecheckS: number;
+  allowUnboundSessions: boolean;
 }
 
 const STRICT_INT_PATTERN = /^\s*[+-]?\d+(?:_\d+)*\s*$/;
@@ -30,6 +36,12 @@ export function buildAgentAuthConfig(env: NodeJS.ProcessEnv = process.env): Agen
     bootstrapTtlS: parsePositiveIntOrDefault(env.AGENT_AUTH_BOOTSTRAP_TTL_S, 900),
     // Only an explicit `false` (the rollback switch) re-embeds the agent token in discovery images.
     bootstrapEnabled: (env.AGENT_AUTH_BOOTSTRAP_ENABLED ?? '').trim().toLowerCase() !== 'false',
+    deviceMaxLifetimeS: parsePositiveIntOrDefault(env.AGENT_AUTH_DEVICE_MAX_LIFETIME_S, 604_800),
+    // only an explicit `observe` turns the session checks into log-only.
+    sessionIntegrityMode:
+      (env.AGENT_AUTH_SESSION_INTEGRITY_MODE ?? '').trim().toLowerCase() === 'observe' ? 'observe' : 'enforce',
+    sessionRecheckS: parsePositiveIntOrDefault(env.AGENT_AUTH_SESSION_RECHECK_S, 30),
+    allowUnboundSessions: (env.AGENT_AUTH_ALLOW_UNBOUND_SESSIONS ?? '').trim().toLowerCase() !== 'false',
   };
 }
 

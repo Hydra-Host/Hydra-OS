@@ -1,5 +1,6 @@
-import type { AuthSubject, BootstrapSubject } from '../auth-subject';
+import type { AuthSubject, BootBinding, BootstrapSubject } from '../auth-subject';
 import type { SessionHandle } from '../registry/connection-registry.types';
+import type { SessionIntegrityDeps, SessionTokenState } from '../session-integrity';
 import type {
   HostsEntry,
   PeerAnchorPort,
@@ -192,7 +193,13 @@ export interface AuthContextPort {
 export interface ConnectionRegistryPort {
   register(
     deviceId: string,
-    opts: { agentVersion: string; readiness: string; peerIp: string | null },
+    opts: {
+      agentVersion: string;
+      readiness: string;
+      peerIp: string | null;
+      bootId?: string | null;
+      planId?: string | null;
+    },
   ): Promise<SessionHandle>;
   unregister(deviceId: string, handle: SessionHandle): Promise<void>;
 }
@@ -206,13 +213,14 @@ export interface ResultPublisherPort {
 
 export interface BootstrapExchangePort {
   consumeBootstrapHash(tokenHash: string): Promise<BootstrapSubject | null>;
-  rotate(kind: BootstrapSubject['grants'], subjectId: string): Promise<DeviceCredentialMsg>;
+  rotate(kind: BootstrapSubject['grants'], subjectId: string, binding: BootBinding): Promise<DeviceCredentialMsg>;
   isTransientRotateError(error: unknown): boolean;
 }
 
 export interface AgentTokenServicePort {
   slideDeviceTtl(deviceId: string): Promise<boolean>;
   readonly deviceTtlS: number;
+  sessionTokenState?(subject: AuthSubject): Promise<SessionTokenState>;
   // Hosts that never mint bootstrap tokens omit this; RenewToken then refuses bootstrap subjects.
   readonly bootstrapExchange?: BootstrapExchangePort;
 }
@@ -249,9 +257,8 @@ export type HostsEntriesForPeerFn = (
 
 export type MaybeEnqueueCollectionFn = (deviceId: string) => Promise<void>;
 
-// Fired (fire-and-forget) once OpenSession has registered the session — the dispatch-on-connect
-// seam. deviceId is the registry identity: the device UUID, or the zone controller UUID for
-// 'bridge' subjects.
+// Fired (fire-and-forget) once OpenSession has registered the session (dispatch-on-connect seam).
+// deviceId is the registry identity: the device UUID, or the zone controller UUID for 'bridge' subjects.
 export interface SessionLiveEvent {
   deviceId: string;
   subjectKind: AuthSubject['kind'];
@@ -343,6 +350,8 @@ export interface AgentServicerDeps {
   // Optional: hosts without a console relay (the per-zone zone controller app) omit it;
   // ConsoleStream then answers UNIMPLEMENTED after the bearer check.
   consoleStream?: ConsoleStreamPort;
+  // optional: hosts without a session policy (the admin channel) omit it and keep the unchecked behavior.
+  sessionIntegrity?: SessionIntegrityDeps;
   buildSessionAcceptedMessage(args: {
     bridgeId: string;
     topology: readonly ZoneControllerTopologyEndpoint[];

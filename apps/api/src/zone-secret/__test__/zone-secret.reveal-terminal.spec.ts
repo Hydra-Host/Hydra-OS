@@ -35,7 +35,7 @@ function build() {
     });
   requestedAt(secondsAgo(1));
   const store = new Map<string, string>();
-  const audit = { record: vi.fn() };
+  const audit = { record: vi.fn(), hasUserTerminalReveal: vi.fn().mockResolvedValue(true) };
   const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const service = new ZoneSecretService(
     { deviceSecretAuditEvent: { findFirst } } as never,

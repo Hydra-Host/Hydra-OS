@@ -24,6 +24,12 @@ enum ZoneInfinibandPartitionManager {
   BROKKR
 }
 
+// PENDING zones wait for staff approval before a zone controller can register.
+enum ZoneApprovalState {
+  PENDING
+  APPROVED
+}
+
 model Zone {
   id   String @id @default(uuid())
   name String
@@ -41,6 +47,10 @@ model Zone {
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   deletedAt DateTime? // soft delete (= deprovisioned)
+
+  approvalState ZoneApprovalState @default(APPROVED)
+  approvedAt    DateTime?
+  approvedById  String?
 
   // Organization ownership (replaces tenant-based lookups)
   organizationId String
@@ -144,6 +154,7 @@ model Zone {
 
   @@index([organizationId])
   @@index([colocationId])
+  @@index([approvalState])
 }
 
 // Tracks each maintenance period for a zone. Active maintenance = disabledAt IS NULL.

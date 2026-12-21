@@ -4,6 +4,7 @@ import * as React from 'react';
 import { useState } from 'react';
 
 import { useSession } from '@repo/auth/client';
+import { GlobalZonePicker } from '@repo/domain-ui/components/global-zone';
 import { ApiMonitorContext, BottomBar, useApiMonitorProvider } from '@repo/ui/bottom-bar';
 import { Avatar, AvatarFallback } from '@repo/ui/components/avatar';
 import { Badge } from '@repo/ui/components/badge';
@@ -30,6 +31,7 @@ import { OrganizationMenuItems } from './-components/organization-menu-items';
 import { useDocumentTitlePrefix } from '@repo/ui/hooks/use-document-title';
 import { useNavigationShortcuts } from '@repo/ui/hooks/use-navigation-shortcuts';
 import { AppSearch, AppSearchProvider, AppSearchTrigger } from '~/components/app-search';
+import { GlobalZoneScope } from '~/components/global-zone-scope';
 import { NotFound } from '~/components/not-found';
 import { RouteError } from '~/components/route-error';
 import { SsoSessionRequiredNotice, useSsoSessionRefused } from '~/components/sso-session-required-notice';
@@ -126,9 +128,10 @@ function AppLayout() {
     return <Navigate to="/onboarding/organization" search={redirect ? { redirect } : {}} />;
   }
 
+  const shell = <AppShellContent session={session} location={location} activeOrgId={activeOrgId} />;
   return (
     <ApiMonitorContext.Provider value={apiMonitor}>
-      <AppShellContent session={session} location={location} activeOrgId={activeOrgId} />
+      {activeOrgId ? <GlobalZoneScope organizationId={activeOrgId}>{shell}</GlobalZoneScope> : shell}
     </ApiMonitorContext.Provider>
   );
 }
@@ -292,6 +295,7 @@ function AppShellContent({ session, location, activeOrgId }: AppShellContentProp
               <NotificationsBell organizationId={activeOrgId} />
               <ThemeSelector />
             </div>
+            {activeOrgId ? <GlobalZonePicker /> : null}
             <div className="hidden lg:block">
               <AppSearchTrigger />
             </div>

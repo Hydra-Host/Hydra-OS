@@ -20,6 +20,7 @@ function sessionIdentity(userId = 'user-session'): IdentityContext {
     organizationId: 'org-1',
     organization: { id: 'org-1' } as IdentityContext['organization'],
     session: { user: { id: userId, email: 'caller@example.com' } },
+    staffRoleQualifies: true,
   } as unknown as IdentityContext;
 }
 
@@ -142,6 +143,35 @@ describe('ContextService operator audience', () => {
     expect(isStaff).toHaveBeenNthCalledWith(2, expect.objectContaining({ sessionProviderId: null }));
   });
 
+  it('is not staff and not in the operator audience for a session whose role does not qualify, whatever the policy says', () => {
+    const svc = new ContextService(new DesignationOperatorPolicy(), {
+      staffOrganizationId: () => 'org-1',
+      isStaff: () => true,
+    });
+    const createdAt = new Date('2026-11-01T00:00:00Z');
+    const keyless = { ...sessionStartedAt(createdAt, 'user-staff'), staffRoleQualifies: false };
+
+    svc.run({ requestId: 'r', identity: keyless, onStaffHost: true }, () => {
+      expect(svc.isStaff).toBe(false);
+      expect(svc.isOperatorAudience).toBe(false);
+    });
+    svc.run({ requestId: 'r', identity: sessionStartedAt(createdAt, 'user-staff'), onStaffHost: true }, () => {
+      expect(svc.isStaff).toBe(true);
+      expect(svc.isOperatorAudience).toBe(true);
+    });
+  });
+
+  it('is never staff for an API key, whatever the policy says', () => {
+    const svc = new ContextService(new DesignationOperatorPolicy(), {
+      staffOrganizationId: () => 'org-1',
+      isStaff: () => true,
+    });
+
+    svc.run({ requestId: 'r', identity: apiKeyIdentity(), onStaffHost: true }, () => {
+      expect(svc.isStaff).toBe(false);
+    });
+  });
+
   it('throws 401 for the staff and operator audience reads when no identity is bound', () => {
     const isStaff = vi.fn(() => true);
     const svc = new ContextService(new DesignationOperatorPolicy(), { staffOrganizationId: () => null, isStaff });
@@ -169,14 +199,14 @@ describe('ContextService operator audience', () => {
   });
 
   it.each([
-    { kind: 'a session', identity: () => sessionStartedAt(new Date('2026-11-01T00:00:00Z'), 'user-staff') },
-    { kind: 'an API key', identity: () => apiKeyIdentity('user-staff') },
-  ])('hands the staff policy the hostname fact of the store for $kind', ({ identity }) => {
+    { kind: 'a session', staffOnHost: true, identity: () => sessionStartedAt(new Date('2026-11-01T00:00:00Z'), 'user-staff') },
+    { kind: 'an API key', staffOnHost: false, identity: () => apiKeyIdentity('user-staff') },
+  ])('hands the staff policy the hostname fact of the store for $kind', ({ identity, staffOnHost }) => {
     const isStaff = vi.fn((candidate: StaffCandidate) => candidate.onStaffHost);
     const svc = new ContextService(new DesignationOperatorPolicy(), { staffOrganizationId: () => null, isStaff });
 
     svc.run({ requestId: 'r', identity: identity(), onStaffHost: true }, () => {
-      expect(svc.isStaff).toBe(true);
+      expect(svc.isStaff).toBe(staffOnHost);
     });
     svc.run({ requestId: 'r', identity: identity() }, () => {
       expect(svc.isStaff).toBe(false);

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
-import { Prisma, RackFace, RackStatus, TagObjectType } from '@repo/database';
+import { Prisma, RackFace, RackStatus } from '@repo/database';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RackRecord } from '../rack.record';
 
@@ -55,6 +55,7 @@ describe('RackRecord', () => {
     organization: { id: orgId, name: 'Hydra' },
     createdAt: new Date(),
     updatedAt: new Date(),
+    deletedAt: null,
   };
 
   beforeEach(() => {
@@ -75,7 +76,7 @@ describe('RackRecord', () => {
       await RackRecord.listByZone(zoneId);
 
       expect(mockDelegate.findMany).toHaveBeenCalledWith({
-        where: { zoneId, organizationId: orgId },
+        where: { zoneId, organizationId: orgId, deletedAt: null },
         orderBy: { name: 'asc' },
         include: rackInclude,
       });
@@ -127,7 +128,7 @@ describe('RackRecord', () => {
 
       expect(mockDelegate.groupBy).toHaveBeenCalledWith({
         by: ['roleId'],
-        where: { roleId: { in: ['role-1', 'role-2', 'role-3'] }, organizationId: orgId },
+        where: { roleId: { in: ['role-1', 'role-2', 'role-3'] }, organizationId: orgId, deletedAt: null },
         _count: { _all: true },
       });
       expect([...counts]).toEqual([
@@ -149,7 +150,7 @@ describe('RackRecord', () => {
 
       expect(found.data.id).toBe('rack-1');
       expect(mockDelegate.findFirst).toHaveBeenCalledWith({
-        where: { id: 'rack-1', organizationId: orgId },
+        where: { id: 'rack-1', organizationId: orgId, deletedAt: null },
         include: rackInclude,
       });
     });
@@ -167,7 +168,7 @@ describe('RackRecord', () => {
 
       await expect(RackRecord.findByIdOrThrow('rack-1')).rejects.toThrow(NotFoundException);
       expect(mockDelegate.findFirst).toHaveBeenCalledWith({
-        where: { id: 'rack-1', organizationId: orgId },
+        where: { id: 'rack-1', organizationId: orgId, deletedAt: null },
         include: rackInclude,
       });
     });
@@ -180,7 +181,7 @@ describe('RackRecord', () => {
 
       await expect(RackRecord.findByIdOrThrow('rack-1')).rejects.toThrow(NotFoundException);
       expect(mockDelegate.findFirst).toHaveBeenCalledWith({
-        where: { id: 'rack-1', organizationId: orgId },
+        where: { id: 'rack-1', organizationId: orgId, deletedAt: null },
         include: rackInclude,
       });
     });
@@ -241,6 +242,18 @@ describe('RackRecord', () => {
       );
     });
 
+    it('lets a new rack reuse the name of a soft-deleted one', async () => {
+      mockZone.findUnique.mockResolvedValue({ id: zoneId });
+      mockDelegate.findFirst.mockResolvedValue(null);
+      mockDelegate.create.mockResolvedValue(fullRack);
+
+      await RackRecord.create({ name: 'PHX1-A2', zoneId });
+
+      expect(mockDelegate.findFirst).toHaveBeenCalledWith({
+        where: { zoneId, name: 'PHX1-A2', deletedAt: null },
+      });
+    });
+
     it('rejects duplicate name in the same zone', async () => {
       mockZone.findUnique.mockResolvedValue({ id: zoneId });
       mockDelegate.findFirst.mockResolvedValue({ id: 'existing' });
@@ -291,7 +304,7 @@ describe('RackRecord', () => {
       await RackRecord.updateById('rack-1', { name: 'PHX1-A3' });
 
       expect(mockDelegate.update).toHaveBeenCalledWith({
-        where: { id: 'rack-1', organizationId: orgId },
+        where: { id: 'rack-1', organizationId: orgId, deletedAt: null },
         data: { name: 'PHX1-A3' },
         include: rackInclude,
       });
@@ -353,7 +366,11 @@ describe('RackRecord', () => {
 
       expect(client.$transaction).toHaveBeenCalledTimes(1);
       expect(calls).toEqual(['lock', 'findMany', 'update']);
-      expect(mockDelegate.update.mock.calls[0][0].where).toEqual({ id: 'rack-1', organizationId: orgId });
+      expect(mockDelegate.update.mock.calls[0][0].where).toEqual({
+        id: 'rack-1',
+        organizationId: orgId,
+        deletedAt: null,
+      });
     });
 
     it('ignores assignments of soft-deleted devices when shrinking', async () => {
@@ -363,7 +380,11 @@ describe('RackRecord', () => {
 
       await RackRecord.updateById('rack-1', { heightU: 24 });
 
-      expect(mockAssignment.findMany.mock.calls[0][0].where).toEqual({ rackId: 'rack-1', device: { deletedAt: null } });
+      expect(mockAssignment.findMany.mock.calls[0][0].where).toEqual({
+        rackId: 'rack-1',
+        deletedAt: null,
+        device: { deletedAt: null },
+      });
     });
 
     it('checks the starting unit read under the rack lock when shrinking', async () => {
@@ -398,11 +419,20 @@ describe('RackRecord', () => {
   });
 
   describe('deleteById', () => {
-    const configureDeleteTx = (rackedDevices: number) => {
+    const configureDeleteTx = (
+      rackedDevices: number,
+      lockRows = [{ id: 'rack-1', heightU: 42, startingUnit: 1, zoneId }],
+      stamped = 1,
+    ) => {
       const tx = {
         tagAssignment: { deleteMany: vi.fn() },
-        deviceRackAssignment: { count: vi.fn().mockResolvedValue(rackedDevices), deleteMany: vi.fn() },
-        rack: mockDelegate,
+        deviceRackAssignment: {
+          count: vi.fn().mockResolvedValue(rackedDevices),
+          deleteMany: vi.fn(),
+          updateMany: vi.fn(),
+        },
+        rack: { ...mockDelegate, updateMany: vi.fn().mockResolvedValue({ count: stamped }) },
+        $queryRaw: vi.fn().mockResolvedValue(lockRows),
       };
       ActiveRecordRegistry.configureForTest(
         {
@@ -415,15 +445,29 @@ describe('RackRecord', () => {
       return tx;
     };
 
-    it('deletes within the caller org, pins WHERE to the record org and drops the rack tag assignments', async () => {
+    it('soft deletes within the caller org, pins WHERE to the record org and keeps the tag assignments', async () => {
       const tx = configureDeleteTx(0);
       await RackRecord.deleteById('rack-1');
-      expect(tx.tagAssignment.deleteMany).toHaveBeenCalledWith({
-        where: { objectType: TagObjectType.RACK, objectId: 'rack-1' },
+      expect(tx.rack.updateMany).toHaveBeenCalledWith({
+        where: { id: 'rack-1', organizationId: orgId, deletedAt: null },
+        data: { deletedAt: expect.any(Date) },
       });
-      expect(mockDelegate.delete).toHaveBeenCalledWith({
-        where: { id: 'rack-1', organizationId: orgId },
+      expect(mockDelegate.update).not.toHaveBeenCalled();
+      expect(mockDelegate.delete).not.toHaveBeenCalled();
+      expect(tx.tagAssignment.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('locks the live rack first and stamps what is left of its assignments with the rack stamp', async () => {
+      const tx = configureDeleteTx(0);
+      await RackRecord.deleteById('rack-1');
+      const [lockSql] = tx.$queryRaw.mock.calls[0] as [string[]];
+      expect(lockSql.join('?')).toContain('"deletedAt" IS NULL FOR UPDATE');
+      const { deletedAt } = tx.rack.updateMany.mock.calls[0][0].data;
+      expect(tx.deviceRackAssignment.updateMany).toHaveBeenCalledWith({
+        where: { rackId: 'rack-1', deletedAt: null },
+        data: { deletedAt },
       });
+      expect(tx.deviceRackAssignment.deleteMany).not.toHaveBeenCalled();
     });
 
     it('refuses to delete a rack that still holds live devices', async () => {
@@ -432,11 +476,10 @@ describe('RackRecord', () => {
         new ConflictException('Rack still holds 2 devices; unrack them before deleting it'),
       );
       expect(tx.deviceRackAssignment.count).toHaveBeenCalledWith({
-        where: { rackId: 'rack-1', device: { deletedAt: null } },
+        where: { rackId: 'rack-1', deletedAt: null, device: { deletedAt: null } },
       });
-      expect(tx.deviceRackAssignment.deleteMany).not.toHaveBeenCalled();
-      expect(tx.tagAssignment.deleteMany).not.toHaveBeenCalled();
-      expect(mockDelegate.delete).not.toHaveBeenCalled();
+      expect(tx.deviceRackAssignment.updateMany).not.toHaveBeenCalled();
+      expect(tx.rack.updateMany).not.toHaveBeenCalled();
     });
 
     it('names a single racked device in the singular', async () => {
@@ -446,17 +489,26 @@ describe('RackRecord', () => {
       );
     });
 
-    it('clears the placements of decommissioned devices before deleting the rack', async () => {
-      const tx = configureDeleteTx(0);
-      await RackRecord.deleteById('rack-1');
-      expect(tx.deviceRackAssignment.deleteMany).toHaveBeenCalledWith({ where: { rackId: 'rack-1' } });
-      expect(mockDelegate.delete).toHaveBeenCalled();
+    it('404s when the rack was deleted between the read and the lock', async () => {
+      const tx = configureDeleteTx(0, []);
+      await expect(RackRecord.deleteById('rack-1')).rejects.toThrow(NotFoundException);
+      expect(tx.deviceRackAssignment.updateMany).not.toHaveBeenCalled();
+      expect(tx.rack.updateMany).not.toHaveBeenCalled();
     });
 
-    it('throws NotFoundException for a foreign-tenant rack', async () => {
+    it('404s and leaves the assignments when the rack changed org between the read and the lock', async () => {
+      const tx = configureDeleteTx(0, undefined, 0);
+      await expect(RackRecord.deleteById('rack-1')).rejects.toThrow(new NotFoundException('Rack not found'));
+      expect(tx.deviceRackAssignment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('throws NotFoundException for a foreign-tenant or soft-deleted rack', async () => {
       mockDelegate.findFirst.mockResolvedValue(null);
       await expect(RackRecord.deleteById('rack-1')).rejects.toThrow(NotFoundException);
       expect(mockDelegate.delete).not.toHaveBeenCalled();
+      expect(mockDelegate.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ id: 'rack-1', deletedAt: null }) }),
+      );
     });
   });
 
@@ -503,12 +555,12 @@ describe('RackRecord', () => {
       const siblings = await rack.siblings();
 
       expect(mockDelegate.findFirst).toHaveBeenNthCalledWith(1, {
-        where: { zoneId, name: { lt: 'PHX1-A2' }, organizationId: orgId },
+        where: { zoneId, name: { lt: 'PHX1-A2' }, organizationId: orgId, deletedAt: null },
         orderBy: { name: 'desc' },
         select: { id: true, name: true },
       });
       expect(mockDelegate.findFirst).toHaveBeenNthCalledWith(2, {
-        where: { zoneId, name: { gt: 'PHX1-A2' }, organizationId: orgId },
+        where: { zoneId, name: { gt: 'PHX1-A2' }, organizationId: orgId, deletedAt: null },
         orderBy: { name: 'asc' },
         select: { id: true, name: true },
       });
@@ -527,7 +579,7 @@ describe('RackRecord', () => {
 
       expect(mockDevice.groupBy).toHaveBeenCalledWith({
         by: ['role'],
-        where: { supplierId: orgId, zoneId, deletedAt: null, rackAssignment: { is: null } },
+        where: { supplierId: orgId, zoneId, deletedAt: null, NOT: { rackAssignment: { is: { deletedAt: null } } } },
         _count: { _all: true },
       });
       expect(counts).toEqual([{ role: 'PDU', count: 2 }]);

@@ -37,6 +37,14 @@ export interface DeviceSecretVersionMeta {
   invalidatedAt: Date | null;
 }
 
+interface StaleRow {
+  id: string;
+  purpose: DeviceSecretPurpose;
+  kind: DeviceSecretKind;
+  version: number;
+  keyGen: number;
+}
+
 export class SecretStorageUnavailableError extends Error {}
 
 // Seals on write and can never open (only the zone's zone controller can). Append-only versions; current = MAX(version) not invalidated.
@@ -179,24 +187,21 @@ export class DeviceSecretService {
       { zoneId, zoneKeyId: enrollment.id, deviceId, purpose, kind, keyGen: enrollment.generation },
     );
 
-    // SYSTEM dispatch is log-only (material is sealed to the zone key; the insert is hot-path DB
-    // load). Other actors keep the HARD, not fail-soft record — a failed insert aborts the seal.
-    if (actor.type !== DeviceSecretActorType.SYSTEM) {
-      await this.prisma.$transaction((tx) =>
-        this.audit.record(
-          {
-            deviceId: null,
-            zoneId,
-            event: DeviceSecretAuditEventType.DISPATCH,
-            purpose,
-            kind,
-            actor,
-            requestId: deviceId,
-            payload: { ephemeral: true, planId: deviceId, keyGen: enrollment.generation },
-          },
-          tx,
-        ),
-      );
+    const dispatchAudit = {
+      deviceId: null,
+      zoneId,
+      event: DeviceSecretAuditEventType.DISPATCH,
+      purpose,
+      kind,
+      actor,
+      requestId: deviceId,
+      payload: { ephemeral: true, planId: deviceId, keyGen: enrollment.generation },
+    };
+    // SYSTEM rows are fail-soft so the hot path never fails on its audit insert; other actors keep the hard record
+    if (actor.type === DeviceSecretActorType.SYSTEM) {
+      await this.audit.record(dispatchAudit);
+    } else {
+      await this.prisma.$transaction((tx) => this.audit.record(dispatchAudit, tx));
     }
 
     this.logger.log(
@@ -278,30 +283,39 @@ export class DeviceSecretService {
     }
     const stale = live.filter((row) => genByZone.get(row.zoneId) !== row.keyGen);
     if (stale.length > 0) {
-      // Atomic so a crash never leaves a row invalidated without its INVALIDATED audit. Audit only rows this call
-      // flipped: a concurrent list reads the same stale snapshot and must not audit them twice.
-      const flipped = await this.prisma.$transaction(async (tx) => {
-        const updated = await tx.deviceSecret.updateManyAndReturn({
-          where: { id: { in: stale.map((row) => row.id) }, invalidatedAt: null },
-          data: { invalidatedAt: new Date() },
-          select: { id: true },
-        });
-        const flippedIds = new Set(updated.map((row) => row.id));
-        for (const row of stale) {
-          if (!flippedIds.has(row.id)) continue;
-          await this.recordStaleInvalidation(deviceId, row, genByZone.get(row.zoneId) ?? null, tx);
-        }
-        return flippedIds.size;
-      });
+      const flipped = await this.prisma.$transaction((tx) =>
+        this.flipStaleAndAudit(deviceId, stale, (row) => genByZone.get(row.zoneId) ?? null, tx),
+      );
       if (flipped > 0) {
         this.logger.warn(`Invalidated ${flipped} stale-key secret(s) for device ${deviceId} (zone re-keyed)`);
       }
     }
   }
 
+  // Atomic so a crash never leaves a row invalidated without its INVALIDATED audit. Audit only rows this call
+  // flipped: a concurrent reader holds the same stale snapshot and must not audit them twice.
+  private async flipStaleAndAudit<Row extends StaleRow>(
+    deviceId: string,
+    rows: Row[],
+    currentGenOf: (row: Row) => number | null,
+    tx: Prisma.TransactionClient,
+  ): Promise<number> {
+    const updated = await tx.deviceSecret.updateManyAndReturn({
+      where: { id: { in: rows.map((row) => row.id) }, invalidatedAt: null },
+      data: { invalidatedAt: new Date() },
+      select: { id: true },
+    });
+    const flippedIds = new Set(updated.map((row) => row.id));
+    for (const row of rows) {
+      if (!flippedIds.has(row.id)) continue;
+      await this.recordStaleInvalidation(deviceId, row, currentGenOf(row), tx);
+    }
+    return flippedIds.size;
+  }
+
   private async recordStaleInvalidation(
     deviceId: string,
-    row: { purpose: DeviceSecretPurpose; kind: DeviceSecretKind; version: number; keyGen: number },
+    row: StaleRow,
     currentGen: number | null,
     tx?: Prisma.TransactionClient,
   ): Promise<void> {
@@ -317,6 +331,10 @@ export class DeviceSecretService {
       },
       tx,
     );
+  }
+
+  private async stampStale(row: StaleRow, deviceId: string, currentGen: number | null): Promise<void> {
+    await this.prisma.$transaction((tx) => this.flipStaleAndAudit(deviceId, [row], () => currentGen, tx));
   }
 
   async hasLiveSecret(deviceId: string, purpose: DeviceSecretPurpose): Promise<boolean> {
@@ -338,31 +356,23 @@ export class DeviceSecretService {
 
     const enrollment = await this.zoneCryptoRepository.findEnrollmentByZoneId(row.zoneId);
     if (!enrollment || enrollment.generation !== row.keyGen) {
-      await this.prisma.deviceSecret.update({ where: { id: row.id }, data: { invalidatedAt: new Date() } });
+      await this.stampStale(row, deviceId, enrollment?.generation ?? null);
       this.logger.warn(
         `Device ${deviceId} ${purpose}/${kind} secret v${row.version} sealed to stale zone-key gen ${row.keyGen} ` +
           `(current ${enrollment?.generation ?? 'none'}); marked invalidated — needs re-entry`,
       );
-      await this.recordStaleInvalidation(deviceId, row, enrollment?.generation ?? null);
       return null;
     }
 
-    if (actor.type === DeviceSecretActorType.SYSTEM) {
-      this.logger.log(
-        `Dispatched sealed ${row.kind}/${purpose} secret v${row.version} for device ${deviceId} ` +
-          `to zone ${row.zoneId} (gen ${row.keyGen})`,
-      );
-    } else {
-      await this.audit.record({
-        deviceId,
-        event: DeviceSecretAuditEventType.DISPATCH,
-        purpose,
-        kind: row.kind,
-        version: row.version,
-        actor,
-        payload: { zoneId: row.zoneId, keyGen: row.keyGen },
-      });
-    }
+    await this.audit.record({
+      deviceId,
+      event: DeviceSecretAuditEventType.DISPATCH,
+      purpose,
+      kind: row.kind,
+      version: row.version,
+      actor,
+      payload: { zoneId: row.zoneId, keyGen: row.keyGen },
+    });
     return this.toEnvelope(row);
   }
 
@@ -378,12 +388,11 @@ export class DeviceSecretService {
     if (row.invalidatedAt !== null) return 'invalidated';
     const enrollment = await this.zoneCryptoRepository.findEnrollmentByZoneId(row.zoneId);
     if (!enrollment || enrollment.generation !== row.keyGen) {
-      await this.prisma.deviceSecret.update({ where: { id: row.id }, data: { invalidatedAt: new Date() } });
+      await this.stampStale(row, deviceId, enrollment?.generation ?? null);
       this.logger.warn(
         `Device ${deviceId} ${purpose} secret v${row.version} sealed to stale zone-key gen ${row.keyGen} ` +
           `(current ${enrollment?.generation ?? 'none'}); marked invalidated — needs re-entry`,
       );
-      await this.recordStaleInvalidation(deviceId, row, enrollment?.generation ?? null);
       return 'invalidated';
     }
     return this.toEnvelope(row);

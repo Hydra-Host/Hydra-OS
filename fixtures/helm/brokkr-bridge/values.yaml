@@ -51,6 +51,7 @@ secrets:
 env:
   ENVIRONMENT: dev
   LOCAL_SIMULATION_ENABLED: 'true'
+  BRIDGE_DEVICE_BINDING_MODE: 'observe'
   # No TLS terminator in front of gRPC here, so agents dial plaintext.
   GRPC_INSECURE: 'true'
   # Bind all interfaces (the app defaults to loopback-only).

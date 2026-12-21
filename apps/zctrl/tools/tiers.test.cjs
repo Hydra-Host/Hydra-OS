@@ -14,6 +14,9 @@ test('classifies workflow files', () => {
 
 test('maps svc files to features', () => {
   assert.equal(tier('dhcp/dhcp-manager.service.ts'), 'features');
+  assert.equal(tier('dhcp/dhcp-atom-planner.ts'), 'features');
+  assert.equal(tier('dhcp/dhcp-manager-deps.ts'), 'features');
+  assert.equal(tier('dhcp/dhcp-manager-engine.ts'), 'features');
 });
 
 test('rejects unclassified files', () => {

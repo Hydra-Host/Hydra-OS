@@ -39,16 +39,13 @@ kernel {{ bridge_url }}/api/discovery/{{ flavor }}/{{ arch }}/vmlinuz?mac=${netX
   bdi.station_serial=${serial} \
   console=tty0 \
 {%- if serial_port %}
-  console={{ serial_port }},{{ serial_baud }}n8 \
-  earlyprintk={{ serial_port }},{{ serial_baud }} \
-  earlycon={{ serial_port }},{{ serial_baud }} \
+  console={{ serial_port | tty_name }},{{ serial_baud | baud_rate }}n8 \
+  earlyprintk={{ serial_port | tty_name }},{{ serial_baud | baud_rate }} \
+  earlycon={{ serial_port | tty_name }},{{ serial_baud | baud_rate }} \
 {%- endif %}
-{%- if pci_realloc_off %}
-  pci=realloc=off \
-{%- endif %}
-{%- if pci_noats %}
-  pci=noats \
-{%- endif %}
+{%- for param in kernel_params %}
+  {{ param | kernel_param }} \
+{%- endfor %}
   nohibernate \
   nomodeset
 

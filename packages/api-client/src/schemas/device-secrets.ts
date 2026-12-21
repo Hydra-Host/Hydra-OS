@@ -307,6 +307,28 @@ export function deviceSecretWriteBodySchema<
 
 export const DeviceSecretWriteRequestSchema = deviceSecretWriteBodySchema(PersistedDeviceSecretPurposeSchema, {});
 
+/** Most items of each list one withdraw call takes; the plugin route and the hub binding share this bound. */
+export const MAX_WITHDRAWN_ZONE_ATOMS = 5_000;
+
+/** The atoms a soft-deleted zone left in its Redis keyspace, named by the caller since their rows are gone. */
+export const WithdrawDeletedZoneAtomsBodySchema = z.object({
+  deviceSecrets: z
+    .array(
+      z.object({ deviceId: z.string().uuid(), purpose: StoredDeviceSecretPurposeSchema, kind: DeviceSecretKindSchema }),
+    )
+    .max(MAX_WITHDRAWN_ZONE_ATOMS)
+    .describe('Every device secret the zone held, any version: one sealed atom per device, purpose and kind.'),
+  zoneSecretPurposes: z
+    .array(ZoneSecretPurposeSchema)
+    .max(MAX_WITHDRAWN_ZONE_ATOMS)
+    .describe('Every zone secret purpose the zone held; its zone default atom is deleted.'),
+  serverTokenDeviceIds: z
+    .array(z.string().uuid())
+    .max(MAX_WITHDRAWN_ZONE_ATOMS)
+    .describe('Devices whose BROKKR_LIVE token the delete revoked; their server_token atom is deleted.'),
+});
+export type WithdrawDeletedZoneAtomsBody = z.infer<typeof WithdrawDeletedZoneAtomsBodySchema>;
+
 export const DeviceSecretRevealRequestResponseSchema = z.object({
   requestId: z.string().uuid().describe('Poll the reveal-status endpoint with this id until status is ready.'),
   status: z.literal('pending').describe('The reveal was queued to the zone controller; poll for the result.'),

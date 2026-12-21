@@ -144,6 +144,7 @@ job "brokkr-bridge" {
       env {
         ENVIRONMENT                 = "dev"
         LOCAL_SIMULATION_ENABLED    = "true"
+        BRIDGE_DEVICE_BINDING_MODE  = "observe"
         GRPC_INSECURE               = "true"
         PORT                        = var.bridge_port
         HOST                        = "0.0.0.0"

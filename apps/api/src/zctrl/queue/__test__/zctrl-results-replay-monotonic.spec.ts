@@ -60,7 +60,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
     qualifyHandleFailure = vi.fn();
     prisma = {
       device: { update: vi.fn().mockResolvedValue({}), findUnique: vi.fn() },
-      job: { findUnique: vi.fn().mockResolvedValue(null), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }), updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       lifecycleJob: { findUnique: vi.fn().mockResolvedValue(null) },
       server: {
         findUnique: vi.fn().mockResolvedValue(null),

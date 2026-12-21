@@ -97,13 +97,13 @@ describe('ZctrlResultsConsumer — power status updates', () => {
     prisma = {
       device: {
         update: vi.fn().mockResolvedValue({}),
-        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID }),
+        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1' }),
       },
       server: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         createMany: vi.fn().mockResolvedValue({ count: 0 }),
       },
-      job: { findUnique: vi.fn() },
+      job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }) },
       lifecycleJob: { findUnique: vi.fn().mockResolvedValue(null) },
       operatingSystem: { findUnique: vi.fn() },
       deviceHealthCheck: { create: vi.fn().mockResolvedValue({}) },

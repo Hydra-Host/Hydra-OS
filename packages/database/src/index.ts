@@ -120,7 +120,7 @@ export async function providerNetworkCircuitCounts(
   if (networkIds.length === 0) return new Map();
   const pairs = await client.circuitTermination.groupBy({
     by: ['providerNetworkId', 'circuitId'],
-    where: { providerNetworkId: { in: networkIds }, circuit: circuitWhere },
+    where: { providerNetworkId: { in: networkIds }, deletedAt: null, circuit: circuitWhere },
   });
   const counts = new Map<string, number>();
   for (const { providerNetworkId } of pairs) {
@@ -142,8 +142,8 @@ export function circuitTerminationFilters({
   providerNetworkId?: string;
 }): Prisma.CircuitWhereInput[] {
   return [
-    ...(zoneId ? [{ terminations: { some: { zoneId } } }] : []),
-    ...(providerNetworkId ? [{ terminations: { some: { providerNetworkId } } }] : []),
+    ...(zoneId ? [{ terminations: { some: { zoneId, deletedAt: null } } }] : []),
+    ...(providerNetworkId ? [{ terminations: { some: { providerNetworkId, deletedAt: null } } }] : []),
   ];
 }
 
@@ -152,13 +152,13 @@ export const ADDRESS_IN_RANGE = Prisma.sql`ip."organizationId" = r."organization
   AND ip."vrfId" IS NOT DISTINCT FROM r."vrfId"
   AND host(ip.address)::inet BETWEEN host(r.start)::inet AND host(r."end")::inet`;
 
-/** One row per termination: its port and the port's device, or a circuit termination's circuit; port columns are null
+/** One row per termination: its port and device, or a live circuit side (circuit, side, zone); port columns are null
  * when the port is gone. One LEFT JOIN per `CableTerminationType` member (cable.prisma): a new member needs its own. */
 export const CABLE_ENDS = Prisma.sql`(
   SELECT t."cableId", t."cableSide", t."terminationType", t."terminationId",
     COALESCE(i.name, cp.name, csp.name, pp.name, po.name, fp.name, rp.name, 'Side ' || ctm."termSide") AS "portName",
     COALESCE(i."deviceId", cp."deviceId", csp."deviceId", pp."deviceId", po."deviceId", fp."deviceId", rp."deviceId") AS "deviceId",
-    ctm."circuitId",
+    ctm."circuitId", ctm."termSide" AS "circuitTermSide", ctm."zoneId" AS "circuitZoneId",
     i.type AS "interfaceType",
     i."deletedAt" AS "interfaceDeletedAt"
   FROM "CableTermination" t
@@ -170,6 +170,7 @@ export const CABLE_ENDS = Prisma.sql`(
   LEFT JOIN "FrontPort" fp ON t."terminationType" = 'FRONT_PORT' AND fp.id = t."terminationId"
   LEFT JOIN "RearPort" rp ON t."terminationType" = 'REAR_PORT' AND rp.id = t."terminationId"
   LEFT JOIN "CircuitTermination" ctm ON t."terminationType" = 'CIRCUIT_TERMINATION' AND ctm.id = t."terminationId"
+    AND ctm."deletedAt" IS NULL
 )`;
 
 /** Live cables whose every live end is the supplier's, as in `CableRecord.cableOwnedBy` (gone port or NULL owner:

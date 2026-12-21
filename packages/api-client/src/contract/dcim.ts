@@ -229,7 +229,8 @@ export const dcimRoutes = c.router({
     body: z.object({}).optional(),
     responses: { ...authedErrorResponses, 204: z.void(), 404: ErrorResponseSchema, 409: ErrorResponseSchema },
     summary: 'Delete rack',
-    description: 'Deletes a rack by its UUID. A rack that still holds devices is refused until they are unracked.',
+    description:
+      'Deletes a rack by its UUID; the row is kept as soft deleted and its name and facility ID are free again. A rack that still holds devices is refused until they are unracked.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

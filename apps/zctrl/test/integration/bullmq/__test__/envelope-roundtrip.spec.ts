@@ -345,14 +345,14 @@ describe('integration/bullmq: envelope round-trip', () => {
   });
 
   describe('TestResultsZonePrefixRouting', () => {
-    it('results land under fixed results prefix', async () => {
+    it('results land under the zone prefix', async () => {
       const aad = makeZctrlToHubAad({ jobId: 'plan-routing-1' });
       const envelope = fx.service.sealZctrlToHub(Buffer.from('{"status":"ok"}', 'utf-8'), aad);
-      await zctrlEnqueue(fx.redis, RESULTS_WAIT_KEY, envelope);
-
-      expect(await fx.redis.exists(RESULTS_WAIT_KEY)).toBe(1);
       const zoneResultsKey = `${ZONE_PREFIX}:${RESULTS_QUEUE_NAME}:wait`;
-      expect(await fx.redis.exists(zoneResultsKey)).toBe(0);
+      await zctrlEnqueue(fx.redis, zoneResultsKey, envelope);
+
+      expect(await fx.redis.exists(zoneResultsKey)).toBe(1);
+      expect(await fx.redis.exists(RESULTS_WAIT_KEY)).toBe(0);
     });
 
     it('lifecycle queue lives under zone prefix', async () => {

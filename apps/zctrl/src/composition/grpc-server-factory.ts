@@ -55,9 +55,14 @@ import {
   type UpgradeZctrlRegistryPort,
 } from '../agent/upgrade/agent-upgrade.service.js';
 import { renderAgentYaml } from '../agent/upgrade/agent-yaml-renderer.js';
-import type { AuthSubject } from '../auth/agent-token.service.js';
+import { getAgentAuthConfig } from '../auth/agent-auth.config.js';
+import type { AgentTokenService, AuthSubject } from '../auth/agent-token.service.js';
+import { buildSessionBootPort, type ReadBootIntent } from '../auth/session-boot.adapter.js';
+import { deviceRecord } from '../common/redis/redis-keys.js';
 import type { RedisService } from '../common/redis/redis.service.js';
 import { sha256OfFile } from '../common/sha256.js';
+import { readAtom, type AtomCache } from '../device-record/atom/atom-fetcher.js';
+import { deviceRecordSchema } from '../device-record/device-record.schema.js';
 import { buildAgentBundleConfig } from '../hydraos-live/agent-unit-render-startup.service.js';
 import { getLeaderConfig } from '../leader-election/leader-election.config.js';
 import { logDebug, logError, logInfo, logWarning, type LogContext } from '../logger/logger.service.js';
@@ -244,10 +249,16 @@ export function liveMarkerStore(cache: unknown): LiveMarkerStore {
 }
 
 export function buildAgentServicerDepsFromInjected(collaborators: AgentServicerCollaborators): AgentServicerDeps {
+  const cfg = getAgentAuthConfig();
   return {
     registry: collaborators.registry,
     publisher: collaborators.publisher,
     tokenService: collaborators.tokenService,
+    sessionIntegrity: {
+      mode: cfg.sessionIntegrityMode,
+      recheckS: cfg.sessionRecheckS,
+      allowUnboundSessions: cfg.allowUnboundSessions,
+    },
     upgradeService: collaborators.upgradeService,
     authContext: collaborators.authContext,
     zctrlRegistryReader: collaborators.zctrlRegistryReader,
@@ -410,20 +421,50 @@ export function buildGatewayModuleOptions(deps: GatewayModuleDeps): GatewayModul
 export interface DispatchModuleDepsTokens {
   connectionRegistryToken: GatewayInjectToken;
   resultPublisherToken: GatewayInjectToken;
+  tokenServiceToken?: GatewayInjectToken;
+  deviceRecordCacheToken?: GatewayInjectToken;
   imports?: Array<Type<unknown> | DynamicModule | Promise<DynamicModule> | ForwardReference>;
+}
+
+function hasCurrentBoot(tokens: unknown): tokens is Pick<AgentTokenService, 'currentBoot'> {
+  return isRecord(tokens) && typeof tokens.currentBoot === 'function';
+}
+
+function hasGet(cache: unknown): cache is Pick<AtomCache, 'get'> {
+  return isRecord(cache) && typeof cache.get === 'function';
+}
+
+function bootIntentReaderOf(cache: unknown): ReadBootIntent | undefined {
+  if (cache === undefined) return undefined;
+  if (!hasGet(cache)) throw new Error('the device record cache does not expose get for the dispatcher');
+  return async (deviceId) => (await readAtom(cache, deviceRecord(deviceId), deviceRecordSchema))?.bootIntent ?? null;
+}
+
+function bootPortOf(tokens: unknown, cache: unknown) {
+  if (tokens === undefined) return undefined;
+  if (!hasCurrentBoot(tokens)) throw new Error('the token service does not expose currentBoot for the dispatcher');
+  return buildSessionBootPort(tokens, getAgentAuthConfig(), bootIntentReaderOf(cache));
+}
+
+function dispatchInjectOf(deps: DispatchModuleDepsTokens): GatewayInjectToken[] {
+  const { connectionRegistryToken, resultPublisherToken, tokenServiceToken, deviceRecordCacheToken } = deps;
+  if (tokenServiceToken === undefined) return [connectionRegistryToken, resultPublisherToken];
+  if (deviceRecordCacheToken === undefined) return [connectionRegistryToken, resultPublisherToken, tokenServiceToken];
+  return [connectionRegistryToken, resultPublisherToken, tokenServiceToken, deviceRecordCacheToken];
 }
 
 export function buildDispatchModuleOptions(deps: DispatchModuleDepsTokens): DispatchModuleOptions {
   return {
     imports: deps.imports,
-    deps: (registry: unknown, publisher: unknown): DispatchModuleDeps => ({
+    deps: (registry: unknown, publisher: unknown, tokens?: unknown, cache?: unknown): DispatchModuleDeps => ({
       registry: registry as DispatcherConnectionRegistry,
       publisher: publisher as DispatcherResultPublisher,
       logger: buildDispatchLogger(),
       versionGate: buildAgentVersionGate(),
       cancelEncoder: buildCancelWorkEncoder(),
+      bootPort: bootPortOf(tokens, cache),
     }),
-    inject: [deps.connectionRegistryToken, deps.resultPublisherToken],
+    inject: dispatchInjectOf(deps),
   };
 }
 

@@ -1,6 +1,6 @@
 import type { RackElevation, RackElevationUnit, UnrackedDeviceCount } from '@repo/api-client';
 import { Prisma, RackFace, type PrismaClient } from '@repo/database';
-import { deviceCountsByRole } from './device-core.query';
+import { deviceCountsByRole, liveRackAssignment, noLiveRackAssignment } from './device-core.query';
 
 type AssignmentClient = Pick<PrismaClient, 'deviceRackAssignment'>;
 
@@ -22,7 +22,10 @@ export interface RackPlacement {
   face: RackFace;
 }
 
-const liveDevice = { device: { deletedAt: null } } satisfies Prisma.DeviceRackAssignmentWhereInput;
+const liveDevice = {
+  ...liveRackAssignment,
+  device: { deletedAt: null },
+} satisfies Prisma.DeviceRackAssignmentWhereInput;
 
 const EMPTY_OCCUPANCY: RackOccupancy = { deviceCount: 0, usedU: 0, utilizationPct: 0 };
 
@@ -132,7 +135,7 @@ export function rackPlacementError(
 export const rackCandidateSelect = {
   zoneId: true,
   deviceModel: { select: { heightU: true } },
-  rackAssignment: { select: { rackId: true } },
+  rackAssignment: { where: liveRackAssignment, select: { rackId: true } },
 } satisfies Prisma.DeviceSelect;
 
 export function newRackPlacement(
@@ -181,14 +184,33 @@ export async function rackPlacementConflict(
   );
 }
 
-/** Locks the rack row for the rest of the transaction; bounds checks must use the geometry read here, not a pre-read. */
+/** Locks a live rack row for the rest of the transaction (null when gone or soft deleted); bounds checks must use the geometry read here, not a pre-read. */
 export async function lockRack(
   tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
   rackId: string,
 ): Promise<(RackGeometry & { zoneId: string }) | null> {
   const rows = await tx.$queryRaw<(RackGeometry & { zoneId: string })[]>`
-    SELECT id, "heightU", "startingUnit", "zoneId" FROM "Rack" WHERE id = ${rackId} FOR UPDATE`;
+    SELECT id, "heightU", "startingUnit", "zoneId" FROM "Rack" WHERE id = ${rackId} AND "deletedAt" IS NULL FOR UPDATE`;
   return rows[0] ?? null;
+}
+
+// Soft deletes a live rack of `scope` and its leftover assignments with one stamp. Null when there is no such rack;
+// otherwise the live devices still racked, and nothing is written unless that is 0.
+export async function softDeleteRack(
+  tx: Pick<Prisma.TransactionClient, '$queryRaw' | 'rack' | 'deviceRackAssignment'>,
+  rackId: string,
+  scope: Prisma.RackWhereInput = {},
+): Promise<number | null> {
+  // Locking first makes a racking that commits meanwhile fail with 404, since lockRack reads live racks only.
+  if (!(await lockRack(tx, rackId))) return null;
+  const racked = await tx.deviceRackAssignment.count({ where: { rackId, ...liveDevice } });
+  if (racked > 0) return racked;
+  const deletedAt = new Date();
+  const { count } = await tx.rack.updateMany({ where: { ...scope, id: rackId, deletedAt: null }, data: { deletedAt } });
+  if (count === 0) return null;
+  // Decommissioned devices keep their placement but no longer occupy the rack: it goes with the rack.
+  await tx.deviceRackAssignment.updateMany({ where: { rackId, ...liveRackAssignment }, data: { deletedAt } });
+  return 0;
 }
 
 /** Throws the caller's boundary error (`toError`) when the placement does not fit the rack. */
@@ -204,7 +226,7 @@ export async function assertRackPlacementFits(
 }
 
 const unracked = (zoneId: string) =>
-  ({ zoneId, deletedAt: null, rackAssignment: { is: null } }) satisfies Prisma.DeviceWhereInput;
+  ({ zoneId, deletedAt: null, ...noLiveRackAssignment }) satisfies Prisma.DeviceWhereInput;
 
 export async function rackableDevices(
   prisma: Pick<PrismaClient, 'device'>,

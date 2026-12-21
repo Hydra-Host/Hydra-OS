@@ -347,7 +347,7 @@ describe('reconcileSeededSsoProvider', () => {
     discover.mockRejectedValueOnce(new Error('idp down'));
 
     await expect(reconcileSeededSsoProvider(deps, seedSpec({ clientId: 'client-2' }))).rejects.toThrow(
-      'Could not discover the OIDC configuration',
+      'The issuer could not be verified.',
     );
     expect(prisma.ssoProvider.findUnique).toHaveBeenCalledTimes(1);
     expect(prisma.ssoProvider.updateManyAndReturn).not.toHaveBeenCalled();

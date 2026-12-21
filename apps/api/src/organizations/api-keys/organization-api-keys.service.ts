@@ -21,7 +21,7 @@ import {
   permissionKeysToRecord,
   type MintedApiKey,
 } from '@repo/auth';
-import { normalizePermissionSet, RbacResolverService, type RolePermissionSource } from '@repo/auth/rbac';
+import { normalizePermissionSet, RbacResolverService } from '@repo/auth/rbac';
 import { UserKind } from '@repo/database';
 import { PaginatedResult, paginateQuery, PaginationQuery } from '@repo/database/pagination';
 import { AuthType } from 'src/auth/identity-context';
@@ -37,7 +37,7 @@ import { buildContextEventWrite, type ContextEvent } from 'src/event-log/context
 import { EventLogService } from 'src/event-log/event-log.service';
 import type { EventLogMetadata, EventLogWrite } from 'src/event-log/event-log.types';
 import { LoggerService } from 'src/logger/logger.service';
-import { HUB_APP_PERMISSIONS, roleVisibleToTenant } from 'src/permissions/permissions.constants';
+import { HUB_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { requireServiceUserManageSession } from '../service-users/service-user-manage-session';
 import { apiKeysPaginationConfig } from './organization-api-keys.pagination';
@@ -59,9 +59,9 @@ export interface MintOrganizationApiKeyInput {
   headers?: Record<string, string>;
 }
 
-function displayRole(role: ({ name: string } & RolePermissionSource) | null | undefined): string {
+function displayRole(role: { name: string } | null | undefined): string {
   if (!role) return 'Member';
-  return roleVisibleToTenant(role) ? role.name : 'Managed role';
+  return role.name;
 }
 
 /** An explicit empty scope used to collapse to "inherit", which silently handed a key every permission
@@ -110,12 +110,7 @@ export class OrganizationApiKeysService {
               where: { organizationId },
               select: {
                 assignedRole: {
-                  select: {
-                    name: true,
-                    rolePermissions: {
-                      select: { permission: { select: { resource: true, action: true } } },
-                    },
-                  },
+                  select: { name: true },
                 },
               },
               take: 1,
@@ -175,12 +170,7 @@ export class OrganizationApiKeysService {
               where: { organizationId },
               select: {
                 assignedRole: {
-                  select: {
-                    name: true,
-                    rolePermissions: {
-                      select: { permission: { select: { resource: true, action: true } } },
-                    },
-                  },
+                  select: { name: true },
                 },
               },
               take: 1,
@@ -235,10 +225,7 @@ export class OrganizationApiKeysService {
       where: { userId_organizationId: { userId: this.contextService.userId, organizationId } },
       select: {
         assignedRole: {
-          select: {
-            name: true,
-            rolePermissions: { select: { permission: { select: { resource: true, action: true } } } },
-          },
+          select: { name: true },
         },
       },
     });

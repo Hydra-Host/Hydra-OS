@@ -3,6 +3,7 @@ import { describe, expect, it, vi, type Mock } from 'vitest';
 import {
   AgentServicer,
   ConnectionRegistry,
+  NO_BOOT_BINDING,
   Readiness,
   buildEndpoints,
   type AgentRegistrationRequest,
@@ -98,7 +99,7 @@ function buildServicer(overrides: {
 }
 
 function dev(id: string): AuthSubject {
-  return { kind: 'device', deviceId: id, issuedAt: 1 };
+  return { kind: 'device', deviceId: id, issuedAt: 1, ...NO_BOOT_BINDING };
 }
 
 describe('AgentServicer.OpenSession — routed peer anchor', () => {

@@ -66,10 +66,11 @@ export const deviceSecretRoutes = c.router({
       403: ErrorResponseSchema,
       404: ErrorResponseSchema,
       409: ErrorResponseSchema,
+      429: ErrorResponseSchema,
     },
     summary: 'Request decryption of a device-secret version (async)',
     description:
-      'Kicks off a reveal: the hub forwards the sealed blob to the device’s zone controller to open and re-seal back. Returns a requestId immediately — the zone controller round-trip is asynchronous (poll the reveal-status endpoint). The disclosure is audited. Gated to operator Owners/Admins, session auth only. Returns 409 if the secret is invalidated (re-keyed) and 404 if the device/version does not exist.',
+      'Kicks off a reveal: the hub forwards the sealed blob to the device’s zone controller to open and re-seal back. Returns a requestId immediately — the zone controller round-trip is asynchronous (poll the reveal-status endpoint). The disclosure is audited. Gated to operator Owners/Admins, session auth only. Returns 409 if the secret is invalidated (re-keyed), 404 if the device/version does not exist, and 429 when the actor has passed the per-zone reveal limit of devices in the window (a larger reveal needs an approved bulk grant).',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

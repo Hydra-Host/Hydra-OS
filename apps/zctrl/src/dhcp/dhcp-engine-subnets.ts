@@ -67,7 +67,7 @@ export function selectSubnetFor(
   if (request.giaddr !== ZERO_IP) {
     // RFC 3527: a relay whose giaddr is not on the client's link names that link in sub-option 5
     const relayInfo = request.options.get(OPT_RELAY_AGENT_INFO);
-    for (let i = 0; relayInfo !== undefined && i + 2 <= relayInfo.length; i += 2 + relayInfo[i + 1]) {
+    for (let i = 0; relayInfo !== undefined && i + 2 <= relayInfo.length; i += 2 + relayInfo.readUInt8(i + 1)) {
       if (relayInfo[i] !== SUBOPT_RELAY_LINK_SELECTION || relayInfo[i + 1] !== 4 || i + 6 > relayInfo.length) continue;
       const linked = findSubnetByIp(allSubnets, decodeIpSafe(relayInfo.subarray(i + 2, i + 6)));
       if (linked !== null) return { subnet: linked };

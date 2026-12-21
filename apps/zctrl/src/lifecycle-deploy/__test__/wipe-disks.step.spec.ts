@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { DispatchFailed, validateOperationOutput } from '@repo/agent-channel-server';
+import { makeBootGuard } from '../../saga-framework/__test__/boot-guard.fixture';
 import type { SagaContext } from '../../saga-framework/saga.types';
 import { WipeDisksStep } from '../steps/wipe-disks.step';
 
@@ -35,6 +36,7 @@ function makeStep(deps: ReturnType<typeof makeDeps>): WipeDisksStep {
     deps.efiBootFactory as unknown as WipeStepCtor[2],
     deps.appConfig,
     deps.logger,
+    makeBootGuard().guard,
   );
 }
 
@@ -101,6 +103,7 @@ describe('WipeDisksStep.execute', () => {
       mode: 'full',
       optimal_os_disk: optimalOsDisk,
       sanitization_report: sanitizationReport,
+      boot_id: 'boot-1',
     });
   });
 

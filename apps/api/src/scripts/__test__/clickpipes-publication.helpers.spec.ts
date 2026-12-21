@@ -62,6 +62,12 @@ describe('CLICKPIPES_EXCLUDED_TABLES', () => {
     expect(CLICKPIPES_SOURCE.excludedTables.filter((name) => !known.has(name))).toEqual([]);
   });
 
+  it('excludes the three tables of the secret reveal audit', () => {
+    expect(CLICKPIPES_SOURCE.excludedTables).toEqual(
+      expect.arrayContaining(['ZoneEnrollmentGeneration', 'SecretRevealGrant', 'ApiKeyRevocation']),
+    );
+  });
+
   it('names the publication of the hydraos pipe and the replication user that thor-db makes for boss', () => {
     expect(CLICKPIPES_SOURCE.publication).toBe('clickhouse_publication');
     expect(CLICKPIPES_SOURCE.replicationRole).toBe('boss_replicate');

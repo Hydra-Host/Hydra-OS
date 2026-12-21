@@ -73,7 +73,7 @@ async function makeGuard() {
 
   const prisma = {
     user: { findUnique: vi.fn() },
-    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: ORG_ID, permissions: null }) },
+    apiKey: { findUnique: vi.fn().mockResolvedValue({ organizationId: ORG_ID, permissions: null, enabled: true }) },
     ssoProvider: {
       findUnique: vi.fn().mockResolvedValue(requiredProvider),
       findMany: vi.fn().mockResolvedValue([requiredProvider]),

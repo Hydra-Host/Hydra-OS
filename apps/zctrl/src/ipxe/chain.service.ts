@@ -5,6 +5,7 @@ import { getApplicationConfig } from '../core/application.config';
 import type { DeviceRecord } from '../device-record/device-record.schema';
 import { DeviceRecordService, ResolveOutcome, type ResolveResult } from '../device-record/device-record.service';
 import { isHardwarePlaceholder, isLocallyAdministeredMac, MAC_KINDS } from '../device-record/identifier-kinds';
+import type { TokenBearingQuery } from '../device-record/token-bearing-guard';
 import { getDiscoveryFileConfig } from '../download/discovery.config';
 import { logWarning } from '../logger/logger.service';
 
@@ -19,12 +20,14 @@ export const IPXE_LIVE_OS_OVERRIDE_LOOKUP = Symbol('IpxeLiveOsOverrideLookup');
 export const IPXE_KERNEL_NETWORK_BUILDER = Symbol('IpxeKernelNetworkBuilder');
 export const IPXE_INVENTORY_TRIGGER = Symbol('IpxeInventoryTrigger');
 export const IPXE_INVENTORY_TRIGGER_LOGGER = Symbol('IpxeInventoryTriggerLogger');
+export const IPXE_TOKEN_BEARING_GUARD = Symbol('IpxeTokenBearingGuard');
 
 export type RedisIpxeUrlLookup = (deviceId: string, jobId: string) => Promise<string | null>;
 export type LiveOsOverrideLookup = (normalizedMac: string, jobId: string) => Promise<string | null>;
 export type KernelNetworkBuilder = (record: DeviceRecord, jobId: string) => Promise<KernelNetworkPlan>;
 // resolves to the plan id it enqueued, or null when the queue refused, so the chain marker can name the plan
 export type InventoryTrigger = (deviceId: string, jobId: string) => Promise<string | null>;
+export type TokenBearingGuardPort = (query: TokenBearingQuery, jobId: string) => Promise<boolean>;
 
 export const CHAIN_RESOLVE_TIMEOUT_S = 3;
 
@@ -48,6 +51,9 @@ export class ChainService {
     @Optional()
     @Inject(IPXE_LIVE_OS_OVERRIDE_LOOKUP)
     private readonly liveOsOverrideLookup?: LiveOsOverrideLookup,
+    @Optional()
+    @Inject(IPXE_TOKEN_BEARING_GUARD)
+    private readonly tokenGuard?: TokenBearingGuardPort,
   ) {}
 
   async resolveRecord(
@@ -114,12 +120,14 @@ export class ChainService {
     jobId: string,
     pendingRegistered = false,
     onHandoff?: (handoff: BootHandoff) => void,
+    clientIp = '',
   ): Promise<string> {
     const config = getIpxeConfig();
     const ctx: RenderForRecordContext = {
       record,
       request,
       jobId,
+      clientIp,
       pendingRegistered,
       discoveryPlatformSlug: config.discoveryPlatformSlug,
       discoveryFlavors: getDiscoveryFileConfig().flavors,
@@ -129,6 +137,7 @@ export class ChainService {
       ...(this.kernelNetworkBuilder ? { getKernelNetworkParams: this.kernelNetworkBuilder } : {}),
       ...(this.inventoryTriggerLogger ? { inventoryTriggerLogger: this.inventoryTriggerLogger } : {}),
       ...(this.liveOsOverrideLookup ? { liveOsOverrideLookup: this.liveOsOverrideLookup } : {}),
+      ...(this.tokenGuard ? { mayServeToken: this.tokenGuard } : {}),
       ...(onHandoff ? { onHandoff } : {}),
     };
     return renderForRecord(ctx);

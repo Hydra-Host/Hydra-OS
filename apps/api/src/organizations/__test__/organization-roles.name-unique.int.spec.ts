@@ -3,10 +3,8 @@
 import { RbacService } from '@repo/auth/rbac';
 import { createPrismaClientOptions, TenantType } from '@repo/database';
 import { randomUUID } from 'node:crypto';
-import { seedPermissionRows } from 'src/permissions/__test__/seed-permission-rows';
 import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { seedPermissions } from 'src/scripts/rbac/permissions';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const connectionString = process.env.DATABASE_URL;
@@ -32,8 +30,6 @@ describe.skipIf(!connectionString)('custom role name uniqueness (integration, li
 
   beforeAll(async () => {
     prisma = new PrismaClient(createPrismaClientOptions({ connectionString }));
-    await seedPermissionRows(prisma, MAIN_APP_PERMISSIONS);
-    await seedPermissions(prisma);
     rbac = new RbacService(prisma, { permissions: MAIN_APP_PERMISSIONS, systemRoles: MAIN_APP_SYSTEM_ROLES });
     systemRole = await prisma.organizationMemberRole.findFirstOrThrow({
       where: { isSystem: true, organizationId: null, archivedAt: null, slug: 'member' },

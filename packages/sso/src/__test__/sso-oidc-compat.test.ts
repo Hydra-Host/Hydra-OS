@@ -2,9 +2,9 @@ import { DiscoveryError } from '@better-auth/sso';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_OIDC_SCOPES,
-  describeSsoDiscoveryError,
   ENTRA_MULTI_TENANT_ISSUER_MESSAGE,
   isUnsubstitutedEntraMultiTenantIssuer,
+  ssoDiscoveryErrorCode,
 } from '../sso-oidc-compat';
 
 describe('DEFAULT_OIDC_SCOPES', () => {
@@ -49,41 +49,10 @@ describe('ENTRA_MULTI_TENANT_ISSUER_MESSAGE', () => {
   });
 });
 
-describe('describeSsoDiscoveryError', () => {
-  it('returns null for a plain error', () => {
-    expect(describeSsoDiscoveryError(new Error('getaddrinfo ENOTFOUND idp'))).toBeNull();
-  });
-
-  it('returns null for a DiscoveryError code it does not curate a message for', () => {
-    expect(describeSsoDiscoveryError(new DiscoveryError('discovery_timeout', 'timed out'))).toBeNull();
-  });
-
-  it('maps issuer_mismatch to the Keycloak-flavored reverse-proxy hint', () => {
-    const message = describeSsoDiscoveryError(new DiscoveryError('issuer_mismatch', 'issuer mismatch: internal detail'));
-    expect(message).toContain('reverse-proxy hostname mismatch');
-    expect(message).toContain('KC_HOSTNAME');
-    expect(message).not.toContain('internal detail');
-  });
-
-  it('maps discovery_incomplete to a missing-endpoints message', () => {
-    expect(describeSsoDiscoveryError(new DiscoveryError('discovery_incomplete', 'missing jwks_uri'))).toContain(
-      'missing required fields',
-    );
-  });
-
-  it('maps discovery_invalid_url without leaking the invalid value', () => {
-    const message = describeSsoDiscoveryError(
-      new DiscoveryError('discovery_invalid_url', 'invalid endpoint: ftp://internal.example'),
-    );
-    expect(message).not.toContain('internal.example');
-    expect(message).toContain('invalid');
-  });
-
-  it('maps discovery_private_host without leaking the resolved address', () => {
-    const message = describeSsoDiscoveryError(
-      new DiscoveryError('discovery_private_host', 'resolved to 10.0.0.5, a private address'),
-    );
-    expect(message).not.toContain('10.0.0.5');
-    expect(message).toContain('not publicly routable');
+describe('ssoDiscoveryErrorCode', () => {
+  it('names the code of a discovery error and no detail of another error', () => {
+    expect(ssoDiscoveryErrorCode(new DiscoveryError('discovery_timeout', 'timed out'))).toBe('discovery_timeout');
+    expect(ssoDiscoveryErrorCode(new Error('connect ECONNREFUSED 10.0.0.5:443'))).toBe('unexpected');
+    expect(ssoDiscoveryErrorCode('text')).toBe('unexpected');
   });
 });

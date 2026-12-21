@@ -40,6 +40,7 @@ _VLAN_GROUP_UPDATE = """    name = EXCLUDED.name,
     "minVid" = EXCLUDED."minVid",
     "maxVid" = EXCLUDED."maxVid",
     "zoneId" = EXCLUDED."zoneId",
+    "deletedAt" = NULL,
     "updatedAt" = NOW()"""
 
 

@@ -3,9 +3,10 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { PrismaClient } from '@repo/database';
 import { getErrorMessage } from '@repo/utils';
 
-import type { ReconcileResult, RedisCloudZoneAclConfig, Run } from '../schemas';
+import type { ReconcileResult, RedisCloudZoneAclConfig, Run, ZoneAclDriftKind } from '../schemas';
 import { RedisCloudDatabaseNotActiveError } from './rediscloud-api-client';
 import { ZoneAclLedgerRepository } from './zone-acl-ledger.repository';
+import type { LedgerRow } from './zone-acl-ledger.schemas';
 import {
   ZoneAclProvisionerService,
   type ExistingZoneAcl,
@@ -13,6 +14,27 @@ import {
 } from './zone-acl-provisioner.service';
 
 const REDISCLOUD_ZONE_ACL_CONFIG_TOKEN = getPluginConfigToken('rediscloud-zone-acl');
+
+function findDrift(
+  ledger: LedgerRow[],
+  existingAcls: Map<string, ExistingZoneAcl>,
+  zoneId: string | undefined,
+): { zoneId: string; kind: ZoneAclDriftKind }[] {
+  const inScope = (id: string): boolean => zoneId === undefined || id === zoneId;
+  const rows = new Map(ledger.map((row) => [row.zoneId, row]));
+  const drift: { zoneId: string; kind: ZoneAclDriftKind }[] = [];
+  for (const row of ledger) {
+    if (!inScope(row.zoneId)) continue;
+    const hasUser = existingAcls.get(row.zoneId)?.userId !== undefined;
+    if (row.state === 'active' && !hasUser) drift.push({ zoneId: row.zoneId, kind: 'active_without_user' });
+    if (row.state === 'torn_down' && hasUser) drift.push({ zoneId: row.zoneId, kind: 'torn_down_with_user' });
+  }
+  for (const [id, acl] of existingAcls) {
+    if (inScope(id) && acl.userId !== undefined && !rows.has(id))
+      drift.push({ zoneId: id, kind: 'user_without_ledger' });
+  }
+  return drift;
+}
 
 export type ReconcileProgress = Pick<Run, 'phase' | 'done' | 'total'>;
 
@@ -34,7 +56,7 @@ export interface ReconcileOptions {
   onProgress?: (progress: ReconcileProgress) => Promise<void>;
   signal?: AbortSignal;
   /** Attributes the zone-secret write to a real identity; omitted skips the `secret` phase
-   * entirely (the nightly cron and the `zone.created` path have no actor to supply). */
+   * entirely (the nightly cron and the `zone.registration-approved` path have no actor to supply). */
   actor?: PluginSecretActor;
 }
 
@@ -52,12 +74,14 @@ export class ZoneAclReconciler {
     const adoptedZoneIds: string[] = [];
     const deactivatedZoneIds: string[] = [];
     const errors: { zoneId: string; message: string }[] = [];
+    const drift: { zoneId: string; kind: ZoneAclDriftKind }[] = [];
     const result = (): ReconcileResult => ({
       createdZoneIds: [...createdZoneIds],
       adoptedZoneIds: [...adoptedZoneIds],
       deactivatedZoneIds: [...deactivatedZoneIds],
       mode: this.config.mode,
       errors: [...errors],
+      drift: [...drift],
     });
     const stopIfAborted = (): void => {
       if (options.signal?.aborted) {
@@ -93,16 +117,26 @@ export class ZoneAclReconciler {
     };
 
     const zones = await this.db.zone.findMany({
-      where: { deletedAt: null, ...(options.zoneId ? { id: options.zoneId } : {}) },
+      where: {
+        deletedAt: null,
+        approvalState: 'APPROVED',
+        organization: { suspendedAt: null },
+        ...(options.zoneId ? { id: options.zoneId } : {}),
+      },
       select: { id: true },
     });
     const activeZoneIds = new Set(zones.map((zone) => zone.id));
+    const registeredZoneIds = new Set(
+      (await this.db.zoneRegistrationToken.findMany({ select: { zoneId: true }, distinct: ['zoneId'] })).map(
+        (token) => token.zoneId,
+      ),
+    );
 
     const ledger = await this.repository.listAll();
     const alreadyActive = new Set(ledger.filter((row) => row.state === 'active').map((row) => row.zoneId));
     const tracked = ledger.filter((row) => row.state !== 'torn_down').map((row) => row.zoneId);
 
-    const pendingZones = zones.filter((zone) => !alreadyActive.has(zone.id));
+    const pendingZones = zones.filter((zone) => registeredZoneIds.has(zone.id) && !alreadyActive.has(zone.id));
     await report({ phase: 'provision', done: 0, total: pendingZones.length });
 
     let target: ZoneAclProvisionTarget | null = null;
@@ -116,15 +150,22 @@ export class ZoneAclReconciler {
     }
 
     const existingAcls: Map<string, ExistingZoneAcl> | null =
-      target === null
+      pendingZones.length > 0 && target === null
         ? null
         : await this.provisioner.listExistingZoneAcls().catch((error: unknown) => {
             const message = getErrorMessage(error);
             for (const zone of pendingZones) errors.push({ zoneId: zone.id, message });
+            if (pendingZones.length === 0) {
+              errors.push({
+                zoneId: options.zoneId ?? '*',
+                message: `Could not list RedisCloud ACLs for drift: ${message}`,
+              });
+            }
             return null;
           });
 
     if (existingAcls !== null) {
+      drift.push(...findDrift(ledger, existingAcls, options.zoneId));
       for (const [index, zone] of pendingZones.entries()) {
         await changeAcl(zone.id, async () => {
           const outcome = await this.provisioner.provisionZone(zone.id, existingAcls.get(zone.id), options.signal);

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LedgerRow, NetbirdZoneSummary, PlanResult, ReconcileAllResult, ReconcileResult } from '../../schemas';
@@ -151,7 +151,7 @@ describe('NetbirdZoneAccessPage', () => {
 
     expect(await screen.findByText(describeReconcile(RESULT))).toBeDefined();
     expect(client.netbirdReconcileZone).toHaveBeenCalledExactlyOnceWith({ params: { zoneId: ZONE_A }, body: {} });
-    expect(client.netbirdListLedger).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(client.netbirdListLedger).toHaveBeenCalledTimes(2));
   });
 
   it('shows the writes of a reconcile the hub only planned', async () => {

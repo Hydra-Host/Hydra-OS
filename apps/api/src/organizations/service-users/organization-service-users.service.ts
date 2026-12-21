@@ -123,6 +123,7 @@ export class OrganizationServiceUsersService {
           emailVerified: true,
           name: input.name,
           kind: UserKind.Service,
+          createdByUserId: this.contextService.userId,
         },
         select: { id: true },
       });
@@ -388,7 +389,7 @@ export class OrganizationServiceUsersService {
     return {
       id: row.user.id,
       name: row.user.name ?? '',
-      role: roleVisible ? row.assignedRole.name : 'Managed role',
+      role: row.assignedRole.name,
       roleId: roleVisible ? row.assignedRole.id : null,
       disabled,
       canEnable: disabled && this.isOrganizationDisabled(row.user),

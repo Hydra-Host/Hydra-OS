@@ -319,7 +319,7 @@ describe('UsersService.listPendingInvitationsForUser', () => {
     ]);
   });
 
-  it('redacts private-catalog role metadata on legacy invitations', async () => {
+  it('names a private-catalog role on legacy invitations and hides its id', async () => {
     mockPrisma.invitation.findMany.mockResolvedValue([
       {
         id: 'inv-hidden',
@@ -339,7 +339,7 @@ describe('UsersService.listPendingInvitationsForUser', () => {
     ]);
 
     await expect(service.listPendingInvitationsForUser('user@example.com')).resolves.toEqual([
-      expect.objectContaining({ role: 'Managed role', roleId: null }),
+      expect.objectContaining({ role: 'Local Admin', roleId: null }),
     ]);
   });
 });

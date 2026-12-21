@@ -25,6 +25,8 @@ const usage = <T extends UsageEventType>(type: T) => event(type, usageEventDataS
 
 export const KnownHydraConnectEventSchema = z.discriminatedUnion('type', [
   usage('organization.created'),
+  usage('organization.suspended'),
+  usage('organization.unsuspended'),
   usage('member.added'),
   usage('member.removed'),
   usage('zone.created'),

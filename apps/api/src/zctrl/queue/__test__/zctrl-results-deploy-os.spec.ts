@@ -1,5 +1,5 @@
-// proves deploy_os complete promotes the plan's PENDING deployment OS token only for a correlated plan,
-// swallows promotion failures, and always keeps the rescue-OS release and republish.
+// proves deploy_os complete releases the rescue OS and republishes the device record,
+// and does not promote the deployment OS token.
 import { Test, TestingModule } from '@nestjs/testing';
 import { DeviceTelemetrySync, LifecycleJobRecord } from '@repo/lifecycle';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
@@ -21,7 +21,19 @@ import { ZctrlCommissioningService } from '../../lifecycle/commissioning.service
 import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
-import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
+import { TestableConsumer, zctrlQueueServiceProvider, stubCorrelationMode } from './zctrl-results-test-helpers';
+
+const { counterAdd } = vi.hoisted(() => ({ counterAdd: vi.fn() }));
+vi.mock('@repo/telemetry', () => ({
+  getTelemetryMeter: () => ({
+    createCounter: (name: string) => ({
+      add: (value: number, attributes?: Record<string, unknown>) => counterAdd(name, value, attributes),
+    }),
+    createHistogram: () => ({ record: vi.fn() }),
+    createObservableGauge: () => ({ addCallback: vi.fn(), removeCallback: vi.fn() }),
+  }),
+  getBullMqTelemetry: () => undefined,
+}));
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440042';
 const PLAN_ID = 'plan-deploy-1';
@@ -46,7 +58,7 @@ function deployOsCompleteJob() {
   };
 }
 
-describe('ZctrlResultsConsumer — deployment OS token promotion on deploy_os complete', () => {
+describe('ZctrlResultsConsumer — deploy_os complete', () => {
   let consumer: TestableConsumer;
   let prisma: {
     device: { update: Mock; findUnique: Mock };
@@ -56,9 +68,9 @@ describe('ZctrlResultsConsumer — deployment OS token promotion on deploy_os co
   };
   let logger: { log: Mock; warn: Mock; error: Mock; debug: Mock; verbose: Mock; setContext: Mock };
   let publisher: { writeForDevice: Mock };
-  let deviceTokens: { promoteDeploymentOsTokenForJob: Mock; revokeHydraOsLiveTokensForDevice: Mock };
+  let deviceTokens: { revokeHydraOsLiveTokensForDevice: Mock };
 
-  beforeEach(async () => {
+  async function buildConsumer(): Promise<void> {
     prisma = {
       device: { update: vi.fn().mockResolvedValue({}), findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID }) },
       job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }) },
@@ -80,7 +92,6 @@ describe('ZctrlResultsConsumer — deployment OS token promotion on deploy_os co
       writeForDevice: vi.fn().mockResolvedValue({ written: true }),
     });
     deviceTokens = {
-      promoteDeploymentOsTokenForJob: vi.fn().mockResolvedValue(true),
       revokeHydraOsLiveTokensForDevice: vi.fn().mockResolvedValue(undefined),
     };
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
@@ -129,9 +140,19 @@ describe('ZctrlResultsConsumer — deployment OS token promotion on deploy_os co
     }).compile();
 
     consumer = module.get(TestableConsumer);
-  });
+  }
 
-  afterEach(() => vi.restoreAllMocks());
+  async function buildConsumerIn(mode: 'observe' | 'enforce'): Promise<void> {
+    stubCorrelationMode(mode);
+    await buildConsumer();
+  }
+
+  beforeEach(() => buildConsumer());
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
 
   function expectRescueOsReleasedAndRepublished() {
     expect(prisma.deployment.update).toHaveBeenCalledWith({
@@ -141,41 +162,42 @@ describe('ZctrlResultsConsumer — deployment OS token promotion on deploy_os co
     expect(publisher.writeForDevice).toHaveBeenCalledWith(DEVICE_UUID, { requestId: PLAN_ID });
   }
 
-  it("promotes the plan's deployment OS token", async () => {
+  it('does not promote the deployment OS token on deploy_os complete', async () => {
     await consumer.invoke(deployOsCompleteJob());
 
-    expect(deviceTokens.promoteDeploymentOsTokenForJob).toHaveBeenCalledWith(DEVICE_UUID, PLAN_ID);
+    expect(deviceTokens.revokeHydraOsLiveTokensForDevice).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
     expectRescueOsReleasedAndRepublished();
   });
 
-  it('does not promote for an uncorrelated plan, but still releases rescue OS', async () => {
+  it('still releases rescue OS for an uncorrelated plan in observe mode', async () => {
+    await buildConsumerIn('observe');
+    counterAdd.mockClear();
     prisma.job.findUnique.mockResolvedValue(null);
 
     await consumer.invoke(deployOsCompleteJob());
 
-    expect(deviceTokens.promoteDeploymentOsTokenForJob).not.toHaveBeenCalled();
-    expect(logger.error).toHaveBeenCalledWith(
-      expect.stringContaining('refusing to promote the deployment OS token of device'),
-      undefined,
-      PLAN_ID,
+    const observedAdds = counterAdd.mock.calls.filter(
+      (call) => call[0] === 'brokkr.bridge_results.rejected' && call[2]?.reason === 'uncorrelated_plan_observed',
     );
+    expect(observedAdds).toEqual([['brokkr.bridge_results.rejected', 1, { reason: 'uncorrelated_plan_observed' }]]);
+    expect(logger.warn.mock.calls.filter(([message]) => String(message).includes('WOULD REFUSE'))).toHaveLength(1);
+
     expectRescueOsReleasedAndRepublished();
   });
 
-  it('does not promote when the plan belongs to another device', async () => {
-    prisma.job.findUnique.mockResolvedValue({ deviceId: 'other-device' });
+  it('refuses an uncorrelated plan in enforce mode without releasing rescue OS', async () => {
+    await buildConsumerIn('enforce');
+    prisma.job.findUnique.mockResolvedValue(null);
 
     await consumer.invoke(deployOsCompleteJob());
 
-    expect(deviceTokens.promoteDeploymentOsTokenForJob).not.toHaveBeenCalled();
-  });
-
-  it('logs and swallows a promotion failure', async () => {
-    deviceTokens.promoteDeploymentOsTokenForJob.mockRejectedValue(new Error('db down'));
-
-    await expect(consumer.invoke(deployOsCompleteJob())).resolves.toBeUndefined();
-
-    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('db down'), undefined, PLAN_ID);
-    expectRescueOsReleasedAndRepublished();
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.stringContaining('refusing result for device'),
+      undefined,
+      PLAN_ID,
+    );
+    expect(prisma.deployment.update).not.toHaveBeenCalled();
+    expect(publisher.writeForDevice).not.toHaveBeenCalled();
   });
 });

@@ -1,16 +1,17 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PersistedDeviceSecretPurposeSchema, SNMP_DEVICE_SECRET_KINDS } from '@repo/api-client';
 import {
   DeviceRole,
   DeviceSecretKind,
   DeviceSecretPurpose,
-  JobType,
   Prisma,
   TagObjectType,
   ZoneNetworkType,
 } from '@repo/database';
+import type { BootIntent } from '@repo/hub-zctrl-protocol';
 import { deviceRoleSlug } from '@repo/lifecycle';
-import type { ResolvedLiveOs } from '@repo/utils';
+import { isLiveOsSlug, type ResolvedLiveOs } from '@repo/utils';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import {
@@ -27,12 +28,19 @@ import { resolveOperatorNetplanOverride } from 'src/devices/netplan/netplan-over
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { commissionBootOptions } from 'src/utils/commission-job-payload';
-import { OPEN_COMMISSION_JOB_STATUSES } from 'src/utils/settle-commission-job';
 import { z } from 'zod';
 import { resolveLocationEastWestNetworkType } from '../common/zone-east-west-network-type';
 import type { IpxeIdentifierBundle } from '../types/render-request.types';
+import {
+  BOOT_INTENT_TTL_HOURS_CONFIG,
+  DEFAULT_BOOT_INTENT_TTL_HOURS,
+  deriveBootIntent,
+  OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE,
+  OPEN_COMMISSION_JOB_WHERE,
+} from './boot-intent';
 import { DeviceRecordSchema, type DeviceRecord } from './device-record.schema';
 import { identifierBundleFor, usableIdentifier, type IdentifierBundle } from './identifier-bundle';
+import { IdentifierOwnershipService } from './identifier-ownership.service';
 import { LiveOsReader } from './live-os.reader';
 import { placeholderIdFromBundle } from './placeholder-id';
 
@@ -43,6 +51,8 @@ const trackingKeySchema = z.array(z.string());
 const orphanRecordSchema = z.object({ is_placeholder: DeviceRecordSchema.shape.is_placeholder });
 
 const MAX_PREDECESSOR_INCARNATIONS = 50;
+
+const BOOT_INTENT_REFRESH_PAGE = 200;
 
 export const PUBLISHED_DEVICE_ROLES: ReadonlySet<DeviceRole> = new Set([DeviceRole.Server]);
 
@@ -58,9 +68,15 @@ const deviceRecordSelect = {
   server: { select: { lifecycleStatus: true, purgeTtys: true, netplanOverride: true } },
   // before the qualify claim creates the Server row, the open commission job holds the operator boot options
   jobs: {
-    where: { jobType: JobType.Commission, status: { in: OPEN_COMMISSION_JOB_STATUSES } },
-    select: { job: true },
+    where: OPEN_COMMISSION_JOB_WHERE,
+    select: { id: true, job: true },
     take: 1,
+  },
+  lifecycleJobs: {
+    where: OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE,
+    orderBy: { createdAt: 'desc' },
+    take: 1,
+    select: { id: true, jobType: true },
   },
   zoneId: true,
   zone: { select: { networkType: true } },
@@ -69,7 +85,9 @@ const deviceRecordSelect = {
   systemUuid: true,
   chassisSerial: true,
   baseboardSerial: true,
-  deviceModel: { select: { slug: true, model: true, manufacturer: { select: { name: true } } } },
+  deviceModel: {
+    select: { slug: true, liveKernelParams: true, model: true, manufacturer: { select: { name: true } } },
+  },
   solConfig: { select: { optimalPort: true, baudRate: true, resolvedPort: true, resolvedBaud: true } },
   interfaces: {
     where: { deletedAt: null },
@@ -109,6 +127,8 @@ export class DeviceRecordPublisher {
     private readonly prisma: PrismaClient,
     private readonly atomWriter: ConfigAtomWriter,
     private readonly liveOsReader: LiveOsReader,
+    private readonly ownership: IdentifierOwnershipService,
+    private readonly configService: ConfigService,
     @Logger(DeviceRecordPublisher.name) private readonly logger: LoggerService,
   ) {}
 
@@ -166,6 +186,18 @@ export class DeviceRecordPublisher {
     const deploymentOs = await this.resolveDeploymentOs(device.id);
     const liveOs = await this.liveOsReader.forDevice(device.id);
     const tagAssignments = await this.loadDeviceTagAssignments(device.id);
+    const bootIntent = deriveBootIntent(
+      {
+        lifecycleJob: device.lifecycleJobs[0] ?? null,
+        commissionJob: device.jobs[0] ?? null,
+        rescue:
+          deploymentOs.deploymentId !== null && isLiveOsSlug(deploymentOs.rescue)
+            ? { deploymentId: deploymentOs.deploymentId }
+            : null,
+      },
+      Date.now(),
+      this.bootIntentTtlMs,
+    );
     const record: DeviceRecord = buildRecord(
       { ...device, tagAssignments },
       locationNetworkType,
@@ -173,6 +205,7 @@ export class DeviceRecordPublisher {
       deploymentOs,
       resolveOperatorNetplanOverride(device),
       liveOs,
+      bootIntent,
     );
     const bundle = identifierBundleFor(device);
 
@@ -181,6 +214,42 @@ export class DeviceRecordPublisher {
       ttlSeconds: 0,
     });
     return result;
+  }
+
+  // an intent ends BOOT_INTENT_TTL_HOURS after its publish, so each open one is written again before it ends
+  async refreshOpenBootIntents(): Promise<{ refreshed: number; failed: number }> {
+    const where: Prisma.DeviceWhereInput = {
+      deletedAt: null,
+      zoneId: { not: null },
+      OR: [
+        { lifecycleJobs: { some: OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE } },
+        { jobs: { some: OPEN_COMMISSION_JOB_WHERE } },
+        // superset of the live-os rescue check: writeForDevice derives the intent again
+        { server: { deployments: { some: { endDate: null, rescueLayerId: { not: null } } } } },
+      ],
+    };
+    let refreshed = 0;
+    let failed = 0;
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.prisma.device.findMany({
+        where,
+        select: { id: true },
+        orderBy: { id: 'asc' },
+        take: BOOT_INTENT_REFRESH_PAGE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      });
+      for (const device of page) {
+        try {
+          if ((await this.writeForDevice(device.id)).written) refreshed += 1;
+        } catch (error) {
+          failed += 1;
+          this.logger.warn(`boot intent refresh failed for ${device.id}: ${getErrorMessage(error)}`);
+        }
+      }
+      if (page.length < BOOT_INTENT_REFRESH_PAGE) return { refreshed, failed };
+      cursor = page[page.length - 1]?.id;
+    }
   }
 
   // Never throws: callers republish after a committed DB write, which a publish failure must not fail.
@@ -221,6 +290,7 @@ export class DeviceRecordPublisher {
       live_os_source: liveOs.source,
       platform_tags: platformTagsOf(null),
       device_type: null,
+      live_kernel_params: [],
       netplan: null,
       serial_port_recommended: null,
       serial_baud_recommended: null,
@@ -229,6 +299,7 @@ export class DeviceRecordPublisher {
       is_vpc: false,
       last_job_id: null,
       buildarch: params.buildarch,
+      bootIntent: null,
     };
     const result = await this.write(params.zoneId, record, bundle, {
       requestId: params.requestId ?? null,
@@ -242,7 +313,7 @@ export class DeviceRecordPublisher {
       return { id, result };
     }
     this.logger.log(
-      `Wrote placeholder device_record (id=${id}, zone=${params.zoneId}, pointers=${pointerKeysFor(bundle).length}, buildarch=${params.buildarch ?? 'null'})`,
+      `Wrote placeholder device_record (id=${id}, zone=${params.zoneId}, buildarch=${params.buildarch ?? 'null'})`,
     );
     return { id, result };
   }
@@ -402,6 +473,7 @@ export class DeviceRecordPublisher {
     }
 
     const newPointerKeys = pointerKeysFor(bundle);
+    const { writableKeys } = await this.ownership.decide(zoneId, String(record.id), newPointerKeys);
     const newPointerSet = new Set(newPointerKeys);
     let stalePointerCount = 0;
 
@@ -419,7 +491,7 @@ export class DeviceRecordPublisher {
         for (const staleKey of stalePointerKeys) {
           extraOps.push({ op: 'del', key: staleKey });
         }
-        for (const pointerKey of newPointerKeys) {
+        for (const pointerKey of writableKeys) {
           extraOps.push({
             op: 'set',
             key: pointerKey,
@@ -427,32 +499,41 @@ export class DeviceRecordPublisher {
             ttl: opts.ttlSeconds > 0 ? opts.ttlSeconds : undefined,
           });
         }
-        return { value: newPointerKeys, extraOps };
+        return { value: writableKeys, extraOps };
       },
       opts.ttlSeconds,
     );
 
     const staleLabel = stalePointerCount > 0 ? `, removed ${stalePointerCount} stale pointer(s)` : '';
     this.logger.log(
-      `Published device_record for id=${record.id} (zone=${zoneId}, pointers=${newPointerKeys.length}${staleLabel}, attempts=${result.attempts}, ttl=${opts.ttlSeconds > 0 ? `${opts.ttlSeconds}s` : 'none'})`,
+      `Published device_record for id=${record.id} (zone=${zoneId}, pointers=${writableKeys.length}${staleLabel}, attempts=${result.attempts}, ttl=${opts.ttlSeconds > 0 ? `${opts.ttlSeconds}s` : 'none'})`,
     );
     return { written: true };
   }
 
-  private async resolveDeploymentOs(deviceId: string): Promise<{ installed: string | null; rescue: string | null }> {
+  private async resolveDeploymentOs(
+    deviceId: string,
+  ): Promise<{ installed: string | null; rescue: string | null; deploymentId: string | null }> {
     const deployment = await this.prisma.deployment.findFirst({
       where: { server: { deviceId }, endDate: null },
       orderBy: { startDate: 'desc' },
       select: {
+        id: true,
         baseLayer: { select: { slug: true } },
         rescueLayer: { select: { slug: true } },
       },
     });
-    if (!deployment) return { installed: null, rescue: null };
+    if (!deployment) return { installed: null, rescue: null, deploymentId: null };
     return {
       installed: deployment.baseLayer?.slug ?? null,
       rescue: deployment.rescueLayer?.slug ?? null,
+      deploymentId: deployment.id,
     };
+  }
+
+  private get bootIntentTtlMs(): number {
+    const hours = parseInt(String(this.configService.get(BOOT_INTENT_TTL_HOURS_CONFIG) ?? ''), 10);
+    return (Number.isFinite(hours) && hours > 0 ? hours : DEFAULT_BOOT_INTENT_TTL_HOURS) * 3_600_000;
   }
 
   private loadDeviceTagAssignments(deviceId: string): Promise<TaggedDevice['tagAssignments']> {
@@ -470,6 +551,7 @@ function buildRecord(
   deploymentOs: { installed: string | null; rescue: string | null },
   netplan: string | null,
   liveOs: ResolvedLiveOs,
+  bootIntent: BootIntent | null,
 ): DeviceRecord {
   return {
     id: device.id,
@@ -482,6 +564,7 @@ function buildRecord(
     live_os_source: liveOs.source,
     platform_tags: platformTagsOf(device),
     device_type: device.deviceModel?.slug ?? null,
+    live_kernel_params: device.deviceModel?.liveKernelParams ?? [],
     netplan,
     serial_port_recommended: device.solConfig?.resolvedPort ?? device.solConfig?.optimalPort ?? null,
     serial_baud_recommended: device.solConfig?.resolvedBaud ?? device.solConfig?.baudRate ?? null,
@@ -491,6 +574,7 @@ function buildRecord(
     is_vpc: isVpc,
     last_job_id: device.lastJobId ?? null,
     buildarch: null,
+    bootIntent,
   };
 }
 

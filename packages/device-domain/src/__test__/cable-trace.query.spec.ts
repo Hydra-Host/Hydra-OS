@@ -32,6 +32,7 @@ interface CircuitSide {
   cid: string;
   organizationId: string | null;
   providerNetworkId: string | null;
+  deletedAt?: Date | null;
 }
 
 function fixtureClient(cables: Cable[], panels: Panel[] = [], ports: Port[] = [], circuitSides: CircuitSide[] = []) {
@@ -46,9 +47,13 @@ function fixtureClient(cables: Cable[], panels: Panel[] = [], ports: Port[] = []
       return port ? [{ cableSide: side, terminationType: port.type, terminationId: port.id }] : [];
     });
   const client = {
-    $queryRaw: vi.fn(async (_strings: TemplateStringsArray, ...values: unknown[]) => {
-      const side = circuitSides.find((candidate) => values.includes(candidate.id));
-      if (side) return [side];
+    $queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join('?');
+      // Honors the live predicate of the circuit side read, so a soft deleted side reads as gone.
+      if (sql.includes('"CircuitTermination"')) {
+        const liveOnly = sql.includes('ct."deletedAt" IS NULL');
+        return circuitSides.filter((side) => values.includes(side.id) && !(liveOnly && side.deletedAt));
+      }
       const port = allPorts.find((candidate) => values.includes(candidate.id) && !candidate.deviceDeleted);
       return port
         ? [
@@ -120,12 +125,14 @@ function fixtureClient(cables: Cable[], panels: Panel[] = [], ports: Port[] = []
       findUnique: vi.fn(async ({ where }) => panels.find((p) => p.rear.id === where.id)?.rear ?? null),
     },
     circuitTermination: {
-      findUnique: vi.fn(
+      findFirst: vi.fn(
         async ({ where }) =>
           circuitSides.find(
             (side) =>
-              side.circuitId === where.circuitId_termSide.circuitId &&
-              side.termSide === where.circuitId_termSide.termSide,
+              side.circuitId === where.circuitId &&
+              side.termSide === where.termSide &&
+              where.deletedAt === null &&
+              !side.deletedAt,
           ) ?? null,
       ),
     },
@@ -400,6 +407,35 @@ describe('traceCable', () => {
     const trace = await traceCable(client, 'org-1', eth0);
 
     expect(trace).toMatchObject({ complete: false, stopReason: 'noCircuitPeer' });
+  });
+
+  it('treats a soft deleted peer side as no peer and looks sides up with deletedAt null', async () => {
+    const [sideA, sideZ] = [circuitSide('A'), { ...circuitSide('Z'), deletedAt: new Date() }];
+    const { client, mocks } = fixtureClient([{ id: 'c1', a: eth0, b: sidePort(sideA) }], [], [], [sideA, sideZ]);
+
+    const trace = await traceCable(client, 'org-1', eth0);
+
+    expect(trace).toMatchObject({ complete: false, stopReason: 'noCircuitPeer' });
+    expect(mocks.circuitTermination.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { circuitId: sideA.circuitId, termSide: 'Z', deletedAt: null } }),
+    );
+  });
+
+  it('stops at farEndMissing when the far end is a soft deleted circuit side', async () => {
+    const sideA = { ...circuitSide('A'), deletedAt: new Date() };
+    const { client } = fixtureClient([{ id: 'c1', a: eth0, b: sidePort(sideA) }], [], [], [sideA]);
+
+    const trace = await traceCable(client, 'org-1', eth0);
+
+    expect(trace).toMatchObject({ complete: false, stopReason: 'farEndMissing', segments: [{ far: null }] });
+  });
+
+  it('traces nothing from a soft deleted circuit side', async () => {
+    const sideA = { ...circuitSide('A'), deletedAt: new Date() };
+    const { client } = fixtureClient([{ id: 'c1', a: sidePort(sideA), b: eth0 }], [], [], [sideA]);
+
+    expect(await traceCable(client, 'org-1', sidePort(sideA))).toBeNull();
+    expect(await traceCable(client, null, sidePort(sideA))).toBeNull();
   });
 
   it('hides a circuit side of another organization', async () => {

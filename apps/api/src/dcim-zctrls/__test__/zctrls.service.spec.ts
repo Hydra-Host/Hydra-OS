@@ -257,7 +257,7 @@ describe('ZctrlsService', () => {
         supplierId: 'org-1',
         zoneId: 'zone-uuid-a',
         deviceModelId: 'model-1',
-        rackAssignment: { is: null },
+        NOT: { rackAssignment: { is: { deletedAt: null } } },
       });
     });
 
@@ -266,7 +266,7 @@ describe('ZctrlsService', () => {
 
       expect(mockPrismaClient.device.findMany.mock.calls[0][0].where.AND).toEqual([
         { zone: { name: { equals: 'Zone A', mode: 'insensitive' } } },
-        { rackAssignment: { is: null } },
+        { NOT: { rackAssignment: { is: { deletedAt: null } } } },
       ]);
     });
 

@@ -9,6 +9,7 @@ import {
   SIGN_UP_CODE_EXPIRES_IN_SECONDS,
   SIGN_UP_CODE_RESEND_COOLDOWN_SECONDS,
   SIGN_UP_COMPLETE_PATH,
+  SIGN_UP_REQUEST_CODE_PATH,
   SignUpCompleteBodySchema,
   SignUpCompleteResponseSchema,
   SignUpModeResponseSchema,
@@ -100,7 +101,7 @@ export const signUpVerification = (options: SignUpVerificationOptions) => {
         ctx.json(SignUpModeResponseSchema.parse({ mode: resolveSignUpMode(options) })),
       ),
       signUpRequestCode: createAuthEndpoint(
-        '/sign-up/request-code',
+        SIGN_UP_REQUEST_CODE_PATH,
         { method: 'POST', body: SignUpRequestCodeBodySchema },
         async (ctx) => {
           requireVerifyFirst();

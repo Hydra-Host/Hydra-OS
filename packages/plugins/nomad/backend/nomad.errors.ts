@@ -20,3 +20,8 @@ export class NomadHttpError extends Error {
     this.method = args.method;
   }
 }
+
+/** True when Nomad answered 404: the job or Variable asked for is not there. */
+export function isNomadNotFound(error: unknown): boolean {
+  return error instanceof NomadHttpError && error.status === 404;
+}

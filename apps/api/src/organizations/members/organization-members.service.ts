@@ -42,7 +42,7 @@ function projectRole<
   const visible = roleVisibleToTenant(assignedRole);
   return {
     ...rest,
-    role: visible ? assignedRole.name : 'Managed role',
+    role: assignedRole.name,
     assignedRoleId: visible ? member.assignedRoleId : null,
   };
 }
@@ -127,7 +127,7 @@ export class OrganizationMembershipsService {
       });
       return {
         deletedMembership: deleted,
-        targetRole: roleVisibleToTenant(current.assignedRole) ? current.assignedRole.name : 'managed',
+        targetRole: current.assignedRole.name,
       };
     });
     this.supersede(handle);
@@ -231,7 +231,7 @@ export class OrganizationMembershipsService {
     return {
       userId: membership.userId,
       organizationId: membership.organizationId,
-      role: !roleVisibleToTenant(membership.assignedRole) ? 'Managed role' : membership.assignedRole.name,
+      role: membership.assignedRole.name,
       isDefaultOrg: membership.isDefaultOrg ?? true,
     };
   }

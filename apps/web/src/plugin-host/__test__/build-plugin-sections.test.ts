@@ -10,6 +10,7 @@ import { buildPluginSections, resolvePluginNav } from '../build-plugin-sections'
 const WalletIcon: NavIcon = () => null;
 
 const canBillingRead = (resource: string, action: string) => resource === 'billing' && action === 'read';
+const canFleetRead = (resource: string, action: string) => resource === 'fleet' && action === 'read';
 const denyAll = () => false;
 
 const billing = {
@@ -124,10 +125,104 @@ describe('buildPluginSections', () => {
       pluginId: 'operator-hub',
       contribution: { label: 'Fleet', to: '/plugins/operator-hub/fleet', section: 'Fleet', view: 'operator' },
     };
-    expect(titles(buildPluginSections([fleet], denyAll, false, 'tenant'))).toEqual([]);
-    expect(titles(buildPluginSections([fleet, docs], denyAll, false, 'operator'))).toEqual([
-      { title: 'Fleet', items: [{ title: 'Fleet', url: '/plugins/operator-hub/fleet' }] },
+    const gated = {
+      pluginId: 'operator-hub',
+      contribution: { ...fleet.contribution, label: 'Gated', to: '/plugins/operator-hub/gated', requiredPermission: { resource: 'fleet', action: 'read' } },
+    };
+    expect(titles(buildPluginSections([fleet, gated], canFleetRead, false, 'tenant'))).toEqual([]);
+    expect(titles(buildPluginSections([fleet, gated, docs], canFleetRead, false, 'operator'))).toEqual([
+      {
+        title: 'Fleet',
+        items: [
+          { title: 'Fleet', url: '/plugins/operator-hub/fleet' },
+          { title: 'Gated', url: '/plugins/operator-hub/gated' },
+        ],
+      },
     ]);
+  });
+
+  it('lists no ungated operator item for a viewer who holds no key of a gated operator item', () => {
+    const fleet = {
+      pluginId: 'operator-hub',
+      contribution: { label: 'Fleet', to: '/plugins/operator-hub/fleet', section: 'Fleet', view: 'operator' },
+    };
+    const gated = {
+      pluginId: 'operator-hub',
+      contribution: {
+        label: 'Gated',
+        to: '/plugins/operator-hub/gated',
+        section: 'Fleet',
+        view: 'operator',
+        requiredPermission: { resource: 'fleet', action: 'read' },
+      },
+    };
+    expect(titles(buildPluginSections([fleet, gated], denyAll, false, 'operator'))).toEqual([]);
+    expect(titles(buildPluginSections([fleet, gated], canFleetRead, true, 'operator'))).toEqual([]);
+  });
+
+  describe('ranking', () => {
+    const entry = (label: string, section: string, extra: { rank?: number; sectionRank?: number } = {}) => ({
+      pluginId: 'p',
+      contribution: { label, to: `/${label}`, section, ...extra },
+    });
+    const render = (entries: ReturnType<typeof entry>[]) =>
+      buildPluginSections(entries, denyAll, false, 'tenant').map((section) => ({
+        title: section.title,
+        items: section.items.map((item) => item.title),
+      }));
+
+    it('keeps plugin order when no entry has a rank', () => {
+      expect(render([entry('b', 'Z'), entry('a', 'A'), entry('c', 'Z')])).toEqual([
+        { title: 'Z', items: ['b', 'c'] },
+        { title: 'A', items: ['a'] },
+      ]);
+    });
+
+    it('orders the items of a section by rank, lowest first, across plugins', () => {
+      expect(render([entry('c', 'S', { rank: 30 }), entry('a', 'S', { rank: 10 }), entry('b', 'S', { rank: 20 })])).toEqual([
+        { title: 'S', items: ['a', 'b', 'c'] },
+      ]);
+    });
+
+    it('puts unranked items after the ranked ones, in plugin order', () => {
+      expect(render([entry('x', 'S'), entry('b', 'S', { rank: 2 }), entry('y', 'S'), entry('a', 'S', { rank: 1 })])).toEqual([
+        { title: 'S', items: ['a', 'b', 'x', 'y'] },
+      ]);
+    });
+
+    it('keeps plugin order between items of equal rank', () => {
+      expect(render([entry('first', 'S', { rank: 1 }), entry('second', 'S', { rank: 1 })])).toEqual([
+        { title: 'S', items: ['first', 'second'] },
+      ]);
+    });
+
+    it('orders sections by the lowest sectionRank of their items', () => {
+      expect(
+        render([
+          entry('a', 'Late', { sectionRank: 50 }),
+          entry('b', 'Early', { sectionRank: 20 }),
+          entry('c', 'Late', { sectionRank: 10 }),
+        ]),
+      ).toEqual([
+        { title: 'Late', items: ['a', 'c'] },
+        { title: 'Early', items: ['b'] },
+      ]);
+    });
+
+    it('puts sections without a sectionRank after the ranked ones, in plugin order', () => {
+      expect(render([entry('a', 'Plain'), entry('b', 'Other'), entry('c', 'Ranked', { sectionRank: 5 })])).toEqual([
+        { title: 'Ranked', items: ['c'] },
+        { title: 'Plain', items: ['a'] },
+        { title: 'Other', items: ['b'] },
+      ]);
+    });
+
+    it('matches sections by title regardless of case when ranking', () => {
+      expect(render([entry('a', 'ops', { sectionRank: 2 }), entry('b', 'Ops', { rank: 1 }), entry('c', 'Zed', { sectionRank: 1 })])).toEqual([
+        { title: 'Zed', items: ['c'] },
+        { title: 'ops', items: ['b', 'a'] },
+      ]);
+    });
   });
 });
 
@@ -154,10 +249,16 @@ describe('resolvePluginNav', () => {
   });
 
   it('offers the operator view when one operator item is visible', () => {
-    const nav = resolvePluginNav([gatedFleet, openFleet], denyAll, false, true);
+    const nav = resolvePluginNav([gatedFleet, openFleet], canFleetRead, false, true);
     expect(nav.available).toBe(true);
     expect(titles(nav.operatorSections)).toEqual([
-      { title: 'Fleet', items: [{ title: 'Users', url: '/plugins/operator-hub/users' }] },
+      {
+        title: 'Fleet',
+        items: [
+          { title: 'Fleet', url: '/plugins/operator-hub/fleet' },
+          { title: 'Users', url: '/plugins/operator-hub/users' },
+        ],
+      },
     ]);
   });
 
@@ -172,8 +273,14 @@ describe('resolvePluginNav', () => {
       isOperatorAudience: true,
       isStaff: true,
     });
-    const nav = resolvePluginNav([openFleet], denyAll, false, isOperatorAudience);
+    const nav = resolvePluginNav([gatedFleet, openFleet], canFleetRead, false, isOperatorAudience);
     expect(nav.available).toBe(true);
+  });
+
+  it('offers no operator view to a staff viewer who holds no key of a gated operator item', () => {
+    const nav = resolvePluginNav([gatedFleet, openFleet], denyAll, false, true);
+    expect(nav.available).toBe(false);
+    expect(titles(nav.operatorSections)).toEqual([]);
   });
 
   it('reports the operator view unavailable while permissions are loading', () => {

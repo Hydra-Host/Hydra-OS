@@ -1,5 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { DeviceRole, DeviceSecretKind, DeviceSecretPurpose } from '@repo/database';
+import Redis from 'ioredis';
 import { readFileSync } from 'node:fs';
 
 import { isLocalSimulationEnabled } from '../common/local-simulation';
@@ -16,6 +17,12 @@ import {
 import { SimSeedModule } from './sim-seed.module';
 
 const SIM_OWNER_EMAIL = 'hydraos@hydraos.local';
+// ipmi_sim does not answer Get Channel Cipher Suites, so each ipmitool call without -C waits ~10s on it.
+const SIM_BMC_CIPHER = '3';
+
+function simBmcCipherKey(zoneId: string, deviceId: string): string {
+  return `${zoneId}:device:${deviceId}:bmc:cipher`;
+}
 
 async function main(): Promise<void> {
   if (!isLocalSimulationEnabled()) {
@@ -39,6 +46,8 @@ async function main(): Promise<void> {
 
   const nodes = parseFleetYaml(fleetText);
 
+  const redisUrl = process.env.REDIS_URL;
+  const redis = redisUrl ? new Redis(redisUrl, { lazyConnect: true, maxRetriesPerRequest: 3 }) : null;
   const app = await NestFactory.createApplicationContext(SimSeedModule, { logger: false, abortOnError: false });
   try {
     const prisma = app.get(PrismaClient);
@@ -72,6 +81,8 @@ async function main(): Promise<void> {
         skipped += 1;
         continue;
       }
+
+      await redis?.set(simBmcCipherKey(device.zoneId, deviceId), SIM_BMC_CIPHER);
 
       if (!zoneEnrolled.has(device.zoneId)) {
         zoneEnrolled.set(device.zoneId, await waitForEnrollment(enrollments, device.zoneId));
@@ -108,6 +119,13 @@ async function main(): Promise<void> {
     process.stderr.write(`[seed-bmc] done: ${sealed} sealed/reused, ${skipped} skipped, of ${nodes.length} node(s).\n`);
   } finally {
     await app.close();
+    if (redis) {
+      try {
+        await redis.quit();
+      } catch {
+        redis.disconnect();
+      }
+    }
   }
 }
 

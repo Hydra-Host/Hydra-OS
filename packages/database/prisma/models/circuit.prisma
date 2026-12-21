@@ -104,10 +104,12 @@ model CircuitTermination {
   providerNetwork   ProviderNetwork? @relation(fields: [providerNetworkId], references: [id], onDelete: SetNull)
   providerNetworkId String?
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
-  @@unique([circuitId, termSide])
+  // One live side per circuit: partial unique index CircuitTermination_active_circuitId_termSide_unique
+  // (WHERE deletedAt IS NULL), in the migration only.
   @@index([circuitId])
   @@index([zoneId])
   @@index([providerNetworkId])

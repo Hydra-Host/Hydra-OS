@@ -231,6 +231,27 @@ describe('SerialPortProbeService.probe', () => {
     expect(result.source).toBe('none');
   });
 
+  it('holds the token writes until the sol session is open', async () => {
+    vi.useFakeTimers();
+    const solService = makeSol(
+      (params) =>
+        new Promise<SolProbeResult>((resolve) => {
+          setTimeout(() => params.onReady?.(), 10_000);
+          setTimeout(() => resolve({ matches: [], duration_seconds: 20, error: null }), 20_000);
+        }),
+    );
+    const dispatchFn = makeDispatch(makeCollection({ activePorts: ['ttyS0'] }));
+    const service = new SerialPortProbeService('t', { solService, dispatchFn, sleep: noSleep });
+
+    const pending = service.probe(PROBE_ARGS);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(dispatchFn).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dispatchFn).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await pending;
+  });
+
   it('aborts the sol listener and returns the wall-clock error once the outer guard fires', async () => {
     vi.useFakeTimers();
     const order: string[] = [];
@@ -240,6 +261,7 @@ describe('SerialPortProbeService.probe', () => {
       (params) =>
         new Promise<SolProbeResult>((resolve, reject) => {
           started = true;
+          params.onReady?.();
           const timer = setTimeout(() => {
             order.push('listener-settled');
             resolve({ matches: [], duration_seconds: 300.0, error: null });

@@ -35,14 +35,17 @@ export class VlanGroupRepository {
 
   async list(query: VlanGroupListQuery, organizationId: string | null) {
     return paginateQuery<VlanGroupWithRelations>(this.prisma.vlanGroup, query, vlanGroupPaginationConfig, {
-      where: organizationId === null ? {} : customerReadWhere(organizationId),
+      where: { deletedAt: null, ...(organizationId === null ? {} : customerReadWhere(organizationId)) },
       include: relations(organizationId),
     });
   }
 
   async findById(id: string, organizationId: string | null) {
     if (organizationId === null) {
-      const group = await this.prisma.vlanGroup.findUnique({ where: { id }, include: relations(null) });
+      const group = await this.prisma.vlanGroup.findUnique({
+        where: { id, deletedAt: null },
+        include: relations(null),
+      });
       if (!group) {
         throw new NotFoundException('VLAN group not found');
       }
@@ -50,7 +53,7 @@ export class VlanGroupRepository {
     }
 
     const group = await this.prisma.vlanGroup.findUnique({
-      where: { id, ...customerReadWhere(organizationId) },
+      where: { id, deletedAt: null, ...customerReadWhere(organizationId) },
       include: relations(organizationId),
     });
     if (!group) {
@@ -84,7 +87,7 @@ export class VlanGroupRepository {
   }
 
   async update(id: string, input: UpdateVlanGroupInput, organizationId: string | null) {
-    const existing = await this.prisma.vlanGroup.findUnique({ where: { id } });
+    const existing = await this.prisma.vlanGroup.findUnique({ where: { id, deletedAt: null } });
     if (!existing) {
       throw new NotFoundException('VLAN group not found');
     }
@@ -124,7 +127,7 @@ export class VlanGroupRepository {
   }
 
   async delete(id: string, organizationId: string | null) {
-    const existing = await this.prisma.vlanGroup.findUnique({ where: { id } });
+    const existing = await this.prisma.vlanGroup.findUnique({ where: { id, deletedAt: null } });
     if (!existing) {
       throw new NotFoundException('VLAN group not found');
     }
@@ -136,7 +139,18 @@ export class VlanGroupRepository {
       await this.assertZoneOwnership(existing.zoneId, organizationId);
     }
 
-    await this.prisma.vlanGroup.delete({ where: { id } });
+    return this.prisma.$transaction(async (tx) => {
+      await tx.vlan.updateMany({ where: { vlanGroupId: id, deletedAt: null }, data: { vlanGroupId: null } });
+      // Stamped only while live: a rival delete that committed first leaves this one a 404, not a second stamp.
+      const [stamped] = await tx.vlanGroup.updateManyAndReturn({
+        where: { id, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+      if (!stamped) {
+        throw new NotFoundException('VLAN group not found');
+      }
+      return stamped;
+    });
   }
 
   private validateVidRange(minVid: number, maxVid: number): void {

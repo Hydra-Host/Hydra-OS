@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ZoneRedisCredentialSchema } from './zones';
 
 const hex64 = (lengthMessage: string, caseMessage: string) =>
   z
@@ -81,6 +82,9 @@ export const MintRegistrationTokenResponseSchema = z.object({
     ),
   createdAt: z.coerce.date().describe('When the token was minted.'),
   createdById: z.string().describe('User ID of the admin who minted this token (audit).'),
+  redisCredential: ZoneRedisCredentialSchema.optional().describe(
+    'Zone Redis credential, present only on the first mint for the zone and shown once',
+  ),
 });
 export type MintRegistrationTokenResponse = z.infer<typeof MintRegistrationTokenResponseSchema>;
 

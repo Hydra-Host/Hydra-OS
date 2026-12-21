@@ -17,8 +17,8 @@ export {
   createSsoProvisionUserAdapter,
 } from './sso-account-gate.ts';
 export type { SsoProvisionUser } from './sso-account-gate.ts';
-export { createSsoOidcDiscovery } from './sso-discovery.ts';
-export type { CreateSsoOidcDiscoveryOptions, SsoOidcDiscovery } from './sso-discovery.ts';
+export { createGuardedSsoOidcDiscovery, createSsoOidcDiscovery } from './sso-discovery.ts';
+export type { CreateSsoOidcDiscoveryOptions, SsoOidcDiscovery, SsoOidcDiscoveryGuard } from './sso-discovery.ts';
 export {
   domainMatches,
   pinSsoSignInProvider,
@@ -28,13 +28,13 @@ export {
   rejectUnavailableSsoCallback,
   rejectUnavailableSsoSignIn,
 } from './sso-gate.ts';
-export type { SsoDomainRule } from './sso-gate.ts';
+export type { SsoClaimRefusedCheck, SsoDomainRule, SsoProviderClaim } from './sso-gate.ts';
 export {
   DEFAULT_OIDC_SCOPES,
   ENTRA_EMAIL_VERIFIED_CLAIM,
   ENTRA_MULTI_TENANT_ISSUER_MESSAGE,
-  describeSsoDiscoveryError,
   isEntraIssuer,
+  ssoDiscoveryErrorCode,
   isUnsubstitutedEntraMultiTenantIssuer,
 } from './sso-oidc-compat.ts';
 export {

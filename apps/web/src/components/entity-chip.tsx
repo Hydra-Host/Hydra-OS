@@ -22,6 +22,7 @@ import {
   Layers,
   Layers3,
   List,
+  ListOrdered,
   MapPin,
   Network,
   Paintbrush,
@@ -181,6 +182,8 @@ const KINDS = {
     icon: List,
     route: (id: string) => linkOptions({ to: '/bgp/prefix-lists/$prefixListId', params: { prefixListId: id } }),
   },
+  // A rule has no page of its own; it is edited on its prefix list.
+  prefixListRule: { icon: ListOrdered, route: null },
   tag: { icon: Tag, route: (id: string) => linkOptions({ to: '/tags/$tagId', params: { tagId: id } }) },
   region: {
     icon: Earth,

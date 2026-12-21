@@ -1,8 +1,7 @@
-// Multiple live sessions per device are allowed (N zone controller endpoints can DNS-resolve to
-// the same zone controller); a different agentVersion on register cancels priors — one agent
-// process per device, so a version change implies a stale stream.
-// A same-version re-register (host reboot) is not evicted either — two live streams from one agent process would cancel each other — so dispatch prefers the newest stream instead.
+// Several live sessions for one device are allowed (one for each zone controller endpoint, and one more after a reconnect).
+// Dispatch asks for the sessions of one boot, and the newest of them wins. A version change evicts prior sessions of the same boot only.
 
+import type { BootBinding } from '../auth-subject';
 import { createSessionHandle, type SessionHandle, type SessionQueue } from './connection-registry.types';
 
 export type { CancelEvent } from './connection-registry.types';
@@ -117,10 +116,9 @@ function monotonicSec(): number {
   return performance.now() / 1000;
 }
 
-export interface RegisterOptions {
+export interface RegisterOptions extends Partial<BootBinding> {
   agentVersion?: string;
   readiness?: string;
-  peerIp?: string | null;
   queue?: SessionQueue<unknown>;
 }
 
@@ -139,6 +137,8 @@ export class ConnectionRegistry {
     const handle = createSessionHandle({
       deviceId,
       peerIp: opts.peerIp ?? null,
+      bootId: opts.bootId ?? null,
+      planId: opts.planId ?? null,
       agentVersion: opts.agentVersion ?? '',
       readiness: opts.readiness ?? 'ready',
       queue: opts.queue,
@@ -151,7 +151,7 @@ export class ConnectionRegistry {
       }
       if (handle.agentVersion) {
         for (const prior of handles) {
-          if (prior.agentVersion && prior.agentVersion !== handle.agentVersion) {
+          if (prior.agentVersion && prior.agentVersion !== handle.agentVersion && prior.bootId === handle.bootId) {
             prior.cancelled.set();
           }
         }
@@ -196,8 +196,9 @@ export class ConnectionRegistry {
     });
   }
 
-  get(deviceId: string): SessionHandle | null {
-    const live = this.sessions.get(deviceId);
+  get(deviceId: string, eligible?: (handle: SessionHandle) => boolean): SessionHandle | null {
+    const all = this.sessions.get(deviceId);
+    const live = eligible === undefined ? all : all?.filter(eligible);
     if (live === undefined || live.length === 0) return null;
     const adapters = live.map((h) => ({
       cancelled: h.cancelled.isSet(),

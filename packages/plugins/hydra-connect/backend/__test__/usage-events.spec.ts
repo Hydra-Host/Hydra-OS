@@ -24,6 +24,8 @@ const failedDeployment = { deploymentId: 'deployment-1', customerOrganizationId:
 
 const EXPECTED: { [E in UsageEvent]: Record<string, unknown> } = {
   'organization.created': { organizationId: 'org-1', tenantType: 'SupplyCustomer' },
+  'organization.suspended': { organizationId: 'org-1' },
+  'organization.unsuspended': { organizationId: 'org-1' },
   'member.added': { organizationId: 'org-1', role: 'Admin' },
   'member.removed': { organizationId: 'org-1' },
   'zone.created': { zoneId: 'zone-1', networkType: 'ROUTED' },

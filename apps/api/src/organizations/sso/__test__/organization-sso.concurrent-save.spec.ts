@@ -144,6 +144,10 @@ function build(opts: { existing: Row | null; assignable: boolean; ownerCapable?:
     identity: { authType: AuthType.Session, permissions },
     permissions,
     requirePermission: vi.fn(),
+    userId: 'u1',
+    requestId: 'req-1',
+    actorFields: () => ({ actorType: 'UI', actorId: 'u1', actorLabel: 'a@example.com' }),
+    requestFields: () => ({}),
     buildAuditPayload: vi.fn(() => ({ triggeredBy: 'u1', triggeredByEmail: 'a@example.com', organizationId: ORG_ID })),
   } as unknown as ContextService;
   const authClient = {
@@ -192,6 +196,9 @@ function build(opts: { existing: Row | null; assignable: boolean; ownerCapable?:
     rbac as never,
     null,
     { resolveEffectivePermissions: vi.fn().mockResolvedValue(new Set<string>()) },
+    { consume: vi.fn(), recordFailure: vi.fn() } as never,
+    { recordBestEffort: vi.fn() } as never,
+    { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
   );
   return { service, table, rbac };
 }

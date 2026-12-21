@@ -1,6 +1,6 @@
-// Proves the hub A/Z swap serializes on the parent circuit row: the FOR UPDATE lock is the transaction's
-// first statement, and a circuit that is gone by then is a 404 rather than a mid-swap crash.
-import { NotFoundException } from '@nestjs/common';
+// Proves the hub A/Z swap serializes on the parent circuit row, then locks only the live sides: a circuit
+// gone by then is a 404, and a side soft deleted meanwhile is a 409 rather than a side brought back.
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
 import { CircuitTerminationSide } from '@repo/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +17,7 @@ describe('CircuitTerminationRecord.swapSides parent-circuit lock', () => {
     providerNetworkId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
+    deletedAt: null,
   };
   const a = { ...base, id: 'ct-a', termSide: CircuitTerminationSide.A };
   const z = { ...base, id: 'ct-z', termSide: CircuitTerminationSide.Z };
@@ -30,6 +31,8 @@ describe('CircuitTerminationRecord.swapSides parent-circuit lock', () => {
   const circuit = { findUnique: vi.fn() };
   const mockQueryRaw = vi.fn();
   const mockTransaction = vi.fn();
+  let liveSides: { id: string; termSide: CircuitTerminationSide }[];
+  const sqlOf = (call: unknown[]) => (call[0] as TemplateStringsArray).join('?');
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -41,19 +44,19 @@ describe('CircuitTerminationRecord.swapSides parent-circuit lock', () => {
       permissions: new Set(['network:read', 'network:update']),
     }));
     circuit.findUnique.mockResolvedValue({ id: 'circuit-1' });
-    mockQueryRaw.mockResolvedValue([{ id: 'circuit-1' }]);
-    circuitTermination.findMany.mockResolvedValue([a, z]);
+    liveSides = [a, z];
+    mockQueryRaw.mockImplementation(async (strings: TemplateStringsArray) =>
+      strings.join('?').includes('"CircuitTermination"') ? liveSides : [{ id: 'circuit-1' }],
+    );
   });
 
   it('locks the parent circuit row before reading the sides a rival swap would also read', async () => {
     await CircuitTerminationRecord.swapSides('circuit-1');
 
-    const [strings, ...values] = mockQueryRaw.mock.calls[0];
-    expect(strings.join('?')).toMatch(/SELECT id FROM "Circuit" WHERE id = \?\s+FOR UPDATE/);
+    const [, ...values] = mockQueryRaw.mock.calls[0];
+    expect(sqlOf(mockQueryRaw.mock.calls[0])).toMatch(/SELECT id FROM "Circuit" WHERE id = \?\s+FOR UPDATE/);
     expect(values).toEqual(['circuit-1']);
-    expect(mockQueryRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      circuitTermination.findMany.mock.invocationCallOrder[0],
-    );
+    expect(sqlOf(mockQueryRaw.mock.calls[1])).toContain('"CircuitTermination"');
   });
 
   it('keeps the tenant reachability check ahead of the lock so a foreign circuit is never locked', async () => {
@@ -70,9 +73,29 @@ describe('CircuitTerminationRecord.swapSides parent-circuit lock', () => {
 
     await expect(CircuitTerminationRecord.swapSides('circuit-1')).rejects.toThrow(NotFoundException);
 
-    expect(circuitTermination.findMany).not.toHaveBeenCalled();
-    expect(circuitTermination.delete).not.toHaveBeenCalled();
+    expect(mockQueryRaw).toHaveBeenCalledTimes(1);
     expect(circuitTermination.update).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 and parks nothing when a side was soft deleted while the lock waited', async () => {
+    liveSides = [a];
+
+    await expect(CircuitTerminationRecord.swapSides('circuit-1')).rejects.toThrow(ConflictException);
+
+    expect(circuitTermination.update).not.toHaveBeenCalled();
+  });
+
+  it('locks only live sides and swaps by updates, never a delete or create', async () => {
+    await CircuitTerminationRecord.swapSides('circuit-1');
+
+    const [, ...values] = mockQueryRaw.mock.calls[1];
+    expect(sqlOf(mockQueryRaw.mock.calls[1])).toMatch(
+      /FROM "CircuitTermination" WHERE "circuitId" = \? AND "deletedAt" IS NULL\s+ORDER BY id FOR UPDATE/,
+    );
+    expect(values).toEqual(['circuit-1']);
+    expect(circuitTermination.findMany).not.toHaveBeenCalled();
+    expect(circuitTermination.update).toHaveBeenCalledTimes(3);
+    expect(circuitTermination.delete).not.toHaveBeenCalled();
     expect(circuitTermination.create).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DeviceTokenRevocationReason, TeeCapability } from '@repo/database';
 import { LAYER_SLUGS, LayerRecord, resolveEffectiveBuild } from '@repo/layers';
-import { isRamParams, normalizeArchForArtifact, type RamParams } from '@repo/utils';
+import { isRamParams, normalizeArchForArtifact, sanitizeSerialConsole, type RamParams } from '@repo/utils';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { isLocalSimulationEnabled } from 'src/common/local-simulation';
@@ -89,7 +89,7 @@ export class ZctrlProvisionService {
       publishedDeployNetplan = published.deployNetplan;
     }
 
-    const deviceFacts = await this.fetchProvisionDeviceFacts(deviceId);
+    const deviceFacts = await this.fetchProvisionDeviceFacts(deviceId, jobId);
     const networkType = zone.eastWestNetworkType?.toLowerCase() ?? null;
 
     const deviceData = await this.buildDeviceData(
@@ -276,7 +276,7 @@ export class ZctrlProvisionService {
     }
   }
 
-  private async fetchProvisionDeviceFacts(deviceId: string): Promise<ProvisionDeviceFacts> {
+  private async fetchProvisionDeviceFacts(deviceId: string, jobId: string): Promise<ProvisionDeviceFacts> {
     const row = await this.prisma.device.findUnique({
       where: { id: deviceId, deletedAt: null },
       select: {
@@ -291,13 +291,23 @@ export class ZctrlProvisionService {
     }
     const sol = row.solConfig;
     const ramParams = row.server?.ramParams;
+    const serial = sanitizeSerialConsole({
+      port: sol?.resolvedPort ?? sol?.optimalPort ?? null,
+      baud: sol?.resolvedBaud ?? sol?.baudRate ?? null,
+    });
+    if (serial.dropped.length > 0) {
+      this.logger.warn(
+        `Dropped serial console for device ${deviceId} (invalid: ${serial.dropped.join(', ')}; shipping port=${String(serial.port)} baud=${String(serial.baud)})`,
+        jobId,
+      );
+    }
     return {
       gpuModel: row.gpus[0]?.model ?? null,
       purgeTtys: row.server?.purgeTtys ?? null,
       ramParams: isRamParams(ramParams) ? ramParams : null,
       deviceModelSlug: row.deviceModel?.slug ?? null,
-      serialPort: sol?.resolvedPort ?? sol?.optimalPort ?? null,
-      serialBaud: sol?.resolvedBaud ?? sol?.baudRate ?? null,
+      serialPort: serial.port,
+      serialBaud: serial.baud,
     };
   }
 }

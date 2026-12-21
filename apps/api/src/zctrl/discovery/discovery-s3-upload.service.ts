@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { S3ObjectStore } from '@repo/utils/s3-object-store';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
-import { S3ObjectStore } from './s3-object-store';
 
 @Injectable()
 export class DiscoveryS3UploadService {

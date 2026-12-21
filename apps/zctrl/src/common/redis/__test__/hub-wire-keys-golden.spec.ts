@@ -43,7 +43,7 @@ interface HubWireKeysCorpus {
 
 const corpus = loadCorpus<HubWireKeysCorpus>({
   name: 'hub-wire-keys-v1',
-  sha256: '96991296f779f4ebbfabf6d28949c05c0e06258ee33b66beb416af731fbed4ac',
+  sha256: '5e9ffcbab11d35593702b4ceb06162bf96270b7fdac0e4ca5bbacc51d441112d',
   minVectors: { builders: 34, normalizers: 4, outside_keys: 6 },
 });
 
@@ -179,7 +179,7 @@ describe('hub-wire-keys-v1 golden corpus', () => {
     },
   );
 
-  it('places the lifecycle and collection queues under the zone prefix and the results inbox under results', () => {
+  it('places the lifecycle, collection and results queues under the zone prefix', () => {
     const bullmq = buildBullmqConfig({ BROKKR_ZONE_ID: ZONE });
     const wire = new Map(corpus.outside_keys.map((v) => [v.name, v.wire]));
     expect(`${bullmq.bullmqPrefix}:${bullmq.bullmqQueueName}`).toBe(wire.get('lifecycleQueue'));

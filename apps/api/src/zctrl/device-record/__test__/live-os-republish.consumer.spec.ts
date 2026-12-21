@@ -27,6 +27,20 @@ describe('LiveOsRepublishConsumer', () => {
     expect(publisher.writeForDevice).toHaveBeenCalledWith('11111111-1111-4111-8111-111111111111');
   });
 
+  it('republishes the publishable devices of a device model one at a time and keeps going past a failed device', async () => {
+    const MODEL_ID = '33333333-3333-4333-8333-333333333333';
+    prisma.device.findMany.mockResolvedValueOnce([{ id: 'd1' }, { id: 'd2' }, { id: 'd3' }]);
+    publisher.writeForDevice.mockRejectedValueOnce(new Error('zone redis down'));
+
+    await consumer.process(job(LIVE_OS_CHANGED_JOB, { level: 'device-model', deviceModelId: MODEL_ID }));
+
+    expect(prisma.device.findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: { deviceModelId: MODEL_ID, deletedAt: null, zoneId: { not: null } },
+    });
+    expect(publisher.writeForDevice.mock.calls.map((call) => call[0])).toEqual(['d1', 'd2', 'd3']);
+    expect(redis.scan).not.toHaveBeenCalled();
+  });
+
   it('republishes a zone without touching servers that set their own live OS, and deletes its placeholders', async () => {
     prisma.device.findMany.mockResolvedValueOnce([{ id: 'd1' }]);
     redis.scan.mockResolvedValueOnce(['0', [`${ZONE_ID}:device:p1:device_record`, `${ZONE_ID}:device:d9:device_record`]]);

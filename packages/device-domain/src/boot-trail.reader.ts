@@ -15,7 +15,7 @@ import { canonicalMac, type DataMacTier, getErrorMessage, isRecord, pickDataInte
 import type { z } from 'zod';
 import { deviceRedisKeys } from './redis-keys';
 
-const NETWORK_BOOT_JOB_TYPES = [JobType.Provision, JobType.Reprovision, JobType.Deprovision, JobType.Enrichment];
+export const NETWORK_BOOT_JOB_TYPES = [JobType.Provision, JobType.Reprovision, JobType.Deprovision, JobType.Enrichment];
 
 export const UNREADABLE = (readError: string): BootTrail => ({
   pxe: null,

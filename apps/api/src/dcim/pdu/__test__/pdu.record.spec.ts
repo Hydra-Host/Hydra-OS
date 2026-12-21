@@ -185,7 +185,7 @@ describe('PduRecord', () => {
         zoneId: 'zone-1',
         deviceModelId: 'model-1',
         status: DeviceStatus.PLANNED,
-        rackAssignment: { is: null },
+        NOT: { rackAssignment: { is: { deletedAt: null } } },
       });
     });
 
@@ -217,18 +217,21 @@ describe('PduRecord', () => {
       expect(call.data.pdu).toEqual({ update: { outletCount: 48 } });
     });
 
-    it.each([[true], [false], [null]])('round-trips switchable=%s from the PATCH body to the read', async (switchable) => {
-      mockDelegate.findFirst.mockResolvedValue({ ...fullPdu, pdu: { ...fullPdu.pdu, switchable: !switchable } });
-      mockDelegate.update.mockImplementation(({ data }: { data: { pdu: { update: object } } }) =>
-        Promise.resolve({ ...fullPdu, pdu: { ...fullPdu.pdu, ...data.pdu.update } }),
-      );
+    it.each([[true], [false], [null]])(
+      'round-trips switchable=%s from the PATCH body to the read',
+      async (switchable) => {
+        mockDelegate.findFirst.mockResolvedValue({ ...fullPdu, pdu: { ...fullPdu.pdu, switchable: !switchable } });
+        mockDelegate.update.mockImplementation(({ data }: { data: { pdu: { update: object } } }) =>
+          Promise.resolve({ ...fullPdu, pdu: { ...fullPdu.pdu, ...data.pdu.update } }),
+        );
 
-      const { record } = await PduRecord.updateByDeviceId(deviceId, { switchable });
+        const { record } = await PduRecord.updateByDeviceId(deviceId, { switchable });
 
-      expect(mockDelegate.update.mock.calls[0][0].data.pdu).toEqual({ update: { switchable } });
-      const body = PduPresenter.toResponse(record.data, { tags: [], cables: 0 });
-      expect(body.switchable).toBe(switchable);
-    });
+        expect(mockDelegate.update.mock.calls[0][0].data.pdu).toEqual({ update: { switchable } });
+        const body = PduPresenter.toResponse(record.data, { tags: [], cables: 0 });
+        expect(body.switchable).toBe(switchable);
+      },
+    );
 
     it('leaves switchable alone when the PATCH omits it', async () => {
       mockDelegate.findFirst.mockResolvedValue(fullPdu);

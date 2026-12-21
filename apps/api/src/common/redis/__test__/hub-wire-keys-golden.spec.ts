@@ -5,7 +5,6 @@ import { jobRedisKeys } from '@repo/lifecycle';
 import {
   COLLECTION_QUEUE_NAME,
   LIFECYCLE_QUEUE_NAME,
-  RESULTS_PREFIX,
   RESULTS_QUEUE_NAME,
 } from 'src/zctrl/constants/queue.constants';
 import { deviceDiscoveryCollectorKey } from 'src/zctrl/types/discovery.types';
@@ -47,7 +46,7 @@ const CorpusSchema = z.object({
 
 const corpus = loadZctrlWireVectors(
   'hub-wire-keys-v1',
-  '96991296f779f4ebbfabf6d28949c05c0e06258ee33b66beb416af731fbed4ac', // gitleaks:allow
+  '5e9ffcbab11d35593702b4ceb06162bf96270b7fdac0e4ca5bbacc51d441112d', // gitleaks:allow
   CorpusSchema,
 );
 
@@ -95,7 +94,7 @@ const HUB_OUTSIDE_KEYS: Readonly<Record<string, (args: string[]) => string>> = {
   sagaPlan: ([planId = '']) => REDIS_KEYS.sagaPlanById(Z, planId),
   lifecycleQueue: () => `${Z}:${LIFECYCLE_QUEUE_NAME}`,
   collectionQueue: () => `${Z}:${COLLECTION_QUEUE_NAME}`,
-  resultsQueue: () => `${RESULTS_PREFIX}:${RESULTS_QUEUE_NAME}`,
+  resultsQueue: () => `${Z}:${RESULTS_QUEUE_NAME}`,
 };
 
 describe('hub-wire-keys-v1 golden corpus (hub builders)', () => {

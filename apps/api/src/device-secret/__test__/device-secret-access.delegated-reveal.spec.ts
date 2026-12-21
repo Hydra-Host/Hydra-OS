@@ -58,11 +58,18 @@ function build() {
       ]),
   };
   const zctrlQueue = { enqueueSagaJob: vi.fn() };
-  const audit = { record: vi.fn() };
+  const audit = { record: vi.fn(), hasUserTerminalReveal: vi.fn().mockResolvedValue(false) };
   const eventLog = { record: vi.fn() };
   const access = new DeviceSecretAccessService(
     deviceSecretService as never,
-    { identity: { authType: 'session' }, requirePermission: vi.fn() } as never,
+    {
+      identity: { authType: 'session' },
+      requirePermission: vi.fn(),
+      organizationId: 'org-1',
+      actorFields: vi.fn().mockReturnValue({}),
+      requestFields: vi.fn().mockReturnValue({}),
+      finalizeIntents: vi.fn(),
+    } as never,
     prisma as never,
     redis as never,
     zctrlQueue as never,
@@ -72,6 +79,7 @@ function build() {
     eventLog as never,
     {} as never,
     { hubTabEnabled: () => true } as never,
+    { check: vi.fn().mockResolvedValue({ allowed: true, grantId: null }) } as never,
     { log: vi.fn(), warn: vi.fn(), error: vi.fn() } as never,
   );
   const stash = (secret: Record<string, string>) =>
@@ -87,6 +95,7 @@ function build() {
     access,
     binding: new HostPluginSealedSecrets(access, {} as never),
     prisma,
+    requested,
     zctrlQueue,
     audit,
     eventLog,
@@ -116,7 +125,7 @@ describe('delegated device-secret reveal', () => {
         purpose: 'MGMT_ADMIN',
         version: 2,
         requestId: result.requestId,
-        actor: { type: 'USER', id: ACTOR.userId },
+        actor: expect.objectContaining({ type: 'USER', id: ACTOR.userId, onBehalfOf: null }),
         payload: { zoneId: 'zone-1', keyGen: 2, apiKeyId: ACTOR.apiKeyId },
       }),
       ctx.prisma,
@@ -128,7 +137,46 @@ describe('delegated device-secret reveal', () => {
       { request_id: result.requestId, device_id: DEVICE_ID, secret: SEALED },
       DEVICE_ID,
     );
-    expect(ctx.eventLog.record).not.toHaveBeenCalled();
+    expect(ctx.eventLog.record).toHaveBeenCalledOnce();
+    expect(ctx.eventLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionKey: 'device-secret.reveal-requested',
+        outcome: 'SUCCEEDED',
+        targetId: DEVICE_ID,
+        metadata: expect.objectContaining({
+          phase: 'requested',
+          actorUserId: ACTOR.userId,
+          revealRequestId: result.requestId,
+        }),
+      }),
+    );
+  });
+
+  it('records the asserter and the staff address of a delegated reveal', async () => {
+    const assertedBy = { userId: 'svc-1', apiKeyId: 'key-9', ip: '10.0.0.5', verified: true };
+
+    await ctx.binding.requestDeviceSecretReveal({
+      deviceId: DEVICE_ID,
+      purpose: 'MGMT_ADMIN',
+      version: 2,
+      actor: { ...ACTOR, ip: '198.51.100.9', userAgent: 'Mozilla/5.0', assertedBy },
+    });
+
+    expect(ctx.audit.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor: expect.objectContaining({
+          type: 'USER',
+          id: ACTOR.userId,
+          ip: '198.51.100.9',
+          userAgent: 'Mozilla/5.0',
+          onBehalfOf: assertedBy,
+        }),
+      }),
+      ctx.prisma,
+    );
+    expect(ctx.eventLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({ metadata: expect.objectContaining({ assertedByUserId: 'svc-1' }) }),
+    );
   });
 
   it('stays pending until the zone controller stashes the reply', async () => {
@@ -151,7 +199,38 @@ describe('delegated device-secret reveal', () => {
     });
     expect(await ctx.binding.getDeviceSecretRevealStatus(input)).toEqual({ status: 'unavailable', secret: null });
     expect(ctx.audit.record).toHaveBeenCalledWith(
-      expect.objectContaining({ event: 'REVEAL_DELIVERED', actor: { type: 'USER', id: ACTOR.userId } }),
+      expect.objectContaining({
+        event: 'REVEAL_DELIVERED',
+        actor: expect.objectContaining({ type: 'USER', id: ACTOR.userId }),
+      }),
+    );
+    expect(ctx.eventLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionKey: 'device-secret.revealed',
+        metadata: expect.objectContaining({ actorUserId: ACTOR.userId, assertedByUserId: null }),
+      }),
+    );
+  });
+
+  it('records the end user and the asserter on the FAILED mirror row of a delegated reveal', async () => {
+    const assertedBy = { userId: 'svc-1', apiKeyId: 'key-9', ip: '10.0.0.5', verified: true };
+    ctx.prisma.deviceSecretAuditEvent.findFirst.mockResolvedValue({
+      ...ctx.requested,
+      createdAt: new Date(Date.now() - 600_000),
+    });
+
+    await ctx.binding.getDeviceSecretRevealStatus({
+      deviceId: DEVICE_ID,
+      requestId: REQUEST_ID,
+      actor: { ...ACTOR, assertedBy },
+    });
+
+    expect(ctx.eventLog.record).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionKey: 'device-secret.revealed',
+        outcome: 'FAILED',
+        metadata: expect.objectContaining({ actorUserId: ACTOR.userId, assertedByUserId: 'svc-1' }),
+      }),
     );
   });
 

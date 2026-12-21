@@ -1,14 +1,17 @@
 import { isPluginSagaName, type PluginSagaName } from '@hydrahost/plugin-sdk';
 import {
   CORE_SAGA_NAMES,
+  RESULT_JOB_NAME,
   ZCTRL_TIMESTAMP_UNIT,
   type CoreSagaName,
   type JobResultEnvelope,
+  type ResultJobName,
   type TeeConfigStepResult,
 } from '@repo/hub-zctrl-protocol';
 import { z } from 'zod';
 
 export { GPU_VALIDATION_RESULT_STEP } from '@repo/zctrl-agent-protocol';
+export { RESULT_JOB_NAME, type ResultJobName };
 
 export type SagaName = CoreSagaName;
 
@@ -24,18 +27,6 @@ export const pluginSagaNameSchema = z.custom<PluginSagaName>(
 export const JOB_NAME = {
   SAGA_RUN: 'saga.run',
 } as const;
-
-export const RESULT_JOB_NAME = {
-  JOB_RESULT: 'job.result',
-  JOB_COMPLETED: 'job.completed',
-  DISCOVERY_COMPLETE: 'discovery.complete',
-  DEVICE_HEALTH: 'device_health',
-  DEVICE_PHONE_HOME: 'device.phone_home',
-  RENDER_REQUEST: 'render.request',
-  SECRET_REVEALED: 'secret.revealed',
-} as const;
-
-export type ResultJobName = (typeof RESULT_JOB_NAME)[keyof typeof RESULT_JOB_NAME];
 
 const resultJobNames: ReadonlySet<string> = new Set(Object.values(RESULT_JOB_NAME));
 

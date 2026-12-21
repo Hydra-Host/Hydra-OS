@@ -15,6 +15,7 @@ export interface ScanStreamParams {
   stream: AsyncIterable<Buffer>;
   timeout: number;
   signal?: AbortSignal;
+  onReady?: () => void;
 }
 
 export interface ProbeForTokensParams {
@@ -26,6 +27,7 @@ export interface ProbeForTokensParams {
   port?: unknown;
   deviceId?: unknown;
   signal?: AbortSignal;
+  onReady?: () => void;
 }
 
 export interface DeactivateSessionParams {

@@ -6,10 +6,7 @@ import { createPrismaClientOptions, OrganizationMembershipRole, TenantType } fro
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { SingleSupplyTenancyPolicy } from 'src/common/authz/supply-tenancy-policy';
-import { seedPermissionRows } from 'src/permissions/__test__/seed-permission-rows';
-import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { seedPermissions } from 'src/scripts/rbac/permissions';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OrganizationMembershipsRepository } from '../members/organization-members.repository';
 import { OrganizationsRepository } from '../organizations.repository';
@@ -80,8 +77,6 @@ describe.skipIf(!connectionString)('owned-organization cap (integration, live DB
     ActiveRecordRegistry.configureForTest(prisma, null);
     locker = new Client({ connectionString });
     await locker.connect();
-    await seedPermissionRows(prisma, MAIN_APP_PERMISSIONS);
-    await seedPermissions(prisma);
 
     memberships = new OrganizationMembershipsRepository(prisma);
     ownerRoleId = await memberships.requireSystemRoleId(OrganizationMembershipRole.Owner);

@@ -36,13 +36,20 @@ import {
   resolveBootIdentity,
   toDhcpConfig,
 } from '@repo/device-domain';
+import { ipamAllocatePrefixLockKey } from '@repo/ipam';
 import { taggedObjectIds } from '@repo/tags';
-import { changelogSnapshot, nextFreeIpv4Prefix, parseCidr, prefixSize, prefixUtilizationPercent } from '@repo/utils';
+import {
+  changelogSnapshot,
+  nextFreeIpv4Prefix,
+  parseCidr,
+  prefixSize,
+  prefixUtilizationPercent,
+  zoneAclLockKey,
+} from '@repo/utils';
 import { ContextService } from 'src/common/context/context.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { z } from 'zod';
 import { getZctrlsInZoneFromPrisma } from '../../zones/zctrl-zone-adapter';
-import { zoneAclLockKey } from '../../zones/zone-redis-acl.util';
 import { BaseIpamRepository, type IpamQueryExecutor } from '../shared/base-ipam.repository';
 import { IpAddressRow, PrefixOverlapRow, PrefixReadRow, PrefixRow, PrefixUtilizationRow } from '../shared/ipam.types';
 import { PrefixEntity } from './prefix.entity';
@@ -1328,7 +1335,7 @@ export class PrefixRepository extends BaseIpamRepository {
   async allocateNextPrefix(parentPrefixId: string, input: AllocateNextPrefixRequest): Promise<IpamPrefix> {
     return this.transaction(async (tx) => {
       await tx.executeRaw`
-        SELECT pg_advisory_xact_lock(hashtext(${`ipam-allocate-prefix:${parentPrefixId}`}))
+        SELECT pg_advisory_xact_lock(hashtext(${ipamAllocatePrefixLockKey(parentPrefixId)}))
       `;
 
       const parentRows = await tx.queryRaw<Array<{ prefix: string; vrfId: string | null; organizationId: string }>>`
@@ -1399,7 +1406,6 @@ export class PrefixRepository extends BaseIpamRepository {
           ${parent.organizationId},
           ${parent.vrfId},
           ${parentPrefixId},
-          ${null},
           ${null},
           now(),
           now()

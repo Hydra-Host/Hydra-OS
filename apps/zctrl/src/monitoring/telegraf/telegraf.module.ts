@@ -26,13 +26,11 @@ import { TelegrafManagerPublisherService } from './telegraf-manager-publisher.se
 import {
   TELEGRAF_CREDS_LOOKUP,
   TELEGRAF_PARTITIONER,
-  TELEGRAF_PARTITIONER_INSTALLER,
   TELEGRAF_RUNTIME_CONFIG,
   TELEGRAF_RUNTIME_JOB_ID,
   TELEGRAF_RUNTIME_LOGGER,
   TelegrafRuntimeService,
   type TelegrafBmcCredentialsLookupLike,
-  type TelegrafPartitionerInstaller,
   type TelegrafPartitionerLike,
   type TelegrafRuntimeConfig,
 } from './telegraf-runtime.service';
@@ -64,7 +62,6 @@ export interface TelegrafModuleOptions {
   writerLogger?: TelegrafConfigWriterLogger;
   runtimeLogger?: LoggerLike;
   jobId?: string;
-  installPartitioner?: TelegrafPartitionerInstaller;
 }
 
 @Module({})
@@ -88,10 +85,6 @@ export class TelegrafModule {
       { provide: TELEGRAF_RUNTIME_CONFIG, useValue: options.runtimeConfig },
       { provide: TELEGRAF_RUNTIME_JOB_ID, useValue: options.jobId ?? '' },
       { provide: TELEGRAF_RUNTIME_LOGGER, useValue: options.runtimeLogger ?? null },
-      {
-        provide: TELEGRAF_PARTITIONER_INSTALLER,
-        useValue: options.installPartitioner ?? null,
-      },
       {
         provide: OwnedDevicesResolverService,
         useFactory: (
@@ -172,7 +165,6 @@ export type {
   PduVendorClassifierPort,
   TelegrafBmcCredentialsLookupLike,
   TelegrafConfigWriterLogger,
-  TelegrafPartitionerInstaller,
   TelegrafPartitionerLike,
   TelegrafRuntimeConfig,
   ZctrlPartitionerPort,
@@ -181,7 +173,6 @@ export type {
 export {
   TELEGRAF_CREDS_LOOKUP,
   TELEGRAF_PARTITIONER,
-  TELEGRAF_PARTITIONER_INSTALLER,
   TELEGRAF_RUNTIME_CONFIG,
   TELEGRAF_RUNTIME_JOB_ID,
   TELEGRAF_RUNTIME_LOGGER,

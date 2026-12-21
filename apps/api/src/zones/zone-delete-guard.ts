@@ -1,6 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@repo/database';
-import { zoneAclLockKey } from './zone-redis-acl.util';
+import { zoneAclLockKey } from '@repo/utils';
 
 export async function assertZoneHasNoLiveDevices(tx: Prisma.TransactionClient, zoneId: string): Promise<void> {
   // Advisory lock before the row lock: credential rotation takes them in this order, so the reverse could deadlock.

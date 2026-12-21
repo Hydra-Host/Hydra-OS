@@ -8,8 +8,8 @@ export function isSupplier(tenantType: string | undefined): boolean {
   return tenantType === 'SupplyCustomer';
 }
 
-// Gate on the server's resource:action key, never the role name: the API reports "Managed role" for
-// private-catalog assignments and custom roles carry arbitrary names.
+// Gate on the server's resource:action key, never the role name: private-catalog and custom roles
+// carry arbitrary names.
 export function requireManagePermission(permission: string): void {
   if (getConnectionMode() === 'bridge' || isApiKeySession(getSession()) || getProcessApiKey() || getEnvApiKey()) {
     return;

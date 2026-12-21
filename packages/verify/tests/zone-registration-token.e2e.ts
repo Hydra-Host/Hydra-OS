@@ -1,5 +1,5 @@
 // Proves: on the Access tab the operator mints a zone controller registration token shown once with its 24-hour expiry, and can then invalidate it.
-// Setup: the seeded owner (the instance operator) on a fresh zone, deleted afterwards.
+// Setup: the seeded owner (the instance operator, Redis ACL management on) on a fresh zone, deleted afterwards.
 import { test } from '@e2e-dev/web';
 import { credentials, expect } from 'e2e';
 import { signIn } from '../support/auth.js';
@@ -33,6 +33,9 @@ test(
       expect(minted?.status).toBe('unused');
       expect(Math.abs((minted?.expiresAt.getTime() ?? 0) - (mintedAt + DAY_MS))).toBeLessThan(5 * 60 * 1000);
       await dialog.getByRole('button', 'Done').tap();
+      const credentialDialog = screen.getByRole('dialog', 'Zone Redis credential');
+      await expect(credentialDialog).toBeVisible({ timeout: 30_000 });
+      await credentialDialog.getByRole('button', 'Done').tap();
       const row = screen.getByRole('row').filter({ hasText: 'unused' });
       await expect(row).toContainText(new Date(minted?.expiresAt ?? 0).toLocaleDateString());
       await expect(screen.getByText(token)).toHaveCount(0);

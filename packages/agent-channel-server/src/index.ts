@@ -2,6 +2,7 @@ export * from './agent-log/agent-log-normalize';
 export * from './agent-log/logging-constants';
 export * from './agent-log/utf8-truncate';
 export * from './auth-subject';
+export * from './session-integrity';
 export * from './constants';
 export * from './dispatch/dispatch-envelope';
 export * from './dispatch/dispatch-tracing';
@@ -14,6 +15,7 @@ export {
   type CancelWorkEncoder,
   type DispatchLogger,
   type DispatchMeta,
+  type DispatchMetaArgs,
   type DispatchOptions,
   type DispatcherCancelWorkEnvelope,
   type ConnectionRegistry as DispatcherConnectionRegistry,

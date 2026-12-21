@@ -14,6 +14,7 @@ import {
 import { DeviceDataReconcilerCron } from './device-data-reconciler.cron';
 import { DeviceRecordPublisher } from './device-record-publisher.service';
 import { DeviceResolverService } from './device-resolver.service';
+import { IdentifierOwnershipService } from './identifier-ownership.service';
 import { LiveOsRepublishConsumer } from './live-os-republish.consumer';
 import {
   LIVE_OS_REPUBLISH_ALL_JOB,
@@ -32,6 +33,7 @@ import { ZoneLiveOsStore } from './zone-live-os.store';
     BullModule.registerQueue({ name: LIVE_OS_REPUBLISH_QUEUE }),
   ],
   providers: [
+    IdentifierOwnershipService,
     DeviceRecordPublisher,
     DeviceResolverService,
     DeviceDataReconcilerCron,

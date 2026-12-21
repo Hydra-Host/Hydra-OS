@@ -7,6 +7,7 @@ import { LoggerService } from 'src/logger/logger.service';
 import { z } from 'zod';
 import { rawAtomEnvelopeSchema, type AtomEnvelope, type AtomEnvelopeFailed } from './atom-envelope.types';
 import { REDIS_CLIENT } from './redis.tokens';
+import { SuspendedZoneGate } from './suspended-zone-gate.service';
 
 // GET→compare→SET runs server-side so writers can't race; ARGV[2]=written_at millis, ARGV[3]=ttl seconds (<=0 = none), KEYS[2]=optional generation counter; returns 'STALE' when the existing valid envelope is same-or-newer.
 const SET_ENVELOPED_LUA = `
@@ -46,14 +47,19 @@ export const TTL_SAGA_EPHEMERAL_SECONDS = 60 * 60;
 
 export const TTL_NEGATIVE_CACHE_SECONDS = 60;
 
-/** On `written: false` a newer envelope won — callers with dependent side-effects MUST skip them. */
-export type AtomWriteResult = { written: boolean; reason?: 'stale' };
+const REFUSAL_LOG_INTERVAL_MS = 10 * 60 * 1000;
+
+/** On `written: false` a newer envelope won or the zone's organization is suspended — callers with dependent side-effects MUST skip them. */
+export type AtomWriteResult = { written: boolean; reason?: 'stale' | 'suspended' };
 
 @Injectable()
 export class ConfigAtomWriter {
+  private readonly refusalLoggedAt = new Map<string, number>();
+
   constructor(
     @Inject(REDIS_CLIENT) private readonly redis: Redis,
     @Logger(ConfigAtomWriter.name) private readonly logger: LoggerService,
+    @Inject(SuspendedZoneGate) private readonly gate: Pick<SuspendedZoneGate, 'isSuspended'>,
   ) {}
 
   async setString(zoneId: string, unprefixedKey: string, value: string, ttlSeconds: number): Promise<void> {
@@ -124,7 +130,7 @@ export class ConfigAtomWriter {
       written_at: Date.now(),
       request_id: opts.request_id,
     };
-    return this.setEnveloped(key, envelope, ttlSeconds, this.generationKeyFor(zoneId, unprefixedKey));
+    return this.setEnveloped(zoneId, key, envelope, ttlSeconds, this.generationKeyFor(zoneId, unprefixedKey));
   }
 
   async writeAtomString(
@@ -141,7 +147,7 @@ export class ConfigAtomWriter {
       written_at: Date.now(),
       request_id: opts.request_id,
     };
-    return this.setEnveloped(key, envelope, ttlSeconds, this.generationKeyFor(zoneId, unprefixedKey));
+    return this.setEnveloped(zoneId, key, envelope, ttlSeconds, this.generationKeyFor(zoneId, unprefixedKey));
   }
 
   async writeAtomError(
@@ -158,7 +164,7 @@ export class ConfigAtomWriter {
       written_at: Date.now(),
       request_id: opts.request_id,
     };
-    return this.setEnveloped(key, envelope, ttlSeconds, this.generationKeyFor(zoneId, unprefixedKey));
+    return this.setEnveloped(zoneId, key, envelope, ttlSeconds, this.generationKeyFor(zoneId, unprefixedKey));
   }
 
   async readAtom<T>(zoneId: string, unprefixedKey: string, valueSchema: z.ZodSchema<T>): Promise<T | null> {
@@ -407,13 +413,28 @@ export class ConfigAtomWriter {
     }
   }
 
+  private logSuspendedRefusal(zoneId: string, key: string): void {
+    const now = Date.now();
+    const last = this.refusalLoggedAt.get(zoneId);
+    if (last !== undefined && now - last < REFUSAL_LOG_INTERVAL_MS) return;
+    this.refusalLoggedAt.set(zoneId, now);
+    this.logger.warn(
+      `Refused atom write for a zone of a suspended organization (zone=${zoneId}, key=${key}); further refusals for this zone are not logged for ${REFUSAL_LOG_INTERVAL_MS / 60_000} minutes`,
+    );
+  }
+
   /** Plain SET would be racy — a later-landing writer can carry an EARLIER `written_at`, rolling the atom back in time; STALE propagates so losing writers skip derived side-effects. */
   private async setEnveloped<T>(
+    zoneId: string,
     key: string,
     envelope: AtomEnvelope<T>,
     ttlSeconds: number,
     generationKey: string | null,
   ): Promise<AtomWriteResult> {
+    if (await this.gate.isSuspended(zoneId)) {
+      this.logSuspendedRefusal(zoneId, key);
+      return { written: false, reason: 'suspended' };
+    }
     const payload = JSON.stringify(envelope);
     const args = [payload, String(envelope.written_at), String(ttlSeconds)];
     let result: unknown;

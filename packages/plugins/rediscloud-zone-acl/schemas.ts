@@ -62,6 +62,14 @@ export const RedisCloudZoneAclConfigSchema = z
 
 export type RedisCloudZoneAclConfig = z.infer<typeof RedisCloudZoneAclConfigSchema>;
 
+export const ZoneAclDriftKindSchema = z
+  .enum(['active_without_user', 'user_without_ledger', 'torn_down_with_user'])
+  .describe(
+    'active_without_user: the ledger holds the zone as active but RedisCloud has no user for it. user_without_ledger: RedisCloud has a user for the zone and the ledger has no row. torn_down_with_user: the ledger holds the zone as torn down but RedisCloud still has its user.',
+  );
+
+export type ZoneAclDriftKind = z.infer<typeof ZoneAclDriftKindSchema>;
+
 export const ReconcileResultSchema = z
   .object({
     createdZoneIds: z
@@ -86,6 +94,17 @@ export const ReconcileResultSchema = z
         }),
       )
       .describe('Per-zone failures encountered during the pass, keyed by zone ID with the error message.'),
+    drift: z
+      .array(
+        z.object({
+          zoneId: z.string().describe('Zone ID the difference applies to.'),
+          kind: ZoneAclDriftKindSchema.describe('How the ledger and RedisCloud disagree about this zone.'),
+        }),
+      )
+      .default([])
+      .describe(
+        'Differences between the ledger and the RedisCloud ACL users found at the start of the pass; empty when both sides agree or RedisCloud could not be listed.',
+      ),
   })
   .describe('Outcome of a RedisCloud reconcile pass.');
 
@@ -171,9 +190,9 @@ export const RunStartedSchema = z
 export type RunStarted = z.infer<typeof RunStartedSchema>;
 
 export const ZoneAclLedgerStateSchema = z
-  .enum(['pending', 'active', 'torn_down'])
+  .enum(['pending', 'active', 'torn_down', 'failed'])
   .describe(
-    'Lifecycle state of a zone ACL ledger row: pending holds a credential whose RedisCloud user is not confirmed yet, active is provisioned or adopted, torn_down is deleted.',
+    'Lifecycle state of a zone ACL ledger row: pending holds a credential whose RedisCloud user is not confirmed yet, active is provisioned or adopted, torn_down is deleted, failed is a teardown that did not finish and is retried by the next run.',
   );
 
 export type ZoneAclLedgerState = z.infer<typeof ZoneAclLedgerStateSchema>;

@@ -1,6 +1,6 @@
 // Proves on Postgres that a tenant placement waits on the rack row lock and re-checks the rack read under it.
 // Needs DATABASE_URL.
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry, type ActiveRecordContext } from '@repo/active-record';
 import { createPrismaClient, type PrismaClient } from '@repo/database';
 import { randomUUID } from 'crypto';
@@ -68,5 +68,39 @@ describe('tenant rack placement lock (integration, live DB)', () => {
 
     await expect(assign).rejects.toBeInstanceOf(BadRequestException);
     expect(await prisma.deviceRackAssignment.count({ where: { deviceId } })).toBe(0);
+  });
+
+  it('a tenant placement waiting on a rack that gets soft deleted ends 404 and leaves no live assignment', async () => {
+    const rackId = (
+      await prisma.rack.create({ data: { name: `r-${randomUUID()}`, zoneId, organizationId: orgId, heightU: 42 } })
+    ).id;
+    const deviceId = (await prisma.device.create({ data: { name: `d-${randomUUID()}`, zoneId, supplierId: orgId } }))
+      .id;
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "Rack" WHERE id = ${rackId} FOR UPDATE`;
+        locked();
+        await released;
+        await tx.rack.update({ where: { id: rackId }, data: { deletedAt: new Date() } });
+      },
+      { timeout: 20_000 },
+    );
+    await lockTaken;
+
+    const assign = RackAssignmentRecord.assign({ rackId, deviceId, position: 5, heightU: 1 });
+    const outcome = assign.then(
+      () => 'placed',
+      (error: unknown) => error,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    release();
+    await holder;
+
+    expect(await outcome).toBeInstanceOf(NotFoundException);
+    expect(await prisma.deviceRackAssignment.count({ where: { deviceId, deletedAt: null } })).toBe(0);
   });
 });

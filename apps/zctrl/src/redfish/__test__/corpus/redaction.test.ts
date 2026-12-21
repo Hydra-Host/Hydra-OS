@@ -12,6 +12,7 @@ import { FIXTURE_PINS } from './fixture-index.js';
 import {
   filterResponseHeaders,
   findUnredacted,
+  type FixtureDocument,
   isNeverAllowed,
   readRedactionKey,
   REDACTED_TIMESTAMP,
@@ -26,9 +27,14 @@ const TEST_CORPUS = resolve(SRC, '..', 'test-corpus');
 const SRC_JSON_FLOOR = 6;
 const TEST_CORPUS_JSON_FLOOR = 290;
 
-function redactOne(body: Record<string, unknown>, uri = '/redfish/v1/Systems/1'): Record<string, unknown> {
+function redactDocument(uri: string, body: Record<string, unknown>): FixtureDocument {
   const [document] = new Redactor(KEY).redactDocuments([{ uri, body }]);
-  return document.body;
+  if (document === undefined) throw new Error('redactDocuments returned no document');
+  return document;
+}
+
+function redactOne(body: Record<string, unknown>, uri = '/redfish/v1/Systems/1'): Record<string, unknown> {
+  return redactDocument(uri, body).body;
 }
 
 function nonJsonRequestBodies(value: unknown): number {
@@ -98,9 +104,7 @@ describe('redactor positive controls', () => {
 
   it('rewrites one identifier in a uri path segment, its @odata.id and its body field with one rendering', () => {
     const uri = '/redfish/v1/Systems/1/EthernetInterfaces/3C:FD:FE:A1:B2:C3';
-    const [document] = new Redactor(KEY).redactDocuments([
-      { uri, body: { '@odata.id': uri, MACAddress: '3C:FD:FE:A1:B2:C3' } },
-    ]);
+    const document = redactDocument(uri, { '@odata.id': uri, MACAddress: '3C:FD:FE:A1:B2:C3' });
     const rendered = String(document.body['MACAddress']);
 
     expect(rendered).toMatch(/^02(:[0-9A-F]{2}){5}$/);
@@ -183,9 +187,10 @@ describe('redactor negative controls', () => {
 
   it('leaves a Dell versioned firmware inventory id untouched in the uri and the body', () => {
     const uri = '/redfish/v1/UpdateService/FirmwareInventory/Installed-25227-7.10.90.00__iDRAC.Embedded.1-1';
-    const [document] = new Redactor(KEY).redactDocuments([
-      { uri, body: { Id: 'Installed-25227-7.10.90.00__iDRAC.Embedded.1-1', Version: '7.10.90.00' } },
-    ]);
+    const document = redactDocument(uri, {
+      Id: 'Installed-25227-7.10.90.00__iDRAC.Embedded.1-1',
+      Version: '7.10.90.00',
+    });
 
     expect(document.uri).toBe(uri);
     expect(document.body).toEqual({ Id: 'Installed-25227-7.10.90.00__iDRAC.Embedded.1-1', Version: '7.10.90.00' });

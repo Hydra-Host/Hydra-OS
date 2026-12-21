@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Inject,
   Injectable,
   NotFoundException,
@@ -7,18 +8,20 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { REDIS_ACL_MANAGEMENT_DISABLED_ERROR } from '@repo/api-client';
+import type { Prisma } from '@repo/database';
+import { zoneAclLockKey } from '@repo/utils';
 import type Redis from 'ioredis';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { REDIS_CLIENT } from 'src/common/redis';
+import { LIVE_ZONE_WHERE } from 'src/common/redis/suspended-zone-gate.service';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import {
   generateZoneAclPassword,
   REDIS_ACL_MANAGEMENT_FLAG,
   sha256Hex,
-  zoneAclLockKey,
   zoneAclSetUserArgs,
   zoneAclUsername,
   zoneIdFromAclUsername,
@@ -63,6 +66,26 @@ export class ZoneRedisAclService implements OnApplicationBootstrap {
     return { username: zoneAclUsername(zoneId), password, passwordHash };
   }
 
+  async issueOnFirstRegistration(zoneId: string): Promise<ZoneRedisAclCredential | null> {
+    if (!this.enabled) return null;
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${zoneAclLockKey(zoneId)}))`;
+
+        const existing = await tx.zoneRedisCredential.findUnique({ where: { zoneId } });
+        if (existing) return null;
+
+        const provisioned = await this.provisionUser(zoneId);
+        await tx.zoneRedisCredential.create({ data: { zoneId, passwordHash: provisioned.passwordHash } });
+        return provisioned;
+      });
+    } catch (error) {
+      await this.convergeUserToDb(zoneId, null, 'issue');
+      throw error;
+    }
+  }
+
   async ensureUser(zoneId: string, passwordHash: string): Promise<void> {
     await this.setUser(zoneId, passwordHash);
   }
@@ -105,6 +128,8 @@ export class ZoneRedisAclService implements OnApplicationBootstrap {
         if (!current || current.deletedAt !== null) {
           throw new NotFoundException('Zone not found');
         }
+
+        if (previous === null) await this.assertRegistrationApproved(tx, zoneId);
 
         const provisioned = await this.provisionUser(zoneId);
         await tx.zoneRedisCredential.upsert({
@@ -151,9 +176,19 @@ export class ZoneRedisAclService implements OnApplicationBootstrap {
     }
   }
 
+  async restoreUserFromDb(zoneId: string): Promise<void> {
+    const row = await this.prisma.zoneRedisCredential.findUnique({ where: { zoneId } });
+    if (row) {
+      await this.ensureUser(zoneId, row.passwordHash);
+    } else {
+      await this.deleteUser(zoneId);
+    }
+    this.logger.log(`Restored Redis ACL user for zone ${zoneId} from the stored credential`);
+  }
+
   async reconcileAll(): Promise<void> {
     const zones = await this.prisma.zone.findMany({
-      where: { deletedAt: null },
+      where: LIVE_ZONE_WHERE,
       select: { id: true, redisCredential: { select: { passwordHash: true } } },
     });
 
@@ -162,14 +197,7 @@ export class ZoneRedisAclService implements OnApplicationBootstrap {
         if (zone.redisCredential) {
           await this.ensureUser(zone.id, zone.redisCredential.passwordHash);
         } else {
-          const passwordHash = sha256Hex(generateZoneAclPassword());
-          await this.prisma.zoneRedisCredential.create({
-            data: { zoneId: zone.id, passwordHash },
-          });
-          await this.ensureUser(zone.id, passwordHash);
-          this.logger.warn(
-            `Zone ${zone.id} had no Redis credential; provisioned a locked ACL user — rotate to obtain a usable password`,
-          );
+          this.logger.debug(`Zone ${zone.id} has no Redis credential yet; the first registration issues it`);
         }
       } catch (error) {
         this.logger.error(`Failed to reconcile Redis ACL user for zone ${zone.id}: ${getErrorMessage(error)}`);
@@ -194,10 +222,22 @@ export class ZoneRedisAclService implements OnApplicationBootstrap {
       if (zoneId === null || activeZoneIds.has(zoneId)) continue;
       try {
         await this.deleteUser(zoneId);
-        this.logger.log(`Removed orphaned Redis ACL user ${username} (zone deleted or unknown)`);
+        this.logger.log(
+          `Removed orphaned Redis ACL user ${username} (zone deleted, unknown or of a suspended organization)`,
+        );
       } catch (error) {
         this.logger.error(`Failed to remove orphaned Redis ACL user ${username}: ${getErrorMessage(error)}`);
       }
+    }
+  }
+
+  private async assertRegistrationApproved(tx: Prisma.TransactionClient, zoneId: string): Promise<void> {
+    const registration = await tx.zone.findUnique({
+      where: { id: zoneId },
+      select: { enrollment: { select: { id: true } }, _count: { select: { registrationTokens: true } } },
+    });
+    if (!registration?.enrollment && !registration?._count.registrationTokens) {
+      throw new ConflictException('No zone controller registration is approved for this zone');
     }
   }
 

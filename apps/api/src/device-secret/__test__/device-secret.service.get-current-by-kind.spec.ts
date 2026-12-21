@@ -39,14 +39,17 @@ function rowFixture(overrides: Record<string, unknown> = {}) {
 describe('DeviceSecretService.getCurrentSealedByKind', () => {
   let service: DeviceSecretService;
   let findFirst: Mock;
-  let update: Mock;
+  let updateManyAndReturn: Mock;
+  let transaction: Mock;
   let findEnrollmentByZoneId: Mock;
   let auditRecord: Mock;
   let loggerLog: Mock;
 
   beforeEach(async () => {
     findFirst = vi.fn();
-    update = vi.fn().mockResolvedValue(undefined);
+    updateManyAndReturn = vi.fn().mockResolvedValue([{ id: 'row-1' }]);
+    const tx = { deviceSecret: { updateManyAndReturn } };
+    transaction = vi.fn(async (callback: (client: typeof tx) => Promise<unknown>) => callback(tx));
     findEnrollmentByZoneId = vi.fn();
     auditRecord = vi.fn().mockResolvedValue(undefined);
     loggerLog = vi.fn();
@@ -54,7 +57,7 @@ describe('DeviceSecretService.getCurrentSealedByKind', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DeviceSecretService,
-        { provide: PrismaClient, useValue: { deviceSecret: { findFirst, update } } },
+        { provide: PrismaClient, useValue: { deviceSecret: { findFirst }, $transaction: transaction } },
         { provide: ZoneCryptoConfig, useValue: { isAvailable: true, privateKey: Buffer.alloc(32) } },
         { provide: ZoneCryptoRepository, useValue: { findEnrollmentByZoneId } },
         { provide: DeviceSecretAuditService, useValue: { record: auditRecord } },
@@ -100,7 +103,7 @@ describe('DeviceSecretService.getCurrentSealedByKind', () => {
     expect(result).not.toBeNull();
     expect(result?.kind).toBe(DeviceSecretKind.USER);
     expect(result?.ciphertext).toBe(Buffer.from('ct').toString('base64'));
-    expect(update).not.toHaveBeenCalled();
+    expect(updateManyAndReturn).not.toHaveBeenCalled();
   });
 
   it('emits a DISPATCH audit event (with the zone-controller actor) on a successful resolve', async () => {
@@ -121,7 +124,7 @@ describe('DeviceSecretService.getCurrentSealedByKind', () => {
     });
   });
 
-  it('logs instead of persisting an audit row when the actor is SYSTEM', async () => {
+  it('records a DISPATCH row for a SYSTEM actor', async () => {
     findFirst.mockResolvedValueOnce(rowFixture());
     findEnrollmentByZoneId.mockResolvedValueOnce({ id: KEY_UUID, generation: 5, zonePub: new Uint8Array() });
 
@@ -131,15 +134,28 @@ describe('DeviceSecretService.getCurrentSealedByKind', () => {
     });
 
     expect(result).not.toBeNull();
-    expect(auditRecord).not.toHaveBeenCalled();
-    expect(loggerLog).toHaveBeenCalledOnce();
-    const line = loggerLog.mock.calls[0][0];
-    expect(line).toContain(`device ${DEVICE_UUID}`);
-    expect(line).toContain(`zone ${ZONE_UUID}`);
-    expect(line).toContain('v2');
-    expect(line).toContain('gen 5');
-    expect(line).toContain(DeviceSecretKind.USER);
-    expect(line).toContain(DeviceSecretPurpose.BMC);
+    expect(auditRecord).toHaveBeenCalledOnce();
+    expect(auditRecord.mock.calls[0][0]).toMatchObject({
+      deviceId: DEVICE_UUID,
+      event: DeviceSecretAuditEventType.DISPATCH,
+      version: 2,
+      actor: { type: DeviceSecretActorType.SYSTEM, id: null },
+      payload: { zoneId: ZONE_UUID, keyGen: 5 },
+    });
+  });
+
+  it('records the SYSTEM DISPATCH row outside a transaction', async () => {
+    findFirst.mockResolvedValueOnce(rowFixture());
+    findEnrollmentByZoneId.mockResolvedValueOnce({ id: KEY_UUID, generation: 5, zonePub: new Uint8Array() });
+
+    const result = await service.getCurrentSealedByKind(DEVICE_UUID, DeviceSecretPurpose.BMC, DeviceSecretKind.USER, {
+      type: DeviceSecretActorType.SYSTEM,
+      id: null,
+    });
+
+    expect(result?.keyGen).toBe(5);
+    expect(auditRecord.mock.calls[0]).toHaveLength(1);
+    expect(transaction).not.toHaveBeenCalled();
   });
 
   it('returns null when there is no live version (none written / all invalidated)', async () => {
@@ -167,8 +183,14 @@ describe('DeviceSecretService.getCurrentSealedByKind', () => {
     );
 
     expect(result).toBeNull();
-    expect(update).toHaveBeenCalledWith({ where: { id: 'row-1' }, data: { invalidatedAt: expect.any(Date) } });
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: { in: ['row-1'] }, invalidatedAt: null },
+      data: { invalidatedAt: expect.any(Date) },
+      select: { id: true },
+    });
     expect(auditRecord).toHaveBeenCalledOnce();
+    expect(auditRecord.mock.calls[0][1]).toEqual({ deviceSecret: { updateManyAndReturn } });
     expect(auditRecord.mock.calls[0][0]).toMatchObject({
       event: DeviceSecretAuditEventType.INVALIDATED,
       actor: { type: DeviceSecretActorType.SYSTEM, id: null },
@@ -188,8 +210,14 @@ describe('DeviceSecretService.getCurrentSealedByKind', () => {
     );
 
     expect(result).toBeNull();
-    expect(update).toHaveBeenCalledWith({ where: { id: 'row-1' }, data: { invalidatedAt: expect.any(Date) } });
+    expect(transaction).toHaveBeenCalledOnce();
+    expect(updateManyAndReturn).toHaveBeenCalledWith({
+      where: { id: { in: ['row-1'] }, invalidatedAt: null },
+      data: { invalidatedAt: expect.any(Date) },
+      select: { id: true },
+    });
     expect(auditRecord).toHaveBeenCalledOnce();
+    expect(auditRecord.mock.calls[0][1]).toEqual({ deviceSecret: { updateManyAndReturn } });
     expect(auditRecord.mock.calls[0][0]).toMatchObject({
       event: DeviceSecretAuditEventType.INVALIDATED,
       payload: { cause: 'STALE_ZONE_KEY', sealedKeyGen: 5, currentKeyGen: null },

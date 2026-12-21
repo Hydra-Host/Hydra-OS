@@ -14,6 +14,7 @@ import {
 } from '@repo/api-client';
 import { Prisma } from '@repo/database';
 import { changelogCreateData, postgresError } from '@repo/device-domain';
+import { type IpamScopeResource, ipamIpVipLockKey, ipamPrefixIdLockKey, ipamScopeLockKey } from '@repo/ipam';
 import { changelogSnapshot, type IpamChangelogTable, isRecord } from '@repo/utils';
 import { ContextService } from 'src/common/context/context.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
@@ -131,12 +132,12 @@ export abstract class BaseIpamRepository {
 
   protected async lockIpamScope(
     executor: IpamQueryExecutor,
-    resource: 'ip-address' | 'prefix' | 'vlan',
+    resource: IpamScopeResource,
     organizationId: string,
     vrfId: string | null,
   ): Promise<void> {
     await executor.executeRaw`
-      SELECT pg_advisory_xact_lock(hashtext(${`ipam:${resource}:${organizationId}:${vrfId ?? 'default'}`}))
+      SELECT pg_advisory_xact_lock(hashtext(${ipamScopeLockKey(resource, organizationId, vrfId)}))
     `;
   }
 
@@ -145,14 +146,14 @@ export abstract class BaseIpamRepository {
   // Serializes a VRF-changing updatePrefix against a VIP-assign on the same prefix — they lock DIFFERENT scope keys, so without this the assign could validate against a stale VRF and leave ip.vrfId !== prefix.vrfId.
   protected async lockIpamPrefix(executor: IpamQueryExecutor, organizationId: string, prefixId: string): Promise<void> {
     await executor.executeRaw`
-      SELECT pg_advisory_xact_lock(hashtext(${`ipam:prefix-id:${organizationId}:${prefixId}`}))
+      SELECT pg_advisory_xact_lock(hashtext(${ipamPrefixIdLockKey(organizationId, prefixId)}))
     `;
   }
 
   // Serializes VIP-assign vs IP-VRF-change on the same IpAddress (they lock DIFFERENT scope keys). Taken LAST in the global order; keyed on the IP id, not the VRF, so the lock holds across the very VRF change being guarded.
   protected async lockIpamIp(executor: IpamQueryExecutor, organizationId: string, ipId: string): Promise<void> {
     await executor.executeRaw`
-      SELECT pg_advisory_xact_lock(hashtext(${`ipam:ip-vip:${organizationId}:${ipId}`}))
+      SELECT pg_advisory_xact_lock(hashtext(${ipamIpVipLockKey(organizationId, ipId)}))
     `;
   }
 

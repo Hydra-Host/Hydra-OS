@@ -5,6 +5,7 @@ import { isSandbox } from '@repo/utils';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { EventLogService } from 'src/event-log/event-log.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { HUB_HOST_WEBHOOK_MESSAGE, isHubHostname } from 'src/webhook/hub-hostnames';
 import { WebhookDeliveryService } from 'src/webhook/webhook-delivery.service';
 import { WebhookService } from 'src/webhook/webhook.service';
 import {
@@ -41,6 +42,7 @@ export class OrganizationWebhooksService {
         HttpStatus.UNPROCESSABLE_ENTITY,
       );
     }
+    this.assertNotHubHost(createWebhookDto.endpoint);
     await this.assertEndpointResolvesPublic(createWebhookDto.endpoint);
 
     const organizationId = this.contextService.organizationId;
@@ -159,6 +161,7 @@ export class OrganizationWebhooksService {
 
     const existingWebhook = await this.webhookService.findOne(webhookId, this.contextService.organizationId);
     if (updateWebhookDto.endpoint !== existingWebhook.endpoint) {
+      this.assertNotHubHost(updateWebhookDto.endpoint);
       await this.assertEndpointResolvesPublic(updateWebhookDto.endpoint);
     }
 
@@ -214,6 +217,12 @@ export class OrganizationWebhooksService {
     this.contextService.requirePermission('webhook', 'read');
     const organizationId = this.contextService.organizationId;
     return this.webhookService.getWebhookStats(organizationId);
+  }
+
+  private assertNotHubHost(endpoint: string): void {
+    if (isHubHostname(endpoint, process.env)) {
+      throw new HttpException(HUB_HOST_WEBHOOK_MESSAGE, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
   }
 
   private async assertEndpointResolvesPublic(endpoint: string): Promise<void> {

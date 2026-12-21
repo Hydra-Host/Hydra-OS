@@ -1,0 +1,16 @@
+// A lookup identifier that two live devices of one zone report. An open row flags both devices.
+model DeviceIdentifierConflict {
+  id               String    @id @default(uuid())
+  zoneId           String
+  pointerKey       String // unprefixed, device:lookup:<kind>:<value>
+  ownerDeviceId    String
+  claimantDeviceId String // a placeholder id has no Device row
+  enforced         Boolean // false: the mode was observe and the pointer moved
+  firstSeenAt      DateTime  @default(now())
+  lastSeenAt       DateTime  @default(now())
+  resolvedAt       DateTime?
+
+  @@unique([zoneId, pointerKey, claimantDeviceId])
+  @@index([ownerDeviceId, resolvedAt])
+  @@index([claimantDeviceId, resolvedAt])
+}

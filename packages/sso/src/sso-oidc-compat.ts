@@ -35,26 +35,7 @@ export const ENTRA_MULTI_TENANT_ISSUER_MESSAGE =
   'does not substitute your tenant ID, which fails issuer validation. Use your tenant-specific issuer instead, ' +
   'e.g. https://login.microsoftonline.com/<tenant-id>/v2.0.';
 
-// Omits the library's own `error.message`: some codes (e.g. discovery_private_host) carry
-// internal details in it. Codes not listed here fall back to the generic discovery message.
-const SAFE_DISCOVERY_ERROR_MESSAGES: Partial<Record<DiscoveryErrorCode, string>> = {
-  issuer_mismatch:
-    'The issuer in the OIDC discovery document does not match the issuer URL you entered. This is usually a ' +
-    'reverse-proxy hostname mismatch (for Keycloak, check that KC_HOSTNAME matches the issuer exactly).',
-  discovery_incomplete:
-    'The OIDC discovery document is missing required fields (authorization, token, or JWKS endpoint). Verify the ' +
-    'issuer points at a complete, spec-compliant OIDC provider.',
-  discovery_invalid_url:
-    'One of the OIDC provider’s endpoint URLs in its discovery document is invalid or uses an unsupported ' +
-    'protocol.',
-  discovery_private_host:
-    'The OIDC provider’s discovery document points at a host that is not publicly routable from here. If this ' +
-    'is an internal identity provider, it is not reachable from this environment.',
-};
-
-// Returns null for anything not a curated DiscoveryError code, so the caller falls back to its
-// own generic message.
-export function describeSsoDiscoveryError(error: unknown): string | null {
-  if (!(error instanceof DiscoveryError)) return null;
-  return SAFE_DISCOVERY_ERROR_MESSAGES[error.code] ?? null;
+/** The code of a discovery failure, for a log line. It never goes to a caller: a code tells a reachable host from an unreachable one. */
+export function ssoDiscoveryErrorCode(error: unknown): DiscoveryErrorCode | 'unexpected' {
+  return error instanceof DiscoveryError ? error.code : 'unexpected';
 }

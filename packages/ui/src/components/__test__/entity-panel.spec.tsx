@@ -39,7 +39,14 @@ const rackPanel = definePanel<Rack>(Server, {
       <SummaryRow label="Height">{`${rack.height}U`}</SummaryRow>
     </DetailSection>
   ),
-  actions: () => <button type="button">Edit</button>,
+  actions: (_rack, panel) => (
+    <>
+      <button type="button">Edit</button>
+      <button type="button" onClick={panel.onClose}>
+        Remove
+      </button>
+    </>
+  ),
   fullPage: (rack) => linkOptions({ to: '/dcim/racks/$rackId', params: { rackId: rack.id } }),
 });
 
@@ -66,6 +73,14 @@ describe('EntityPanel', () => {
     expect(screen.getByText('42U')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open full page/i })).toHaveAttribute('href', '/dcim/racks/r-1');
+  });
+
+  it('hands the close callback to the actions', async () => {
+    const { onClose } = renderPanel({});
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('shows the skeleton while loading and a fallback when the item is missing', async () => {

@@ -43,7 +43,7 @@ describe.skipIf(!connectionString)('ZoneSecretService (integration, live DB)', (
       prisma,
       { privateKey: hubPriv } as never,
       new ZoneCryptoRepository(prisma),
-      new DeviceSecretAuditService(prisma, logger as never),
+      new DeviceSecretAuditService(prisma, logger as never, { requestFields: vi.fn().mockReturnValue({}) } as never),
       {} as never,
       {} as never,
       logger as never,

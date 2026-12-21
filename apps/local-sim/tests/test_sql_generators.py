@@ -1098,6 +1098,24 @@ def test_dcim_generator_racks_role_pdus_and_cdus_as_0u(fixture_fleet):
         ), name
 
 
+def test_dcim_generator_revives_a_soft_deleted_rack_and_rack_assignments(fixture_fleet):
+    gen = _load("55-dcim.py")
+    statements = gen.generate().split(";\n")
+
+    rack = next(s for s in statements if 'INSERT INTO "Rack"' in s)
+    assert f"VALUES ('{gen.RACK_ID}'," in rack
+    assert "ON CONFLICT (id) DO UPDATE SET" in rack
+    assert '"deletedAt" = EXCLUDED."deletedAt"' in rack
+    assert re.search(r"'Simulated lab rack[^']*', NULL, NOW\(\)\)", rack)
+
+    assignments = [s for s in statements if 'INSERT INTO "DeviceRackAssignment"' in s]
+    assert assignments
+    for statement in assignments:
+        assert 'ON CONFLICT ("deviceId") DO UPDATE SET' in statement
+        assert '"deletedAt" = EXCLUDED."deletedAt"' in statement
+        assert re.search(rf"'{gen.RACK_ID}', NULL, NOW\(\)\)", statement), statement
+
+
 def test_dcim_generator_peers_stay_within_rack_height(tmp_path, monkeypatch):
     import re
 

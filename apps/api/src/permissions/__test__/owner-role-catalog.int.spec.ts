@@ -1,9 +1,7 @@
 import { isOwnerCapable, operatorScopeKeys, tenantScopeCatalog } from '@repo/auth/rbac';
 import { createPrismaClient, type PrismaClient } from '@repo/database';
 import { HUB_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/permissions.constants';
-import { seedPermissions } from 'src/scripts/rbac/permissions';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { seedPermissionRows } from './seed-permission-rows';
 
 const connectionString = process.env.DATABASE_URL;
 
@@ -55,8 +53,6 @@ describe.skipIf(!connectionString)('owner system role capability (integration, l
 
   beforeAll(async () => {
     prisma = createPrismaClient({ connectionString: connectionString! });
-    await seedPermissionRows(prisma, HUB_APP_PERMISSIONS);
-    await seedPermissions(prisma);
 
     ownerPermissions = await loadSystemRolePermissionKeys(prisma, 'owner');
     adminPermissions = await loadSystemRolePermissionKeys(prisma, 'admin');

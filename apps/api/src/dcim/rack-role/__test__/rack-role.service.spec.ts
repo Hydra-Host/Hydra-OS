@@ -68,7 +68,7 @@ describe('RackRoleService catalog writes are operator-only', () => {
       const service = new RackRoleService(mockContext(vi.fn()));
 
       await expect(service.delete('rr-1')).rejects.toThrow(ConflictException);
-      expect(rack.count).toHaveBeenCalledWith({ where: { roleId: 'rr-1' } });
+      expect(rack.count).toHaveBeenCalledWith({ where: { roleId: 'rr-1', deletedAt: null } });
       expect(dcimRackRole.delete).not.toHaveBeenCalled();
     });
 

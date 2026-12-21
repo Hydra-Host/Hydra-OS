@@ -10,10 +10,8 @@ export interface CableEndRef {
 const isDevicePort = (end: CableEndRef): end is CableEndRef & { terminationType: DevicePortType } =>
   end.terminationType !== 'CIRCUIT_TERMINATION';
 
-/**
- * A transaction-scoped advisory lock per cable end: two writers on one free port serialize although no row exists
- * to lock yet. Sorted, so crossed pairs can't deadlock.
- */
+/** A transaction-scoped advisory lock per cable end: two writers on one free port serialize though no row exists
+ * to lock yet. Sorted, so crossed pairs can't deadlock. */
 export async function lockCableEnds(tx: Prisma.TransactionClient, ends: CableEndRef[]): Promise<void> {
   const keys = [...new Set(ends.map((end) => `cable_termination:${end.terminationType}:${end.terminationId}`))].sort();
   for (const key of keys) {
@@ -21,10 +19,8 @@ export async function lockCableEnds(tx: Prisma.TransactionClient, ends: CableEnd
   }
 }
 
-/**
- * Share-locks the devices of the ends, after `lockCableEnds`. `softDeleteDeviceCables` can't see a cable still being
- * created, so this lock makes a writer and a device decommission wait for each other instead.
- */
+/** Share-locks the devices of the ends, after `lockCableEnds`. `softDeleteDeviceCables` can't see a cable still being
+ * created, so this lock makes a writer and a device decommission wait for each other instead. */
 export async function lockEndDevices(tx: Prisma.TransactionClient, ends: CableEndRef[]): Promise<void> {
   const ports = ends.filter(isDevicePort);
   if (ports.length === 0) return;
@@ -42,10 +38,8 @@ export interface CableWriteRunner {
   $transaction<R>(run: (tx: Prisma.TransactionClient) => Promise<R>): Promise<R>;
 }
 
-/**
- * Runs a cable write in one transaction under the end locks, then the end-device locks: every cable writer goes
- * through here so the lock order matches `softDeleteDeviceCables`. A lost race the caller may retry throws `conflict`.
- */
+/** Runs a cable write in one transaction under the end locks, then the end-device locks: every cable writer goes
+ * through here so the lock order matches `softDeleteDeviceCables`. A retryable lost race throws `conflict`. */
 export async function withCableEndLocks<T>(
   client: CableWriteRunner,
   ends: CableEndRef[],
@@ -64,10 +58,8 @@ export async function withCableEndLocks<T>(
   }
 }
 
-/**
- * Row-locks the cable for a rewire and reports whether it is still live. Call it inside `withCableEndLocks`: the
- * cable is locked after the end devices, the order `softDeleteDeviceCables` takes them in.
- */
+/** Row-locks the cable for a rewire and reports whether it is still live. Call it inside `withCableEndLocks`: the
+ * cable is locked after the end devices, the order `softDeleteDeviceCables` takes them in. */
 export async function lockLiveCable(
   tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
   cableId: string,
@@ -91,7 +83,7 @@ export function findHeldCableEnd(
   });
 }
 
-/** Every end is live: its port exists on a live device (a live interface), or its circuit side exists. */
+/** Every end is live: its port exists on a live device (a live interface), or its circuit side is live. */
 export async function cableEndsLive(
   client: Pick<Prisma.TransactionClient, '$queryRaw'>,
   ends: CableEndRef[],
@@ -101,7 +93,7 @@ export async function cableEndsLive(
   const live = Prisma.join(
     unique.map((end) => {
       if (!isDevicePort(end)) {
-        return Prisma.sql`SELECT "id" FROM "CircuitTermination" WHERE "id" = ${end.terminationId}`;
+        return Prisma.sql`SELECT "id" FROM "CircuitTermination" WHERE "id" = ${end.terminationId} AND "deletedAt" IS NULL`;
       }
       const liveInterface = end.terminationType === 'INTERFACE' ? Prisma.sql`AND p."deletedAt" IS NULL` : Prisma.empty;
       return Prisma.sql`SELECT p."id" FROM ${DEVICE_PORT_TABLES[end.terminationType]} p
@@ -114,10 +106,8 @@ export async function cableEndsLive(
   return row?.count === unique.length;
 }
 
-/**
- * Stamps the live cables with an end on the given devices with the earliest of those devices' `deletedAt`. Runs after
- * the device stamp, in its transaction; locks the cables in id order so concurrent decommissions can't deadlock.
- */
+/** Stamps the live cables with an end on the given devices with the earliest of those devices' `deletedAt`. Runs after
+ * the device stamp, in its transaction; locks the cables in id order so concurrent decommissions can't deadlock. */
 export function softDeleteDeviceCables(
   client: Pick<Prisma.TransactionClient, '$executeRaw'>,
   deviceIds: string[],
@@ -171,11 +161,8 @@ function isRetryableCause(cause: unknown): boolean {
   );
 }
 
-/**
- * A cable write lost a race it may win on retry: the transaction timed out (P2028), or Postgres reported a conflict or
- * lock timeout. A raw query's conflict arrives as a known error wrapping the adapter error, a model call's 40P01 or a
- * COMMIT-time conflict as the bare DriverAdapterError.
- */
+/** A cable write lost a race it may win on retry: a timeout (P2028) or a Postgres conflict or lock timeout. A raw
+ * query's conflict wraps the adapter error; a model call's 40P01 or a COMMIT-time one is the bare adapter error. */
 export function isRetryableCableWriteError(error: unknown): boolean {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2028' || error.code === 'P2034') return true;

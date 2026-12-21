@@ -9,41 +9,10 @@ import { getPluginIdForPath, mergedContract } from '../merged-contract';
 
 const NOMAD_CONFIG_TOKEN = getPluginConfigToken('nomad');
 
-const NOMAD_ROUTE_KEYS = [
-  'nomadHealth',
-  'nomadValidate',
-  'nomadPlan',
-  'nomadSubmit',
-  'nomadStatus',
-  'nomadVarUpsert',
-  'nomadVarExists',
-  'nomadDispatch',
-  'nomadLogs',
-  'nomadAllocs',
-  'nomadJob',
-  'nomadNodes',
-  'nomadStop',
-  'nomadVarMerge',
-  'nomadVarDelete',
-] as const;
-
-const NOMAD_PATHS = [
-  `${API_PREFIX}/plugins/nomad/health`,
-  `${API_PREFIX}/plugins/nomad/validate`,
-  `${API_PREFIX}/plugins/nomad/plan`,
-  `${API_PREFIX}/plugins/nomad/submit`,
-  `${API_PREFIX}/plugins/nomad/status`,
-  `${API_PREFIX}/plugins/nomad/var-upsert`,
-  `${API_PREFIX}/plugins/nomad/var-exists`,
-  `${API_PREFIX}/plugins/nomad/dispatch`,
-  `${API_PREFIX}/plugins/nomad/logs`,
-  `${API_PREFIX}/plugins/nomad/allocs`,
-  `${API_PREFIX}/plugins/nomad/job`,
-  `${API_PREFIX}/plugins/nomad/nodes`,
-  `${API_PREFIX}/plugins/nomad/stop`,
-  `${API_PREFIX}/plugins/nomad/var-merge`,
-  `${API_PREFIX}/plugins/nomad/var-delete`,
-] as const;
+// Derived from the plugin's own contract, so a new Nomad route is checked without editing this list.
+const NOMAD_CONTRACT = pluginsConfig.find((entry) => entry.plugin.id === 'nomad')?.plugin.contract ?? {};
+const NOMAD_ROUTE_KEYS = Object.keys(NOMAD_CONTRACT);
+const NOMAD_PATHS = Object.values(NOMAD_CONTRACT).map((route) => (route as { path: string }).path);
 
 const NOMAD_SRC_PATTERN = /plugin-nomad|NomadClient|@hydrahost\/plugin-nomad|\/nomad\//;
 
@@ -76,6 +45,12 @@ describe('nomad plugin fail-closed (enabled: false)', () => {
     const entry = pluginsConfig.find((e) => e.plugin.id === 'nomad');
     expect(entry).toBeDefined();
     expect(entry?.enabled).toBe(false);
+  });
+
+  it('reads the Nomad routes from the plugin contract', () => {
+    expect(NOMAD_ROUTE_KEYS).toEqual(expect.arrayContaining(['nomadHealth', 'nomadStart', 'nomadVarCopy']));
+    expect(NOMAD_PATHS).toContain(`${API_PREFIX}/plugins/nomad/start`);
+    expect(NOMAD_PATHS).toHaveLength(NOMAD_ROUTE_KEYS.length);
   });
 
   it('omits every Nomad contract key from the host mergedContract', () => {

@@ -1,11 +1,9 @@
-import type { PluginRequiredPermission } from '@hydrahost/plugin-sdk';
+import { contributionAllowed, type PluginRequiredPermission } from '@hydrahost/plugin-sdk';
 import { Suspense, type ReactNode } from 'react';
 
 import { AccessDeniedCard } from '~/components/access-denied-card';
 import { BootScreen } from '~/components/boot-screen';
 import { usePermissions } from '~/hooks/use-permissions';
-
-import { contributionAllowed } from './contribution-permission';
 
 interface Props {
   requiredPermission: PluginRequiredPermission | undefined;

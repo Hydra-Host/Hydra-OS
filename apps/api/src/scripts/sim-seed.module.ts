@@ -1,3 +1,4 @@
+import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
 import { Module, Provider } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -12,6 +13,7 @@ import { PrismaClient } from 'src/prisma/prisma.client';
 import { ZoneCryptoConfig } from 'src/zone-crypto/zone-crypto.config';
 import { ZoneCryptoRepository } from 'src/zone-crypto/zone-crypto.repository';
 import { ZoneRegistrationTokenService } from 'src/zone-crypto/zone-registration-token.service';
+import { ZoneRedisAclService } from 'src/zones/zone-redis-acl.service';
 
 // tsx/esbuild emits no design:paramtypes, so every provider must use explicit useFactory + inject (order matching the constructor) — a reflected param deadlocks bootstrap with a silent exit 0.
 const loggerToken = (name: string): string => `LoggerService${name}`;
@@ -74,8 +76,9 @@ const loggerTokenProviders: Provider[] = prefixesForLoggers.map((prefix) => ({
     },
     {
       provide: DeviceSecretAuditService,
-      useFactory: (prisma: PrismaClient, logger: LoggerService) => new DeviceSecretAuditService(prisma, logger),
-      inject: [PrismaClient, loggerToken(DeviceSecretAuditService.name)],
+      useFactory: (prisma: PrismaClient, logger: LoggerService, contextService: ContextService) =>
+        new DeviceSecretAuditService(prisma, logger, contextService),
+      inject: [PrismaClient, loggerToken(DeviceSecretAuditService.name), ContextService],
     },
     {
       provide: DeviceSecretService,
@@ -101,9 +104,21 @@ const loggerTokenProviders: Provider[] = prefixesForLoggers.map((prefix) => ({
         repository: ZoneCryptoRepository,
         contextService: ContextService,
         logger: LoggerService,
-      ) => new ZoneRegistrationTokenService(prisma, repository, contextService, logger),
-      inject: [PrismaClient, ZoneCryptoRepository, ContextService, loggerToken(ZoneRegistrationTokenService.name)],
+        zoneRedisAcl: Pick<ZoneRedisAclService, 'issueOnFirstRegistration'>,
+        eventBus: Pick<PluginEventBus, 'emit'>,
+      ) => new ZoneRegistrationTokenService(prisma, repository, contextService, logger, zoneRedisAcl, eventBus),
+      inject: [
+        PrismaClient,
+        ZoneCryptoRepository,
+        ContextService,
+        loggerToken(ZoneRegistrationTokenService.name),
+        ZoneRedisAclService,
+        PLUGIN_EVENT_BUS,
+      ],
     },
+    // sim zone users come from seed-sim-redis-acl, and no plugin runs in this process
+    { provide: ZoneRedisAclService, useValue: { issueOnFirstRegistration: () => Promise.resolve(null) } },
+    { provide: PLUGIN_EVENT_BUS, useValue: { emit: () => undefined } },
   ],
 })
 export class SimSeedModule {}

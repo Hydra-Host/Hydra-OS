@@ -7,14 +7,19 @@ import { extractStaticAddresses } from '../zctrl-network/netplan-extract-address
 // Proves a secret-bearing route's caller IS the device it asks about: the zctrl's own DHCP lease first, then netplan.
 // Requires scoped proxy trust (H17): clientIp is req.ip, so trustProxy: true lets X-Forwarded-For forge every check.
 
-export type ClientBindingMode = 'observe' | 'enforce';
+export type ObserveEnforceMode = 'observe' | 'enforce';
+
+export type ClientBindingMode = ObserveEnforceMode;
 
 export const CLIENT_BINDING_MODE_ENV = 'BRIDGE_DEVICE_BINDING_MODE';
 
-// Default observe: enforce only once the bsec-ljp.24 telemetry shows no legitimate boot would be refused.
-// shortcut: observe is a deliberate non-enforcing default, flip to enforce after the review task.
+// observe is an explicit per-zone setting; any other value enforces
+export function resolveObserveEnforceMode(envVar: string, env: NodeJS.ProcessEnv = process.env): ObserveEnforceMode {
+  return env[envVar]?.trim() === 'observe' ? 'observe' : 'enforce';
+}
+
 export function resolveClientBindingMode(env: NodeJS.ProcessEnv = process.env): ClientBindingMode {
-  return env[CLIENT_BINDING_MODE_ENV]?.trim() === 'enforce' ? 'enforce' : 'observe';
+  return resolveObserveEnforceMode(CLIENT_BINDING_MODE_ENV, env);
 }
 
 // Shown at boot so a zone left in observe mode announces itself rather than being quietly forgotten.
@@ -22,9 +27,8 @@ export function describeClientBindingMode(mode: ClientBindingMode): string | nul
   if (mode === 'enforce') return null;
   return (
     `${CLIENT_BINDING_MODE_ENV} is 'observe': device-ownership checks on the per-device initrd and ` +
-    'iPXE custom-render routes are LOGGED BUT NOT ENFORCED, so those routes still serve a device ' +
-    "credential to any caller that asks. Review the 'would refuse' telemetry, then set " +
-    `${CLIENT_BINDING_MODE_ENV}=enforce.`
+    'iPXE custom-render routes are LOGGED BUT NOT ENFORCED: the caller address is not checked, and only the ' +
+    "device-record and boot-intent checks still apply. Review the 'WOULD REFUSE' lines, then remove the setting."
   );
 }
 

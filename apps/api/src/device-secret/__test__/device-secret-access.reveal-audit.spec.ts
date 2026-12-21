@@ -89,6 +89,7 @@ function makeHarness(opts: { privateKey?: Buffer | null } = {}) {
     eventLog as never,
     {} as never,
     { hubTabEnabled: () => true } as never,
+    { check: vi.fn().mockResolvedValue({ allowed: true, grantId: null }) } as never,
     logger as never,
   );
   return {

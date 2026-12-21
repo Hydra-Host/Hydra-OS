@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
-import type { ZoneControllerPresenceHashInput } from '@repo/hub-zctrl-protocol';
+import { resultsQueueModeOf, type ZoneControllerPresenceHashInput } from '@repo/hub-zctrl-protocol';
 import { getTelemetryMeter } from '@repo/telemetry';
+import { getBullmqConfig } from '../bullmq/bullmq.config';
 import { getErrorMessage } from '../common/error-utils';
 import { getDhcpStandbyHealth } from '../composition/dhcp-standby-health-holder';
 import { getActiveZctrlPlugins } from '../plugin-host/active-plugins-holder';
@@ -290,6 +291,7 @@ export class LeaderElectionService {
       active_plugins_json: JSON.stringify(getActiveZctrlPlugins()),
       // the same object /api/status exposes; 'null' while DHCP is not running, absent on a host that predates it
       dhcp_standby_health: JSON.stringify(standby === null ? null : projectDhcpStandbyHealth(standby)),
+      results_queue: resultsQueueModeOf(getBullmqConfig().resultsQueuePrefix),
     } satisfies ZoneControllerPresenceHashInput;
     await this.cache.hset(key, mapping, { ttlSeconds: this.config.registryTtlSeconds });
     throwIfAborted(signal);

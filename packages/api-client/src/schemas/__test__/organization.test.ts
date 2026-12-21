@@ -79,13 +79,13 @@ describe('InvitationSchema', () => {
         email: 'invitee@example.com',
         inviterId: 'user-1',
         organizationId: 'org-1',
-        role: 'Managed role',
+        role: 'Ops Engineer',
         roleId: null,
         status: 'pending',
         createdAt: new Date(),
         expiresAt: new Date(),
       }),
-    ).toMatchObject({ role: 'Managed role', roleId: null });
+    ).toMatchObject({ role: 'Ops Engineer', roleId: null });
   });
 
   it('rejects an omitted role ID', () => {

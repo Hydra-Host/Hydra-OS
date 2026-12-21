@@ -17,6 +17,7 @@ const SEALED_BMC = {
 const BMC = { device_id: DEVICE_ID, bmc_ip: '10.0.0.1', secrets: { bmc: SEALED_BMC } };
 
 export const CORE_WIRE_SAMPLES: Readonly<Record<CoreSagaName, Readonly<Record<string, unknown>>>> = {
+  agent_revoke: { scope: 'device', device_id: DEVICE_ID, reason: 'staff' },
   bmc_reset: { ...BMC },
   commission: { ...BMC, boot_device: 'pxe', storage_layouts: { default: [{ type: 'raid1' }] } },
   deprovision: { ...BMC, tee_enabled: false, boot_device: 'pxe' },

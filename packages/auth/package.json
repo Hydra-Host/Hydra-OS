@@ -31,6 +31,11 @@
       "types": "./src/rbac/index.ts",
       "require": "./dist/rbac/index.js",
       "import": "./dist/rbac/index.js"
+    },
+    "./account-containment": {
+      "types": "./src/account-containment.ts",
+      "require": "./dist/account-containment.js",
+      "import": "./dist/account-containment.js"
     }
   },
   "scripts": {

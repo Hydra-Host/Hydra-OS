@@ -16,6 +16,16 @@ interface FilterBuilderProps {
 
 type Step = 'closed' | 'field' | 'operator' | 'value';
 
+// Own keys only: a URL value such as `constructor` must not read Object.prototype.
+function ownOptionLabel(field: FilterFieldConfig | null, value: string): string | undefined {
+  const labels = field?.optionLabels;
+  return labels && Object.prototype.hasOwnProperty.call(labels, value) ? labels[value] : undefined;
+}
+
+function optionLabel(field: FilterFieldConfig | null, value: string): string {
+  return ownOptionLabel(field, value) ?? value;
+}
+
 interface EditState {
   filterId: string;
   field: FilterFieldConfig;
@@ -318,6 +328,11 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
     [getFieldConfig, resetDropdown],
   );
 
+  // A labelled option stands for its stored value, which is not text that `contains` can match.
+  const valueOptions = (selectedField?.options ?? []).filter(
+    (opt) => selectedOperator !== 'contains' || ownOptionLabel(selectedField, opt) === undefined,
+  );
+
   const getFilteredItems = (): ListItem[] => {
     const query = searchValue.toLowerCase();
 
@@ -343,11 +358,12 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
     }
 
     if (step === 'value' && selectedField) {
-      return (selectedField.options ?? [])
-        .filter((opt) => opt.toLowerCase().includes(query))
-        .map((opt) => ({
+      return valueOptions
+        .map((opt) => ({ opt, label: optionLabel(selectedField, opt) }))
+        .filter(({ label }) => label.toLowerCase().includes(query))
+        .map(({ opt, label }) => ({
           key: opt,
-          label: opt,
+          label,
           onSelect: () => handleValueSubmit(opt),
         }));
     }
@@ -367,14 +383,14 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
       : step === 'operator' && selectedField
         ? OPERATORS_BY_TYPE[selectedField.type].length
         : step === 'value' && selectedField
-          ? (selectedField.options?.length ?? 0)
+          ? valueOptions.length
           : 0;
 
   const getDropdownPlaceholder = (): string => {
     if (step === 'field') return 'Search fields...';
     if (step === 'operator' && selectedField) return `${selectedField.label} — pick operator...`;
     if (step === 'value' && selectedField && selectedOperator) {
-      return selectedField.options?.length
+      return valueOptions.length
         ? `Search ${selectedField.label.toLowerCase()} values...`
         : `Type a ${selectedField.label.toLowerCase()} value...`;
     }
@@ -534,6 +550,7 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
         {activeFilters.map((filter, i) => {
           const isBeingEdited = editing?.filterId === filter.id;
           const isFocused = focusedPill === i;
+          const valueLabel = optionLabel(getFieldConfig(filter.field), filter.value);
 
           return (
             <span
@@ -545,7 +562,7 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
               data-pill
               role="option"
               aria-selected={isFocused}
-              aria-label={`${getFieldLabel(filter.field)} ${OPERATOR_SYMBOLS[filter.operator]} ${filter.value}`}
+              aria-label={`${getFieldLabel(filter.field)} ${OPERATOR_SYMBOLS[filter.operator]} ${valueLabel}`}
               tabIndex={isFocused ? 0 : -1}
               className={cn(
                 'inline-flex items-center rounded-sm border font-mono text-xs transition-colors outline-none',
@@ -586,13 +603,13 @@ export function FilterBuilder({ fields, activeFilters, onAdd, onRemove, onClear 
                 className="border-accent/20 text-accent hover:bg-accent/10 cursor-pointer border-r px-1.5 py-0.5 font-semibold transition-colors"
                 role="button"
                 tabIndex={-1}
-                aria-label={`Change value from ${filter.value}`}
+                aria-label={`Change value from ${valueLabel}`}
                 onClick={(e) => {
                   e.stopPropagation();
                   startEditValue(filter);
                 }}
               >
-                {filter.value}
+                {valueLabel}
               </span>
               <span
                 className="text-text-dim hover:bg-status-offline/20 hover:text-status-offline cursor-pointer px-1 py-0.5 transition-colors"

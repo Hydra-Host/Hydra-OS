@@ -1,3 +1,4 @@
+import { buildAgentRevokeSaga } from '../../agent-revoke/agent-revoke.workflow';
 import { buildInventoryCollectionSaga } from '../../collection/collection.workflow';
 import { buildCommissionSaga } from '../../commission/commission.workflow';
 import { buildDeprovisionSaga } from '../../deprovision/deprovision.workflow';
@@ -161,6 +162,8 @@ export const ENRICH_VIA_PXE_SAGA = buildEnrichViaPxeSaga({
 
 export const SECRET_REVEAL_SAGA = buildSecretRevealSaga(stubSagaStep);
 
+export const AGENT_REVOKE_SAGA = buildAgentRevokeSaga(stubSagaStep);
+
 export const BUILTIN_SAGAS: ReadonlyArray<SagaDef> = [
   GPU_VALIDATION_SAGA,
   BMC_RESET_SAGA,
@@ -179,4 +182,5 @@ export const BUILTIN_SAGAS: ReadonlyArray<SagaDef> = [
   DEVICE_HEALTH_CHECK_SAGA,
   ENRICH_VIA_PXE_SAGA,
   SECRET_REVEAL_SAGA,
+  AGENT_REVOKE_SAGA,
 ];

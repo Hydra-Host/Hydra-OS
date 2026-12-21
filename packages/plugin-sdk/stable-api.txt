@@ -196,6 +196,7 @@ PluginRenderNetplanRequest
 PluginRenderNetplanResult
 PluginReprovisionDiskLayout
 PluginReprovisionRequest
+PluginRepublishDeviceModelRequest
 PluginRepublishPrefixDhcpRequest
 PluginRepublishZoneDhcpOpsRequest
 PluginRepublishZoneDnsRequest
@@ -807,11 +808,15 @@ export interface PluginSetZoneLiveOsRequest extends PluginZoneLiveOsRequest {
     liveOs: string | null;
     triggeredByEmail: string;
 }
+export interface PluginRepublishDeviceModelRequest {
+    deviceModelId: string;
+}
 export interface PluginLiveOsSettings {
     getPlatformLiveOs(): Promise<PluginPlatformLiveOs>;
     setPlatformLiveOs(input: PluginSetPlatformLiveOsRequest): Promise<PluginPlatformLiveOs>;
     getZoneLiveOs(input: PluginZoneLiveOsRequest): Promise<PluginZoneLiveOs>;
     setZoneLiveOs(input: PluginSetZoneLiveOsRequest): Promise<PluginZoneLiveOs>;
+    republishDeviceModel(input: PluginRepublishDeviceModelRequest): Promise<void>;
 }
 
 ## dist/nest.d.ts
@@ -1359,6 +1364,8 @@ export interface SidebarNavContribution {
     requiredPermission?: PluginRequiredPermission;
     tabs?: SidebarNavTab[];
     view?: NavView;
+    rank?: number;
+    sectionRank?: number;
 }
 export interface SidebarNavTab {
     label: string;

@@ -1,6 +1,8 @@
 import { peerGroupPanel } from '~/routes/_app/bgp/peer-groups/-panel';
+import { prefixListRulePanel } from '~/routes/_app/bgp/prefix-list-rules/-panel';
 import { prefixListPanel } from '~/routes/_app/bgp/prefix-lists/-panel';
 import { bgpSessionPanel } from '~/routes/_app/bgp/sessions/-panel';
+import { circuitTerminationPanel } from '~/routes/_app/circuits/circuit-terminations/-panel';
 import { circuitTypePanel } from '~/routes/_app/circuits/circuit-types/-panel';
 import { circuitPanel } from '~/routes/_app/circuits/circuits/-panel';
 import { providerNetworkPanel } from '~/routes/_app/circuits/provider-networks/-panel';
@@ -56,6 +58,7 @@ export const panelRegistry: Partial<Record<EntityKind, PanelContent>> = {
   cable: cablePanel,
   cdu: cduPanel,
   circuit: circuitPanel,
+  circuitTermination: circuitTerminationPanel,
   circuitType: circuitTypePanel,
   colocation: colocationPanel,
   consolePort: consolePortPanel,
@@ -76,6 +79,7 @@ export const panelRegistry: Partial<Record<EntityKind, PanelContent>> = {
   powerPort: powerPortPanel,
   prefix: prefixPanel,
   prefixList: prefixListPanel,
+  prefixListRule: prefixListRulePanel,
   provider: providerPanel,
   providerNetwork: providerNetworkPanel,
   rack: rackPanel,

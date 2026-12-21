@@ -199,7 +199,7 @@ export {
   type UpdateOrganizationRequest,
 } from './organizations';
 
-export { EMAIL_MAX_LENGTH, EmailSchema } from './email';
+export { EMAIL_LOCAL_PART_MAX_LENGTH, EMAIL_MAX_LENGTH, EmailSchema } from './email';
 
 export {
   OrganizationMemberRoleSummarySchema,

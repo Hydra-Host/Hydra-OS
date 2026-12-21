@@ -221,11 +221,11 @@ describe('OrganizationApiKeysService role enforcement', () => {
 });
 
 describe('OrganizationApiKeysService.createApiKey role (same rule as the reads)', () => {
-  it('reports "Managed role" when the owner\'s assigned role is operator-scope only', async () => {
+  it('reports the name of an assigned role that is operator-scope only', async () => {
     const { service, memberFindUnique } = build(Admin, ['api-key:create']);
-    memberFindUnique.mockResolvedValueOnce(assignedRole('hydra-admin', ['admin.users:read']));
+    memberFindUnique.mockResolvedValueOnce(assignedRole('ops-admin', ['admin.users:read']));
     const result = await service.createApiKey({}, { name: 'k' });
-    expect(result.role).toBe('Managed role');
+    expect(result.role).toBe('ops-admin');
     expect(memberFindUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId_organizationId: { userId: 'u1', organizationId: 'org-1' } } }),
     );
@@ -564,6 +564,7 @@ describe('OrganizationApiKeysService key owner audience', () => {
         sessionProviderId: null,
         sessionCreatedAt: null,
         onStaffHost: false,
+        staffRoleQualifies: false,
       },
       true,
     );

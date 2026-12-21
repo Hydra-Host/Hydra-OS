@@ -43,6 +43,8 @@ Mitigations, in order:
 
 Keep it on a **trusted, firewalled management network** — any all-interfaces bind you opt into assumes exactly that boundary.
 
+The per-device initrd and iPXE custom script routes hand out a device credential, so each answer passes two checks that default to enforce. `BRIDGE_DEVICE_BINDING_MODE` requires the caller address to match the device's DHCP lease or netplan. `HYDRAOS_BOOT_INTENT_MODE` requires a live boot intent that the hub wrote on the device record. Setting either to `observe` logs `WOULD REFUSE` lines and still serves; it is the escape hatch for an upgrade, not a steady state. Upgrade the hub first so it writes boot intents, run the zones in `observe`, review the `WOULD REFUSE` lines, then remove the settings.
+
 ### In-process DNS server (hub-atom controlled)
 
 The DNS server (`src/dns/`) runs in-process and is **configured entirely by the hub**: the zone-global `{zone}:config:dns` atom carries enablement, upstream resolvers, TTL/cache tuning, and TCP limits (per-prefix `prefix:{id}:config:dns` atoms override upstreams). There are no `DNS_*` env vars; with no atom (or `enabled=false` in it) the server is off. When enabled, it binds UDP+TCP `:53` (TCP is always on alongside UDP) on the **atom-served interface IPs**, derived from hub-published DHCP config atoms via `getAtomServedIps` (`composition/atom-served-ips-holder.ts`), re-derived each reconcile. DHCP is scoped to the same atom-served set but filters by NIC _name_ (`servedInterfaceNames`), so on a NIC holding both an atom-subnet IP and an off-subnet one DHCP binds a reply socket per address while DNS binds only the served IP — harmless, since a reply socket takes no `'message'` handler and `socketFor` only selects one whose CIDR holds the target. This includes data-plane bridge interfaces (`br-*`) when their IP falls inside an atom-configured subnet. There is no interface pin (`DHCP_DNS_IFACE` is gone) and no name-classifier bind set; with no DHCP atoms the server binds nothing (hub-authoritative, coupled to DHCP). DNS answers independently on all zone controllers (active-active, no leader gate); only DHCP is leader-gated.
@@ -50,6 +52,87 @@ The DNS server (`src/dns/`) runs in-process and is **configured entirely by the 
 Owned names (`brokkr.lan`, `<hostname>.lan`) answer **per-ingress**: each listener returns its own listening IP — the IP the query arrived on — as the single A record, so a client always gets a server address reachable on its own subnet. The socket binding encodes the subnet, so there are no per-subnet zones or views. The legacy `alt-brokkr.lan` record for the secondary zone controller is deprecated and deliberately not served (NXDOMAIN under the owned domain); provisioned hosts carry it in `/etc/hosts` from the host-manager playbooks, and resolver redundancy comes from DHCP advertising a second DNS server instead. The authoritative `*.lan` zone is answered to any source; **upstream recursion is gated to RFC1918/loopback sources plus clients inside any atom-served subnet CIDR** (including relayed subnets), so customer hosts on public provisioning subnets keep upstream resolution, while arbitrary internet sources are still refused (dropped with a `DNS dropping recursion` warn log carrying the source IP). As with the REST port, **firewall `:53`** so only the provisioning LAN can reach it.
 
 The deployment assumption is that zone controller interfaces sit on an **isolated provisioning L2 segment**; startup logs a warning for any bound IP outside RFC1918 so an unexpected bind is visible. Recursion remains source-gated regardless.
+
+## Agent session integrity
+
+A device agent session belongs to one boot of one device. The token of the session carries three values that the zone controller checks, and the hub can end the token from outside.
+
+- **Boot ID**: the boot that the token was minted for. Work goes only to a session of the present boot.
+- **Peer address**: the address of the device at mint time. `OpenSession` and `RenewToken` refuse a caller from another address.
+- **Plan ID of the boot intent**: when the device record carries a live `bootIntent`, work goes only to a session of the boot that started that plan. With no intent, or an intent past `notAfter`, only the boot ID decides.
+
+A result belongs to the session that received the work. The dispatch metadata in Redis holds the session ID, boot ID and peer address, so each zone controller of the zone can compare them with the caller of `ReportResult`.
+
+### Settings
+
+| Setting                             | Default   | Meaning                                                                                                                   |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `AGENT_AUTH_SESSION_INTEGRITY_MODE` | `enforce` | `enforce` refuses and logs `REFUSED`. `observe` logs `WOULD REFUSE` and refuses nothing. Set `observe` for one zone only. |
+| `AGENT_AUTH_DEVICE_MAX_LIFETIME_S`  | `604800`  | Absolute lifetime of a device token in seconds. A TTL slide does not extend it.                                           |
+| `AGENT_AUTH_SESSION_RECHECK_S`      | `30`      | Interval at which an open session re-reads the state of its token.                                                        |
+| `AGENT_AUTH_ALLOW_UNBOUND_SESSIONS` | `true`    | Only `false` stops dispatch to a session whose token has no boot ID.                                                      |
+
+### Refusal reasons
+
+Each refusal logs `REFUSED reason=<reason> ...` in `enforce` and `WOULD REFUSE reason=<reason> ...` in `observe`.
+
+| Reason                  | Written by                                                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `token_lifetime`        | token verify and reuse, and the recheck timer of an open session                                                                             |
+| `peer_mismatch`         | `OpenSession` and `RenewToken`                                                                                                               |
+| `boot_mismatch`         | the dispatcher, when no open session has the present boot and, with a live boot intent, the plan ID of that intent, or when the lookup fails |
+| `unbound_session`       | `OpenSession` and the dispatcher, for a token with no boot ID                                                                                |
+| `work_session_mismatch` | `ReportResult`, `ReportProgress` and `ReportPartialResult`                                                                                   |
+| `meta_lookup_failed`    | the same three RPCs, when the dispatch metadata cannot be read                                                                               |
+| `meta_device_empty`     | the same three RPCs, when the metadata names no device                                                                                       |
+| `token_gone`            | the dispatcher, the recheck timer and token rotation                                                                                         |
+
+### Tokens with no binding
+
+Three paths give a token with no boot ID, peer address or plan ID: a token from before this change, the image with an embedded token (`AGENT_AUTH_BOOTSTRAP_ENABLED=false`), and a TTL slide by a zone controller of an older build. Such a session keeps working while `AGENT_AUTH_ALLOW_UNBOUND_SESSIONS` is `true`, and each dispatch logs `WOULD REFUSE reason=unbound_session`.
+
+Set `AGENT_AUTH_ALLOW_UNBOUND_SESSIONS=false` for a zone only after each zone controller of the zone runs this build and the count of `WOULD REFUSE reason=unbound_session` lines for real boots is zero.
+
+### How a token ends
+
+- The absolute lifetime ends a device token whatever its TTL slides do.
+- A rotate at a new boot ends the sessions of the old token in `enforce`.
+- `agent_revoke` ends the token from the hub. The hub enqueues it at each deprovision end, at decommission, and from the staff action with the permission `device-agent:revoke`. The payload names one device or the whole zone.
+
+### How a revoke reaches each zone
+
+A revoke writes a revocation time under `agent-token:revoked-at:`, deletes the token and cancels the sessions that its own process holds. A zone runs several zone controller processes and each holds its own sessions. The recheck timer of each process reads the revocation time and the token, and ends a session that is older than the revocation. The timer reads one of four token states:
+
+- `live`: the token is valid. The session stays open.
+- `gone`: no token exists. The session ends in `enforce`.
+- `expired`: the absolute lifetime has passed. The session ends in `enforce`.
+- `revoked`: a revocation time is newer than the session. The session ends in each mode.
+
+### The staff action
+
+A `202` from the staff action means that the job is enqueued, not that the revoke ran. The job log of the plan ID shows the step result, or `Unknown saga workflow` from a zone controller of an older build.
+
+```mermaid
+sequenceDiagram
+  participant H as Hub
+  participant Z as Zone controller
+  participant A as Device agent
+  H->>Z: device record with bootIntent (planId, notAfter)
+  A->>Z: image request
+  Z-->>A: bootstrap token (bootId, peerIp, planId)
+  A->>Z: RenewToken (bootstrap)
+  Z-->>A: device token of the same boot
+  A->>Z: OpenSession
+  Z->>Z: compare peer address, store bootId and sessionId
+  Z->>A: WorkRequest to the session of the present boot
+  Z->>Z: dispatch meta (session_id, boot_id, peer_ip)
+  A->>Z: ReportResult
+  Z->>Z: compare caller boot and address with the meta
+  H->>Z: agent_revoke
+  Z->>Z: write revocation time, delete token, cancel local sessions
+  Z->>Z: each process: recheck timer reads the revocation time
+  Z--xA: stream ends
+```
 
 ## DHCP + config source
 

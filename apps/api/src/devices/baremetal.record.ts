@@ -49,6 +49,7 @@ import { TagAssignmentRepository } from '@repo/tags';
 import { isIP } from 'node:net';
 import { buildDeviceCorePatch, checkDeviceCoreUpdate, type DeviceCoreChange } from 'src/common/device-core-patch.util';
 import { devicesPaginationConfig, operatorServersPaginationConfig } from 'src/devices/baremetal.pagination';
+import { settleDispatchedJob } from 'src/utils/settle-commission-job';
 import { z } from 'zod';
 
 const baremetalAggregateInclude = {
@@ -1072,6 +1073,10 @@ export class BaremetalRecord extends createActiveRecord(BaremetalPersistenceSche
         device: { connect: { id: params.deviceId } },
       },
     });
+  }
+
+  static async settleDispatchedJob(jobId: string, status: JobStatus, error?: string | null) {
+    return settleDispatchedJob(ActiveRecordRegistry.client, jobId, status, error);
   }
 
   // IPMI credentials are stripped from the persisted job payload — only needed transiently by the zone controller, and must not survive in the audit log.

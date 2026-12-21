@@ -1,5 +1,6 @@
 import { forwardRef, Module } from '@nestjs/common';
 import { AuthClientModule } from 'src/auth/auth-client.module';
+import { EmailDomainPolicyModule } from 'src/auth/email-domain-policy.module';
 import { RedisModule } from 'src/common/redis';
 import { DeploymentsModule } from 'src/deployments/deployments.module';
 import { WebhookModule } from 'src/webhook/webhook.module';
@@ -20,8 +21,10 @@ import { OPERATOR_SSO_SEEDED_ROLE_MAPPINGS, operatorSsoMappingsFromEnv } from '.
 import { OrganizationSsoRepositoryModule } from './sso/organization-sso-repository.module';
 import { OrganizationSsoController } from './sso/organization-sso.controller';
 import { OrganizationSsoService } from './sso/organization-sso.service';
+import { SsoDiscoveryBudget } from './sso/sso-discovery-budget';
 import { SsoDomainCheckThrottleGuard } from './sso/sso-domain-check.guard';
 import { DnsSsoDomainTxtResolver, SSO_DOMAIN_TXT_RESOLVER } from './sso/sso-domain-txt-resolver';
+import { SsoProviderWriteThrottleGuard } from './sso/sso-provider-write.guard';
 import { SsoRoleMappingModule } from './sso/sso-role-mapping.module';
 import { SsoVerifyDomainThrottleGuard } from './sso/sso-verify-domain.guard';
 import { OrganizationWebhooksController } from './webhooks/organization-webhooks.controller';
@@ -34,6 +37,7 @@ import { OrganizationWebhooksService } from './webhooks/organization-webhooks.se
     forwardRef(() => DeploymentsModule),
     WebhookModule,
     AuthClientModule,
+    EmailDomainPolicyModule,
     MembershipCoreModule,
     SsoRoleMappingModule,
     OrganizationSsoRepositoryModule,
@@ -61,6 +65,8 @@ import { OrganizationWebhooksService } from './webhooks/organization-webhooks.se
     OrganizationSsoService,
     SsoDomainCheckThrottleGuard,
     SsoVerifyDomainThrottleGuard,
+    SsoProviderWriteThrottleGuard,
+    SsoDiscoveryBudget,
     { provide: SSO_DOMAIN_TXT_RESOLVER, useClass: DnsSsoDomainTxtResolver },
     { provide: OPERATOR_SSO_SEEDED_ROLE_MAPPINGS, useFactory: () => operatorSsoMappingsFromEnv() },
   ],

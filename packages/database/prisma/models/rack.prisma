@@ -13,7 +13,8 @@ enum RackFace {
 model Rack {
   id           String     @id @default(uuid())
   name         String
-  // The number the DC floor uses for the rack; names are long coordinates.
+  // The number the DC floor uses for the rack; names are long coordinates. Unique per zone (no hall level), so a
+  // number reused across halls of one zone takes a hall prefix, e.g. `<hall>-<rack>`.
   facilityId   String?
   status       RackStatus @default(ACTIVE)
   heightU      Int        @default(42)
@@ -31,14 +32,12 @@ model Rack {
 
   assignments DeviceRackAssignment[]
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
-  @@unique([zoneId, name])
-  // Zone-scoped on purpose: boss has no data-hall level below Zone, so a number reused across
-  // halls of one zone must be qualified by the caller (e.g. `<hall>-<rack>`). Postgres treats
-  // NULLs as distinct, so any number of racks without a facility ID can share a zone.
-  @@unique([zoneId, facilityId])
+  // Name and facility ID are unique per zone among live racks, by partial indexes Prisma can't express:
+  // Rack_active_zoneId_{name,facilityId}_unique (WHERE "deletedAt" IS NULL); NULL facility IDs stay distinct.
   @@index([zoneId])
   @@index([roleId])
 }
@@ -51,13 +50,16 @@ model DeviceRackAssignment {
   heightU  Int
 
   device   Device @relation(fields: [deviceId], references: [id])
+  // One row per device: a soft-deleted row is revived in place when the device is racked again.
   deviceId String @unique
   rack     Rack   @relation(fields: [rackId], references: [id])
   rackId   String
 
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
-  @@unique([rackId, position, face])
+  // A slot is unique among live rows only: the PARTIAL index
+  // `DeviceRackAssignment_active_rackId_position_face_unique` (WHERE "deletedAt" IS NULL).
   @@index([rackId])
 }

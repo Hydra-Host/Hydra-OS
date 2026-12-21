@@ -186,7 +186,7 @@ describe('SwitchRecord', () => {
         zoneId: 'zone-1',
         deviceModelId: 'model-1',
         status: DeviceStatus.PLANNED,
-        rackAssignment: { is: null },
+        NOT: { rackAssignment: { is: { deletedAt: null } } },
       });
     });
 
@@ -261,7 +261,12 @@ describe('SwitchRecord', () => {
         assetTag: null,
         status: DeviceStatus.MAINTENANCE,
       });
-      expect(change).toEqual({ deviceId, fields: ['name', 'systemSerial', 'status'], displayFields: [], previousZoneId: 'zone-1' });
+      expect(change).toEqual({
+        deviceId,
+        fields: ['name', 'systemSerial', 'status'],
+        displayFields: [],
+        previousZoneId: 'zone-1',
+      });
     });
 
     it('refuses a serial another live device holds, before writing', async () => {

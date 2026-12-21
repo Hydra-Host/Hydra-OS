@@ -82,20 +82,38 @@ const epochS = z.number().int();
 export const renewableKindSchema = z.enum(['device', 'discovery']);
 export type RenewableKind = z.infer<typeof renewableKindSchema>;
 
+const bootBindingFields = {
+  boot_id: nonEmpty.nullable().optional(),
+  peer_ip: nonEmpty.nullable().optional(),
+  plan_id: nonEmpty.nullable().optional(),
+};
+
 export const hashPayloadSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('device'), device_id: nonEmpty, issued_at: epochS }),
-  z.object({ kind: z.literal('discovery'), discovery_id: nonEmpty, issued_at: epochS, expires_at: epochS }),
+  z.object({ kind: z.literal('device'), device_id: nonEmpty, issued_at: epochS, ...bootBindingFields }),
+  z.object({
+    kind: z.literal('discovery'),
+    discovery_id: nonEmpty,
+    issued_at: epochS,
+    expires_at: epochS,
+    ...bootBindingFields,
+  }),
   z.object({
     kind: z.literal('bootstrap'),
     grants: renewableKindSchema,
     subject_id: nonEmpty,
     issued_at: epochS,
     expires_at: epochS,
+    ...bootBindingFields,
   }),
 ]);
 export type TokenHashPayload = z.infer<typeof hashPayloadSchema>;
 
-export const reusePayloadSchema = z.object({ token: nonEmpty, hash: nonEmpty, issued_at: epochS.optional() });
+export const reusePayloadSchema = z.object({
+  token: nonEmpty,
+  hash: nonEmpty,
+  issued_at: epochS.optional(),
+  ...bootBindingFields,
+});
 export type ReusePayload = z.infer<typeof reusePayloadSchema>;
 
 export const indexedHashSchema = z.object({ hash: nonEmpty });

@@ -1,9 +1,13 @@
 // proves over HTTP which callers the operator route audience accepts on the real hydra-infra regions routes.
 // Real guards and service under a bound staff policy; only the database client is a fake.
 import {
+  PLUGIN_DEVICE_OPS_REQUESTS,
   PLUGIN_DEVICE_TELEMETRY,
+  PLUGIN_LIVE_OS_SETTINGS,
   PLUGIN_DHCP_REQUESTS,
   PLUGIN_IPAM_PROVISIONING,
+  PLUGIN_NETPLAN_PUBLISHER,
+  PLUGIN_SERVER_DIAGNOSTICS,
   type PluginManifest,
 } from '@hydrahost/plugin-sdk';
 import type { Type } from '@nestjs/common';
@@ -47,7 +51,11 @@ describe.skipIf(!plugin || !activeRecord)('the operator route audience for API k
     pluginConfig: { adminOrganizationId: STAFF_ORG },
     defaultRoleKeys: [READ_KEY],
     hostProviders: [
+      { provide: PLUGIN_DEVICE_OPS_REQUESTS, useValue: {} },
+      { provide: PLUGIN_SERVER_DIAGNOSTICS, useValue: {} },
       { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
+      { provide: PLUGIN_NETPLAN_PUBLISHER, useValue: { refreshForDevice: vi.fn() } },
+      { provide: PLUGIN_LIVE_OS_SETTINGS, useValue: { republishDeviceModel: vi.fn() } },
       {
         provide: PLUGIN_IPAM_PROVISIONING,
         useValue: { setPrefixVrrpVip: vi.fn(), clearPrefixVrrpVip: vi.fn() },
@@ -180,13 +188,23 @@ describe.skipIf(!plugin || !activeRecord)('the operator route audience for API k
     expect(response.status).toBe(200);
   });
 
-  it('still refuses a staff session whose role lacks the key, with the gate message', async () => {
-    const { headers } = sessionOf(STAFF_ORG, { staff: true, roleKeys: [] });
+  it('still refuses a staff session whose role holds another operator key but not this one, with the gate message', async () => {
+    const { headers } = sessionOf(STAFF_ORG, { staff: true, roleKeys: ['admin.racks:read'] });
 
     const response = await list().set(headers);
 
     expect(response.status).toBe(403);
     expect(response.body.message).toBe(NO_PERMISSION);
+  });
+
+  it('refuses a session of the staff organization whose role holds no operator-scope key, with the audience message', async () => {
+    const { headers } = sessionOf(STAFF_ORG, { staff: true, roleKeys: [] });
+
+    const response = await list().set(headers);
+
+    expect(response.status).toBe(403);
+    expect(response.body.message).toBe(OPERATOR_REFUSAL);
+    expect(findMany).not.toHaveBeenCalled();
   });
 
   it('passes the audience for a granted key on a destructive regions route and leaves the key of the action to the gate', async () => {

@@ -2,7 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 
-import { Dispatcher } from '@repo/agent-channel-server';
+import { ConnectionRegistry, Dispatcher } from '@repo/agent-channel-server';
 import {
   AGENT_UNIT_RENDER_STARTUP_LOGGER,
   AgentUnitRenderStartupService,
@@ -27,6 +27,7 @@ import { ContextLogger } from '../logger/logger.service';
     { provide: EFI_BOOT_LOGGER, useValue: {} },
     { provide: EFI_BOOT_DISPATCH, useValue: {} },
     { provide: Dispatcher, useValue: { dispatch: async () => undefined } },
+    { provide: ConnectionRegistry, useValue: new ConnectionRegistry() },
     { provide: RedisService, useValue: {} },
   ],
   exports: [
@@ -35,6 +36,7 @@ import { ContextLogger } from '../logger/logger.service';
     EFI_BOOT_LOGGER,
     EFI_BOOT_DISPATCH,
     Dispatcher,
+    ConnectionRegistry,
     RedisService,
   ],
 })

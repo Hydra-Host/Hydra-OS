@@ -1,4 +1,5 @@
 // ZoneRegistrationTokenService.getEnrollment: the operator gate comes first, the answer carries a fingerprint and never the key or backup.
+import { PLUGIN_EVENT_BUS } from '@hydrahost/plugin-sdk';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { createHash } from 'node:crypto';
@@ -7,6 +8,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { AuthType } from '../../auth/identity-context';
 import { ContextService } from '../../common/context/context.service';
 import { PrismaClient } from '../../prisma/prisma.client';
+import { ZoneRedisAclService } from '../../zones/zone-redis-acl.service';
 import { ZoneCryptoRepository } from '../zone-crypto.repository';
 import { ZoneRegistrationTokenService } from '../zone-registration-token.service';
 
@@ -33,6 +35,8 @@ describe('ZoneRegistrationTokenService.getEnrollment', () => {
         { provide: PrismaClient, useValue: { zone: { findUnique: zoneFindUnique } } },
         { provide: ZoneCryptoRepository, useValue: { findEnrollmentByZoneId } },
         { provide: ContextService, useValue: context },
+        { provide: ZoneRedisAclService, useValue: { issueOnFirstRegistration: vi.fn() } },
+        { provide: PLUGIN_EVENT_BUS, useValue: { emit: vi.fn() } },
         {
           provide: `LoggerService${ZoneRegistrationTokenService.name}`,
           useValue: { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },

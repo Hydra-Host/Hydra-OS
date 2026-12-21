@@ -1,5 +1,8 @@
 import type { OperationName, OperationOutput } from '@repo/zctrl-agent-protocol';
 
+import { NIL_DEVICE_ID } from '../constants';
+import { decideRefusal, type ExpectedBoot, type RefusalDecision, type SessionBootPort } from '../session-integrity';
+
 import {
   buildDispatchEnvelope,
   extractOutput,
@@ -36,6 +39,10 @@ export interface CancelEventLike {
 
 export interface SessionHandle {
   deviceId: string;
+  sessionId?: string;
+  bootId?: string | null;
+  planId?: string | null;
+  peerIp?: string | null;
   agentVersion: string;
   queue: DispatcherQueue<unknown>;
   cancelled: CancelEventLike;
@@ -43,7 +50,7 @@ export interface SessionHandle {
 }
 
 export interface ConnectionRegistry {
-  get(deviceId: string): SessionHandle | null;
+  get(deviceId: string, eligible?: (handle: SessionHandle) => boolean): SessionHandle | null;
 }
 
 export interface DispatchMeta {
@@ -51,18 +58,23 @@ export interface DispatchMeta {
   input_hash?: string;
 }
 
+export interface DispatchMetaArgs {
+  workId: string;
+  deviceId: string;
+  operation: string;
+  ttl: number;
+  inputHash?: string;
+  sessionId?: string;
+  peerIp?: string | null;
+  bootId?: string | null;
+}
+
 export interface ResultPublisher {
   tryGetTerminalResult(workId: string): Promise<Buffer | null>;
   deleteTerminalResult(workId: string): Promise<void>;
   getDispatchMeta(workId: string): Promise<DispatchMeta | null>;
   getProgress(workId: string): Promise<ProgressSnapshot | null>;
-  publishDispatchMeta(args: {
-    workId: string;
-    deviceId: string;
-    operation: string;
-    ttl: number;
-    inputHash?: string;
-  }): Promise<void>;
+  publishDispatchMeta(args: DispatchMetaArgs): Promise<void>;
   awaitResult(workId: string, timeoutMs: number): Promise<Buffer>;
 }
 
@@ -115,6 +127,7 @@ export class Dispatcher {
     private readonly logger: DispatchLogger,
     private readonly versionGate: AgentVersionGate,
     private readonly cancelEncoder: CancelWorkEncoder,
+    private readonly bootPort?: SessionBootPort,
   ) {}
 
   async dispatch(deviceId: string, operation: string, input: unknown, options: DispatchOptions = {}): Promise<unknown> {
@@ -147,8 +160,7 @@ export class Dispatcher {
     jobId: string | null,
     spanHooks: DispatchSpanHooks,
   ): Promise<unknown> {
-    let handle = this.registry.get(deviceId);
-    if (handle === null) throw new AgentNotConnected(deviceId);
+    let handle = await this.pickHandle(deviceId, jobId);
 
     if (operation !== 'agent.upgrade') {
       handle = this.ensureVersionMatches(deviceId, handle, jobId);
@@ -189,11 +201,14 @@ export class Dispatcher {
 
     const dispatchMetaTtl = Math.max(Math.trunc(effectiveTimeout) + 60, 7200);
     await this.publishDispatchMetaOrRaise({
-      workIdStr,
+      workId: workIdStr,
       deviceId,
       operation,
       inputHash,
       ttl: dispatchMetaTtl,
+      sessionId: handle.sessionId,
+      peerIp: handle.peerIp,
+      bootId: handle.bootId ?? null,
     });
 
     const workRequestEnvelope: DispatcherWorkRequestEnvelope = { workRequest };
@@ -303,26 +318,14 @@ export class Dispatcher {
     }
   }
 
-  private async publishDispatchMetaOrRaise(args: {
-    workIdStr: string;
-    deviceId: string;
-    operation: string;
-    inputHash: string;
-    ttl: number;
-  }): Promise<void> {
+  private async publishDispatchMetaOrRaise(args: DispatchMetaArgs): Promise<void> {
     try {
-      await this.publisher.publishDispatchMeta({
-        workId: args.workIdStr,
-        deviceId: args.deviceId,
-        operation: args.operation,
-        ttl: args.ttl,
-        inputHash: args.inputHash,
-      });
+      await this.publisher.publishDispatchMeta(args);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       throw new DispatchFailed(
         DISPATCH_META_PUBLISH_FAILED_CODE,
-        `failed to publish dispatch metadata for work_id=${args.workIdStr} on device '${args.deviceId}': ${reason}; not enqueueing work the agent would be unable to report against`,
+        `failed to publish dispatch metadata for work_id=${args.workId} on device '${args.deviceId}': ${reason}; not enqueueing work the agent would be unable to report against`,
         null,
       );
     }
@@ -506,6 +509,66 @@ export class Dispatcher {
         { jobId },
       );
     }
+  }
+
+  private async logDecision(decision: RefusalDecision, jobId: string | null): Promise<void> {
+    if (decision.line !== null) await this.logger.warn(decision.line, { jobId });
+  }
+
+  private async pickHandle(deviceId: string, jobId: string | null): Promise<SessionHandle> {
+    const port = this.bootPort;
+    if (port === undefined) return this.pickNewest(deviceId);
+
+    let expected: ExpectedBoot | null;
+    try {
+      expected = await port.expectedBoot(deviceId);
+    } catch {
+      const decision = decideRefusal(port.mode, 'boot_mismatch', `device_id=${deviceId} cause=lookup`);
+      await this.logDecision(decision, jobId);
+      if (decision.refuse) throw new AgentNotConnected(deviceId);
+      return this.pickNewest(deviceId);
+    }
+
+    if (expected === null) {
+      if (deviceId !== NIL_DEVICE_ID) {
+        const decision = decideRefusal(port.mode, 'token_gone', `device_id=${deviceId} cause=dispatch`);
+        await this.logDecision(decision, jobId);
+        if (decision.refuse) throw new AgentNotConnected(deviceId);
+      }
+      return this.pickNewest(deviceId);
+    }
+    if (expected.revoked) {
+      await this.logger.warn(`REFUSED reason=revoked device_id=${deviceId} cause=dispatch`, { jobId });
+      throw new AgentNotConnected(deviceId);
+    }
+
+    const expectedBootId = expected.bootId;
+    if (expectedBootId === null) {
+      const decision = port.allowUnboundSessions
+        ? decideRefusal('observe', 'unbound_session', `device_id=${deviceId} cause=dispatch`)
+        : decideRefusal(port.mode, 'unbound_session', `device_id=${deviceId} cause=dispatch`);
+      await this.logDecision(decision, jobId);
+      if (decision.refuse) throw new AgentNotConnected(deviceId);
+      return this.pickNewest(deviceId);
+    }
+
+    const intentPlanId = expected.intentPlanId;
+    const eligible = (h: SessionHandle): boolean =>
+      h.bootId === expectedBootId && (intentPlanId === null || h.planId === intentPlanId);
+    const handle = this.registry.get(deviceId, eligible);
+    if (handle !== null) return handle;
+
+    const fallback = this.pickNewest(deviceId);
+    const decision = decideRefusal(port.mode, 'boot_mismatch', `device_id=${deviceId} expected_boot=${expectedBootId}`);
+    await this.logDecision(decision, jobId);
+    if (decision.refuse) throw new AgentNotConnected(deviceId);
+    return fallback;
+  }
+
+  private pickNewest(deviceId: string): SessionHandle {
+    const handle = this.registry.get(deviceId);
+    if (handle === null) throw new AgentNotConnected(deviceId);
+    return handle;
   }
 
   private ensureVersionMatches(deviceId: string, handle: SessionHandle, jobId: string | null): SessionHandle {

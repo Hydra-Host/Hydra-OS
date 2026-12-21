@@ -104,3 +104,30 @@ export const ForeignKeysAndFlags: Story = {
     />
   ),
 };
+
+const ownerFields: FilterFieldConfig[] = [
+  {
+    field: 'owner',
+    label: 'Owner',
+    type: 'string',
+    options: ['__none__'],
+    optionLabels: { __none__: 'No owner' },
+  },
+];
+
+export const LabelledOptions: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          '`optionLabels` maps an option value to the text shown in the option list and on the pill, while the URL keeps the value: here `owner:eq:__none__` reads as "No owner". Values with no label show as stored.',
+      },
+    },
+  },
+  render: () => (
+    <ControlledFilterBuilder
+      filterFields={ownerFields}
+      initialFilters={[{ id: 'owner-eq-__none__', field: 'owner', operator: 'eq', value: '__none__' }]}
+    />
+  ),
+};

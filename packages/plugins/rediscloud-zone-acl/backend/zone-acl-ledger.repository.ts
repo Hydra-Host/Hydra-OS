@@ -94,7 +94,7 @@ export class ZoneAclLedgerRepository {
          wrapped_enc_key = $5,
          state = 'pending',
          updated_at = now()
-       WHERE zone_acl_ledger.state = 'torn_down'`,
+       WHERE zone_acl_ledger.state IN ('torn_down', 'failed')`,
       input.zoneId,
       input.roleId,
       input.ruleId,
@@ -102,6 +102,17 @@ export class ZoneAclLedgerRepository {
       input.wrappedEncKey,
     );
     return written === 1;
+  }
+
+  async markFailed(zoneId: string): Promise<void> {
+    this.refuseInPlanMode('markFailed');
+    await this.db.$executeRawUnsafe(
+      `UPDATE plugin_rediscloud_zone_acl.zone_acl_ledger SET
+         state = 'failed',
+         updated_at = now()
+       WHERE zone_id = $1`,
+      zoneId,
+    );
   }
 
   async markTornDown(zoneId: string): Promise<void> {

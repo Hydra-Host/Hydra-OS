@@ -213,9 +213,16 @@ export class IpxeController {
       }
 
       const served: { handoff: BootHandoff | null } = { handoff: null };
-      const ipxeScript = await this.chain.renderForRecord(record, ipxeRequest, jobId, pendingRegistered, (handoff) => {
-        served.handoff = handoff;
-      });
+      const ipxeScript = await this.chain.renderForRecord(
+        record,
+        ipxeRequest,
+        jobId,
+        pendingRegistered,
+        (handoff) => {
+          served.handoff = handoff;
+        },
+        clientIp,
+      );
       if (served.handoff !== null) await this.recordChainMarker(jobId, pendingFacts.mac, deviceId, served.handoff);
       reply.status(HttpStatus.OK).header('content-type', 'text/plain').send(ipxeScript);
     } catch (error) {

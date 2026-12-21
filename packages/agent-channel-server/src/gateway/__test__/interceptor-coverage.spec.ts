@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
-import type { AuthSubject, BootstrapSubject } from '../../auth-subject';
+import { NO_BOOT_BINDING, type AuthSubject, type BootstrapSubject } from '../../auth-subject';
 
 import { AgentServicer } from '../agent.servicer';
 import {
@@ -154,6 +154,7 @@ describe('grpc interceptor coverage', () => {
         tokenHash: 'h'.repeat(64),
         issuedAt: 1,
         expiresAt: 2,
+        ...NO_BOOT_BINDING,
       };
       const verify = vi.fn(async () => subject);
       const bound: AuthSubject[] = [];

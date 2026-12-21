@@ -18,3 +18,9 @@ export function httpEndpointPaths(plugin: PluginEndpoints): string[] {
     .map((endpoint) => endpoint.path)
     .filter((path): path is string => typeof path === 'string');
 }
+
+// the hub uses the email OTP plugin for email verification at sign-up only: every other route stays off
+export const KEPT_EMAIL_OTP_PATHS: readonly string[] = ['/email-otp/send-verification-otp', '/email-otp/verify-email'];
+
+export const emailOtpDisabledPaths = (plugin: PluginEndpoints): string[] =>
+  httpEndpointPaths(plugin).filter((path) => !KEPT_EMAIL_OTP_PATHS.includes(path));

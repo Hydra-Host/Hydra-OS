@@ -255,6 +255,14 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
     audit: 'mutating',
   },
 
+  // Ends every agent session of a device and withdraws its agent token; an auditor must see who asked. Not `update`, so Member does not inherit it.
+  {
+    resource: 'device-agent',
+    action: 'revoke',
+    description: 'Revoke device agent tokens and end agent sessions',
+    audit: 'mutating',
+  },
+
   // `access`, not `read`, so token telemetry does not flow to every Member; read-only because a view is throttled, not recorded.
   {
     resource: 'device-token',

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sanitizeForLog } from '../sanitize-for-log';
+import { echoForLog, sanitizeForLog } from '../sanitize-for-log';
 
 describe('sanitizeForLog', () => {
   it('strips C0 control characters and DEL', () => {
@@ -29,5 +29,15 @@ describe('sanitizeForLog', () => {
 
   it('leaves ordinary text unchanged', () => {
     expect(sanitizeForLog('NVIDIA H100')).toBe('NVIDIA H100');
+  });
+});
+
+describe('echoForLog', () => {
+  it('echoes no C0, C1 or DEL character of a refused value', () => {
+    expect(echoForLog('ttyS1\u009b2J\u007fboot\u2028')).toBe('"ttyS12Jboot"');
+  });
+
+  it('truncates the echo of a long value', () => {
+    expect(echoForLog('x'.repeat(200))).toHaveLength(64);
   });
 });

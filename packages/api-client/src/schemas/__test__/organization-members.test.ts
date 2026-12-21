@@ -13,7 +13,8 @@ describe('OrganizationMembersQuerySchema', () => {
     expect(description).toMatch(/disagree/i);
     expect(description).toContain('sort=role');
     expect(description).toContain('filters=role:eq:');
-    expect(description).toContain('Managed role');
+    expect(description).toContain('null `assignedRoleId`');
+    expect(description).toContain('both filters still select it');
   });
 
   it.each([

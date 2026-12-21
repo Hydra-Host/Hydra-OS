@@ -25,7 +25,7 @@ export interface FakeOidcProviderConfig {
   acceptedScopes?: string[];
   /** Raw overrides merged onto the generated discovery document -- a placeholder multi-tenant issuer (Entra), a mismatched issuer (Keycloak), or extra vendor fields. */
   discovery?: DiscoveryOverrides;
-  /** Makes the discovery endpoint itself fail with a given status/body, to exercise `describeSsoDiscoveryError` and friends. */
+  /** Makes the discovery endpoint itself fail with a given status/body, to exercise the discovery error codes. */
   discoveryResponse?: { status: number; body?: unknown };
   /** Claims signed into the ID token for a given authorization code (or a static object). Merged over a minimal default (`sub`, `email`, `email_verified`, `name`). */
   claims?: Claims | ((code: string) => Claims);
@@ -40,6 +40,8 @@ export interface FakeOidcProvider {
   readonly tokenEndpoint: string;
   readonly userInfoEndpoint: string;
   readonly jwksEndpoint: string;
+  /** Answers one request to this provider's own endpoints (others throw), with no stub of the global `fetch`. */
+  handle(request: Request): Promise<Response>;
   /** Stubs global `fetch` to serve this provider's own endpoints (others throw). Returns the restore function. */
   install(): () => void;
 }
@@ -198,27 +200,39 @@ export function createFakeOidcProvider(config: FakeOidcProviderConfig): FakeOidc
 
   const handleJwks = (): Response => Response.json({ keys: [getKeyMaterial().publicJwk] });
 
+  const handle = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    if (url.origin !== new URL(issuer).origin) {
+      throw new Error(`fake oidc provider (${issuer}): unexpected outbound request to ${url}`);
+    }
+    if (url.pathname === discoveryPathname) return handleDiscovery();
+    if (url.pathname === authorizationPathname) return handleAuthorize(url);
+    if (url.pathname === tokenPathname) return handleToken(request);
+    if (url.pathname === userInfoPathname) return handleUserinfo(request);
+    if (url.pathname === jwksPathname) return handleJwks();
+    throw new Error(`fake oidc provider (${issuer}): unhandled path ${url.pathname}`);
+  };
+
   const install = (): (() => void) => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-        const request = input instanceof Request ? input : new Request(input, init);
-        const url = new URL(request.url);
-        if (url.origin !== new URL(issuer).origin) {
-          throw new Error(`fake oidc provider (${issuer}): unexpected outbound request to ${url}`);
-        }
-        if (url.pathname === discoveryPathname) return handleDiscovery();
-        if (url.pathname === authorizationPathname) return handleAuthorize(url);
-        if (url.pathname === tokenPathname) return handleToken(request);
-        if (url.pathname === userInfoPathname) return handleUserinfo(request);
-        if (url.pathname === jwksPathname) return handleJwks();
-        throw new Error(`fake oidc provider (${issuer}): unhandled path ${url.pathname}`);
-      }),
+      vi.fn((input: string | URL | Request, init?: RequestInit) =>
+        handle(input instanceof Request ? input : new Request(input, init)),
+      ),
     );
     return () => vi.unstubAllGlobals();
   };
 
-  return { issuer, discoveryEndpoint, authorizationEndpoint, tokenEndpoint, userInfoEndpoint, jwksEndpoint, install };
+  return {
+    issuer,
+    discoveryEndpoint,
+    authorizationEndpoint,
+    tokenEndpoint,
+    userInfoEndpoint,
+    jwksEndpoint,
+    handle,
+    install,
+  };
 }
 
 /** Installs the provider for the duration of `fn`, always restoring `fetch` after, even on throw. */

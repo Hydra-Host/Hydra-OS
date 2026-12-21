@@ -1,7 +1,16 @@
+import type { ConfigService } from '@nestjs/config';
 import type { Device } from '@repo/database';
-import { EgressType, TeeCapability, ZoneEastWestNetworkType, ZoneNetworkType } from '@repo/database';
+import {
+  DeviceRole,
+  EgressType,
+  JobType,
+  TeeCapability,
+  ZoneEastWestNetworkType,
+  ZoneNetworkType,
+} from '@repo/database';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import type { PrismaClient } from 'src/prisma/prisma.client';
+import { OPEN_COMMISSION_JOB_STATUSES } from 'src/utils/settle-commission-job';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { COLLECTOR_HANDLERS } from '../collectors';
@@ -18,7 +27,7 @@ import { DiscoveryEvent } from '../discovery.events';
 
 const fakeLogger: any = { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 
-const fakeDevice = { id: 'dev-uuid-1', teeEnabled: false } as unknown as Device;
+const fakeDevice = { id: 'dev-uuid-1', teeEnabled: false, role: null, jobs: [] } as unknown as Device;
 
 interface Harness {
   orchestrator: DiscoveryOrchestratorService;
@@ -35,6 +44,7 @@ interface Harness {
   recorderRecord: ReturnType<typeof vi.fn>;
   registry: CollectorRegistry;
   composerRegistry: ComposerRegistry;
+  lastTx: { current: { interface: { create: ReturnType<typeof vi.fn> } } | null };
 }
 
 const makeHarness = ({
@@ -44,6 +54,7 @@ const makeHarness = ({
   issuesBySeverity = [],
   interfaceFindFirst = vi.fn().mockResolvedValue(null),
   txDevice = null,
+  networkRowsMode,
 }: {
   deviceFound?: boolean;
   transactionThrows?: boolean;
@@ -51,7 +62,9 @@ const makeHarness = ({
   issuesBySeverity?: Array<{ severity: 'INFO' | 'WARN' | 'ERROR'; _count: { _all: number } }>;
   interfaceFindFirst?: ReturnType<typeof vi.fn>;
   txDevice?: { deviceModelId: string | null } | null;
+  networkRowsMode?: string;
 } = {}): Harness => {
+  const lastTx: Harness['lastTx'] = { current: null };
   const deviceUpdate = vi.fn().mockResolvedValue(fakeDevice);
   let interfaceSeq = 0;
   const prisma = {
@@ -94,6 +107,7 @@ const makeHarness = ({
         nvlinkEdge: { upsert: vi.fn() },
         deviceSolConfig: { upsert: vi.fn() },
       };
+      lastTx.current = tx;
       return cb(tx);
     }),
   };
@@ -121,9 +135,10 @@ const makeHarness = ({
     recorder,
     fakeLogger,
     createDeviceTelemetrySyncMock(),
+    { get: vi.fn().mockReturnValue(networkRowsMode) } as unknown as ConfigService,
   );
 
-  return { orchestrator, prisma, s3, events, eventEmit, recorder, recorderRecord, registry, composerRegistry };
+  return { orchestrator, prisma, s3, events, eventEmit, recorder, recorderRecord, registry, composerRegistry, lastTx };
 };
 
 const okHandler = (
@@ -207,6 +222,11 @@ describe('DiscoveryOrchestratorService', () => {
         expect.objectContaining({
           include: expect.objectContaining({
             zone: { select: { networkType: true, eastWestNetworkType: true, defaultEgressType: true } },
+            jobs: {
+              where: { jobType: JobType.Commission, status: { in: OPEN_COMMISSION_JOB_STATUSES } },
+              select: { id: true },
+              take: 1,
+            },
           }),
         }),
       );
@@ -290,6 +310,73 @@ describe('DiscoveryOrchestratorService', () => {
       code: 'INTERFACE_MAC_CLASH',
       severity: 'WARN',
       detail: { owner: 'bond0', twin: 'eth0', macAddress: 'aa:bb:cc:dd:ee:01' },
+    });
+  });
+
+  describe('network rows outside commissioning', () => {
+    const run = async (
+      networkRowsMode: string | undefined,
+      device: Record<string, unknown>,
+    ) => {
+      const harness = makeHarness({ networkRowsMode });
+      harness.prisma.device.findUnique.mockResolvedValue({ ...fakeDevice, ...device });
+      harness.registry.register({
+        name: 'ghw_net',
+        schema: z.unknown(),
+        handle: vi.fn(async () => ({ upserts: { interfaces: [{ name: 'eth9', macAddress: 'aa:bb:cc:dd:ee:09' }] } })),
+      });
+      await harness.orchestrator.runDiscovery({
+        deviceId: 'dev-uuid-1',
+        zonePrefix: 'zp',
+        jobId: 'j',
+        bundle: { ghw_net: {} },
+        collectorCount: 1,
+      });
+      return harness;
+    };
+    const heldCalls = (harness: Harness) =>
+      harness.recorderRecord.mock.calls.filter(([arg]) => arg.code === 'NETWORK_ROW_HELD');
+
+    it('enforce: holds network rows for a device with a role and no open commission job', async () => {
+      const harness = await run('enforce', { role: DeviceRole.Server });
+
+      expect(harness.lastTx.current!.interface.create).not.toHaveBeenCalled();
+      expect(heldCalls(harness)).toHaveLength(1);
+      expect(harness.recorderRecord).toHaveBeenCalledWith(
+        expect.objectContaining({ code: 'NETWORK_ROW_HELD', phase: 'COMMIT', severity: 'WARN', collector: 'ip_a' }),
+      );
+    });
+
+    it('observe: applies network rows for that device and records WOULD REFUSE', async () => {
+      const harness = await run(undefined, { role: DeviceRole.Server });
+
+      expect(harness.lastTx.current!.interface.create).toHaveBeenCalledTimes(1);
+      expect(heldCalls(harness)).toHaveLength(1);
+      expect(harness.recorderRecord).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'NETWORK_ROW_HELD',
+          severity: 'INFO',
+          detail: expect.stringContaining('WOULD REFUSE'),
+        }),
+      );
+    });
+
+    it('applies network rows for a device with no role', async () => {
+      const harness = await run('enforce', { role: null });
+
+      expect(harness.lastTx.current!.interface.create).toHaveBeenCalledTimes(1);
+      expect(heldCalls(harness)).toHaveLength(0);
+    });
+
+    it('applies network rows for a device with an open commission job', async () => {
+      const harness = await run('enforce', { role: DeviceRole.Server, jobs: [{ id: 'job-1' }] });
+
+      expect(harness.lastTx.current!.interface.create).toHaveBeenCalledTimes(1);
+      expect(heldCalls(harness)).toHaveLength(0);
+    });
+
+    it('fails construction on an unknown mode', () => {
+      expect(() => makeHarness({ networkRowsMode: 'strict' })).toThrow(/HYDRAOS_DISCOVERY_NETWORK_ROWS_MODE/);
     });
   });
 

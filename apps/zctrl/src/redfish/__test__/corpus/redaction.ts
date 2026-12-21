@@ -195,8 +195,9 @@ function unredactedClasses(value: string, key: string | null): string[] {
       if (LIVE[cls](match[0]) && !RENDERED[cls](match[0])) found.push(cls);
     }
   }
-  for (const match of value.matchAll(DEVICE_PATH_MAC)) {
-    if (LIVE.mac(match[1]) && !RENDERED.mac(match[1])) found.push('mac');
+  for (const [, mac] of value.matchAll(DEVICE_PATH_MAC)) {
+    if (mac === undefined) throw new Error('DEVICE_PATH_MAC matched without its capture group');
+    if (LIVE.mac(mac) && !RENDERED.mac(mac)) found.push('mac');
   }
   if (key !== null && HOST_KEYS.has(key) && !isPlaceholder(value) && !/^host-[0-9a-f]{8}(\.example\.test)?$/.test(value)) {
     found.push('host');
@@ -331,8 +332,9 @@ export class Redactor {
         if (LIVE[cls](match[0])) this.remember(match[0], this.renderers[cls](match[0]));
       }
     }
-    for (const match of value.matchAll(DEVICE_PATH_MAC)) {
-      if (LIVE.mac(match[1])) this.remember(match[1], this.renderMac(match[1]));
+    for (const [, mac] of value.matchAll(DEVICE_PATH_MAC)) {
+      if (mac === undefined) throw new Error('DEVICE_PATH_MAC matched without its capture group');
+      if (LIVE.mac(mac)) this.remember(mac, this.renderMac(mac));
     }
   }
 
@@ -396,8 +398,8 @@ export class Redactor {
 
   private renderUuid(raw: string): string {
     const bytes = Buffer.from(this.digest('uuid', raw).subarray(0, 16));
-    bytes[6] = (bytes[6] & 0x0f) | 0x80;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    bytes[6] = (bytes.readUInt8(6) & 0x0f) | 0x80;
+    bytes[8] = (bytes.readUInt8(8) & 0x3f) | 0x80;
     const hex = bytes.toString('hex');
     const text = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
     return /[A-F]/.test(raw) ? text.toUpperCase() : text;
@@ -425,7 +427,7 @@ export class Redactor {
     const digest = this.digest('serial', raw);
     return [...raw]
       .map((character, index) => {
-        const byte = digest[index % digest.length];
+        const byte = digest.readUInt8(index % digest.length);
         if (/\d/.test(character)) return String(byte % 10);
         if (/[A-Z]/.test(character)) return String.fromCharCode(65 + (byte % 26));
         if (/[a-z]/.test(character)) return String.fromCharCode(97 + (byte % 26));

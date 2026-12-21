@@ -69,11 +69,14 @@ export class VlanService {
     return vlans.map((vlan) => {
       const related = relations.get(vlan.id);
       if (!related) throw new NotFoundException('VLAN not found');
+      const group = related.vlanGroup && !related.vlanGroup.deletedAt ? related.vlanGroup : null;
       return {
         ...vlan,
         vrf: related.vrf,
         zone: related.zone,
-        vlanGroup: related.vlanGroup,
+        // An archived VLAN keeps its pointer to a soft deleted group: show neither the group nor its id.
+        vlanGroupId: group ? vlan.vlanGroupId : null,
+        vlanGroup: group ? { id: group.id, name: group.name } : null,
         prefixCount: related._count.prefixes,
         tags: tags.get(vlan.id) ?? [],
       };

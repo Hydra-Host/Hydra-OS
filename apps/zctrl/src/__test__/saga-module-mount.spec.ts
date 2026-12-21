@@ -27,7 +27,14 @@ import { ATOM_FETCHER } from '../zctrl-network/netplan-atom.service';
 @Global()
 @Module({
   providers: [
-    { provide: ContextLogger, useValue: { log: () => undefined, error: () => undefined, warn: () => undefined } },
+    { provide: ContextLogger, useValue: {
+        log: () => undefined,
+        info: async () => undefined,
+        warning: async () => undefined,
+        error: () => undefined,
+        warn: () => undefined,
+      },
+    },
     {
       provide: RedisService,
       useValue: {

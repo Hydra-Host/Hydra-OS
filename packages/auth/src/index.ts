@@ -11,6 +11,7 @@ import {
   createSsoProvisionUserAdapter,
   SSO_PROVISIONING_FAILED_CODE,
   withSsoClientSecretDecryption,
+  type SsoClaimRefusedCheck,
   type SsoProvisionUser,
 } from '@repo/sso';
 import { betterAuth } from 'better-auth';
@@ -24,25 +25,48 @@ import {
   resolveActiveOrganizationId,
 } from './active-organization.ts';
 import { API_KEY_PREFIX, API_KEY_RATE_LIMIT_MAX, API_KEY_RATE_LIMIT_WINDOW_MS } from './api-key-options.ts';
-import { runAccountCreateBeforeHook, runBeforeHook, sharedCallbackProviderIds } from './before-hooks.ts';
+import {
+  runAccountCreateBeforeHook,
+  runBeforeHook,
+  runUserUpdateBeforeHook,
+  sharedCallbackProviderIds,
+} from './before-hooks.ts';
+import { createEmailGate, type EmailRejectedEvent } from './email-domain-gate.ts';
+import type { EmailDomainPolicy } from './email-domain-policy.ts';
 import { deriveUserName } from './name.ts';
 import { revokeOtherSessionsOnPasswordChange } from './password-change-session-revocation.ts';
 import { breachedPasswordCheck, MIN_PASSWORD_LENGTH } from './password-policy.ts';
 import { comparePassword, hashPassword } from './password.ts';
-import { httpEndpointPaths, REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
+import { emailOtpDisabledPaths, httpEndpointPaths, REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
 import { resolveSessionSsoProviderId } from './session-provenance.ts';
 import { signInEventLogging, type SignInEvent } from './sign-in-events.ts';
 import { MAX_PASSWORD_LENGTH } from './sign-up-schemas.ts';
 import { signUpVerification } from './sign-up-verification.ts';
 
-export { mintApiKeyWithOrgScope, revokeApiKeyWithFallback } from './api-key-mint.ts';
+export {
+  API_KEY_REVOKED_ACTION,
+  apiKeyRevocationDetail,
+  mintApiKeyWithOrgScope,
+  revokeApiKeyWithFallback,
+} from './api-key-mint.ts';
+export {
+  checkStaffApiKeyExpiresIn,
+  STAFF_API_KEY_BACKFILL_DAYS,
+  STAFF_API_KEY_DEFAULT_MAX_DAYS,
+  STAFF_API_KEY_MAX_DAYS_ENV,
+  staffApiKeyMaxDays,
+} from './staff-api-key-policy.ts';
+export type { StaffApiKeyExpiry } from './staff-api-key-policy.ts';
+export { defaultKeyHasher as storedApiKeyHash } from '@better-auth/api-key';
 export type {
   ApiKeyMintDeps,
+  ApiKeyRevocationRow,
   DeleteApiKeyInput,
   MintApiKeyBody,
   MintApiKeyWithOrgScopeInput,
   MintedApiKey,
   MintedApiKeySummary,
+  RevokeApiKeyInput,
 } from './api-key-mint.ts';
 export {
   apiKeyOwnerPermissionChange,
@@ -54,6 +78,20 @@ export {
   resolveEffectiveApiKeyPermissions,
 } from './api-key-permissions.ts';
 export type { ApiKeyOwnerPermissionChange, ApiKeyPermissionScope } from './api-key-permissions.ts';
+export type { EmailGateFlow, EmailRejectedEvent } from './email-domain-gate.ts';
+export {
+  createEmailDomainPolicy,
+  EMAIL_NOT_ALLOWED_CODE,
+  EMAIL_NOT_ALLOWED_MESSAGE,
+  parseEmailDomainList,
+} from './email-domain-policy.ts';
+export type {
+  EmailDomainPolicy,
+  EmailDomainPolicyOptions,
+  EmailDomainVerdict,
+  EmailRejectionReason,
+} from './email-domain-policy.ts';
+export { normalizeDomain } from './email-domain.ts';
 export { isMainAppOwnerCapableRole } from './main-app-owner-role.ts';
 export { MIN_PASSWORD_LENGTH } from './password-policy.ts';
 export { BCRYPT_MAX_PASSWORD_BYTES, comparePassword, hashPassword } from './password.ts';
@@ -125,6 +163,49 @@ export interface CreateAuthClientOptions {
   onSignIn?: (event: SignInEvent) => Promise<void>;
   /** A second hostname with its own base URL. Each session is stamped with the hostname that created it. */
   staffHost?: StaffHostAuthOptions;
+  /** Refuses new accounts and address changes on listed domains. Omitted, every domain is accepted. */
+  emailDomainPolicy?: Pick<EmailDomainPolicy, 'evaluate'>;
+  /** Called for each refusal so the host can audit it; it never receives the address itself. */
+  onEmailRejected?: (event: EmailRejectedEvent) => void | Promise<void>;
+  /** True for a provider whose users skip the policy, so the operator's own identity provider cannot be locked out. */
+  isEmailPolicyExemptSsoProvider?: (providerId: string) => Promise<boolean>;
+  /** True for a provider whose domain or issuer its organization can no longer hold. Asked at each SSO sign-in, callback and account link. */
+  isSsoClaimRefused?: SsoClaimRefusedCheck;
+  /** Applied one time to each callback of the host below, so the host can run its own code outside a scope that it opened around the handler. */
+  wrapHostCallback?: HostCallbackWrapper;
+}
+
+export type HostCallbackWrapper = <Args extends unknown[], Result>(
+  callback: (...args: Args) => Result,
+) => (...args: Args) => Result;
+
+type FunctionOptionKey = {
+  [Key in keyof CreateAuthClientOptions]-?: NonNullable<CreateAuthClientOptions[Key]> extends (
+    ...args: never[]
+  ) => unknown
+    ? Key
+    : never;
+}[keyof CreateAuthClientOptions];
+
+// each function option of the host: a new one fails the build in wrapHostCallbacks until it is listed there
+type HostCallbacks = { [Key in Exclude<FunctionOptionKey, 'wrapHostCallback'>]: CreateAuthClientOptions[Key] };
+
+function wrapHostCallbacks(options: CreateAuthClientOptions): HostCallbacks {
+  const wrap = options.wrapHostCallback;
+  const wrapped = <Args extends unknown[], Result>(callback: ((...args: Args) => Result) | undefined) =>
+    callback && wrap ? wrap(callback) : callback;
+  return {
+    sendResetPassword: wrapped(options.sendResetPassword),
+    sendVerificationOtp: wrapped(options.sendVerificationOtp),
+    sendExistingAccountNotice: wrapped(options.sendExistingAccountNotice),
+    isEmailDeliveryAvailable: wrapped(options.isEmailDeliveryAvailable),
+    sendSignUpCode: wrapped(options.sendSignUpCode),
+    ssoProvisionUser: wrapped(options.ssoProvisionUser),
+    onSignIn: wrapped(options.onSignIn),
+    onEmailRejected: wrapped(options.onEmailRejected),
+    isEmailPolicyExemptSsoProvider: wrapped(options.isEmailPolicyExemptSsoProvider),
+    isSsoClaimRefused: wrapped(options.isSsoClaimRefused),
+  };
 }
 
 // Server-stamped header carrying Express's resolved `req.ip`. Better Auth would otherwise trust the client-spoofable leftmost `x-forwarded-for`/`cf-connecting-ip`; keying the limiter solely on this header makes the host-resolved IP the source of truth (see apps/api/src/auth/auth.controller.ts).
@@ -135,27 +216,42 @@ export const IP_ADDRESS_HEADERS: string[] = [INTERNAL_CLIENT_IP_HEADER];
 // the token of the session that this request created, for the after hook that removes it when provisioning is refused
 const createdSessionTokens = new WeakMap<object, string>();
 
-export const createAuthClient = ({
-  prismaClient,
-  trustedOrigins = [...LOCAL_DEV_TRUSTED_ORIGINS],
-  secondaryStorage,
-  sendResetPassword,
-  sendVerificationOtp,
-  sendExistingAccountNotice,
-  relaxOrigins = false,
-  minPasswordLength,
-  relaxBreachCheck = false,
-  relaxEmailVerification = false,
-  allowUnverifiedSignUp = false,
-  responseFloorMs,
-  isEmailDeliveryAvailable,
-  sendSignUpCode,
-  relaxRateLimit = false,
-  ssoProvisionUser,
-  ssoSecretPepper,
-  onSignIn,
-  staffHost,
-}: CreateAuthClientOptions) => {
+export const createAuthClient = (options: CreateAuthClientOptions) => {
+  const {
+    prismaClient,
+    trustedOrigins = [...LOCAL_DEV_TRUSTED_ORIGINS],
+    secondaryStorage,
+    relaxOrigins = false,
+    minPasswordLength,
+    relaxBreachCheck = false,
+    relaxEmailVerification = false,
+    allowUnverifiedSignUp = false,
+    responseFloorMs,
+    relaxRateLimit = false,
+    ssoSecretPepper,
+    staffHost,
+    emailDomainPolicy,
+  } = options;
+  const {
+    sendResetPassword,
+    sendVerificationOtp,
+    sendExistingAccountNotice,
+    isEmailDeliveryAvailable,
+    sendSignUpCode,
+    ssoProvisionUser,
+    onSignIn,
+    onEmailRejected,
+    isEmailPolicyExemptSsoProvider,
+    isSsoClaimRefused,
+  } = wrapHostCallbacks(options);
+  const emailGate = createEmailGate({ policy: emailDomainPolicy, onRejected: onEmailRejected });
+  const createdByExemptSsoProvider = async (context: Parameters<typeof resolveSessionSsoProviderId>[0]) => {
+    if (!isEmailPolicyExemptSsoProvider) return false;
+    const providerId = resolveSessionSsoProviderId(context, (authContext) =>
+      sharedCallbackProviderIds.get(authContext),
+    );
+    return providerId !== null && (await isEmailPolicyExemptSsoProvider(providerId));
+  };
   const database = prismaAdapter(
     ssoSecretPepper ? withSsoClientSecretDecryption(prismaClient, ssoSecretPepper) : prismaClient,
     { provider: 'postgresql' },
@@ -184,6 +280,21 @@ export const createAuthClient = ({
       },
     },
   });
+  const emailOtpPlugin = emailOTP({
+    expiresIn: EMAIL_OTP_EXPIRES_IN_SECONDS,
+    // Hash the OTP value at rest; verification compares hashes, so a leaked row can't be replayed.
+    storeOTP: 'hashed',
+    sendVerificationOnSignUp: !verificationOptional,
+    overrideDefaultEmailVerification: true,
+    // backstop for the disabled /sign-in/email-otp: a server-side call must not mint a passwordless user
+    disableSignUp: true,
+    // Per-IP backstop for the unauthenticated resend on /auth/verify-email (matches the plugin
+    // default; pinned so a library change can't loosen it). The client also enforces a cooldown.
+    rateLimit: { window: 60, max: 3 },
+    sendVerificationOTP: async ({ email, otp, type }) => {
+      await sendVerificationOtp?.({ email, otp, type, expiresIn: EMAIL_OTP_EXPIRES_IN_SECONDS });
+    },
+  });
   return betterAuth({
     ...(staffHost
       ? {
@@ -198,6 +309,7 @@ export const createAuthClient = ({
     // disabled over HTTP only: the hub serves these through its own API and still calls them through auth.api
     disabledPaths: [
       ...REPLACED_SSO_MANAGEMENT_PATHS,
+      ...emailOtpDisabledPaths(emailOtpPlugin),
       ...httpEndpointPaths(organizationPlugin),
       ...httpEndpointPaths(apiKeyPlugin),
     ],
@@ -301,7 +413,7 @@ export const createAuthClient = ({
       account: {
         create: {
           before: async (account, context) =>
-            runAccountCreateBeforeHook({ prismaClient, verificationOptional }, account, context),
+            runAccountCreateBeforeHook({ prismaClient, verificationOptional, isSsoClaimRefused }, account, context),
         },
         update: { before: async (account) => ({ data: { ...account, idToken: null } }) },
       },
@@ -339,7 +451,10 @@ export const createAuthClient = ({
       },
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, context) => {
+            if (!(await createdByExemptSsoProvider(context))) {
+              await emailGate.assertAllowed(user.email, 'user-create', context);
+            }
             const { firstName, lastName } = deriveUserName(user);
             return {
               data: {
@@ -350,13 +465,23 @@ export const createAuthClient = ({
             };
           },
         },
+        update: {
+          before: async (user, context) => runUserUpdateBeforeHook({ prismaClient, emailGate }, user, context),
+        },
       },
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) =>
         runBeforeHook(
-          { prismaClient, verificationOptional },
-          { path: ctx.path, body: ctx.body, query: ctx.query, params: ctx.params, context: ctx.context },
+          { prismaClient, verificationOptional, emailGate, isSsoClaimRefused },
+          {
+            path: ctx.path,
+            request: ctx.request,
+            body: ctx.body,
+            query: ctx.query,
+            params: ctx.params,
+            context: ctx.context,
+          },
         ),
       ),
       // The SSO plugin's `missing_user_info` redirect has no hook of its own, so this inspects the
@@ -403,22 +528,7 @@ export const createAuthClient = ({
             }),
           ]
         : []),
-      emailOTP({
-        expiresIn: EMAIL_OTP_EXPIRES_IN_SECONDS,
-        // Hash the OTP value at rest; verification compares hashes, so a leaked row can't be replayed.
-        storeOTP: 'hashed',
-        sendVerificationOnSignUp: !verificationOptional,
-        overrideDefaultEmailVerification: true,
-        // Otherwise POST /sign-in/email-otp mints a passwordless user on no match, skipping
-        // minPasswordLength and the breach check. Nothing here calls type:"sign-in".
-        disableSignUp: true,
-        // Per-IP backstop for the unauthenticated resend on /auth/verify-email (matches the plugin
-        // default; pinned so a library change can't loosen it). The client also enforces a cooldown.
-        rateLimit: { window: 60, max: 3 },
-        sendVerificationOTP: async ({ email, otp, type }) => {
-          await sendVerificationOtp?.({ email, otp, type, expiresIn: EMAIL_OTP_EXPIRES_IN_SECONDS });
-        },
-      }),
+      emailOtpPlugin,
       sso({
         organizationProvisioning: {
           disabled: true,

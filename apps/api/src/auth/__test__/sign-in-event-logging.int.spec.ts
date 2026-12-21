@@ -7,7 +7,6 @@ import { createHmac, randomUUID } from 'crypto';
 import { EventLogRepository } from 'src/event-log/event-log.repository';
 import { EventLogService } from 'src/event-log/event-log.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { seedPermissions } from 'src/scripts/rbac/permissions';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { buildOnSignIn } from '../auth-client.module';
@@ -63,7 +62,6 @@ describe.skipIf(!connectionString)('sign-in event logging (integration, real bet
 
   beforeAll(async () => {
     prisma = new PrismaClient(createPrismaClientOptions({ connectionString: connectionString! }));
-    await seedPermissions(prisma);
     systemMemberRoleId = await requireSystemRoleId(prisma, OrganizationMembershipRole.Member);
   });
 

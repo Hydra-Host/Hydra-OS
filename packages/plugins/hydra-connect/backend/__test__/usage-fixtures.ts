@@ -57,6 +57,8 @@ const outcome = {
 // Every value that must not leave the hub has "secret", "example" or an address in it, so the leak check can find it.
 export const USAGE_FIXTURES: { [E in UsageEvent]: HydraOsEventMap[E] } = {
   'organization.created': { id: 'org-1', name: 'Acme secret GPU', tenantType: 'SupplyCustomer' },
+  'organization.suspended': { id: 'org-1', zoneIds: ['zone-1'] },
+  'organization.unsuspended': { id: 'org-1', zoneIds: ['zone-1'] },
   'member.added': {
     organizationId: 'org-1',
     userId: 'user-secret-1',

@@ -124,6 +124,7 @@ function build(
     membershipsRepository as never,
     eventLog as never,
     logger as never,
+    { assertInvitable: vi.fn().mockResolvedValue(undefined) } as never,
   );
 
   const inContext = <T>(identity: IdentityContext, fn: () => Promise<T>): Promise<T> =>

@@ -16,4 +16,7 @@ export const stackPaginationConfig = createPaginationConfig<StackField>({
     updatedAt: 'updatedAt',
   },
   defaultSort: [{ field: 'createdAt', direction: 'desc' }],
+  advancedFilterFields: {
+    zone: { prismaField: 'zone.name', type: 'string', optionalRelation: true },
+  },
 });

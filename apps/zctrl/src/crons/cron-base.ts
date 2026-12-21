@@ -1,3 +1,4 @@
+import { sleep } from '../common/async/abortable.js';
 import { logError, logInfo } from '../logger/logger.service.js';
 
 let stopGraceMs = 5_000;
@@ -51,7 +52,7 @@ export class PeriodicTask {
   readonly spec: CronSpec;
   readonly state: CronState;
   private shutdownFired = false;
-  private shutdownWaiters: Array<() => void> = [];
+  private readonly shutdownController = new AbortController();
   private loopPromise: Promise<void> | null = null;
   private stopped = false;
   private activeRunController: AbortController | null = null;
@@ -100,9 +101,7 @@ export class PeriodicTask {
   private setShutdown(): void {
     this.shutdownFired = true;
     this.activeRunController?.abort(new Error('cron shutting down'));
-    const waiters = this.shutdownWaiters;
-    this.shutdownWaiters = [];
-    for (const resolve of waiters) resolve();
+    this.shutdownController.abort();
   }
 
   private isShutdown(): boolean {
@@ -114,17 +113,8 @@ export class PeriodicTask {
       return this.isShutdown();
     }
     if (this.isShutdown()) return true;
-    return new Promise<boolean>((resolve) => {
-      let settled = false;
-      const finish = (fired: boolean) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        resolve(fired);
-      };
-      const timer = setTimeout(() => finish(false), seconds * 1000);
-      this.shutdownWaiters.push(() => finish(true));
-    });
+    await sleep(seconds * 1000, this.shutdownController.signal);
+    return this.isShutdown();
   }
 
   computeNextRun(): Date {

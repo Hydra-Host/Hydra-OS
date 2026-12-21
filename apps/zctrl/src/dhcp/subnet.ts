@@ -125,7 +125,7 @@ export class Subnet {
       config.serverId !== ''
         ? ipToInt(config.serverId)
         : config.cidr
-          ? ipToInt(config.cidr.split('/')[0])
+          ? ipToInt(config.cidr.replace(/\/.*/s, ''))
           : firstPool !== undefined
             ? firstPool.start
             : 0;

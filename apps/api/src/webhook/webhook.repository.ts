@@ -44,6 +44,14 @@ export class WebhookRepository {
     });
   }
 
+  public async isOrganizationSuspended(organizationId: string): Promise<boolean> {
+    const row = await this.prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { suspendedAt: true },
+    });
+    return row?.suspendedAt != null;
+  }
+
   public async findFirst(where: Prisma.WebhookWhereInput, tx?: Prisma.TransactionClient) {
     return (tx ?? this.prisma).webhook.findFirst({
       where,

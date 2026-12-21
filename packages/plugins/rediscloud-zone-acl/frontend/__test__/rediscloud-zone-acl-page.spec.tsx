@@ -125,6 +125,7 @@ const LAST_RUN: LastRun = {
     deactivatedZoneIds: [],
     mode: 'apply',
     errors: [{ zoneId: ZONE_ERRORED.zoneId, message: ZONE_ERRORED.lastError! }],
+    drift: [{ zoneId: 'zone-drifted', kind: 'active_without_user' }],
   },
 };
 
@@ -181,7 +182,7 @@ beforeEach(() => {
   useZonesQuery.mockReturnValue({ data: { status: 200, body: { zones: ZONES } }, isPending: false });
   mutateReconcile.mockReturnValue({
     status: 200,
-    body: { createdZoneIds: [], adoptedZoneIds: ['x'], deactivatedZoneIds: [], errors: [] },
+    body: { createdZoneIds: [], adoptedZoneIds: ['x'], deactivatedZoneIds: [], mode: 'apply', errors: [], drift: [] },
   });
   mutateCancel.mockReturnValue({ status: 202, body: { message: 'Cancellation requested.' } });
   mutateProvision.mockReturnValue({ status: 202, body: { run: RUNNING } });
@@ -358,11 +359,20 @@ describe('RediscloudZoneAclPage last run summary', () => {
   it('summarizes the last run and lists its per-zone errors', () => {
     renderPage();
 
-    expect(screen.getByText('Created 1, adopted 1, torn down 0, errors 1.')).toBeDefined();
+    expect(screen.getByText('Created 1, adopted 1, torn down 0, errors 1, drift 1.')).toBeDefined();
     const errorTable = screen.getAllByRole('table').find((table) => within(table).queryByText('Error'));
     expect(errorTable).toBeDefined();
     expect(within(errorTable!).getByText('zone-errored')).toBeDefined();
     expect(within(errorTable!).getByText('RedisCloud database is not active')).toBeDefined();
+  });
+
+  it('lists the drift findings of the last run by zone and kind', () => {
+    renderPage();
+
+    const driftTable = screen.getAllByRole('table').find((table) => within(table).queryByText('Drift'));
+    expect(driftTable).toBeDefined();
+    expect(within(driftTable!).getByText('zone-drifted')).toBeDefined();
+    expect(within(driftTable!).getByText('active_without_user')).toBeDefined();
   });
 
   it('shows no run recorded yet when there is no last run', () => {
@@ -379,7 +389,7 @@ describe('RediscloudZoneAclPage actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reconcile all zones' }));
 
-    expect(await screen.findByText('Created 0, adopted 1, torn down 0, errors 0.')).toBeDefined();
+    expect(await screen.findByText('Created 0, adopted 1, torn down 0, errors 0, drift 0.')).toBeDefined();
     expect(mutateReconcile).toHaveBeenCalledExactlyOnceWith({ body: {} });
   });
 

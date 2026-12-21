@@ -25,6 +25,8 @@ python3Packages.python.withPackages (ps: [
   # test deps (pyproject [dependency-groups].dev, minus ruff)
   ps.pytest
   ps.pytest-cov
+  # a pipeline job runs its pytest suite with -n
+  ps.pytest-xdist
   ps.allure-pytest
   ps.sushy-tools
   ps.setuptools

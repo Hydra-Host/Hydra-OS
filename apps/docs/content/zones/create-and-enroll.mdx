@@ -20,16 +20,17 @@ You also need an interactive admin session in Hydra OS with the `zone:register` 
 
 Create the zone in the web UI, or `POST /api/v1/zones` with a name, a primary address, and at least one contact. The response returns the zone's id, a UUID. This id identifies the zone everywhere: it is the zone controller's `BROKKR_ZONE_ID` and the prefix of the zone's job queues on the Redis bus.
 
-When per-zone Redis ACLs are enabled, the create response also carries the zone's Redis credential. The password is shown exactly once and cannot be retrieved later. Record it alongside the zone id.
-
 ## Step 2: Mint the registration token
 
 Mint the token with `POST /api/v1/zones/:zoneId/registration-tokens`. The token is 32 bytes of CSPRNG entropy, base64url-encoded. Copy it from the response immediately. Hydra OS stores only the token's SHA-256 hash, so the raw token is shown exactly once and cannot be recovered.
+
+When per-zone Redis ACLs are enabled, the response of the first mint for a zone also carries the zone's Redis credential. The password is shown exactly once and cannot be retrieved later. Record it alongside the zone id.
 
 Token rules:
 
 - **24-hour expiry.** An unused token expires 24 hours after minting. Once a zone controller consumes the token, the resulting enrollment does not expire.
 - **One live token per zone.** Minting while an unused, unexpired token exists returns `409` with the existing token's id. [Invalidate it](#managing-registration-tokens) first, or wait for it to expire. Consumed tokens do not block a new mint.
+- **The zone must be approved.** Minting for a zone that is pending approval returns `409` without a token id. Mint again once staff approve the zone.
 - **Audited.** Every mint and invalidation is logged with the acting admin. The token id is the audit key. The raw token and its hash never appear in logs.
 
 ## Step 3: Start the zone controller

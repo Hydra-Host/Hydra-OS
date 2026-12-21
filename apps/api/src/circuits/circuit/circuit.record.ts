@@ -26,7 +26,7 @@ function circuitInclude() {
     provider: { select: nameSummarySelect },
     circuitType: { select: { ...nameSummarySelect, color: true } },
     organization: { select: nameSummarySelect },
-    terminations: { include: circuitTerminationInclude, orderBy: { termSide: 'asc' } },
+    terminations: { where: { deletedAt: null }, include: circuitTerminationInclude, orderBy: { termSide: 'asc' } },
     _count: { select: { bgpSessions: { where: BgpSessionRecord.scopedWhere() } } },
   } as const;
 }

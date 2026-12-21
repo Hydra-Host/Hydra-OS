@@ -40,9 +40,9 @@ describe('visibleAssignments', () => {
     for (const table of ['Prefix', 'Vlan', 'Vrf', 'IpAddress', 'Zone', 'IpRange']) {
       expect(text).toContain(`SELECT id FROM "${table}" WHERE "organizationId" = $`);
     }
-    for (const table of ['Rack', 'Circuit']) {
-      expect(text).toContain(`SELECT id FROM "${table}" WHERE "organizationId" = $`);
-    }
+    expect(text).toContain('SELECT id FROM "Rack" WHERE "organizationId" = $');
+    expect(text).toMatch(/SELECT id FROM "Rack" WHERE "organizationId" = \$\d+ AND "deletedAt" IS NULL/);
+    expect(text).toContain('SELECT id FROM "Circuit" WHERE "organizationId" = $');
     expect(Object.keys(TAGGABLE_KINDS)).toHaveLength(Object.values(TagObjectType).length);
   });
 
@@ -55,7 +55,8 @@ describe('visibleAssignments', () => {
     expect(text).toContain('SELECT id FROM "Device" WHERE "deletedAt" IS NULL');
     expect(text).toContain('WHERE d."deletedAt" IS NULL AND p."deletedAt" IS NULL');
     expect(text).toContain('SELECT id FROM "Cluster" WHERE "dateDeleted" IS NULL');
-    expect(text).toMatch(/SELECT id FROM "Rack"(?! WHERE)/);
+    expect(text).toContain('SELECT id FROM "Rack" WHERE "deletedAt" IS NULL');
+    expect(text).toMatch(/SELECT id FROM "Circuit"(?! WHERE)/);
     expect(sql.values).toEqual(Object.values(TagObjectType));
   });
 });
@@ -182,7 +183,7 @@ describe('TAGGABLE_KINDS.findVisible', () => {
     expect(text).toContain('WHERE r.id IN ($1) AND r."organizationId" = $2 AND r."deletedAt" IS NULL');
   });
 
-  it('RACK rows carry their zone, pinned to the org', async () => {
+  it('RACK rows carry their zone, pinned to the org, and skip soft-deleted racks', async () => {
     prisma.rack.findMany.mockResolvedValue([
       { id: 'rack-1', name: 'A3', organizationId: ORG, zone: { id: 'z1', name: 'lab' } },
     ]);
@@ -192,7 +193,11 @@ describe('TAGGABLE_KINDS.findVisible', () => {
     expect(rows).toEqual([
       { id: 'rack-1', name: 'A3', organizationId: ORG, device: null, zone: { id: 'z1', name: 'lab' } },
     ]);
-    expect(prisma.rack.findMany.mock.calls[0]![0].where).toEqual({ id: { in: ['rack-1'] }, organizationId: ORG });
+    expect(prisma.rack.findMany.mock.calls[0]![0].where).toEqual({
+      id: { in: ['rack-1'] },
+      deletedAt: null,
+      organizationId: ORG,
+    });
   });
 
   it('CIRCUIT rows are named by their circuit ID', async () => {

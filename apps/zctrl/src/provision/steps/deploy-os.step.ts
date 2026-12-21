@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { sanitizeSerialConsole } from '@repo/utils';
 
+import type { SagaBootGuard } from '../../saga-framework/saga-boot';
 import { NonRetryableSagaError } from '../../saga-framework/saga-runner.service';
 import type { SagaContext } from '../../saga-framework/saga.types';
 import { deviceDataSchema } from '../provision.schema';
@@ -36,6 +38,7 @@ export class DeployOsStep {
   constructor(
     private readonly factory: DeployOrchestrationServiceFactoryLike,
     private readonly logger: LoggerLike,
+    private readonly bootGuard: SagaBootGuard,
   ) {}
 
   async execute(ctx: SagaContext): Promise<Record<string, unknown> | null> {
@@ -80,8 +83,20 @@ export class DeployOsStep {
     >;
     const nodeDesc = lifecycleData['node_desc'];
 
+    const pin = await this.bootGuard.begin(ctx);
     const service = await this.factory.create(ctx.jobId, { signal: ctx.signal, workId: ctx.workId });
-    return service.deployOs({
+    const serial = sanitizeSerialConsole({ port: deviceData.serial_port, baud: deviceData.serial_baud });
+    for (const field of serial.dropped) {
+      const outcome =
+        field === 'port'
+          ? 'using the default console'
+          : `keeping serial_port ${String(serial.port)} at the default baud`;
+      await this.logger.warning(
+        `device_data serial_${field} for device ${String(ctx.deviceId)} is outside the allowed names or rates; ${outcome}`,
+        { jobId: ctx.jobId },
+      );
+    }
+    const result = await service.deployOs({
       deviceId: String(ctx.deviceId),
       osPayload,
       storage,
@@ -90,10 +105,12 @@ export class DeployOsStep {
       deviceGpuModel: deviceData.gpu_model ?? null,
       devicePurgeTtys: deviceData.purge_ttys,
       deviceRamParams: deviceData.ram_params ?? null,
-      deviceSerialPort: deviceData.serial_port ?? null,
-      deviceSerialBaud: deviceData.serial_baud ?? null,
+      deviceSerialPort: serial.port,
+      deviceSerialBaud: serial.baud,
       deviceType: deviceData.device_type ?? null,
       deviceNetworkType: deviceData.network_type ?? null,
     });
+    await this.bootGuard.confirm(ctx, pin);
+    return result;
   }
 }

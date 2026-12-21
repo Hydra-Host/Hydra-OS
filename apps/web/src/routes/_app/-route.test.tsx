@@ -49,6 +49,7 @@ vi.mock('~/lib/api', () => {
         useQuery: () => ({ data: { status: 200, body: { data: organizations } }, isPending: false }),
       },
       listMyInvitations: { useQuery: () => ({ data: { status: 200, body: { data: [] } } }) },
+      getZones: { useQuery: () => ({ data: { status: 200, body: { data: [] } } }) },
       acceptMyInvitation: mutation,
       setActiveOrganization: mutation,
       rejectMyInvitation: mutation,

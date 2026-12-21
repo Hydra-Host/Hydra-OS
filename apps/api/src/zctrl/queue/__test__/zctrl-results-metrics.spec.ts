@@ -21,7 +21,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
-import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
+import { provisionJob, TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const { counterAdd, histogramRecord } = vi.hoisted(() => ({ counterAdd: vi.fn(), histogramRecord: vi.fn() }));
 vi.mock('@repo/telemetry', () => ({
@@ -160,7 +160,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
   });
 
   it('counts an ack-without-retry device_health store failure as outcome=error', async () => {
-    deviceFindUnique.mockResolvedValue({ id: 'dev-1' });
+    deviceFindUnique.mockResolvedValue({ id: 'dev-1', zoneId: ZONE });
     healthCreate.mockRejectedValue(new Error('db down'));
     openZctrlToHub.mockResolvedValue({
       plaintext: Buffer.from(JSON.stringify({ job_id: 'j1', device_id: 'dev-1', zone_prefix: ZONE })),
@@ -202,6 +202,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
   });
 
   it('accepts a blocked lock-wait result', async () => {
+    vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(provisionJob('p1', 'dev-1'));
     openZctrlToHub.mockResolvedValue({
       plaintext: Buffer.from(
         JSON.stringify({
@@ -408,6 +409,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
     });
 
     it('does not count a same-status re-write (e.g. job.completed after the failed step) as a transition', async () => {
+      jobFindUnique.mockResolvedValue({ deviceId: 'dev-1' });
       deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
       serverUpdateMany.mockResolvedValue({ count: 0 });
       openZctrlToHub.mockResolvedValue({
@@ -430,6 +432,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
     });
 
     it('counts the first write that materializes a missing server row (created-as-failed must alert)', async () => {
+      jobFindUnique.mockResolvedValue({ deviceId: 'dev-1' });
       deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
       serverUpdateMany.mockResolvedValue({ count: 0 });
       serverCreateMany.mockResolvedValue({ count: 1 });

@@ -122,14 +122,15 @@ describe('evaluateClientBinding — DHCP lease is the primary evidence', () => {
 describe('observe vs enforce', () => {
   const ctx = { route: 'initrd', clientIp: IP, subject: 'brokkr-discovery-x.img', jobId: 'job' };
 
-  it('defaults to observe and still serves an unbound caller', async () => {
-    expect(resolveClientBindingMode({})).toBe('observe');
-    await expect(enforceClientBinding({ bound: false, reason: 'no-lease' }, 'observe', ctx)).resolves.toBe(true);
+  it('defaults to enforce and refuses an unbound caller', async () => {
+    expect(resolveClientBindingMode({})).toBe('enforce');
+    expect(resolveClientBindingMode({ BRIDGE_DEVICE_BINDING_MODE: 'bogus' })).toBe('enforce');
+    await expect(enforceClientBinding({ bound: false, reason: 'no-lease' }, 'enforce', ctx)).resolves.toBe(false);
   });
 
-  it('refuses an unbound caller once enforcing', async () => {
-    expect(resolveClientBindingMode({ BRIDGE_DEVICE_BINDING_MODE: 'enforce' })).toBe('enforce');
-    await expect(enforceClientBinding({ bound: false, reason: 'no-lease' }, 'enforce', ctx)).resolves.toBe(false);
+  it('serves an unbound caller only when observe is set', async () => {
+    expect(resolveClientBindingMode({ BRIDGE_DEVICE_BINDING_MODE: ' observe ' })).toBe('observe');
+    await expect(enforceClientBinding({ bound: false, reason: 'no-lease' }, 'observe', ctx)).resolves.toBe(true);
   });
 
   it('always serves a bound caller in either mode', async () => {

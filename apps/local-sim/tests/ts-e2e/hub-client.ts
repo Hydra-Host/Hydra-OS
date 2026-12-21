@@ -172,6 +172,11 @@ export class HubAdminClient {
     return this.request('DELETE', `/api/v1/zones/${zoneId}`);
   }
 
+  /** POST /api/v1/zones/{zoneId}/registration-tokens — the first mint also returns the show-once Redis credential when enabled. */
+  async mintZoneRegistrationToken(zoneId: string): Promise<HubResponse> {
+    return this.request('POST', `/api/v1/zones/${zoneId}/registration-tokens`, {});
+  }
+
   /** POST /api/v1/zones/{zoneId}/redis-credential/rotate — show-once credential. */
   async rotateZoneRedisCredential(zoneId: string): Promise<HubResponse> {
     return this.request('POST', `/api/v1/zones/${zoneId}/redis-credential/rotate`, {});

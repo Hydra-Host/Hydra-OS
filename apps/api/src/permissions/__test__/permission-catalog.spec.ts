@@ -323,10 +323,16 @@ describe('system roles', () => {
         'zone:register',
         'device:update',
         'device:health-check',
+        'device-agent:revoke',
         'job-log:access',
       ]) {
         expect(operatorPerms.has(k)).toBe(true);
       }
+    });
+
+    it('device-agent:revoke is mutating and is not granted to a Member', () => {
+      expect(auditOf('device-agent:revoke')).toBe('mutating');
+      expect(memberPerms.has('device-agent:revoke')).toBe(false);
     });
 
     it.each([

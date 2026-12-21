@@ -429,7 +429,7 @@ describe('seedOperatorSso', () => {
     const { deps, repo, roleMappings } = build({ discoveryError: new Error('connect ECONNREFUSED') });
     await expect(
       seedOperatorSso(deps, envFixture({ HYDRAOS_BOOTSTRAP_SSO_ROLE_MAPPINGS: '{"idp-admins":"admin"}' })),
-    ).rejects.toThrow('Could not discover the OIDC configuration');
+    ).rejects.toThrow('The issuer could not be verified.');
     expectNoProviderWrite(repo);
     expect(roleMappings.upsert).not.toHaveBeenCalled();
   });
@@ -437,7 +437,7 @@ describe('seedOperatorSso', () => {
   it('fails on a discovery error and leaves an existing row as it is', async () => {
     const { deps, repo } = build({ existing: rowFixture(), discoveryError: new Error('timeout') });
     await expect(seedOperatorSso(deps, envFixture({ HYDRAOS_BOOTSTRAP_SSO_CLIENT_ID: 'client-2' }))).rejects.toThrow(
-      'Could not discover the OIDC configuration',
+      'The issuer could not be verified.',
     );
     expectNoProviderWrite(repo);
   });
@@ -876,10 +876,10 @@ describe('seedOperatorSso provider options', () => {
   const optionsEnv = (overrides: Record<string, string | undefined> = {}) =>
     envFixture({
       HYDRAOS_BOOTSTRAP_SSO_EXACT_DOMAIN: 'true',
-      HYDRAOS_BOOTSTRAP_SSO_DEFAULT_ROLE: 'hydra-pending',
+      HYDRAOS_BOOTSTRAP_SSO_DEFAULT_ROLE: 'pending-approval',
       ...overrides,
     });
-  const pendingRole = () => [roleFixture('hydra-pending', { organizationId: ORG_ID })];
+  const pendingRole = () => [roleFixture('pending-approval', { organizationId: ORG_ID })];
 
   it('writes no option at create when both variables are unset', async () => {
     const { deps, repo, rbac } = build();
@@ -905,7 +905,7 @@ describe('seedOperatorSso provider options', () => {
     const { deps, repo } = build({ roles: pendingRole() });
     await seedOperatorSso(deps, optionsEnv());
 
-    expect(repo.create.mock.calls[0][0]).toMatchObject({ exactDomain: true, defaultRoleId: 'role-hydra-pending' });
+    expect(repo.create.mock.calls[0][0]).toMatchObject({ exactDomain: true, defaultRoleId: 'role-pending-approval' });
   });
 
   it('passes both options with a config change', async () => {
@@ -915,7 +915,7 @@ describe('seedOperatorSso provider options', () => {
     expect(result).toMatchObject({ status: 'updated' });
     expect(repo.updateIfUnchanged).toHaveBeenCalledTimes(1);
     const write = repo.updateIfUnchanged.mock.calls[0][1];
-    expect(write).toMatchObject({ exactDomain: true, defaultRoleId: 'role-hydra-pending' });
+    expect(write).toMatchObject({ exactDomain: true, defaultRoleId: 'role-pending-approval' });
     expect(JSON.parse(write.oidcConfig ?? '').clientId).toBe('client-2');
   });
 
@@ -928,7 +928,7 @@ describe('seedOperatorSso provider options', () => {
     expect(repo.updateIfUnchanged).toHaveBeenCalledTimes(1);
     expect(repo.updateIfUnchanged).toHaveBeenCalledWith(existing, {
       exactDomain: true,
-      defaultRoleId: 'role-hydra-pending',
+      defaultRoleId: 'role-pending-approval',
     });
     expect(repo.update).not.toHaveBeenCalled();
     expect(repo.updateAndUnlinkAccountsIfUnchanged).not.toHaveBeenCalled();
@@ -968,7 +968,7 @@ describe('seedOperatorSso provider options', () => {
     const { deps, repo } = build({ existing: rowFixture({ issuer: 'https://old-idp.example.com' }), roles: [] });
 
     await expect(seedOperatorSso(deps, optionsEnv())).rejects.toThrow(
-      'HYDRAOS_BOOTSTRAP_SSO_DEFAULT_ROLE "hydra-pending" is not a role of the operator organization',
+      'HYDRAOS_BOOTSTRAP_SSO_DEFAULT_ROLE "pending-approval" is not a role of the operator organization',
     );
 
     expect(repo.findByProviderId).not.toHaveBeenCalled();
@@ -1000,7 +1000,7 @@ describe('seedOperatorSso provider options', () => {
 
   it('writes nothing on a second run with both options set', async () => {
     const { deps, repo } = build({
-      existing: rowFixture({ exactDomain: true, defaultRoleId: 'role-hydra-pending' }),
+      existing: rowFixture({ exactDomain: true, defaultRoleId: 'role-pending-approval' }),
       roles: pendingRole(),
     });
 
@@ -1015,7 +1015,7 @@ describe('seedOperatorSso provider options', () => {
 
     const line = logger.log.mock.calls[0][0];
     expect(line).toContain('exactDomain=true');
-    expect(line).toContain('defaultRole=hydra-pending');
+    expect(line).toContain('defaultRole=pending-approval');
     expect(line).not.toContain('secret-1');
   });
 

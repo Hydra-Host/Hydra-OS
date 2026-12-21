@@ -53,6 +53,7 @@
     "**/__tests__/**"
     # CI-sensitive YAML: GitLab !reference custom tags
     ".gitlab-ci.yml"
+    ".gitlab/ci/**"
     # Helm templates: Go templating, not parseable YAML
     "fixtures/helm/*/templates/**"
   ];

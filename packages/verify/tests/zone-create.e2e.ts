@@ -32,10 +32,9 @@ test(
     await app.open('/dcim/zones');
     await expect(screen.getByRole('link', { name: SEED_ZONE.name, exact: true })).toBeVisible({ timeout: 30_000 });
     await submitNewZone(app, screen, name);
-    await screen.getByRole('button', 'Done').tap({ timeout: 30_000 });
+    await expect(browser).toHaveURL(/\/dcim\/zones\/?$/, { timeout: 30_000 });
     const id = await zoneIdNamed(owner, name);
     try {
-      await expect(browser).toHaveURL(/\/dcim\/zones\/?$/, { timeout: 30_000 });
       await expect(zoneRow(screen, name)).toContainText('Austin, TX, US', { timeout: 30_000 });
       await expect(zoneRow(screen, name)).toContainText(region.name);
       expect((await readZone(owner, id)).primaryAddress?.latitude).toBe(AUSTIN.latitude);

@@ -3,8 +3,9 @@
  * (REDIS_ACL_MANAGEMENT_ENABLED, on by default in the sim via
  * devenv/modules/redis-acl.nix) against the live local stack:
  *
- *   - creating a zone via the API returns a show-once credential and creates
- *     a `brokkr-spoke-<zoneId>` ACL user scoped to `~<zoneId>:* ~results:*`
+ *   - creating a zone via the API creates no Redis user; the first registration
+ *     token mint returns a show-once credential and creates a
+ *     `brokkr-spoke-<zoneId>` ACL user scoped to `~<zoneId>:* ~results:*`
  *   - the credential can write/read inside its zone namespace and the shared
  *     results namespace, but is denied other zones' keys and admin/dangerous
  *     commands
@@ -13,7 +14,7 @@
  *
  * Non-destructive to the seeded fleet: operates only on a throwaway zone it
  * creates itself. Skips (rather than fails) when the hub runs with the flag
- * off — the create response then carries no redisCredential.
+ * off — the mint response then carries no redisCredential.
  */
 
 import Redis from 'ioredis';
@@ -81,9 +82,14 @@ beforeAll(async () => {
   if (res.status !== 201) {
     throw new Error(`zone create failed (${res.status}): ${JSON.stringify(res.body)}`);
   }
-  const body = res.body as { id: string; redisCredential?: ShownCredential };
+  const body = res.body as { id: string };
   zoneId = body.id;
-  credential = body.redisCredential ?? null;
+
+  const minted = await hub.mintZoneRegistrationToken(zoneId);
+  if (minted.status !== 201) {
+    throw new Error(`registration token mint failed (${minted.status}): ${JSON.stringify(minted.body)}`);
+  }
+  credential = (minted.body as { redisCredential?: ShownCredential }).redisCredential ?? null;
 }, 60_000);
 
 afterAll(async () => {
@@ -96,7 +102,7 @@ afterAll(async () => {
 });
 
 describe('zone redis acl', () => {
-  it('zone create returns a show-once credential', (ctx) => {
+  it('the first registration token mint returns a show-once credential', (ctx) => {
     if (credential === null) {
       // Hub is running with REDIS_ACL_MANAGEMENT_ENABLED off (redisAcl.enable=false).
       ctx.skip();

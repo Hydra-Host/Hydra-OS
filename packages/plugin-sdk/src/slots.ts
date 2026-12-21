@@ -83,6 +83,12 @@ export interface SidebarNavContribution {
   tabs?: SidebarNavTab[];
   /** The nav view that lists this item. Default 'tenant'. */
   view?: NavView;
+  /** Position inside its section, lowest first. An item without a rank sorts after every ranked item of the section,
+   * in plugin order. */
+  rank?: number;
+  /** Position of this item's section among the sections of the view, lowest first; a section takes the lowest
+   * `sectionRank` of its items. A section with none sorts after every ranked section, in plugin order. */
+  sectionRank?: number;
 }
 
 export interface SidebarNavTab {

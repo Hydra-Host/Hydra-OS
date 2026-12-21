@@ -1,7 +1,7 @@
 {
   "name": "@repo/vite-config",
   "version": "0.0.0",
-  "description": "Shared Vite dev-server settings for the SPA workspaces and shared Vitest report settings.",
+  "description": "Shared Vite dev-server settings for the SPA workspaces and shared Vitest report settings, test projects, frontend timeouts, workspace dist resolution and the guard of the specs that start a process.",
   "license": "Apache-2.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,10 @@
     "./entry-size-budget": "./src/entry-size-budget.ts",
     "./plugin-import-guard": "./src/plugin-import-guard.ts",
     "./shared-package-guard": "./src/shared-package-guard.ts",
-    "./vitest": "./src/vitest.ts"
+    "./spawning-specs": "./src/spawning-specs.ts",
+    "./vitest": "./src/vitest.ts",
+    "./vitest-dom-setup": "./src/vitest-dom-setup.ts",
+    "./workspace-dist": "./src/workspace-dist.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -21,6 +24,7 @@
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@testing-library/dom": "^10.4.0",
     "@types/node": "^22.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",

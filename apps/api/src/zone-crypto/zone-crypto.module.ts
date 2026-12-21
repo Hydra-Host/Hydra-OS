@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { InstanceOperatorGuard } from 'src/auth/guards/instance-operator.guard';
 import { PrismaModule } from 'src/prisma/prisma.module';
+import { ZonesModule } from 'src/zones/zones.module';
 
 import { ZoneRegistrationTokenGuard } from './guards/zone-registration-token.guard';
 import { ZoneCryptoBackupService } from './zone-crypto-backup.service';
@@ -12,7 +13,7 @@ import { ZoneRegistrationTokenController } from './zone-registration-token.contr
 import { ZoneRegistrationTokenService } from './zone-registration-token.service';
 
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, ZonesModule],
   controllers: [ZoneCryptoController, ZoneRegistrationTokenController],
   providers: [
     ZoneCryptoBackupService,

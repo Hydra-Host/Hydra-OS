@@ -80,13 +80,13 @@ export class RackRoleRecord extends createActiveRecord(RackRolePersistenceSchema
     return existing;
   }
 
-  /** `Rack.roleId` is ON DELETE SET NULL, so a delete is refused while a rack of any tenant still has the role. */
+  /** `Rack.roleId` is ON DELETE SET NULL, so a delete is refused while a live rack of any tenant still has the role. */
   static deleteById(id: string): Promise<RackRoleRecord> {
     return ActiveRecordRegistry.transaction(async (tx) => {
       // FOR UPDATE conflicts with the FOR KEY SHARE lock that the foreign key check of a rack write takes on this row.
       await tx.$executeRaw`SELECT id FROM "DcimRackRole" WHERE id = ${id} FOR UPDATE`;
       const existing = await this.findByIdOrThrow(id, tx);
-      const racks = await tx.rack.count({ where: { roleId: id } });
+      const racks = await tx.rack.count({ where: { roleId: id, deletedAt: null } });
       if (racks > 0) {
         throw new ConflictException(`Cannot delete rack role: ${String(racks)} rack(s) use it; reassign them first`);
       }

@@ -111,7 +111,6 @@ describe('InitrdOrchestrationService.resolveDefaultDownload — per-device image
 });
 
 describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownership guard', () => {
-  // The guard ships in observe mode (logs, still serves); these cases assert the enforcing behaviour.
   beforeEach(() => {
     process.env.BRIDGE_DEVICE_BINDING_MODE = 'enforce';
   });
@@ -121,6 +120,18 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownersh
 
   const NETPLAN = 'network:\n  ethernets:\n    eth0:\n      addresses:\n        - 10.0.0.5/24\n';
   const UUID_BUILD = 'brokkr-discovery-11111111-1111-1111-1111-111111111111.img';
+  const DEVICE_ID = '11111111-1111-1111-1111-111111111111';
+  const LIVE_INTENT = { kind: 'provision', plan_id: 'plan-1', not_after: new Date(Date.now() + 3_600_000).toISOString() };
+
+  function recordCache(value: Record<string, unknown>): Partial<RedisService> {
+    const envelope = JSON.stringify({
+      status: 'ok',
+      value,
+      written_at: Math.floor(Date.now() / 1000),
+      request_id: null,
+    });
+    return { get: vi.fn(async (key: string) => (key === `device:${DEVICE_ID}:device_record` ? envelope : null)) };
+  }
 
   function makeService(overrides: {
     deviceRecord?: Partial<DeviceRecordService>;
@@ -148,7 +159,10 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownersh
   }
 
   it('serves a per-device image when the client IP is one of the device addresses', async () => {
-    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) } });
+    const service = makeService({
+      netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) },
+      cache: recordCache({ id: DEVICE_ID, bootIntent: LIVE_INTENT }),
+    });
     const build = stubServing(service);
 
     const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
@@ -161,6 +175,42 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownersh
       invalidBuildName: false,
       appendix: null,
     });
+  });
+
+  it('serves a bound device whose record has no boot intent key', async () => {
+    const service = makeService({
+      netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) },
+      cache: recordCache({ id: DEVICE_ID }),
+    });
+    const build = stubServing(service);
+
+    const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
+
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(result.initrdFile).toBe('/tmp/out.img');
+  });
+
+  it('refuses a bound device that has no record', async () => {
+    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) } });
+    const build = stubServing(service);
+
+    const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
+
+    expect(build).not.toHaveBeenCalled();
+    expect(result.initrdFile).toBeNull();
+  });
+
+  it('refuses a bound device when the hub expects no boot', async () => {
+    const service = makeService({
+      netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) },
+      cache: recordCache({ id: DEVICE_ID, bootIntent: null }),
+    });
+    const build = stubServing(service);
+
+    const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
+
+    expect(build).not.toHaveBeenCalled();
+    expect(result.initrdFile).toBeNull();
   });
 
   it('rejects (404, no build) when the client IP is not an address of the requested device', async () => {

@@ -116,7 +116,7 @@ describe('findPortRows', () => {
 
     expect(prisma.powerPort.findMany).toHaveBeenCalledWith({ where: { id: { in: ['p-1'] } }, select: portSelect });
     expect(prisma.circuitTermination.findMany).toHaveBeenCalledWith({
-      where: { id: { in: ['ct-1'] } },
+      where: { id: { in: ['ct-1'] }, deletedAt: null },
       select: circuitSelect,
     });
   });
@@ -139,7 +139,7 @@ describe('findPortRows', () => {
     const rows = await findPortRows(asClient(prisma), CIRCUIT_TERMINATION, ['ct-1'], { supplierId: 's-1' });
 
     expect(prisma.circuitTermination.findMany).toHaveBeenCalledWith({
-      where: { id: { in: ['ct-1'] }, circuit: { organizationId: 's-1' } },
+      where: { id: { in: ['ct-1'] }, deletedAt: null, circuit: { organizationId: 's-1' } },
       select: circuitSelect,
     });
     expect(rows).toEqual([

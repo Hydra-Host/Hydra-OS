@@ -34,6 +34,7 @@ const LEDGER_BADGES: Record<ZoneAclLedgerState, LedgerBadge> = {
   active: { variant: 'success', label: 'active' },
   pending: { variant: 'warning', label: 'pending' },
   torn_down: { variant: 'outline', label: 'torn down' },
+  failed: { variant: 'warning', label: 'failed' },
 };
 
 const MISSING_BADGE: LedgerBadge = { variant: 'outline', label: 'missing' };

@@ -16,6 +16,7 @@
     "typecheck:affected": "node scripts/affected.mjs typecheck",
     "format:affected": "node scripts/affected.mjs format",
     "check:affected": "node scripts/affected.mjs check",
+    "affected:plan": "node scripts/affected.mjs plan",
     "test:e2e": "turbo run test:e2e",
     "lint": "turbo run lint",
     "format": "treefmt",

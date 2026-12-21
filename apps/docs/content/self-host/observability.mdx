@@ -55,6 +55,7 @@ Metrics export alongside traces whenever an endpoint can receive them: the base 
 | `brokkr.saga.completed`                                                            | hub                   | Saga completions, by saga name and status                        |
 | `brokkr.saga.duration_seconds`                                                     | hub                   | Zone controller reported saga duration histogram                 |
 | `brokkr.bridge_results.processed` / `.rejected`                                    | hub                   | Results-inbox throughput and rejected payloads                   |
+| `brokkr.email_address.refused`                                                     | hub                   | Addresses refused by the email domain policy, by flow and reason |
 | `brokkr.queue.jobs`                                                                | hub + zone controller | BullMQ queue depth                                               |
 | `brokkr.phone_home.processed`                                                      | hub                   | Phone-home callbacks, by token context and resulting status      |
 | `brokkr.device_lifecycle.transitions`                                              | hub                   | Lifecycle status writes, by target status and source             |

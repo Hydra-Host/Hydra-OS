@@ -41,7 +41,6 @@ export const SCREENED_PASSWORD_PATHS = [
   SIGN_UP_COMPLETE_PATH,
   '/change-password',
   '/reset-password',
-  '/email-otp/reset-password',
   '/phone-number/reset-password',
   '/admin/create-user',
   '/admin/set-user-password',

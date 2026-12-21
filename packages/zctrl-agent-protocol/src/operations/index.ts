@@ -55,7 +55,7 @@ export type OperationOutput<N extends OperationName> = z.infer<(typeof operation
 export { NON_KEYPAIR_SECRET_KINDS, SetupSecretKind } from './setup.js';
 
 // Bootstrap payload building blocks shared by the hub dispatcher and the agent handler.
-export { BootstrapCaCertificate, SSH_PUBLIC_KEY_LINE, ZCTRL_HOSTNAME_PATTERN } from './setup.js';
+export { BootstrapCaCertificate, BootstrapElasticAgent, SSH_PUBLIC_KEY_LINE, ZCTRL_HOSTNAME_PATTERN } from './setup.js';
 
 // Two-stage network-config vocabulary shared by the hub (watchdog, UI) and the agent handler.
 export {

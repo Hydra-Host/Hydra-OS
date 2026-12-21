@@ -127,6 +127,7 @@ export function usePathAliasHttpHarness({
   const findApiKey = vi.fn();
   const findOrganizationMember = vi.fn();
   const resolveEffectivePermissions = vi.fn<RbacResolverService['resolveEffectivePermissions']>();
+  const holdsOperatorScope = vi.fn<RbacResolverService['holdsOperatorScope']>().mockResolvedValue(true);
   const recordHit = vi.fn<(hit: PathAliasHit) => void>();
 
   beforeAll(async () => {
@@ -180,7 +181,7 @@ export function usePathAliasHttpHarness({
           useValue: { findOrganizationMember, findStrictSsoGate: vi.fn().mockResolvedValue(null) },
         },
         { provide: PrismaClient, useValue: { apiKey: { findUnique: findApiKey } } },
-        { provide: RbacResolverService, useValue: { resolveEffectivePermissions } },
+        { provide: RbacResolverService, useValue: { resolveEffectivePermissions, holdsOperatorScope } },
         { provide: OperatorAudienceService, useClass: OperatorAudienceService },
         { provide: ConfigService, useValue: { get: () => 'true' } },
         { provide: 'LoggerServiceUnifiedIdentityGuard', useValue: { error: vi.fn(), warn: vi.fn() } },
@@ -214,7 +215,7 @@ export function usePathAliasHttpHarness({
       error: null,
       key: { id: 'key-1', referenceId: 'user-1', name: keyName },
     });
-    findApiKey.mockResolvedValue({ organizationId, permissions: null, operatorScopeGranted });
+    findApiKey.mockResolvedValue({ organizationId, permissions: null, operatorScopeGranted, enabled: true });
     resolveEffectivePermissions.mockImplementation(async (_roleId, options) =>
       options?.operatorAudience === true ? new Set(roleKeys) : new Set<string>(),
     );
@@ -246,6 +247,7 @@ export function usePathAliasHttpHarness({
     resolveEffectivePermissions.mockImplementation(async (_roleId, options) =>
       options?.operatorAudience === true ? new Set(roleKeys) : new Set<string>(),
     );
+    holdsOperatorScope.mockResolvedValue(roleKeys.length > 0);
     findOrganizationMember.mockResolvedValue({
       organizationId,
       role: 'member',

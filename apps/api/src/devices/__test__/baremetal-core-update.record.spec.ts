@@ -8,7 +8,7 @@ describe('BaremetalRecord.applyCoreUpdate', () => {
   const client = {
     device: { findFirst: vi.fn().mockResolvedValue(null) },
     zone: { findUnique: vi.fn().mockResolvedValue({ id: 'zone-2', organizationId: 'sup-1', deletedAt: null }) },
-    deviceRackAssignment: { findUnique: vi.fn().mockResolvedValue(null) },
+    deviceRackAssignment: { findFirst: vi.fn().mockResolvedValue(null) },
   };
 
   beforeEach(() => {
@@ -26,7 +26,12 @@ describe('BaremetalRecord.applyCoreUpdate', () => {
     const change = await record.applyCoreUpdate({ name: 'GPU-7', assetTag: 'AT-7', zoneId: 'zone-2' });
 
     expect(record.data).toMatchObject({ name: 'GPU-7', assetTag: 'AT-7', zoneId: 'zone-2' });
-    expect(change).toEqual({ deviceId: 'device-1', fields: ['name', 'assetTag', 'zoneId'], displayFields: [], previousZoneId: 'zone-1' });
+    expect(change).toEqual({
+      deviceId: 'device-1',
+      fields: ['name', 'assetTag', 'zoneId'],
+      displayFields: [],
+      previousZoneId: 'zone-1',
+    });
   });
 
   it('refuses to move a deployed server to another zone', async () => {

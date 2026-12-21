@@ -2,21 +2,17 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Control, FieldValues } from 'react-hook-form';
 import { FormProvider, useFieldArray, useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { z } from 'zod';
 
 // Workaround: zodResolver with deeply nested schemas causes TS2719; widening to Control<FieldValues> avoids the recursive type unification failure.
 type FormControl = Control<FieldValues>;
 
 import type { ResolvedAddress } from '@hydrahost/plugin-sdk';
-import {
-  CreateZoneRequestSchema,
-  ZoneAddressInputSchema,
-  type OrganizationContactOption,
-  type ZoneRedisCredential,
-} from '@repo/api-client';
+import { CreateZoneRequestSchema, ZoneAddressInputSchema, type OrganizationContactOption } from '@repo/api-client';
 import { ZoneCreateContactCard } from '@repo/domain-ui/components/zone-create-contact-card';
 import {
   blankZoneCreateContact,
@@ -24,7 +20,6 @@ import {
   toZoneCreateContactBody,
   zoneCreateContactFormSchema,
 } from '@repo/domain-ui/components/zone-create-contact-form';
-import { ZoneRedisCredentialDialog } from '@repo/domain-ui/components/zone-redis-credential-dialog';
 import { Button } from '@repo/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/card';
 import { Separator } from '@repo/ui/components/separator';
@@ -64,7 +59,6 @@ function CreateZonePage() {
     meta: { successMessage: 'Zone created' },
   });
 
-  const [redisCredential, setRedisCredential] = useState<ZoneRedisCredential | null>(null);
   const directoryRef = useRef({ options: [] as OrganizationContactOption[], ready: false });
   const schema = useMemo(
     () =>
@@ -141,22 +135,14 @@ function CreateZonePage() {
 
     await queryClient.invalidateQueries({ queryKey: ZONES_KEY });
 
-    if (res.status === 201 && res.body.redisCredential) {
-      setRedisCredential(res.body.redisCredential);
-      return;
+    if (res.status === 201 && res.body.approvalState === 'PENDING') {
+      toast.info('Zone created. Staff must approve it before a zone controller can register.');
     }
     navigate({ to: '/dcim/zones' });
   };
 
   return (
     <FormProvider {...form}>
-      <ZoneRedisCredentialDialog
-        credential={redisCredential}
-        onClose={() => {
-          setRedisCredential(null);
-          navigate({ to: '/dcim/zones' });
-        }}
-      />
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
         <Card>
           <CardHeader>
@@ -329,7 +315,7 @@ function CreateZonePage() {
           <Button type="button" variant="outline" asChild>
             <Link to="/dcim/zones">Cancel</Link>
           </Button>
-          <FormSubmitButton control={form.control} pending={isPending} disabled={redisCredential !== null}>
+          <FormSubmitButton control={form.control} pending={isPending}>
             Create Zone
           </FormSubmitButton>
         </div>

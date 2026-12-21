@@ -1,12 +1,24 @@
 import { FILTER_OPTION_QUERY, useCatalogFilter, type CatalogFilterOptions } from '@repo/domain-ui/filter-fields';
 import type { FilterFieldConfig } from '@repo/ui/hooks/use-filters';
+import { useMemo } from 'react';
 import { tsr } from '~/lib/api';
 
 const catalogQuery = ({ enabled = true }: CatalogFilterOptions) => ({ queryData: FILTER_OPTION_QUERY, enabled });
 
+/** The active org's zone catalog behind the zone pill and the global zone picker. */
+export function useZoneCatalog(options: CatalogFilterOptions = {}) {
+  return tsr.getZones.useQuery({ queryKey: ['zones', 'filter-options'], ...catalogQuery(options) });
+}
+
 export function useZoneFilter(options: CatalogFilterOptions = {}): FilterFieldConfig {
-  const { data } = tsr.getZones.useQuery({ queryKey: ['zones', 'filter-options'], ...catalogQuery(options) });
+  const { data } = useZoneCatalog(options);
   return useCatalogFilter('zone', 'Zone', data);
+}
+
+/** The filter fields of a list whose only pill is the zone. */
+export function useZoneFilterFields(): FilterFieldConfig[] {
+  const zone = useZoneFilter();
+  return useMemo(() => [zone], [zone]);
 }
 
 export function useRackFilter(options: CatalogFilterOptions = {}): FilterFieldConfig {
@@ -59,4 +71,12 @@ export function usePeerGroupFilter(options: CatalogFilterOptions = {}): FilterFi
     ...catalogQuery(options),
   });
   return useCatalogFilter('peerGroup', 'Peer group', data);
+}
+
+export function usePrefixListFilter(options: CatalogFilterOptions = {}): FilterFieldConfig {
+  const { data } = tsr.listPrefixLists.useQuery({
+    queryKey: ['prefix-lists', 'filter-options'],
+    ...catalogQuery(options),
+  });
+  return useCatalogFilter('prefixList', 'Prefix list', data);
 }

@@ -632,7 +632,7 @@ describe('OrganizationServiceUsersService.listServiceUsers', () => {
       roleId: 'role-operator-scope',
     });
     expect(result.data.find((entry) => entry.id === 'su-a-owner')).toMatchObject({
-      role: 'Managed role',
+      role: 'Hidden Ops',
       roleId: null,
     });
   });
@@ -645,7 +645,12 @@ describe('OrganizationServiceUsersService.createServiceUser', () => {
     const created = await service.createServiceUser({ name: 'ci-runner', roleId: 'role-member' });
 
     const user = requireUser(store, created.id);
-    expect(user).toMatchObject({ kind: 'Service', name: 'ci-runner', emailVerified: true });
+    expect(user).toMatchObject({
+      kind: 'Service',
+      name: 'ci-runner',
+      emailVerified: true,
+      createdByUserId: ACTOR,
+    });
     expect(user.email).toMatch(/^service\+[0-9a-f-]+@service-users\.invalid$/);
     expect(store.members.filter((member) => member.userId === created.id)).toEqual([
       { userId: created.id, organizationId: ORG_A, role: 'Member', assignedRoleId: 'role-member', deletedAt: null },

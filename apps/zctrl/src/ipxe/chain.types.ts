@@ -2,6 +2,7 @@ import type { DiscoveryFlavor, KernelNetworkMode } from '@repo/utils';
 
 import type { BootHandoff } from '../common/redis/boot-markers.schema';
 import type { DeviceRecord } from '../device-record/device-record.schema';
+import type { TokenBearingQuery } from '../device-record/token-bearing-guard';
 
 import type { RenderRequest } from './ipxe-renderer.helpers';
 
@@ -63,11 +64,13 @@ export interface RenderForRecordContext {
   record: ResolveResult;
   request: RenderRequest;
   jobId: string;
+  clientIp?: string;
   pendingRegistered?: boolean;
   discoveryPlatformSlug?: string;
   discoveryFlavors: readonly DiscoveryFlavor[];
   redisIpxeUrl?: string | null;
   redisIpxeUrlLookup?: (deviceId: string, jobId: string) => Promise<string | null>;
+  mayServeToken?: (query: TokenBearingQuery, jobId: string) => Promise<boolean>;
   liveOsOverrideLookup?: (normalizedMac: string, jobId: string) => Promise<string | null>;
   renderer: RendererSpy;
   triggerInventoryCollection?: (deviceId: string, jobId: string) => Promise<string | null>;

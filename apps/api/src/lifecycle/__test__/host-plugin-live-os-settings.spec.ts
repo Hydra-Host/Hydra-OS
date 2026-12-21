@@ -10,7 +10,7 @@ const reader = {
   options: vi.fn().mockResolvedValue([{ slug: 'brokkr-live', name: 'Brokkr Live OS Bundle' }]),
 };
 const republisher = { enqueue: vi.fn() };
-const logger = { log: vi.fn() };
+const logger = { log: vi.fn(), warn: vi.fn() };
 
 describe('HostPluginLiveOsSettings', () => {
   let settings: HostPluginLiveOsSettings;
@@ -50,6 +50,24 @@ describe('HostPluginLiveOsSettings', () => {
       update: { defaultLiveLayerId: 'layer-light' },
     });
     expect(republisher.enqueue).toHaveBeenCalledWith({ level: 'platform' });
+  });
+
+  it('queues a device-model republish for the model a plugin names', async () => {
+    await settings.republishDeviceModel({ deviceModelId: '33333333-3333-4333-8333-333333333333' });
+
+    expect(republisher.enqueue).toHaveBeenCalledWith({
+      level: 'device-model',
+      deviceModelId: '33333333-3333-4333-8333-333333333333',
+    });
+  });
+
+  it('resolves and warns when the republish cannot be queued, since the model write already committed', async () => {
+    republisher.enqueue.mockRejectedValueOnce(new Error('redis down'));
+
+    await expect(
+      settings.republishDeviceModel({ deviceModelId: '33333333-3333-4333-8333-333333333333' }),
+    ).resolves.toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('redis down'));
   });
 
   it('refuses a slug that is not a live OS', async () => {

@@ -276,7 +276,7 @@ function getMemberColumns(
         const strictlyDominates =
           Array.from(targetPermissions).every((permission) => actorPermissions.has(permission)) &&
           Array.from(actorPermissions).some((permission) => !targetPermissions.has(permission));
-        // A role outside availableRoles is private to another catalog (the API masks it as "Managed role" with a
+        // A role outside availableRoles is private to another catalog (the API returns its name with a
         // null assignedRoleId); its permissions are unknown, so the empty set must not count as dominated.
         const canEdit =
           canManageMembers &&

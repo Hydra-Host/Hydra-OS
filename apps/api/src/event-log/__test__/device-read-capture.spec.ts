@@ -22,6 +22,7 @@ import { OrganizationsService } from 'src/organizations/organizations.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { CloudInitProcessor } from '@repo/lifecycle/cloud-init';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { AgentRevokeService } from 'src/zctrl/agent-revoke/agent-revoke.service';
 import { LiveOsRepublisher } from 'src/zctrl/device-record/live-os-republisher.service';
 import { DhcpConfigPublisherService } from 'src/zctrl/dhcp/dhcp-config-publisher.service';
 import { ZctrlCommissioningService } from 'src/zctrl/lifecycle/commissioning.service';
@@ -86,6 +87,7 @@ describe('device read capture', () => {
         { provide: DeviceCoreUpdateEffects, useValue: { applied: vi.fn() } },
         { provide: DhcpConfigPublisherService, useValue: {} },
         { provide: LiveOsRepublisher, useValue: {} },
+        { provide: AgentRevokeService, useValue: {} },
         { provide: TagAssignmentRepository, useValue: { tagsByObject: vi.fn().mockResolvedValue(new Map()) } },
         { provide: 'LoggerServiceBaremetalService', useValue: logger },
       ],

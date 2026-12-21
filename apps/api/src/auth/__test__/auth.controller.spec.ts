@@ -13,6 +13,7 @@ vi.mock('better-auth/node', () => ({
 }));
 
 import { AuthController } from '../auth.controller';
+import { passthroughSsoEgress } from './passthrough-sso-egress';
 
 function fakeRequest(ip: string | undefined, headers: Record<string, string>): Request {
   return { ip, headers } as unknown as Request;
@@ -24,7 +25,7 @@ describe('AuthController client-IP stamping', () => {
 
   beforeEach(() => {
     captured.req = undefined;
-    controller = new AuthController({} as AuthClient);
+    controller = new AuthController({} as AuthClient, passthroughSsoEgress);
   });
 
   it('stamps the peer IP into the internal header on the catch-all handler', async () => {
@@ -47,7 +48,7 @@ describe('AuthController client-IP stamping', () => {
 });
 
 describe('AuthController built-in organization block', () => {
-  const controller = new AuthController({} as AuthClient);
+  const controller = new AuthController({} as AuthClient, passthroughSsoEgress);
 
   it('blocks every Better Auth built-in organization endpoint', () => {
     expect(() => controller.blockBuiltInOrganizationEndpoints()).toThrow(ForbiddenException);
@@ -55,7 +56,7 @@ describe('AuthController built-in organization block', () => {
 });
 
 describe('AuthController built-in api-key block', () => {
-  const controller = new AuthController({} as AuthClient);
+  const controller = new AuthController({} as AuthClient, passthroughSsoEgress);
 
   it('blocks every Better Auth built-in api-key endpoint', () => {
     expect(() => controller.blockBuiltInApiKeyEndpoints()).toThrow(ForbiddenException);

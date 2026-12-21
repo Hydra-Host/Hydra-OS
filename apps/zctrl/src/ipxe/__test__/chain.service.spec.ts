@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetApplicationConfigForTests } from '../../core/application.config';
 import { deviceRecordSchema, type DeviceRecord } from '../../device-record/device-record.schema';
@@ -251,7 +251,7 @@ describe('ChainService.renderForRecord', () => {
     expect(result).toBe('discovery script');
     const kwargs = events[0]?.kwargs as Record<string, unknown>;
     expect(kwargs.arch).toBe('amd64');
-    expect(kwargs.pci_realloc_off).toBe(false);
+    expect(kwargs.kernel_params).toEqual([]);
   });
 
   it('installed_os non-discovery routes to disk', async () => {
@@ -381,23 +381,20 @@ describe('ChainService.renderForRecord', () => {
     expect(await chain.renderForRecord(rec, request('x86_64'), 'test-job-123')).toBe('disk script');
   });
 
-  it('pci_realloc_off set for xe9780', async () => {
-    const { chain, events } = makeService();
-    const rec = record({ rescue_os: 'brokkr-discovery', device_type: 'poweredge-xe9780' });
-    await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
-    expect((events[0]?.kwargs as Record<string, unknown>).pci_realloc_off).toBe(true);
-  });
-
-  // ats stays on everywhere else: only the xe9680 carries the supernics that stall the live kernel
+  // the hub record is the only source of model quirks: the device type alone adds nothing to the live kernel line
   it.each([
-    ['poweredge-xe9680', true],
-    ['poweredge-xe9780', false],
-    [null, false],
-  ])('pci_noats for device type %s is %s', async (deviceType, expected) => {
+    [['pci=noats'], ['pci=noats']],
+    [['pci=realloc=off', 'intel_iommu=off'], ['pci=realloc=off', 'intel_iommu=off']],
+    [undefined, []],
+  ])('live_kernel_params %j of the record reach the live boot as %j', async (liveKernelParams, expected) => {
     const { chain, events } = makeService();
-    const rec = record({ rescue_os: 'brokkr-discovery', device_type: deviceType });
+    const rec = record({
+      rescue_os: 'brokkr-discovery',
+      device_type: 'poweredge-xe9680',
+      ...(liveKernelParams ? { live_kernel_params: liveKernelParams } : {}),
+    });
     await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
-    expect((events[0]?.kwargs as Record<string, unknown>).pci_noats).toBe(expected);
+    expect((events[0]?.kwargs as Record<string, unknown>).kernel_params).toEqual(expected);
   });
 
   it('serves the only configured flavor to every device', async () => {
@@ -477,6 +474,8 @@ describe('ChainService.renderForRecord — custom iPXE', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
+      async () => true,
     );
     return { chain, events, redisCalls };
   }
@@ -506,6 +505,8 @@ describe('ChainService.renderForRecord — custom iPXE', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
+      async () => true,
     );
     return { chain, events };
   }
@@ -552,6 +553,8 @@ describe('ChainService.renderForRecord — custom iPXE', () => {
       undefined,
       undefined,
       undefined,
+      undefined,
+      async () => true,
     );
     const rec = record({ id: DEVICE_UUID, status: 'provisioning', installed_os: 'ipxe-custom' });
     const result = await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
@@ -781,5 +784,37 @@ describe('ChainService.resolveRecord', () => {
     const call = svc.deviceRecord.resolveDevice.calls[0];
     expect(call?.timeoutS).toBe(CHAIN_RESOLVE_TIMEOUT_S);
     expect(CHAIN_RESOLVE_TIMEOUT_S).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('ChainService.renderForRecord token guard', () => {
+  it('hands the client address to the guard', async () => {
+    const guard = vi.fn(async () => true);
+    const spy: RendererSpy = {
+      render_discovery: async () => 'discovery script',
+      render_disk: async () => 'disk script',
+      render_unknown: async () => 'unknown script',
+      render_retry: async () => 'retry script',
+      render_custom: async () => 'custom script',
+    };
+    const chain = new ChainService(
+      { resolveDevice: async () => ResolveOutcome.UNKNOWN } as never,
+      spy,
+      async () => 'https://customer.example/boot.ipxe',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      guard,
+    );
+    const rec = record({ id: DEVICE_UUID, status: 'provisioning', installed_os: 'ipxe-custom' });
+
+    const result = await chain.renderForRecord(rec, request('x86_64'), 'test-job-123', false, undefined, '10.0.0.7');
+
+    expect(result).toBe('custom script');
+    expect(guard).toHaveBeenCalledWith(
+      expect.objectContaining({ clientIp: '10.0.0.7', route: 'chain-custom', deviceId: DEVICE_UUID, mac: null }),
+      'test-job-123',
+    );
   });
 });

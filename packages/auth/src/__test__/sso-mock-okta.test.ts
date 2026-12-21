@@ -1,7 +1,6 @@
 import {
   createSsoOidcDiscovery,
   DEFAULT_OIDC_SCOPES,
-  describeSsoDiscoveryError,
   encryptSsoClientSecret,
   isUnsubstitutedEntraMultiTenantIssuer,
   resolveMappedRoleIds,
@@ -186,7 +185,6 @@ describe('okta (real discovery document shape, fully compliant)', () => {
     // Reuses sso-oidc-compat.ts's own check: guards organization-sso-provider.writer.ts's
     // discoverOrReject against misfiring its Entra-only guard on a valid Okta issuer.
     expect(isUnsubstitutedEntraMultiTenantIssuer(ISSUER)).toBe(false);
-    expect(describeSsoDiscoveryError(new Error('unrelated network error'))).toBeNull();
   });
 
   describe('role-claim mapping end-to-end (discovery -> authorize -> token -> userinfo -> provisioning)', () => {

@@ -62,6 +62,7 @@ import { OrganizationsService } from 'src/organizations/organizations.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { AgentRevokeService } from 'src/zctrl/agent-revoke/agent-revoke.service';
 import { LiveOsRepublisher } from 'src/zctrl/device-record/live-os-republisher.service';
 import { requireLiveLayerId } from 'src/zctrl/device-record/live-os.reader';
 import { DhcpConfigPublisherService } from 'src/zctrl/dhcp/dhcp-config-publisher.service';
@@ -93,6 +94,7 @@ export class BaremetalService {
     @Logger(BaremetalService.name) private readonly logger: LoggerService,
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
     private readonly deviceCoreEffects: DeviceCoreUpdateEffects,
+    private readonly agentRevoke: AgentRevokeService,
   ) {}
 
   async listForOperator(query: z.infer<typeof OperatorServersQuerySchema>): Promise<PaginatedResult<OperatorServer>> {
@@ -297,7 +299,7 @@ export class BaremetalService {
       BaremetalService.assertDecommissionable(aggregate);
 
       const now = new Date();
-      await this.prisma.$transaction(async (tx) => {
+      const zoneId = await this.prisma.$transaction(async (tx) => {
         const record = await BaremetalRecord.findByDeviceIdOrThrow(aggregate.id, { tx });
         BaremetalService.assertDecommissionable(record.data);
         record.decommission();
@@ -311,10 +313,21 @@ export class BaremetalService {
           'DEVICE_DECOMMISSIONED',
           now,
         );
+        return record.data.zoneId;
       });
       this.deviceTelemetrySync.markDirty([aggregate.id]);
 
       const decommissionNote = `Device ${aggregate.id} decommissioned`;
+      if (zoneId) {
+        try {
+          await this.agentRevoke.revokeDevice({ zoneId, deviceId: aggregate.id, reason: 'decommissioned' });
+        } catch (error) {
+          this.logger.error(
+            `Failed to enqueue agent token revoke for decommissioned device ${aggregate.id}: ${getErrorMessage(error)}`,
+            ensureError(error).stack,
+          );
+        }
+      }
       try {
         await this.deviceTokensService.revokeHydraOsLiveTokensForDevice(
           aggregate.id,

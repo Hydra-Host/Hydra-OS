@@ -152,6 +152,9 @@ message DeployPhoneHomeCreds {
 // The zone controller resolves it from the hub-rendered device atom's
 // serial_port field. Only `recommended` is consumed by templates today; room
 // to grow if needed.
+//
+// The agent rejects the operation unless the port matches ^tty[A-Za-z]{0,6}[0-9]{1,3}$
+// and any baud is one of 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600.
 message DeploySerialPorts {
   // Recommended serial port, e.g. "ttyS1". Drives:
   //   - GRUB_CMDLINE_LINUX: console=ttyS1,115200n8 earlyprintk= earlycon=

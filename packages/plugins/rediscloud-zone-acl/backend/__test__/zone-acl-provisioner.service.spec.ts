@@ -71,6 +71,7 @@ function makeLedger() {
     upsertPending: vi.fn().mockResolvedValue(true),
     upsertProvisioned: vi.fn().mockResolvedValue(undefined),
     markTornDown: vi.fn().mockResolvedValue(undefined),
+    markFailed: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -108,7 +109,7 @@ interface StoredRow {
   ruleId: string | null;
   wrappedPassword: string | null;
   wrappedEncKey: string | null;
-  state: 'pending' | 'active' | 'torn_down';
+  state: 'pending' | 'active' | 'torn_down' | 'failed';
 }
 
 function makeStatefulLedger() {
@@ -126,7 +127,7 @@ function makeStatefulLedger() {
         wrappedEncKey: string;
       }) => {
         const current = rows.get(input.zoneId);
-        if (current !== undefined && current.state !== 'torn_down') return false;
+        if (current !== undefined && current.state !== 'torn_down' && current.state !== 'failed') return false;
         rows.set(input.zoneId, { ...input, userId: null, state: 'pending' });
         return true;
       },
@@ -617,6 +618,56 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     expect(ledger.upsertProvisioned).not.toHaveBeenCalled();
   });
 
+  it('finishes a failed row that kept its credential, keeping the wrapped columns and ending active', async () => {
+    const client = makeClient();
+    const ledger = makeLedger();
+    const row = { ...pendingRow(), userId: '31', state: 'failed' as const };
+    ledger.findByZoneId.mockResolvedValue(row);
+    const service = await makeService(client, ledger);
+
+    await expect(
+      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+    ).resolves.toBe('created');
+
+    expect(client.updateAclUser).toHaveBeenCalledExactlyOnceWith(
+      31,
+      'brokkr-spoke-z1',
+      'STORED_PASSWORD',
+      target,
+      undefined,
+    );
+    expect(ledger.upsertPending).not.toHaveBeenCalled();
+    expect(ledger.upsertProvisioned).toHaveBeenCalledExactlyOnceWith({
+      zoneId: 'z1',
+      userId: '31',
+      roleId: '20',
+      ruleId: '10',
+      wrappedPassword: row.wrappedPassword,
+      wrappedEncKey: row.wrappedEncKey,
+    });
+  });
+
+  it('creates a failed row with no user and no credential through a fresh pending write', async () => {
+    const client = makeClient();
+    const ledger = makeStatefulLedger();
+    ledger.rows.set('z1', {
+      zoneId: 'z1',
+      userId: null,
+      roleId: null,
+      ruleId: null,
+      wrappedPassword: null,
+      wrappedEncKey: null,
+      state: 'failed',
+    });
+    const service = await makeService(client, ledger);
+
+    await expect(service.provisionZone('z1')).resolves.toBe('created');
+
+    expect(ledger.upsertPending).toHaveBeenCalledTimes(1);
+    expect(client.createAclUser).toHaveBeenCalledTimes(1);
+    expect(ledger.rows.get('z1')?.state).toBe('active');
+  });
+
   it('never logs the stored credential when it finishes a pending row', async () => {
     const client = makeClient();
     const ledger = makeLedger();
@@ -678,7 +729,12 @@ describe('ZoneAclProvisionerService.listExistingZoneAcls', () => {
     const existing = await service.listExistingZoneAcls();
 
     expect(Object.fromEntries(existing)).toEqual({
-      z1: { userId: 30, roleId: 20, ruleId: 10, roleDatabases: [{ subscriptionId: 7, databaseId: 8 }] },
+      z1: {
+        userId: 30,
+        roleId: 20,
+        ruleId: 10,
+        roleDatabases: [{ subscriptionId: 7, databaseId: 8 }],
+      },
       z2: { userId: 31 },
     });
   });
@@ -775,6 +831,46 @@ describe('ZoneAclProvisionerService.deactivateZone', () => {
     const ruleOrder = callOrder(client.deleteAclRule);
     expect(userOrder).toBeLessThan(roleOrder);
     expect(roleOrder).toBeLessThan(ruleOrder);
+  });
+
+  it('marks the row failed and rethrows when a RedisCloud delete fails', async () => {
+    const client = makeClient();
+    client.deleteAclUser.mockRejectedValue(new Error('rediscloud unreachable'));
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue(activeRow);
+    const service = await makeService(client, ledger);
+
+    await expect(service.deactivateZone('z1')).rejects.toThrow('rediscloud unreachable');
+
+    expect(ledger.markFailed).toHaveBeenCalledExactlyOnceWith('z1');
+    expect(ledger.markTornDown).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed row with the ids it kept', async () => {
+    const client = makeClient();
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue({ ...activeRow, state: 'failed' });
+    const service = await makeService(client, ledger);
+
+    await service.deactivateZone('z1');
+
+    expect(client.deleteAclUser).toHaveBeenCalledWith(30, expect.anything(), undefined);
+    expect(ledger.markTornDown).toHaveBeenCalledWith('z1');
+    expect(ledger.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed row that never kept ids by deleting the user RedisCloud lists for the zone', async () => {
+    const client = makeClient();
+    client.listAclUsers.mockResolvedValue([{ id: 30, name: 'brokkr-spoke-z1' }]);
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue({ ...pendingRow(), state: 'failed' });
+    const service = await makeService(client, ledger);
+
+    await service.deactivateZone('z1');
+
+    expect(client.deleteAclUser).toHaveBeenCalledWith(30, target, undefined);
+    expect(ledger.markTornDown).toHaveBeenCalledWith('z1');
+    expect(callOrder(client.deleteAclUser)).toBeLessThan(callOrder(ledger.markTornDown));
   });
 
   it('is a no-op when the ledger row is absent or already torn down', async () => {
@@ -1029,6 +1125,7 @@ describe('ZoneAclProvisionerService in plan mode', () => {
     expect(ledger.upsertPending).not.toHaveBeenCalled();
     expect(ledger.upsertProvisioned).not.toHaveBeenCalled();
     expect(ledger.markTornDown).not.toHaveBeenCalled();
+    expect(ledger.markFailed).not.toHaveBeenCalled();
     expect(secrets.writeZoneSecret).not.toHaveBeenCalled();
   }
 
@@ -1097,6 +1194,19 @@ describe('ZoneAclProvisionerService in plan mode', () => {
     const service = await makeService(client, ledger, makeCtx(), secrets, planConfig);
 
     await service.deactivateZone('z1');
+
+    expectNoWrites(client, ledger, secrets);
+  });
+
+  it('plans the teardown of a row whose delete would fail without marking it failed', async () => {
+    const client = makeClient();
+    client.listAclUsers.mockRejectedValue(new Error('rediscloud unreachable'));
+    const ledger = makeLedger();
+    ledger.findByZoneId.mockResolvedValue(pendingRow());
+    const secrets = makeSecrets();
+    const service = await makeService(client, ledger, makeCtx(), secrets, planConfig);
+
+    await expect(service.deactivateZone('z1')).rejects.toThrow('rediscloud unreachable');
 
     expectNoWrites(client, ledger, secrets);
   });

@@ -85,3 +85,86 @@ printf second'
   [ -z "$(sidecars)" ]
   [ "$(cat "$WITNESS")" = extra ]
 }
+
+@test "a slot claim takes the first free slot and records the directory of its holder" {
+  run bash -c '. devenv/lib/with-hardlink-lock.sh
+acquire_hardlink_slot "$LOCK.d" 2 0
+printf "%s %s %s %s\n" "$lock" "$(cat "$lock")" "$BASHPID" "$(cat "$lock.who")"'
+  [ "$status" -eq 0 ]
+  read -r path content pid who <<<"$output"
+  [ "$path" = "$LOCK.d/slot-1" ]
+  [ "$content" = "$pid" ]
+  [ "$who" = "$PWD" ]
+  [ -z "$(ls "$LOCK.d")" ]
+}
+
+@test "a second claim takes the second slot and a third one times out" {
+  bash -c '. devenv/lib/with-hardlink-lock.sh; acquire_hardlink_slot "$LOCK.d" 2 0; printf held >"$WITNESS"; sleep 30' \
+    >/dev/null 2>&1 &
+  holder=$!
+  await 10 test -s "$WITNESS"
+  run bash -c '. devenv/lib/with-hardlink-lock.sh
+acquire_hardlink_slot "$LOCK.d" 2 0 && printf "%s " "$lock"
+( acquire_hardlink_slot "$LOCK.d" 2 2 ) || printf full'
+  kill "$holder" 2>/dev/null
+  wait "$holder" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$output" = "$LOCK.d/slot-2 full" ]
+}
+
+@test "a slot claim that times out leaves the holder's slot and calls the wait hook" {
+  bash -c '. devenv/lib/with-hardlink-lock.sh; acquire_hardlink_slot "$LOCK.d" 1 0; printf held >"$WITNESS"; sleep 30' \
+    >/dev/null 2>&1 &
+  holder=$!
+  await 10 test -s "$WITNESS"
+  held=$(cat "$LOCK.d/slot-1")
+  run bash -c '. devenv/lib/with-hardlink-lock.sh
+note() { printf "waited=%s " "$1"; }
+acquire_hardlink_slot "$LOCK.d" 1 2 note || printf "timeout lock=[%s]" "$lock"'
+  after=$(cat "$LOCK.d/slot-1")
+  kill "$holder" 2>/dev/null
+  wait "$holder" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$output" = "waited=0 timeout lock=[]" ]
+  [ "$after" = "$held" ]
+}
+
+@test "a slot claim steals the slot of a dead holder" {
+  mkdir -p "$LOCK.d"
+  printf '999999\n' >"$LOCK.d/slot-1"
+  printf '/gone\n' >"$LOCK.d/slot-1.who"
+  run timeout 10 bash -c '. devenv/lib/with-hardlink-lock.sh
+acquire_hardlink_slot "$LOCK.d" 1 0
+[ "$(cat "$lock")" = "$BASHPID" ] && printf "stole %s" "$(cat "$lock.who")"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "stole $PWD" ]
+}
+
+@test "a slot claim takes a slot that a live holder has held past the stale bound" {
+  bash -c '. devenv/lib/with-hardlink-lock.sh; acquire_hardlink_slot "$LOCK.d" 1 0; printf held >"$WITNESS"; sleep 30' \
+    >/dev/null 2>&1 &
+  holder=$!
+  await 10 test -s "$WITNESS"
+  run bash -c '. devenv/lib/with-hardlink-lock.sh
+( acquire_hardlink_slot "$LOCK.d" 1 0 "" 30 ) || printf "fresh "
+touch -t 202001010000 "$LOCK.d/slot-1"
+acquire_hardlink_slot "$LOCK.d" 1 0 "" 30
+[ "$(cat "$lock")" = "$BASHPID" ] && [ -z "$(find "$lock" -mmin +30)" ] && printf stole'
+  kill "$holder" 2>/dev/null
+  wait "$holder" 2>/dev/null || true
+  [ "$status" -eq 0 ]
+  [ "$output" = "fresh stole" ]
+  [ -z "$(ls "$LOCK.d")" ]
+}
+
+@test "the age of a slot counts from the claim, not from the start of the wait" {
+  bash -c '. devenv/lib/with-hardlink-lock.sh; acquire_hardlink_slot "$LOCK.d" 1 0; printf held >"$WITNESS"; sleep 3' \
+    >/dev/null 2>&1 &
+  await 10 test -s "$WITNESS"
+  run timeout 20 bash -c '. devenv/lib/with-hardlink-lock.sh
+age_claim() { touch -t 202001010000 "$lockmine"; }
+acquire_hardlink_slot "$LOCK.d" 1 10 age_claim
+[ -z "$(find "$lock" -mmin +30)" ] && printf fresh'
+  [ "$status" -eq 0 ]
+  [ "$output" = fresh ]
+}

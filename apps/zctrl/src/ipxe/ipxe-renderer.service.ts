@@ -1,6 +1,12 @@
 import * as nunjucks from 'nunjucks';
 
-import type { DiscoveryFlavor } from '@repo/utils';
+import {
+  assertKernelParam,
+  assertSerialBaudRate,
+  assertSerialPortName,
+  getErrorMessage,
+  type DiscoveryFlavor,
+} from '@repo/utils';
 import { deviceDeployToken } from '../common/redis/redis-keys';
 import type { AtomFetchRequest } from '../device-record/atom/atom-fetcher';
 import type { DeployTokenAtom } from '../device-record/atom/deploy-token.schema';
@@ -20,6 +26,16 @@ function defaultSerialConsole(arch: string): string {
   return arch === 'arm64' ? 'ttyAMA0' : 'ttyS0';
 }
 
+function asServiceRefusal<T>(assertRule: (value: unknown) => T): (value: unknown) => T {
+  return (value) => {
+    try {
+      return assertRule(value);
+    } catch (error) {
+      throw new IpxeServiceError(getErrorMessage(error));
+    }
+  };
+}
+
 export type DeployTokenAtomRequest = AtomFetchRequest<'deploy_token'>;
 
 export type DeployTokenAtomFetcher = (request: DeployTokenAtomRequest) => Promise<DeployTokenAtom | null>;
@@ -33,8 +49,7 @@ export interface RenderDiscoveryArgs {
   purge_ttys?: boolean;
   job_id: string;
   kernel_network: ReadonlyArray<string>;
-  pci_realloc_off: boolean;
-  pci_noats?: boolean;
+  kernel_params: ReadonlyArray<string>;
   flavor: DiscoveryFlavor;
   mac?: string;
   is_placeholder_device?: boolean;
@@ -77,7 +92,12 @@ export class IpxeTemplateRenderer {
   ) {
     this.env = new nunjucks.Environment(new nunjucks.FileSystemLoader(config.assetsDir), {
       autoescape: false,
+      // keeps the original error on `cause`, which renderTemplate reads
+      dev: true,
     });
+    this.env.addFilter('tty_name', asServiceRefusal(assertSerialPortName));
+    this.env.addFilter('baud_rate', asServiceRefusal(assertSerialBaudRate));
+    this.env.addFilter('kernel_param', asServiceRefusal(assertKernelParam));
   }
 
   render_discovery(args: RenderDiscoveryArgs): Promise<string> {
@@ -97,8 +117,7 @@ export class IpxeTemplateRenderer {
       serial_baud: args.serial_baud ?? 115200,
       job_id: args.job_id,
       kernel_network: args.kernel_network ?? [],
-      pci_realloc_off: args.pci_realloc_off,
-      pci_noats: args.pci_noats ?? false,
+      kernel_params: args.kernel_params,
       flavor: args.flavor,
     });
   }
@@ -178,7 +197,8 @@ export class IpxeTemplateRenderer {
     return new Promise<string>((resolve, reject) => {
       this.env.render(name, ctx, (err, result) => {
         if (err) {
-          reject(err);
+          // nunjucks wraps an error thrown inside a filter
+          reject(err.cause instanceof IpxeServiceError ? err.cause : err);
           return;
         }
         resolve(result ?? '');

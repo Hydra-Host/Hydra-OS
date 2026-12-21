@@ -14,7 +14,7 @@
   // every task; without SSL_CERT_FILE the nix node has no CA roots, so pnpm's registry lookup of
   // its own version fails and retries for 142 s before every cache-miss task starts.
   // per-checkout paths: hashing an absolute path gives every worktree its own cache keys.
-  // VITEST_MAX_WORKERS: set by the Unit Tests and Integration Tests jobs in the CI config; caps the
+  // VITEST_MAX_WORKERS: set by the Unit Tests and Brokkr Integration Tests jobs in the CI config; caps the
   // vitest fork pool. Pass-through, not globalEnv, so a change never re-keys cached test outputs.
   // CI: the executed install suites fail instead of skip when a tool is missing and CI is set.
   "globalPassThroughEnv": [
@@ -91,7 +91,7 @@
         "!$TURBO_ROOT$/packages/{ip-country,managed-edition,plugin-runtime}/src/**/*.spec.ts",
         "!$TURBO_ROOT$/packages/{forge-registry-contract,ipmi,monitoring-common,registry}/src/**/*.{test,spec}.ts",
         "!$TURBO_ROOT$/packages/{active-record,dcim-domain,device-domain,domain-ui,global-catalogs,layers,lifecycle,tags,ui}/src/**/*.{test,spec}.{ts,tsx}",
-        "!$TURBO_ROOT$/packages/{agent-channel-server,plugin-sdk}/src/**/__test__/**/*.spec.ts",
+        "!$TURBO_ROOT$/packages/{agent-channel-server,plugin-sdk,vite-config}/src/**/__test__/**/*.spec.ts",
         "!$TURBO_ROOT$/packages/plugins/*/**/__test__/**/*.spec.{ts,tsx}"
       ],
       "outputs": ["dist/**"],
@@ -197,9 +197,33 @@
         "$TURBO_ROOT$/packages/preset-recommended/preset.json"
       ]
     },
+    "@hydrahost/plugin-operator-secrets#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/architecture/secret-reveal-audit.md",
+        "$TURBO_ROOT$/apps/api/src/device-secret/secret-reveal.config.ts",
+        "$TURBO_ROOT$/apps/api/src/device-secret/secret-reveal-limit.service.ts",
+        "$TURBO_ROOT$/apps/admin-api/src/device-secrets/reveal-grants.service.ts",
+        "$TURBO_ROOT$/apps/admin-api/src/auth/admin-sso.guard.ts",
+        "$TURBO_ROOT$/apps/admin-api/src/permissions/permissions.constants.ts",
+        "$TURBO_ROOT$/packages/auth/src/staff-api-key-policy.ts",
+        "$TURBO_ROOT$/packages/auth/src/api-key-mint.ts",
+        "$TURBO_ROOT$/packages/database/prisma/models/device-secrets.prisma",
+        "$TURBO_ROOT$/packages/database/prisma/models/zone-enrollment-generation.prisma",
+        "$TURBO_ROOT$/packages/database/prisma/migrations/20261218120000_secret_reveal_audit/migration.sql"
+      ]
+    },
     // the lint fixture test lints through the repository root eslint config.
     "@repo/eslint-config#test": {
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/eslint.config.mjs"]
+    },
+    // no build script: only the files that another package imports belong in the hash of its consumers. lint names the rest itself.
+    "@repo/eslint-config#build": {
+      "dependsOn": ["^build", "gen"],
+      "inputs": ["$TURBO_DEFAULT$", "!oxlint-*.json", "!*.test.js", "!**/*.md", "!tsconfig.json"]
     },
     "api#plugins:migrate": {
       "cache": false,
@@ -294,6 +318,24 @@
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"]
     },
+    "@hydrahost/plugin-operator-hub#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/docs/architecture/account-containment.md",
+        "$TURBO_ROOT$/apps/api/src/events/hydraos-events.types.ts",
+        "$TURBO_ROOT$/apps/api/src/zones/zone-redis-acl.service.ts",
+        "$TURBO_ROOT$/apps/api/src/common/redis/suspended-zone-gate.service.ts",
+        "$TURBO_ROOT$/apps/api/src/organizations/service-users/organization-service-users.service.ts",
+        "$TURBO_ROOT$/apps/api/src/common/bootstrap/seed-operator-automation-key.ts",
+        "$TURBO_ROOT$/apps/admin-api/src/users/users.service.ts",
+        "$TURBO_ROOT$/apps/admin-api/src/service-users/service-users.service.ts",
+        "$TURBO_ROOT$/packages/plugins/rediscloud-zone-acl/backend/hydraos-events.types.ts",
+        "$TURBO_ROOT$/packages/plugins/rediscloud-zone-acl/backend/zone-acl-reconciler.service.ts"
+      ]
+    },
     "@repo/cli#test": {
       "dependsOn": ["^build", "gen", "@repo/cli#build"],
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
@@ -309,6 +351,26 @@
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/secretspec.toml"]
+    },
+    // its parity case reads the two timeout literals of packages/ui by path, and its dist case reads this file
+    "@repo/vite-config#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/turbo.json",
+        "$TURBO_ROOT$/packages/ui/vitest.config.ts",
+        "$TURBO_ROOT$/packages/ui/src/test/setup.ts"
+      ]
+    },
+    // ZCTRL_COVERAGE turns the coverage floor on, so a pass without the floor is never replayed where it is on.
+    // Its coverage-switch spec reads this file.
+    "zctrl#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS", "ZCTRL_COVERAGE"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/turbo.json"]
     },
     "telegraf-manager#test": {
       "dependsOn": ["^build", "gen"],
@@ -344,6 +406,7 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.gitlab-ci.yml",
+        "$TURBO_ROOT$/.gitlab/ci/**",
         "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/secretspec.toml",
         "$TURBO_ROOT$/CONTRIBUTING-PLUGINS.md",

@@ -36,7 +36,40 @@ function makeRepository(group: { minVid: number; maxVid: number } | null) {
   return { repository, findFirst };
 }
 
+describe('VlanRepository.listVlans', () => {
+  it('joins only live VLAN groups, so a soft deleted group never filters or sorts a list', async () => {
+    const queryRaw = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: 0 }]);
+    const repository = new VlanRepository(
+      { $queryRaw: queryRaw } as unknown as PrismaClient,
+      { organizationId: ORG_ID } as unknown as ContextService,
+    );
+
+    await repository.listVlans({ page: 1 });
+
+    const sql = queryRaw.mock.calls.map(([query]) => String((query as { sql: string }).sql)).join('\n');
+    expect(sql).toContain('LEFT JOIN "VlanGroup" g ON g.id = v."vlanGroupId" AND g."deletedAt" IS NULL');
+  });
+});
+
 describe('VlanRepository.ensureReferences', () => {
+  it('looks the group up among live groups only', async () => {
+    const { repository, findFirst } = makeRepository({ minVid: 10, maxVid: 100 });
+
+    await repository.ensureReferences(VlanEntity.create({ name: 'storage', vid: 50, vlanGroupId: GROUP_ID }, ORG_ID));
+
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ id: GROUP_ID, deletedAt: null }) }),
+    );
+  });
+
+  it('answers 404 for a soft deleted group', async () => {
+    const { repository } = makeRepository(null);
+
+    await expect(
+      repository.ensureReferences(VlanEntity.create({ name: 'storage', vid: 50, vlanGroupId: GROUP_ID }, ORG_ID)),
+    ).rejects.toThrow('VLAN group not found');
+  });
+
   it('rejects a new vlan whose vid is outside its group range', async () => {
     const { repository } = makeRepository({ minVid: 10, maxVid: 100 });
     const entity = VlanEntity.create({ name: 'storage', vid: 500, vlanGroupId: GROUP_ID }, ORG_ID);

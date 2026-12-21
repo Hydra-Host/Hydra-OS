@@ -17,10 +17,22 @@ vi.mock('@hydrahost/plugins-config', async (importOriginal) => {
 
 const markDirty = vi.fn();
 const markManufacturerDirty = vi.fn();
+const markModelDirty = vi.fn();
+const deleteModel = vi.fn(async <T>(_id: string, remove: () => Promise<T>) => remove());
 
 @Global()
 @Module({
-  providers: [{ provide: DeviceTelemetrySync, useValue: { markDirty, markManufacturerDirty } }],
+  providers: [
+    {
+      provide: DeviceTelemetrySync,
+      useValue: {
+        markDirty,
+        markManufacturerDirty,
+        markModelDirty,
+        deleteModel,
+      },
+    },
+  ],
   exports: [DeviceTelemetrySync],
 })
 class HostStubModule {}
@@ -55,7 +67,9 @@ describe('AppModule.scopedDeviceTelemetryModule', () => {
     @Module({ imports: [scopedModule(pluginId)], providers: [PluginProbe] })
     class PluginModule {}
     const plugin: Type<unknown> = PluginModule;
-    const moduleRef = await Test.createTestingModule({ imports: [HostStubModule, plugin] }).compile();
+    const moduleRef = await Test.createTestingModule({
+      imports: [HostStubModule, plugin],
+    }).compile();
     await moduleRef.init();
     const instance = moduleRef.get(PluginProbe, { strict: false });
     await moduleRef.close();
@@ -75,7 +89,20 @@ describe('AppModule.scopedDeviceTelemetryModule', () => {
 
     instance.telemetry.markDirty(['dev-1'], { previousZoneId: 'zone-1' });
 
-    expect(markDirty).toHaveBeenCalledWith(['dev-1'], { previousZoneId: 'zone-1' });
+    expect(markDirty).toHaveBeenCalledWith(['dev-1'], {
+      previousZoneId: 'zone-1',
+    });
+  });
+
+  it('forwards model updates and deletes to the hub sync for a plugin with db:full', async () => {
+    const instance = await probe('granted');
+
+    await instance.telemetry.markModelDirty('model-1');
+    const deleted = await instance.telemetry.deleteModel('model-1', async () => 'gone');
+
+    expect(markModelDirty).toHaveBeenCalledWith('model-1');
+    expect(deleteModel).toHaveBeenCalledWith('model-1', expect.any(Function));
+    expect(deleted).toBe('gone');
   });
 
   it('gives a throwing stand-in to a plugin without db:full', async () => {

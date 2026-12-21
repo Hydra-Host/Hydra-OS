@@ -38,7 +38,7 @@ function makeDeps(
     },
     dispatch: vi.fn().mockResolvedValue({}),
     deviceService: { getDeviceById: vi.fn().mockResolvedValue({ id: 'dev-1' }) },
-    tokenService: { mintOrReuseDevice: vi.fn().mockResolvedValue('tok') },
+    tokenService: { reuseDevice: vi.fn().mockResolvedValue('tok') },
     zctrlRegistry: { getAllZctrlHostnames: vi.fn().mockResolvedValue(['zctrl-a']) },
     grpcConfig: { externalPort: 443 },
     renderAgentYaml: vi.fn().mockResolvedValue('rendered: yaml\n'),
@@ -101,6 +101,34 @@ describe('AgentUpgradeService.upgradeAgent', () => {
     expect(payload.unit_sha256).toBe('unit-sha');
     expect(typeof payload.config_sha256).toBe('string');
     expect(sets.some(([key]) => key === 'agent-upgrade:cooldown:dev-1')).toBe(true);
+  });
+
+  it('agent upgrade reuses the present device token', async () => {
+    const renderAgentYaml = vi.fn().mockResolvedValue('rendered: yaml\n');
+    const { deps } = makeDeps({}, { renderAgentYaml });
+    const service = new AgentUpgradeService(deps);
+
+    expect(await service.upgradeAgent(PARAMS)).toBe(true);
+    expect(deps.tokenService.reuseDevice).toHaveBeenCalledWith('dev-1', 'job-1');
+    expect(renderAgentYaml).toHaveBeenCalledWith(expect.objectContaining({ agentToken: 'tok' }));
+  });
+
+  it('agent upgrade with no reusable token caches no agent.yaml', async () => {
+    const dispatch = vi.fn().mockResolvedValue({});
+    const logger = { info: vi.fn(), warning: vi.fn() };
+    const { deps } = makeDeps(
+      {},
+      { dispatch, logger, tokenService: { reuseDevice: vi.fn().mockResolvedValue(null) } },
+    );
+    const service = new AgentUpgradeService(deps);
+
+    expect(await service.upgradeAgent(PARAMS)).toBe(true);
+    expect(deps.cache.secretSet).not.toHaveBeenCalled();
+    expect(deps.renderAgentYaml).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledWith('agent upgrade: no reusable device token device_id=dev-1', {
+      jobId: 'job-1',
+    });
+    expect(dispatch.mock.calls[0]?.[2]).not.toHaveProperty('config_sha256');
   });
 
   it('omits config_sha256 when the device lookup fails', async () => {

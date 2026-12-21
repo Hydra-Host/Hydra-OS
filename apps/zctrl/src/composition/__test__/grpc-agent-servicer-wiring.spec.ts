@@ -8,6 +8,7 @@ import {
   decodeWorkResponse,
   Dispatcher,
   GrpcStatusCode,
+  NO_BOOT_BINDING,
   WorkResponseStatus,
   type ServicerContextLike,
   type WorkResponseRequest,
@@ -293,7 +294,14 @@ describe('grpc-agent-servicer + Dispatcher wired with real collaborators', () =>
           buildDispatchModuleOptions({
             connectionRegistryToken: ConnectionRegistry,
             resultPublisherToken: ResultPublisherService,
-            imports: [registryModule, resultPublisherModule],
+            tokenServiceToken: AgentTokenService,
+            deviceRecordCacheToken: RedisService,
+            imports: [
+              registryModule,
+              resultPublisherModule,
+              authModule,
+              RedisModule.forRoot(buildRedisModuleOptions()),
+            ],
           }),
         ),
         RedisModule.forRoot(buildRedisModuleOptions()),
@@ -323,7 +331,7 @@ describe('grpc-agent-servicer + Dispatcher wired with real collaborators', () =>
     expect(driver.strings.has(dispatchMetaKey('', workId))).toBe(true);
 
     const { context } = abortContext();
-    const ack = await bindSubject({ kind: 'device', deviceId, issuedAt: Math.floor(Date.now() / 1000) }, async () =>
+    const ack = await bindSubject({ kind: 'device', deviceId, issuedAt: Math.floor(Date.now() / 1000), ...NO_BOOT_BINDING }, async () =>
       servicer.ReportResult(workResponseReq(workId), context),
     );
     expect(ack).toEqual({});

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { getErrorMessage } from '../../common/error-utils';
 
+import type { ResultTrustMode, SessionBootReader } from '../../saga-framework/saga-boot';
 import type { SagaContext } from '../../saga-framework/saga.types';
 
 export { HYDRAOS_LIVE_CHECK_OPERATION, HYDRAOS_LIVE_CHECK_STEP } from '@repo/utils';
@@ -23,9 +24,11 @@ export class HydraOsLiveCheckStep {
   constructor(
     private readonly factory: HydraOsLiveServiceFactoryLike,
     private readonly logger: LoggerLike,
+    private readonly reader: SessionBootReader,
+    private readonly mode: ResultTrustMode,
   ) {}
 
-  async execute(ctx: SagaContext): Promise<{ ready: boolean }> {
+  async execute(ctx: SagaContext): Promise<{ ready: boolean; reason?: string; session_of_other_plan?: boolean }> {
     const deviceId = String(ctx.deviceId);
     const { jobId } = ctx;
 
@@ -42,6 +45,20 @@ export class HydraOsLiveCheckStep {
     }
 
     if (connectivity.connected) {
+      const session = this.reader.read(deviceId);
+      if (session !== null && session.planId !== ctx.planId) {
+        if (this.mode === 'enforce') {
+          await this.logger.warning(
+            `Hydra OS Live session on device ${deviceId} belongs to another plan, starting a new boot`,
+            { jobId },
+          );
+          return { ready: false, reason: 'session_of_other_plan' };
+        }
+        await this.logger.warning(`WOULD REFUSE hydraos_live_check result for device ${deviceId}: plan_mismatch`, {
+          jobId,
+        });
+        return { ready: true, session_of_other_plan: true };
+      }
       await this.logger.info(`Hydra OS Live running on device ${deviceId}`, { jobId });
       return { ready: true };
     }

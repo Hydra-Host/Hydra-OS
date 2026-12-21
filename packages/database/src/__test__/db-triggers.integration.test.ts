@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { changelogAuditQuery, type ChangelogAuditActor } from '../changelog-audit.js';
 import { createPrismaClient, type PrismaClient } from '../index.js';
@@ -161,6 +162,207 @@ describe.skipIf(!connectionString)('DB-enforced Device invariants', () => {
       await expect(prisma.device.update({ where: { id: device.id }, data: { role: 'Server' } })).resolves.toMatchObject(
         { role: 'Server' },
       );
+    });
+  });
+});
+
+describe.skipIf(!connectionString)('API key revocation trigger', () => {
+  let prisma: PrismaClient;
+  const userIds: string[] = [];
+
+  const newUser = async (label: string) => {
+    const user = await prisma.user.create({
+      data: { email: `revocation-${label}-${randomUUID()}@example.test`, name: label },
+    });
+    userIds.push(user.id);
+    return user;
+  };
+
+  const newKey = (
+    userId: string,
+    extra: {
+      name?: string;
+      start?: string;
+      permissions?: string;
+      expiresAt?: Date;
+      operatorScopeGranted?: boolean;
+      enabled?: boolean;
+      lastRequest?: Date;
+    } = {},
+  ) =>
+    prisma.apiKey.create({ data: { userId, key: `hash-${randomUUID()}`, ...extra } });
+
+  beforeAll(() => {
+    prisma = createPrismaClient({ connectionString: connectionString! });
+  });
+
+  afterAll(async () => {
+    if (userIds.length > 0) {
+      await prisma.user.deleteMany({ where: { id: { in: userIds } } });
+      await prisma.apiKeyRevocation.deleteMany({ where: { userId: { in: userIds } } });
+    }
+    await prisma.$disconnect();
+  });
+
+  it('writes one revocation row with the scope text when a key is deleted', async () => {
+    const user = await newUser('single');
+    const key = await newKey(user.id, {
+      permissions: '{"device-secret":["access"]}',
+      name: 'single',
+      start: 'hyd_abc',
+      operatorScopeGranted: true,
+      enabled: false,
+      lastRequest: new Date('2026-12-01T08:30:00.000Z'),
+    });
+
+    await prisma.apiKey.delete({ where: { id: key.id } });
+
+    const rows = await prisma.apiKeyRevocation.findMany({ where: { keyId: key.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      keyId: key.id,
+      userId: user.id,
+      organizationId: key.organizationId,
+      name: key.name,
+      start: key.start,
+      permissions: key.permissions,
+      operatorScopeGranted: true,
+      enabled: false,
+      expiresAt: null,
+      keyCreatedAt: key.createdAt,
+      lastRequest: key.lastRequest,
+      expired: false,
+      actorId: null,
+    });
+  });
+
+  it('records the session actor when the delete runs in an audited transaction', async () => {
+    const user = await newUser('actor');
+    const key = await newKey(user.id);
+
+    await prisma.$transaction(async (tx) => {
+      await setAuditActor(tx, { actorId: 'user-1', actorType: 'UI', organizationId: null });
+      await tx.apiKey.delete({ where: { id: key.id } });
+    });
+
+    const row = await prisma.apiKeyRevocation.findFirstOrThrow({ where: { keyId: key.id } });
+    expect(row.actorId).toBe('user-1');
+    expect(row.actorType).toBe('UI');
+  });
+
+  it('writes a row for each key that a user delete cascades to', async () => {
+    const user = await newUser('cascade');
+    await newKey(user.id);
+    await newKey(user.id);
+
+    await prisma.user.delete({ where: { id: user.id } });
+
+    expect(await prisma.apiKeyRevocation.count({ where: { userId: user.id } })).toBe(2);
+  });
+
+  it('marks a key that was past its end time as expired', async () => {
+    const user = await newUser('expired');
+    const key = await newKey(user.id, { expiresAt: new Date(Date.now() - 60 * 60 * 1000) });
+
+    await prisma.apiKey.deleteMany({ where: { id: key.id } });
+
+    const row = await prisma.apiKeyRevocation.findFirstOrThrow({ where: { keyId: key.id } });
+    expect(row.expired).toBe(true);
+    expect(row.actorId).toBeNull();
+  });
+
+  it('does not mark a key with a later end time as expired', async () => {
+    const user = await newUser('unexpired');
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    const key = await newKey(user.id, { expiresAt });
+
+    await prisma.apiKey.delete({ where: { id: key.id } });
+
+    const row = await prisma.apiKeyRevocation.findFirstOrThrow({ where: { keyId: key.id } });
+    expect(row).toMatchObject({ expired: false, expiresAt: key.expiresAt });
+  });
+});
+
+describe.skipIf(!connectionString)('Secret reveal grant approval check', () => {
+  let prisma: PrismaClient;
+
+  const approvedAt = new Date('2026-12-18T10:00:00.000Z');
+  const dayMs = 24 * 60 * 60 * 1000;
+  const base = { zoneId: 'zone-1', reason: 'rack move', requestedById: 'staff-1', requestedByEmail: 'a@example.test' };
+
+  beforeAll(() => {
+    prisma = createPrismaClient({ connectionString: connectionString! });
+  });
+
+  afterAll(async () => {
+    await prisma.$disconnect();
+  });
+
+  const refused = (data: Partial<Parameters<PrismaClient['secretRevealGrant']['create']>[0]['data']>) =>
+    expect(
+      rolledBack(prisma, (tx) => tx.secretRevealGrant.create({ data: { ...base, ...data } })),
+    ).rejects.toMatchObject({ cause: { kind: 'postgres', code: PG_CHECK_VIOLATION } });
+
+  it('accepts a grant that is not approved and an approved grant with every field', async () => {
+    await rolledBack(prisma, async (tx) => {
+      await tx.secretRevealGrant.create({ data: base });
+      await tx.secretRevealGrant.create({
+        data: {
+          ...base,
+          approvedById: 'staff-2',
+          approvedByEmail: 'b@example.test',
+          approvedAt,
+          expiresAt: new Date(approvedAt.getTime() + 4 * 60 * 60 * 1000),
+        },
+      });
+      await tx.secretRevealGrant.create({
+        data: {
+          ...base,
+          approvedById: 'staff-2',
+          approvedByEmail: 'b@example.test',
+          approvedAt,
+          expiresAt: new Date(approvedAt.getTime() + dayMs),
+        },
+      });
+    });
+  });
+
+  it('refuses a window longer than 24 hours', async () => {
+    await refused({
+      approvedById: 'staff-2',
+      approvedByEmail: 'b@example.test',
+      approvedAt,
+      expiresAt: new Date(approvedAt.getTime() + dayMs + 1),
+    });
+  });
+
+  it('refuses an end time that is not after the approval', async () => {
+    await refused({
+      approvedById: 'staff-2',
+      approvedByEmail: 'b@example.test',
+      approvedAt,
+      expiresAt: approvedAt,
+    });
+  });
+
+  it('refuses an approved grant with no end time', async () => {
+    await refused({ approvedById: 'staff-2', approvedByEmail: 'b@example.test', approvedAt, expiresAt: null });
+  });
+
+  it('refuses an approved grant with no approver', async () => {
+    await refused({
+      approvedById: null,
+      approvedAt,
+      expiresAt: new Date(approvedAt.getTime() + 60 * 60 * 1000),
+    });
+  });
+
+  it('refuses the requester as approver', async () => {
+    await refused({
+      approvedById: base.requestedById,
+      approvedByEmail: base.requestedByEmail,
+      approvedAt,
+      expiresAt: new Date(approvedAt.getTime() + 60 * 60 * 1000),
     });
   });
 });

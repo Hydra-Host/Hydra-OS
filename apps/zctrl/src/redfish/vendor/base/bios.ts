@@ -11,8 +11,6 @@ import {
   sleep,
 } from './base.js';
 import { RedfishDiscoveryHandler } from './discovery.js';
-// Side-effect: ensure brand VendorProfiles are registered before quirk lookups.
-import './register-brands.js';
 import { resolveVendorProfile } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';

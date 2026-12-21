@@ -39,7 +39,7 @@ function filterConditions(port: PortTable, filters: PortListQuery, pills: Filter
   const conditions = portPillConditions(port, pills);
   if (filters.rackId) {
     conditions.push(
-      Prisma.sql`EXISTS (SELECT 1 FROM "DeviceRackAssignment" ra WHERE ra."deviceId" = d."id" AND ra."rackId" = ${filters.rackId})`,
+      Prisma.sql`EXISTS (SELECT 1 FROM "DeviceRackAssignment" ra WHERE ra."deviceId" = d."id" AND ra."rackId" = ${filters.rackId} AND ra."deletedAt" IS NULL)`,
     );
   }
   if (filters.cabled !== undefined) conditions.push(holds(filters.cabled, cabled));

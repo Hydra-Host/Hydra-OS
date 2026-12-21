@@ -25,6 +25,20 @@ describe('HostPluginNetplanPublisher', () => {
     expect(refreshForDevice).toHaveBeenCalledWith(DEVICE_ID);
   });
 
+  it('keeps the stale reason and drops the suspended reason the plugin contract does not name', async () => {
+    const publisher = await build(
+      vi.fn().mockResolvedValue({
+        live: { written: false, reason: 'stale' },
+        deploy: { written: false, reason: 'suspended' },
+      }),
+    );
+
+    await expect(publisher.refreshForDevice({ deviceId: DEVICE_ID })).resolves.toEqual({
+      live: { written: false, reason: 'stale' },
+      deploy: { written: false },
+    });
+  });
+
   it('passes host errors through so the plugin route keeps their status', async () => {
     const error = new BadRequestException('no zone');
     const publisher = await build(vi.fn().mockRejectedValue(error));

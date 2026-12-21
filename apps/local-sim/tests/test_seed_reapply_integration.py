@@ -155,6 +155,51 @@ def test_a_reseed_after_a_data_nic_rename_keeps_the_renamed_row_and_everything_w
         assert nat == [(address,)]
 
 
+def _seeded_circuit_side() -> tuple[str, str]:
+    dcim = _load("55-dcim.py")
+    return dcim.did("cterm:001:A"), dcim.did("circ:001")
+
+
+def test_a_reseed_revives_a_soft_deleted_seeded_circuit_termination(scratch_db, seed_files):
+    termination, _ = _seeded_circuit_side()
+    assert _apply(scratch_db, seed_files) == {}
+    with psycopg.connect(scratch_db, autocommit=True) as conn:
+        conn.execute('UPDATE "CircuitTermination" SET "deletedAt" = NOW() WHERE id = %s', (termination,))
+
+    assert _apply(scratch_db, seed_files) == {}
+
+    with psycopg.connect(scratch_db) as conn:
+        assert _one(conn, 'SELECT "deletedAt" IS NULL FROM "CircuitTermination" WHERE id = %s', (termination,)) == (
+            True,
+        )
+
+
+def test_a_reseed_keeps_a_soft_deleted_seeded_circuit_termination_while_a_live_row_holds_its_side(
+    scratch_db, seed_files
+):
+    termination, circuit = _seeded_circuit_side()
+    assert _apply(scratch_db, seed_files) == {}
+    with psycopg.connect(scratch_db, autocommit=True) as conn:
+        conn.execute('UPDATE "CircuitTermination" SET "deletedAt" = NOW() WHERE id = %s', (termination,))
+        (author,) = conn.execute(
+            'INSERT INTO "CircuitTermination" (id, "termSide", "circuitId", "updatedAt") '
+            "VALUES (gen_random_uuid(), 'A', %s, NOW()) RETURNING id",
+            (circuit,),
+        ).fetchone()
+
+    assert _apply(scratch_db, seed_files) == {}
+
+    with psycopg.connect(scratch_db) as conn:
+        assert _one(conn, 'SELECT "deletedAt" IS NOT NULL FROM "CircuitTermination" WHERE id = %s', (termination,)) == (
+            True,
+        )
+        live = conn.execute(
+            'SELECT id FROM "CircuitTermination" WHERE "circuitId" = %s AND "termSide" = \'A\' AND "deletedAt" IS NULL',
+            (circuit,),
+        ).fetchall()
+        assert live == [(author,)]
+
+
 def test_concurrent_notify_and_zone_applies_complete_without_a_deadlock(scratch_db, seed_files):
     sim_root = _SQL_SEED.parent
     zone = next(path for path in seed_files if path.name == "45-zone.sql")

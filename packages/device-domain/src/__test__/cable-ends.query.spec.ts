@@ -1,6 +1,12 @@
 import { CABLE_ENDS, CableTerminationType } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
-import { type CableEndRow, cableListConditions, findCableEndRows, resolveCableEnds } from '../cable-ends.query';
+import {
+  type CableEndRow,
+  cableListConditions,
+  findCableEndRows,
+  hasProviderNetworkCircuitSide,
+  resolveCableEnds,
+} from '../cable-ends.query';
 
 function endRow(overrides: Partial<CableEndRow>): CableEndRow {
   return {
@@ -137,6 +143,11 @@ describe('CABLE_ENDS', () => {
     expect(CABLE_ENDS.text.split(`t."terminationType" = '${type}'`)).toHaveLength(2);
   });
 
+  it('joins only live circuit terminations, so a soft deleted side reads as a gone port', () => {
+    expect(CABLE_ENDS.text).toMatch(/JOIN "CircuitTermination" ctm ON[^\n]*\n\s*AND ctm\."deletedAt" IS NULL/);
+    expect(CABLE_ENDS.text).toContain('ctm."termSide" AS "circuitTermSide", ctm."zoneId" AS "circuitZoneId"');
+  });
+
   it("projects the interface's soft-delete stamp", () => {
     expect(CABLE_ENDS.text).toContain('i."deletedAt" AS "interfaceDeletedAt"');
   });
@@ -150,5 +161,40 @@ describe('findCableEndRows', () => {
     const sql = strings.join('?');
     expect(sql).toContain('e."interfaceDeletedAt"');
     expect(sql).toContain('d."deletedAt" AS "deviceDeletedAt"');
+  });
+
+  it('joins only the live rack assignment and the live rack', async () => {
+    const client = { $queryRaw: vi.fn().mockResolvedValue([]) };
+    await findCableEndRows(client, ['cable-1']);
+    const sql = client.$queryRaw.mock.calls[0][0].join('?');
+    expect(sql).toContain('"DeviceRackAssignment" ra ON ra."deviceId" = d.id AND ra."deletedAt" IS NULL');
+    expect(sql).toContain('"Rack" r ON r.id = ra."rackId" AND r."deletedAt" IS NULL');
+  });
+
+  it('takes the side and zone of a circuit end from CABLE_ENDS, which joins only live sides', async () => {
+    const client = { $queryRaw: vi.fn().mockResolvedValue([]) };
+    await findCableEndRows(client, ['cable-1']);
+    const [[strings, ...values]] = client.$queryRaw.mock.calls;
+    const sql = strings.join('?');
+    expect(values).toContain(CABLE_ENDS);
+    expect(sql).toContain('e."circuitTermSide"');
+    expect(sql).toContain('COALESCE(d."zoneId", e."circuitZoneId")');
+    expect(sql).not.toContain('"CircuitTermination"');
+  });
+});
+
+describe('hasProviderNetworkCircuitSide', () => {
+  it('ignores soft deleted circuit sides', async () => {
+    const findFirst = vi.fn().mockResolvedValue(null);
+
+    const found = await hasProviderNetworkCircuitSide({ circuitTermination: { findFirst } } as never, [
+      { terminationType: CableTerminationType.CIRCUIT_TERMINATION, terminationId: 'ct-1' },
+    ]);
+
+    expect(found).toBe(false);
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { id: { in: ['ct-1'] }, providerNetworkId: { not: null }, deletedAt: null },
+      select: { id: true },
+    });
   });
 });

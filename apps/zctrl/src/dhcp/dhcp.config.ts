@@ -1,5 +1,6 @@
 import { intToIpv4, ipv4ToInt } from '@repo/utils';
 
+import type { DhcpZoneOpsAtomValue } from './dhcp-atom-value.schema.js';
 import { type KnownOption, encodeClasslessRoutes, encodeDomainSearch, knownOption } from './dhcp-option-encoders.js';
 import { encodeIp } from './dhcp-options.js';
 
@@ -33,6 +34,29 @@ export interface DhcpRuntimeConfig {
   leaderPollMs: number;
   pruneIntervalMs: number;
   declineBackoffSeconds: number;
+}
+
+export interface DhcpRuntimeConfigChange {
+  config: DhcpRuntimeConfig;
+  pollChanged: boolean;
+  pruneChanged: boolean;
+  declineChanged: boolean;
+}
+
+export function diffRuntimeConfig(
+  current: DhcpRuntimeConfig,
+  next: DhcpZoneOpsAtomValue,
+): DhcpRuntimeConfigChange | null {
+  const pollChanged = next.leaderPollMs !== current.leaderPollMs;
+  const pruneChanged = next.pruneIntervalMs !== current.pruneIntervalMs;
+  const declineChanged = next.declineBackoffSeconds !== current.declineBackoffSeconds;
+  if (!pollChanged && !pruneChanged && !declineChanged) return null;
+  const config = {
+    leaderPollMs: next.leaderPollMs,
+    pruneIntervalMs: next.pruneIntervalMs,
+    declineBackoffSeconds: next.declineBackoffSeconds,
+  };
+  return { config, pollChanged, pruneChanged, declineChanged };
 }
 
 /** Baseline used until the zone's `config:dhcp` ops atom arrives. */

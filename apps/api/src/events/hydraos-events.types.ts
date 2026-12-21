@@ -23,6 +23,16 @@ declare module '@hydrahost/plugin-sdk' {
       tenantType: TenantType;
     };
 
+    'organization.suspended': {
+      id: string;
+      zoneIds: string[];
+    };
+
+    'organization.unsuspended': {
+      id: string;
+      zoneIds: string[];
+    };
+
     'member.added': {
       organizationId: string;
       userId: string;
@@ -45,6 +55,10 @@ declare module '@hydrahost/plugin-sdk' {
     };
 
     'zone.deactivated': {
+      id: string;
+    };
+
+    'zone.registration-approved': {
       id: string;
     };
 

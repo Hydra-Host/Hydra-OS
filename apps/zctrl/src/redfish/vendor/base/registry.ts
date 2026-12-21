@@ -1,34 +1,54 @@
-// First registered `tagPattern` match wins: brands needing multiple entries must register
-// most-specific-first; model-level variance is handled inside the brand profile, not here.
-
+import { AivresVendorProfile } from '../aivres/index.js';
+import { AmiVendorProfile } from '../ami/index.js';
+import { CiscoVendorProfile } from '../cisco/index.js';
+import { DellVendorProfile } from '../dell/index.js';
+import { HpVendorProfile } from '../hpe/index.js';
+import { LenovoVendorProfile } from '../lenovo/index.js';
+import { SupermicroVendorProfile } from '../supermicro/index.js';
 import { BaseVendorProfile, DefaultVendorProfile } from './vendor-profile.js';
 
-const registered: BaseVendorProfile[] = [];
-
-/** Fallback when a device's tag matches no registered brand — carries the base defaults. */
+/** Fallback when a device's tag matches no brand — carries the base defaults. */
 export const DEFAULT_VENDOR_PROFILE: BaseVendorProfile = new DefaultVendorProfile();
 
-export function registerVendorProfile(profile: BaseVendorProfile): void {
-  registered.push(profile);
+export interface VendorRegistry {
+  /** Resolve `RedfishDevice.tag()` to its brand profile; unmatched → default. */
+  resolve(tag: string): BaseVendorProfile;
+  /** Discovery-time tags are still bare (`vendor..`), where narrow `tagPattern`s silently miss. */
+  resolveForDiscovery(tag: string): BaseVendorProfile;
 }
 
-/** Resolve `RedfishDevice.tag()` to its brand profile; unmatched → default. */
+// List order is match priority: the first `tagPattern` match wins, so a brand needing several entries lists
+// the most specific first; model-level variance is handled inside the brand profile, not here.
+function brandVendorProfiles(): BaseVendorProfile[] {
+  return [
+    new AivresVendorProfile(),
+    new AmiVendorProfile(),
+    new CiscoVendorProfile(),
+    new DellVendorProfile(),
+    new HpVendorProfile(),
+    new LenovoVendorProfile(),
+    new SupermicroVendorProfile(),
+  ];
+}
+
+/** `buildProfiles` runs once, on the first resolve. */
+export function createVendorRegistry(buildProfiles: () => readonly BaseVendorProfile[]): VendorRegistry {
+  let profiles: readonly BaseVendorProfile[] | undefined;
+  const loaded = (): readonly BaseVendorProfile[] => (profiles ??= buildProfiles());
+  return {
+    resolve: (tag) => loaded().find((profile) => profile.tagPattern.test(tag)) ?? DEFAULT_VENDOR_PROFILE,
+    resolveForDiscovery: (tag) =>
+      loaded().find((profile) => (profile.discoveryTagPattern ?? profile.tagPattern).test(tag)) ??
+      DEFAULT_VENDOR_PROFILE,
+  };
+}
+
+const brandRegistry = createVendorRegistry(brandVendorProfiles);
+
 export function resolveVendorProfile(tag: string): BaseVendorProfile {
-  return registered.find((profile) => profile.tagPattern.test(tag)) ?? DEFAULT_VENDOR_PROFILE;
+  return brandRegistry.resolve(tag);
 }
 
-/** Discovery-time tags are still bare (`vendor..`), where narrow `tagPattern`s silently miss. */
 export function resolveVendorProfileForDiscovery(tag: string): BaseVendorProfile {
-  return (
-    registered.find((profile) => (profile.discoveryTagPattern ?? profile.tagPattern).test(tag)) ??
-    DEFAULT_VENDOR_PROFILE
-  );
-}
-
-/** Test-only: clear registrations between suites. */
-export function resetVendorRegistry(): void {
-  if (process.env.NODE_ENV !== 'test') {
-    throw new Error('resetVendorRegistry() is test-only and must not be called outside tests');
-  }
-  registered.length = 0;
+  return brandRegistry.resolveForDiscovery(tag);
 }

@@ -5,6 +5,7 @@ import { CORE_SAGA_NAMES, isCoreSagaName } from '../saga-names.js';
 describe('CORE_SAGA_NAMES', () => {
   it('lists every core saga the zone controller registers, sorted and unique', () => {
     expect([...CORE_SAGA_NAMES]).toEqual([
+      'agent_revoke',
       'bmc_reset',
       'commission',
       'deprovision',

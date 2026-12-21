@@ -90,7 +90,7 @@ describe('GET /zctrls/egress (HTTP)', () => {
   let server: Server;
   let granted: Set<string>;
   let managed: boolean;
-  let keyRow: { organizationId: string; permissions: string; operatorScopeGranted: boolean };
+  let keyRow: { organizationId: string; permissions: string; operatorScopeGranted: boolean; enabled: boolean };
   let queryRaw: ReturnType<typeof vi.fn>;
   let detailSpy: ReturnType<typeof vi.spyOn>;
 
@@ -199,6 +199,7 @@ describe('GET /zctrls/egress (HTTP)', () => {
       organizationId: OPERATOR_ORG,
       permissions: JSON.stringify({ 'zctrl-egress': ['read'] }),
       operatorScopeGranted: EGRESS_READER_KEY.operatorScopeGranted,
+      enabled: true,
     };
   });
 

@@ -36,9 +36,7 @@ export type ServiceUserApiKey = z.infer<typeof ServiceUserApiKeySchema>;
 export const ServiceUserSchema = z.object({
   id: z.string().describe('Unique identifier of the service user'),
   name: z.string().describe('Human-readable label for the service user'),
-  role: z
-    .string()
-    .describe('Name of the role assigned to the service user, or "Managed role" when it belongs to a private catalog'),
+  role: z.string().describe('Name of the role assigned to the service user, also when it belongs to a private catalog'),
   roleId: z
     .string()
     .nullable()

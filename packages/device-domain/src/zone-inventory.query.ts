@@ -4,10 +4,8 @@ import { cableListConditions } from './cable-ends.query';
 import { deviceCountsByRole } from './device-core.query';
 import { unrackedDeviceCounts } from './rack-occupancy.query';
 
-/**
- * What one zone holds, each count scoped like its list so it equals that list's total.
- * `organizationId` is the hub tenant (owned rows, supplied devices); null is the admin scope across every tenant.
- */
+// What one zone holds, each count scoped like its list so it equals that list's total.
+// `organizationId` is the hub tenant (owned rows, supplied devices); null is the admin scope.
 export async function zoneInventory(
   prisma: PrismaClient,
   zoneId: string,
@@ -31,7 +29,7 @@ export async function zoneInventory(
   ] = await Promise.all([
     deviceCountsByRole(prisma, { zoneId, ...supplier }),
     unrackedDeviceCounts(prisma, zoneId, supplier),
-    prisma.rack.count({ where: { ...tenant, zoneId } }),
+    prisma.rack.count({ where: live }),
     countCables(prisma, zoneId, organizationId),
     prisma.interface.count({ where: { deletedAt: null, device: { zoneId, ...supplier } } }),
     prisma.prefix.count({ where: live }),

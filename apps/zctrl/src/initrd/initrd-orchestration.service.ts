@@ -8,17 +8,14 @@ import { AgentTokenService } from '../auth/agent-token.service.js';
 import { RedisService } from '../common/redis/redis.service.js';
 import type { EnqueueRenderRequest } from '../device-record/atom/atom-fetcher.js';
 import { getAtom, readAtom } from '../device-record/atom/atom-fetcher.js';
-import {
-  enforceClientBinding,
-  evaluateClientBinding,
-  resolveClientBindingMode,
-} from '../device-record/client-device-binding.js';
 import type { DeviceRecord } from '../device-record/device-record.schema.js';
 import {
   DEVICE_RECORD_RENDER_ENQUEUER,
   DeviceRecordService,
   isResolveOutcome,
 } from '../device-record/device-record.service.js';
+import type { TokenBearingDecision } from '../device-record/token-bearing-guard.js';
+import { createTokenBearingGuard, type TokenBearingGuard } from '../device-record/token-bearing-wiring.js';
 import type { AtomFetcherLike, GetAtomParams } from '../devices/device.service.js';
 import { createDeviceService } from '../devices/device.service.js';
 import { getLeaderConfig } from '../leader-election/leader-election.config.js';
@@ -72,6 +69,8 @@ export interface ResolvedInitrdByPath extends ResolvedInitrdDownload {
 
 @Injectable()
 export class InitrdOrchestrationService {
+  private readonly tokenGuard: TokenBearingGuard;
+
   constructor(
     private readonly redis: RedisService,
     private readonly deviceRecord: DeviceRecordService,
@@ -80,7 +79,9 @@ export class InitrdOrchestrationService {
     private readonly agentTokens: AgentTokenService,
     @Inject(DEVICE_RECORD_RENDER_ENQUEUER)
     private readonly renderEnqueuer: EnqueueRenderRequest,
-  ) {}
+  ) {
+    this.tokenGuard = createTokenBearingGuard(redis, deviceRecord, netplanAtom);
+  }
 
   async resolveDefaultDownload(jobId: string, buildName: string | null): Promise<ResolvedInitrdDownload> {
     // C2: per-device images go only through resolveDownloadByPath, which binds them to the client; iPXE never asks here.
@@ -109,10 +110,9 @@ export class InitrdOrchestrationService {
 
     const service = await this.createServingService(jobId);
     let grant: AgentBootstrapGrant | null = null;
+    const decision = isInventoryInitrd ? await this.decide(buildName, clientIp, jobId) : null;
     if (isInventoryInitrd) {
-      // C2: the image embeds this device's live secrets, so serve it only to that device (DHCP lease first, netplan
-      // second). Observe mode until telemetry says enforcing is safe — see client-device-binding.ts.
-      if (!(await this.clientMayFetchDeviceImage(buildName, clientIp, jobId))) {
+      if (decision?.serve !== true) {
         return {
           initrdFile: null,
           scheduleCleanup: false,
@@ -140,9 +140,14 @@ export class InitrdOrchestrationService {
     if (file !== null && isInventoryInitrd) {
       service.scheduleDelayedCleanup(file);
       // HEAD only sizes the image, so it must not mint a token or supersede one already handed out.
-      if (grant !== null && method !== 'HEAD') {
-        const token = await this.agentTokens.mintBootstrap(grant.grants, grant.subjectId, jobId);
-        appendix = agentBootstrapAppendix((await stat(file)).size, token);
+      if (grant !== null && method !== 'HEAD' && decision?.serve === true && decision.grants === grant.grants) {
+        const minted = await this.agentTokens.mintBootstrap(
+          grant.grants,
+          grant.subjectId,
+          { peerIp: clientIp, planId: decision.planId },
+          jobId,
+        );
+        appendix = agentBootstrapAppendix((await stat(file)).size, minted.token);
       }
     }
     const perDevice = isInventoryInitrd;
@@ -155,36 +160,18 @@ export class InitrdOrchestrationService {
     };
   }
 
-  // C2: a first-boot device's build name carries only its MAC, which is exactly what the DHCP lease can prove.
-  // Returns whether to serve, honouring observe/enforce mode.
-  private async clientMayFetchDeviceImage(buildName: string, clientIp: string, jobId: string): Promise<boolean> {
+  private decide(buildName: string, clientIp: string, jobId: string): Promise<TokenBearingDecision> {
     const parsed = parseBuildName(buildName);
-    const mode = resolveClientBindingMode();
-    if (parsed === null) {
-      // The name identifies no device, so no caller can prove it owns the image. The raw name stays out of the log.
-      const context = { route: 'initrd', clientIp, subject: 'unparseable-build-name', jobId };
-      return enforceClientBinding({ bound: false, reason: 'unknown-subject' }, mode, context);
-    }
-
-    const evidence = await evaluateClientBinding(
+    return this.tokenGuard(
       {
-        getRaw: (key, lookupJobId) => this.redis.get(key, lookupJobId),
-        resolveDeviceIdByMac: async (mac, lookupJobId) => {
-          const record = await this.deviceRecord.resolveByPointerOnly({ mac }, lookupJobId);
-          return isResolveOutcome(record) ? null : record.id;
-        },
-        getNetplan: (deviceId, lookupJobId) => this.netplanAtom.getLiveNetplan(deviceId, { jobId: lookupJobId }),
+        route: 'initrd',
+        clientIp,
+        deviceId: parsed?.deviceId ?? null,
+        mac: parsed?.discoveryMac ?? null,
+        subject: parsed === null ? 'unparseable-build-name' : buildName,
       },
-      { clientIp, deviceId: parsed.deviceId, mac: parsed.discoveryMac },
       jobId,
     );
-
-    return enforceClientBinding(evidence, mode, {
-      route: 'initrd',
-      clientIp,
-      subject: buildName,
-      jobId,
-    });
   }
 
   private atomFetcher(): AtomFetcherLike {

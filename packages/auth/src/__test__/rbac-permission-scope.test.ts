@@ -25,15 +25,17 @@ const EVERY_KEY = [...TENANT_KEYS, 'probe:operate'];
 const keysOf = (permissions: readonly { resource: string; action: string }[]) =>
   permissions.map(({ resource, action }) => permissionKey(resource, action));
 
-function prismaWithRoleKeys(keys: readonly string[]) {
+function prismaWithRoleKeys(keys: readonly string[], role: { archivedAt: Date | null } = { archivedAt: null }) {
   const prisma = createPrismaClient({ connectionString: 'postgresql://test:test@127.0.0.1:5432/test' });
   Object.defineProperty(prisma, 'rolePermission', {
     value: {
-      findMany: async () =>
-        keys.map((key) => {
-          const [resource, action] = key.split(':');
-          return { permission: { resource, action } };
-        }),
+      findMany: async (args: { where: { role: { archivedAt: null } } }) =>
+        args.where.role.archivedAt === null && role.archivedAt !== null
+          ? []
+          : keys.map((key) => {
+              const [resource, action] = key.split(':');
+              return { permission: { resource, action } };
+            }),
     },
   });
   return prisma;
@@ -143,6 +145,50 @@ describe('RbacResolverService owner-capable role in the operator audience', () =
 
     expect(isOwnerCapable(CATALOG, resolved)).toBe(true);
     expect(isOwnerCapable(CATALOG, ['device:read', 'probe:operate'])).toBe(false);
+  });
+});
+
+describe('RbacResolverService holdsOperatorScope', () => {
+  const NOT_OWNER_CAPABLE = ['device:read', 'member:read'];
+
+  it('is true for a role that holds an operator-scope key and is not owner-capable', async () => {
+    const resolver = new RbacResolverService(prismaWithRoleKeys([...NOT_OWNER_CAPABLE, 'probe:operate']), CONFIG);
+
+    await expect(resolver.holdsOperatorScope('role-1')).resolves.toBe(true);
+  });
+
+  it('is true for an owner-capable role that has no operator-scope row', async () => {
+    const resolver = new RbacResolverService(prismaWithRoleKeys(TENANT_KEYS), CONFIG);
+
+    await expect(resolver.holdsOperatorScope('role-1')).resolves.toBe(true);
+  });
+
+  it('is false for a role that holds only some tenant keys', async () => {
+    const resolver = new RbacResolverService(prismaWithRoleKeys(NOT_OWNER_CAPABLE), CONFIG);
+
+    await expect(resolver.holdsOperatorScope('role-1')).resolves.toBe(false);
+  });
+
+  it('is false for a role with no rows, which is also what a missing role reads as', async () => {
+    const resolver = new RbacResolverService(prismaWithRoleKeys([]), CONFIG);
+
+    await expect(resolver.holdsOperatorScope('role-1')).resolves.toBe(false);
+  });
+
+  it('is false for an archived role that still has operator-scope rows', async () => {
+    const archived = { archivedAt: new Date('2026-11-01T00:00:00Z') };
+    const resolver = new RbacResolverService(prismaWithRoleKeys([...EVERY_KEY], archived), CONFIG);
+
+    await expect(resolver.holdsOperatorScope('role-1')).resolves.toBe(false);
+    await expect(resolver.resolveEffectivePermissions('role-1', { operatorAudience: true })).resolves.toEqual(
+      new Set(),
+    );
+  });
+
+  it('does not read a key that the catalog does not list as operator scope', async () => {
+    const resolver = new RbacResolverService(prismaWithRoleKeys([...NOT_OWNER_CAPABLE, 'unknown:operate']), CONFIG);
+
+    await expect(resolver.holdsOperatorScope('role-1')).resolves.toBe(false);
   });
 });
 

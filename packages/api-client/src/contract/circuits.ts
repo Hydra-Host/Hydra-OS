@@ -4,7 +4,10 @@ import {
   CircuitListQuerySchema,
   CircuitListResponseSchema,
   CircuitSchema,
+  CircuitTerminationListQuerySchema,
+  CircuitTerminationListResponseSchema,
   CircuitTerminationSchema,
+  CircuitTerminationWithCircuitSchema,
   CircuitTypeListQuerySchema,
   CircuitTypeListResponseSchema,
   CircuitTypeSchema,
@@ -248,6 +251,25 @@ export const circuitsRoutes = c.router({
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
+  listCircuitTerminations: {
+    method: 'GET',
+    path: '/circuits/circuit-terminations',
+    query: CircuitTerminationListQuerySchema,
+    responses: { ...authedErrorResponses, 200: CircuitTerminationListResponseSchema },
+    summary: 'List circuit terminations',
+    description:
+      "Returns a paginated list of the A and Z terminations of the caller's circuits, each with its circuit and provider, filterable by circuit, side, zone, provider or provider network.",
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
+  getCircuitTermination: {
+    method: 'GET',
+    path: '/circuits/circuit-terminations/:id',
+    pathParams: IdParamSchema,
+    responses: { ...authedErrorResponses, 200: CircuitTerminationWithCircuitSchema, 404: ErrorResponseSchema },
+    summary: 'Get circuit termination by ID',
+    description: 'Returns a single circuit termination by its UUID, with its circuit and provider.',
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
   createCircuitTermination: {
     method: 'POST',
     path: '/circuits/circuits/:circuitId/terminations',

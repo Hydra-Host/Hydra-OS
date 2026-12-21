@@ -126,11 +126,13 @@ function hubEntries(deployDir) {
   return [path.join(dist, 'main.js'), ...scriptsUnder(path.join(dist, 'scripts'))];
 }
 
-function main() {
-  const deployDir = path.resolve(process.argv[2] ?? '');
+function checkDeployTree(deployDir) {
   if (!fs.existsSync(path.join(deployDir, 'dist', 'main.js'))) {
-    console.error('usage: node docker-deploy-check.cjs <deploy-dir>, where <deploy-dir> holds dist/main.js');
-    process.exit(2);
+    return {
+      status: 2,
+      stdout: [],
+      stderr: ['usage: node docker-deploy-check.cjs <deploy-dir>, where <deploy-dir> holds dist/main.js'],
+    };
   }
   const results = [
     missingIn(deployDir, hubEntries(deployDir)),
@@ -139,15 +141,31 @@ function main() {
   const missing = results.flatMap((result) => result.missing);
   const files = results.reduce((sum, result) => sum + result.files, 0);
   if (missing.length > 0) {
-    console.error('Code that the hub can load names package(s) that the deploy tree does not hold:');
-    for (const line of missing) console.error(`  - ${line}`);
-    console.error(
-      '\nList each in the dependencies of the package that requires it.' +
-        ' A package that the code can do without goes into optionalDependencies or becomes an optional peer.',
-    );
-    process.exit(1);
+    return {
+      status: 1,
+      stdout: [],
+      stderr: [
+        'Code that the hub can load names package(s) that the deploy tree does not hold:',
+        ...missing.map((line) => `  - ${line}`),
+        '\nList each in the dependencies of the package that requires it.' +
+          ' A package that the code can do without goes into optionalDependencies or becomes an optional peer.',
+      ],
+    };
   }
-  console.log(`deploy check: ${results.length} packages, ${files} files, every required package is in the tree.`);
+  return {
+    status: 0,
+    stdout: [`deploy check: ${results.length} packages, ${files} files, every required package is in the tree.`],
+    stderr: [],
+  };
 }
 
-main();
+function main() {
+  const result = checkDeployTree(path.resolve(process.argv[2] ?? ''));
+  for (const line of result.stderr) console.error(line);
+  for (const line of result.stdout) console.log(line);
+  process.exit(result.status);
+}
+
+if (require.main === module) main();
+
+module.exports = { checkDeployTree };

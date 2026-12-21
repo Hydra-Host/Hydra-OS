@@ -76,6 +76,14 @@ export class DeviceDataReconcilerCron extends WorkerHost implements OnApplicatio
         failed += 1;
         this.logger.warn(`device telemetry atom reconcile failed: ${getErrorMessage(error)}`);
       }
+      try {
+        const intents = await this.publisher.refreshOpenBootIntents();
+        failed += intents.failed;
+        telemetryLabel += `, ${intents.refreshed} boot intent(s) refreshed`;
+      } catch (error) {
+        failed += 1;
+        this.logger.warn(`boot intent refresh failed: ${getErrorMessage(error)}`);
+      }
       this.lastFullPurgeAt = startTime;
     }
 

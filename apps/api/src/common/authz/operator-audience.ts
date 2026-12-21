@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Session } from '@repo/auth';
+import type { RbacResolverService } from '@repo/auth/rbac';
 
 import { OPERATOR_POLICY, type OperatorCandidateOrg, type OperatorPolicy } from './operator-policy';
 import { STAFF_POLICY, type StaffCandidate, type StaffPolicy } from './staff-policy';
@@ -17,6 +18,8 @@ export function sessionFactsOf(session: Pick<Session['session'], 'createdAt' | '
 
 export interface AudienceFacts extends Pick<StaffCandidate, 'userId' | 'authType' | 'onStaffHost'>, SessionFacts {
   organization: OperatorCandidateOrg & { id: string };
+  /** Whether the role of the member in the staff organization holds an operator-scope key or is owner-capable. Staff needs it on top of the staff policy. */
+  staffRoleQualifies: boolean;
 }
 
 /** The facts of a session of the user that acts as the organization. */
@@ -24,9 +27,9 @@ export function sessionAudienceFacts(
   organization: AudienceFacts['organization'],
   userId: string,
   session: SessionFacts,
-  onStaffHost: boolean,
+  { onStaffHost, staffRoleQualifies }: Pick<AudienceFacts, 'onStaffHost' | 'staffRoleQualifies'>,
 ): AudienceFacts {
-  return { organization, userId, authType: 'session', ...session, onStaffHost };
+  return { organization, userId, authType: 'session', ...session, onStaffHost, staffRoleQualifies };
 }
 
 /** The facts of a request with an API key of the user in the organization. A key has no session. */
@@ -35,7 +38,7 @@ export function apiKeyAudienceFacts(
   userId: string,
   onStaffHost: boolean,
 ): AudienceFacts {
-  return { organization, userId, authType: 'api-key', ...NO_SESSION_FACTS, onStaffHost };
+  return { organization, userId, authType: 'api-key', ...NO_SESSION_FACTS, onStaffHost, staffRoleQualifies: false };
 }
 
 export function staffCandidateFrom(facts: AudienceFacts): StaffCandidate {
@@ -51,8 +54,9 @@ export function staffCandidateFrom(facts: AudienceFacts): StaffCandidate {
   };
 }
 
+/** The staff policy decides who is a candidate. A member whose role holds no operator-scope key is never staff, so a keyless staff-organization role is a tenant role on the staff hostname. */
 export function isStaffFor(staffPolicy: StaffPolicy, facts: AudienceFacts): boolean {
-  return staffPolicy.isStaff(staffCandidateFrom(facts));
+  return staffPolicy.isStaff(staffCandidateFrom(facts)) && facts.staffRoleQualifies;
 }
 
 export function isOperatorAudienceFor(
@@ -114,5 +118,16 @@ export class OperatorAudienceService {
 
   pinnedStaffOrganizationId(onStaffHost: boolean): string | null {
     return pinnedStaffOrganizationId(this.staffPolicy, onStaffHost);
+  }
+
+  /** Reads the role only for the staff organization on the staff hostname, the one place staff can arise, so other requests pay no query. */
+  async staffRoleQualifies(
+    rbacResolver: Pick<RbacResolverService, 'holdsOperatorScope'>,
+    organizationId: string,
+    assignedRoleId: string,
+    onStaffHost: boolean,
+  ): Promise<boolean> {
+    if (this.pinnedStaffOrganizationId(onStaffHost) !== organizationId) return false;
+    return rbacResolver.holdsOperatorScope(assignedRoleId);
   }
 }

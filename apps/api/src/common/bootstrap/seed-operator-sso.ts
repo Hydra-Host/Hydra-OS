@@ -8,6 +8,7 @@ import { OrganizationSsoRepository } from '../../organizations/sso/organization-
 import { SsoRoleMappingsRepository } from '../../organizations/sso/sso-role-mapping.repository';
 import { PrismaClient } from '../../prisma/prisma.client';
 import { getErrorMessage } from '../error-utils';
+import { resolveAuthBypassPolicy } from '../local-simulation';
 
 export const OPERATOR_SSO_SEED_LIMIT_MS = 15_000;
 
@@ -39,7 +40,9 @@ export async function seedOperatorSsoProvider(
     const discover = app.get<SsoOidcDiscovery>('SSO_OIDC_DISCOVERY');
     const seed = seedOperatorSso(
       {
-        writer: new OrganizationSsoProviderWriter(repository, discover, logger, getSsoSecretPepper(env)),
+        writer: new OrganizationSsoProviderWriter(repository, discover, logger, getSsoSecretPepper(env), {
+          allowHttpIssuer: resolveAuthBypassPolicy(env).seedBypassUser,
+        }),
         repository,
         roleMappings: app.get(SsoRoleMappingsRepository),
         rbac: app.get(RbacService),

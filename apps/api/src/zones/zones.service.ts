@@ -12,10 +12,10 @@ import {
   type ZoneVrrpPrefixSummary,
   ZoneVrrpPrefixSummarySchema,
 } from '@repo/api-client';
-import { ZoneNetworkType } from '@repo/database';
+import { TenantType, ZoneNetworkType } from '@repo/database';
 import { paginateArray, type PaginationQuery } from '@repo/database/pagination';
 import { zoneInventory } from '@repo/device-domain';
-import { loadOrganizationContactSources, toZoneAddressData, zoneContactsForCreate } from '@repo/utils';
+import { loadOrganizationContactSources, toZoneAddressData, zoneAclLockKey, zoneContactsForCreate } from '@repo/utils';
 import Redis from 'ioredis';
 import { assertOrganizationNotDeleted } from 'src/auth/identity-guards';
 import { ContextService } from 'src/common/context/context.service';
@@ -30,9 +30,10 @@ import { RegionAssignmentService } from 'src/regions/region-assignment.service';
 import { DnsConfigPublisherService } from 'src/zctrl/dns/dns-config-publisher.service';
 import { DnsRecordsPublisherService } from 'src/zctrl/dns/dns-records-publisher.service';
 import { getZctrlsInZoneFromPrisma, type ZctrlZoneAdapterRow } from 'src/zones/zctrl-zone-adapter';
+import { z } from 'zod';
+import { ZoneCreationPolicy } from './zone-creation-policy';
 import { assertZoneHasNoLiveDevices } from './zone-delete-guard';
-import { type ZoneRedisAclCredential, ZoneRedisAclService } from './zone-redis-acl.service';
-import { zoneAclLockKey } from './zone-redis-acl.util';
+import { ZoneRedisAclService } from './zone-redis-acl.service';
 import { generateZoneId, isUuidSuffixConflict, MAX_UUID_SUFFIX_ATTEMPTS } from './zone-uuid';
 import { type ZoneListFilter, ZoneRecord } from './zone.record';
 import { zonesPaginationConfig } from './zones.pagination';
@@ -50,6 +51,12 @@ const ZONE_CONTACT_SELECT = {
   updatedAt: true,
 } as const;
 
+const ZoneOwnerRowSchema = z.object({
+  deletedAt: z.date().nullable(),
+  tenantType: z.nativeEnum(TenantType),
+  zonesApprovedAt: z.date().nullable(),
+});
+
 @Injectable()
 export class ZonesService {
   constructor(
@@ -63,6 +70,7 @@ export class ZonesService {
     private readonly dnsPublisher: DnsConfigPublisherService,
     private readonly dnsRecordsPublisher: DnsRecordsPublisherService,
     @Inject(PLUGIN_EVENT_BUS) private readonly eventBus: PluginEventBus,
+    private readonly zoneCreationPolicy: ZoneCreationPolicy,
   ) {}
 
   async getZones(filter: ZoneListFilter = {}) {
@@ -99,14 +107,8 @@ export class ZonesService {
       const { id } = generateZoneId();
       const zone = ZoneRecord.fromCreateRequest(dto, id);
 
-      // Provisioned BEFORE the persist and compensated (DELUSER) on failure; the plaintext is returned exactly once and never stored.
-      let redisCredential: ZoneRedisAclCredential | undefined;
-      if (this.zoneRedisAcl.enabled) {
-        redisCredential = await this.zoneRedisAcl.provisionUser(id);
-      }
-
       try {
-        await this.persistNewZone(zone, dto, redisCredential?.passwordHash);
+        await this.persistNewZone(zone, dto);
 
         await this.regionAssignment.assignZoneSafe(zone.data.id);
 
@@ -124,14 +126,9 @@ export class ZonesService {
         return {
           id: zone.data.id,
           name: zone.data.name,
-          ...(redisCredential && {
-            redisCredential: { username: redisCredential.username, password: redisCredential.password },
-          }),
+          approvalState: zone.data.approvalState,
         };
       } catch (error) {
-        if (redisCredential) {
-          await this.compensateRedisAclUser(id);
-        }
         if (isUuidSuffixConflict(error)) {
           this.logger.warn(`Zone uuidSuffix collision on attempt ${attempt}; regenerating id`);
           continue;
@@ -143,32 +140,19 @@ export class ZonesService {
     throw new ConflictException('Could not allocate a unique zone identifier; please retry');
   }
 
-  // Never throws — the original persist error must surface; a leaked user is swept by the startup reconcile.
-  private async compensateRedisAclUser(zoneId: string) {
-    try {
-      await this.zoneRedisAcl.deleteUser(zoneId);
-    } catch (error) {
-      this.logger.error(
-        `Failed to clean up Redis ACL user after zone create failure (zone=${zoneId}): ${getErrorMessage(error)}`,
-      );
-    }
-  }
-
-  private async persistNewZone(zone: ZoneRecord, dto: CreateZoneRequest, redisPasswordHash?: string) {
+  private async persistNewZone(zone: ZoneRecord, dto: CreateZoneRequest) {
     await ActiveRecordRegistry.transaction(async (tx) => {
       // The share lock waits out a concurrent org delete, then re-reads its committed deletedAt.
-      const [owner] = await tx.$queryRaw<
-        Array<{ deletedAt: Date | null }>
-      >`SELECT "deletedAt" FROM "Organization" WHERE id = ${zone.data.organizationId} FOR SHARE`;
-      if (owner) assertOrganizationNotDeleted(owner);
+      const [row] = await tx.$queryRaw<
+        unknown[]
+      >`SELECT "deletedAt", "tenantType", "zonesApprovedAt" FROM "Organization" WHERE id = ${zone.data.organizationId} FOR SHARE`;
+      if (row) {
+        const { deletedAt, tenantType, zonesApprovedAt } = ZoneOwnerRowSchema.parse(row);
+        assertOrganizationNotDeleted({ deletedAt });
+        if (this.zoneCreationPolicy.decide({ tenantType, zonesApprovedAt }) === 'PENDING') zone.markPending();
+      }
 
       await zone.save({ tx });
-
-      if (redisPasswordHash !== undefined) {
-        await tx.zoneRedisCredential.create({
-          data: { zoneId: zone.data.id, passwordHash: redisPasswordHash },
-        });
-      }
 
       await tx.zoneAddress.create({
         data: {

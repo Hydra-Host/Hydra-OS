@@ -155,7 +155,7 @@ export class UsersService {
         email: inv.email,
         inviterId: inv.inviterId,
         organizationId: inv.organizationId,
-        role: roleVisible ? inv.assignedRole.name : 'Managed role',
+        role: inv.assignedRole.name,
         roleId: roleVisible ? inv.assignedRoleId : null,
         status: inv.status as 'pending',
         createdAt: inv.createdAt,

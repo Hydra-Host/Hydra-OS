@@ -1,7 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { JobStatus, JobType } from '@repo/database';
 import { LayerRecord } from '@repo/layers';
 import { ConfigAtomWriter } from 'src/common/redis/config-atom-writer.service';
+import { BaremetalRecord } from 'src/devices/baremetal.record';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
 import { LiveOsReader } from 'src/zctrl/device-record/live-os.reader';
@@ -16,6 +18,7 @@ describe('RescueModeService', () => {
   const atomWriter = { setString: vi.fn(), delKey: vi.fn() };
   const record = { setRescueLayer: vi.fn(), save: vi.fn() };
   const liveOsReader = { forDevice: vi.fn() };
+  const powerControl = { rebootDevice: vi.fn() };
 
   beforeEach(async () => {
     vi.restoreAllMocks();
@@ -24,6 +27,9 @@ describe('RescueModeService', () => {
     record.setRescueLayer.mockReset();
     record.save.mockReset();
     liveOsReader.forDevice.mockReset().mockResolvedValue({ slug: 'brokkr-live', source: 'default' });
+    powerControl.rebootDevice.mockReset();
+    vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: 'job-1' } as never);
+    vi.spyOn(BaremetalRecord, 'settleDispatchedJob').mockResolvedValue({ count: 1 });
     vi.spyOn(DeploymentPresenter, 'isRescueModeEligible').mockReturnValue(true);
     vi.spyOn(DeploymentPresenter, 'extractSshKeys').mockReturnValue([]);
 
@@ -37,12 +43,68 @@ describe('RescueModeService', () => {
         { provide: ConfigAtomWriter, useValue: atomWriter },
         { provide: ServerTokenService, useValue: { writeForDeviceBestEffort: vi.fn() } },
         { provide: DeviceRecordPublisher, useValue: { writeForDevice: vi.fn().mockResolvedValue({ written: true }) } },
-        { provide: ZctrlPowerControlService, useValue: { rebootDevice: vi.fn() } },
+        { provide: ZctrlPowerControlService, useValue: powerControl },
         { provide: LiveOsReader, useValue: liveOsReader },
         { provide: 'LoggerServiceRescueModeService', useValue: { warn: vi.fn(), log: vi.fn(), error: vi.fn() } },
       ],
     }).compile();
     service = module.get(RescueModeService);
+  });
+
+  it('reboots under the id of a job row created for the device', async () => {
+    vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
+
+    const planId = await service.activate({
+      deviceId: 'device-1',
+      aggregate: { isLocked: false, rescueLayer: null } as never,
+      record,
+      access: 'renter',
+      opLabel: 'rescue activate',
+    });
+
+    expect(BaremetalRecord.createJob).toHaveBeenCalledTimes(1);
+    expect(BaremetalRecord.createJob).toHaveBeenCalledWith({
+      deviceId: 'device-1',
+      jobType: JobType.Reboot,
+      job: { reason: 'rescue_boot_target' },
+      status: JobStatus.InProgress,
+    });
+    expect(planId).toBe('job-1');
+    expect(powerControl.rebootDevice).toHaveBeenCalledWith('device-1', 'job-1', { bootDevice: 'pxe' });
+  });
+
+  it('sends no reboot when the job row cannot be created', async () => {
+    vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
+    vi.spyOn(BaremetalRecord, 'createJob').mockRejectedValue(new Error('db down'));
+
+    await expect(
+      service.activate({
+        deviceId: 'device-1',
+        aggregate: { isLocked: false, rescueLayer: null } as never,
+        record,
+        access: 'renter',
+        opLabel: 'rescue activate',
+      }),
+    ).rejects.toThrow('db down');
+
+    expect(powerControl.rebootDevice).not.toHaveBeenCalled();
+  });
+
+  it('settles the job row Failed and rethrows when the reboot dispatch fails', async () => {
+    vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
+    powerControl.rebootDevice.mockRejectedValue(new Error('queue down'));
+
+    await expect(
+      service.activate({
+        deviceId: 'device-1',
+        aggregate: { isLocked: false, rescueLayer: null } as never,
+        record,
+        access: 'renter',
+        opLabel: 'rescue activate',
+      }),
+    ).rejects.toThrow('queue down');
+
+    expect(BaremetalRecord.settleDispatchedJob).toHaveBeenCalledWith('job-1', JobStatus.Failed, 'queue down');
   });
 
   it('boots `brokkr-live` when no slug is given', async () => {

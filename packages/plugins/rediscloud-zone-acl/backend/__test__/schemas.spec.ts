@@ -45,6 +45,7 @@ const reconcileResult = {
   deactivatedZoneIds: ['z2'],
   mode: 'apply',
   errors: [],
+  drift: [],
 };
 
 describe('ReconcileResultSchema', () => {
@@ -60,7 +61,25 @@ describe('ReconcileResultSchema', () => {
       deactivatedZoneIds: ['z2'],
       mode: 'apply',
       errors: [{ zoneId: 'z3', message: 'boom' }],
+      drift: [],
     });
+  });
+
+  it('reads a result recorded before the drift report existed as having no drift', () => {
+    const { drift: _drift, ...recorded } = reconcileResult;
+    expect(ReconcileResultSchema.parse(recorded).drift).toEqual([]);
+  });
+
+  it('accepts each drift kind and rejects an unknown one', () => {
+    const drift = [
+      { zoneId: 'z1', kind: 'active_without_user' },
+      { zoneId: 'z2', kind: 'user_without_ledger' },
+      { zoneId: 'z3', kind: 'torn_down_with_user' },
+    ];
+    expect(ReconcileResultSchema.parse({ ...reconcileResult, drift }).drift).toEqual(drift);
+    expect(
+      ReconcileResultSchema.safeParse({ ...reconcileResult, drift: [{ zoneId: 'z1', kind: 'other' }] }).success,
+    ).toBe(false);
   });
 
   it('reads a result recorded before plan mode existed as an apply run', () => {

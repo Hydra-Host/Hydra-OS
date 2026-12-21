@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { agentRevokePayloadSchema } from '../agent-revoke.js';
 import { CORE_SAGA_NAMES } from '../saga-names.js';
 import {
   CORE_SAGA_PAYLOAD_SCHEMAS,
@@ -20,8 +21,10 @@ describe('CORE_SAGA_PAYLOAD_SCHEMAS', () => {
     expect(Object.keys(CORE_SAGA_PAYLOAD_SCHEMAS).sort()).toEqual([...CORE_SAGA_NAMES].sort());
   });
 
-  it('leaves every core saga payload with its zone controller schema', () => {
-    expect(new Set(Object.values(CORE_SAGA_PAYLOAD_SCHEMAS))).toEqual(new Set([ZCTRL_OWNED]));
+  it('leaves every core saga payload with its zone controller schema except agent_revoke', () => {
+    const { agent_revoke: _agentRevoke, ...rest } = CORE_SAGA_PAYLOAD_SCHEMAS;
+    expect(new Set(Object.values(rest))).toEqual(new Set([ZCTRL_OWNED]));
+    expect(CORE_SAGA_PAYLOAD_SCHEMAS.agent_revoke).toBe(agentRevokePayloadSchema);
   });
 });
 
@@ -51,8 +54,10 @@ describe('validateCoreSagaPayload', () => {
     expect(() => validateCoreSagaPayload('toString', {}, PROBE_SCHEMAS)).not.toThrow();
   });
 
-  it('validates no core saga with the default table', () => {
-    for (const name of CORE_SAGA_NAMES) {
+  it('validates agent_revoke with the default table', () => {
+    expect(() => validateCoreSagaPayload('agent_revoke', {})).toThrow(CoreSagaPayloadRefused);
+    expect(() => validateCoreSagaPayload('agent_revoke', { scope: 'zone', reason: 'staff' })).not.toThrow();
+    for (const name of CORE_SAGA_NAMES.filter((n) => n !== 'agent_revoke')) {
       expect(() => validateCoreSagaPayload(name, {})).not.toThrow();
     }
   });

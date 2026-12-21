@@ -10,6 +10,22 @@ import { CircuitTerminationService } from './circuit-termination.service';
 export class CircuitTerminationController {
   constructor(private readonly service: CircuitTerminationService) {}
 
+  @TsRestHandler(contract.listCircuitTerminations)
+  async list() {
+    return tsRestHandler(contract.listCircuitTerminations, async ({ query }) => ({
+      status: 200,
+      body: await this.service.list(query),
+    }));
+  }
+
+  @TsRestHandler(contract.getCircuitTermination)
+  async getById() {
+    return tsRestHandler(contract.getCircuitTermination, async ({ params }) => ({
+      status: 200,
+      body: await this.service.findById(params.id),
+    }));
+  }
+
   @AuditAction({ actionKey: 'circuit-termination.created', resource: 'circuit-termination', action: 'create' })
   @TsRestHandler(contract.createCircuitTermination)
   async create() {
