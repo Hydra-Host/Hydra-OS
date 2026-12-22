@@ -44,6 +44,13 @@ BRIDGE_DIR="${REPO}/fixtures/docker-compose/bridge"
 SIM_BUILDX_BUILDER="${SIM_BUILDX_BUILDER:-sim-builder}"
 # The sim VMs follow the host arch; the pre-staged discovery set is read under that arch dir.
 case "$(uname -m)" in aarch64 | arm64) SIM_ARCH=arm64 ;; *) SIM_ARCH=amd64 ;; esac
+# A shell runner has one docker login file for all its jobs, and a job that ends takes its token
+# with it. A CI job keeps its login in its own temp dir. The buildx builders stay shared.
+if [ -n "${CI_JOB_TOKEN:-}" ] && [ -n "${CI_PROJECT_DIR:-}" ]; then
+  export BUILDX_CONFIG="${BUILDX_CONFIG:-${DOCKER_CONFIG:-${HOME}/.docker}/buildx}"
+  export DOCKER_CONFIG="${CI_PROJECT_DIR}.tmp/docker"
+  mkdir -p "${DOCKER_CONFIG}" && chmod 700 "${DOCKER_CONFIG}"
+fi
 
 # Gate color on CI too, not just a TTY: GitLab job logs are a pipe but render ANSI.
 if [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ] && { [ -t 1 ] || [ -n "${CI:-}" ]; }; then

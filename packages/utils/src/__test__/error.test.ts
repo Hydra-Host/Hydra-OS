@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { describeError, ensureError, getErrorMessage, hasErrnoCode, isError, unwrapErrorMessage } from '../error';
+import {
+  describeError,
+  ensureError,
+  getErrorMessage,
+  hasErrnoCode,
+  isError,
+  isTlsCertVerificationError,
+  unwrapErrorMessage,
+} from '../error';
 
 describe('isError', () => {
   it('returns true for Error instances and subclasses', () => {
@@ -37,6 +45,56 @@ describe('hasErrnoCode', () => {
     const error: unknown = Object.assign(new Error('busy'), { code: 'EBUSY' });
     if (!hasErrnoCode(error)) throw new Error('expected an errno error');
     expect(error.code.toLowerCase()).toBe('ebusy');
+  });
+});
+
+describe('isTlsCertVerificationError', () => {
+  it('recognizes each certificate-verification code on the error itself', () => {
+    for (const code of [
+      'UNABLE_TO_GET_ISSUER_CERT',
+      'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+      'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+      'CERT_UNTRUSTED',
+      'SELF_SIGNED_CERT_IN_CHAIN',
+      'DEPTH_ZERO_SELF_SIGNED_CERT',
+      'CERT_HAS_EXPIRED',
+      'CERT_NOT_YET_VALID',
+      'ERR_TLS_CERT_ALTNAME_INVALID',
+    ]) {
+      expect(isTlsCertVerificationError(Object.assign(new Error('tls'), { code }))).toBe(true);
+    }
+  });
+
+  it('reads the cause code when the error has no code property', () => {
+    const cause = Object.assign(new Error('self signed'), { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' });
+    expect(isTlsCertVerificationError(new TypeError('fetch failed', { cause }))).toBe(true);
+    expect(isTlsCertVerificationError(new Error('fetch failed', { cause: { code: 'CERT_HAS_EXPIRED' } }))).toBe(true);
+  });
+
+  it('ignores the cause code when the error has its own code property', () => {
+    const cause = Object.assign(new Error('expired'), { code: 'CERT_HAS_EXPIRED' });
+    const withOtherCode = Object.assign(new Error('refused', { cause }), { code: 'ECONNREFUSED' });
+    const withUndefinedCode = Object.assign(new Error('wrapped', { cause }), { code: undefined });
+    const withNumericCode = Object.assign(new Error('wrapped', { cause }), { code: 2 });
+    expect(isTlsCertVerificationError(withOtherCode)).toBe(false);
+    expect(isTlsCertVerificationError(withUndefinedCode)).toBe(false);
+    expect(isTlsCertVerificationError(withNumericCode)).toBe(false);
+  });
+
+  it('does not flag other codes, a missing code or an unrelated cause', () => {
+    expect(isTlsCertVerificationError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }))).toBe(false);
+    expect(isTlsCertVerificationError(new Error('no code'))).toBe(false);
+    expect(isTlsCertVerificationError(new Error('fetch failed', { cause: { code: 'ECONNRESET' } }))).toBe(false);
+    expect(isTlsCertVerificationError(new Error('fetch failed', { cause: 'CERT_HAS_EXPIRED' }))).toBe(false);
+    expect(isTlsCertVerificationError(new Error('fetch failed', { cause: { code: 2 } }))).toBe(false);
+  });
+
+  it('rejects values that are not Error instances, even with a matching code', () => {
+    expect(isTlsCertVerificationError({ code: 'CERT_HAS_EXPIRED' })).toBe(false);
+    expect(isTlsCertVerificationError({ cause: { code: 'CERT_HAS_EXPIRED' } })).toBe(false);
+    expect(isTlsCertVerificationError('SELF_SIGNED_CERT_IN_CHAIN')).toBe(false);
+    expect(isTlsCertVerificationError(null)).toBe(false);
+    expect(isTlsCertVerificationError(undefined)).toBe(false);
   });
 });
 

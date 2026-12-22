@@ -62,9 +62,13 @@ function parseActivePlugins(raw: string | undefined): PresencePlugin[] {
   return parsed.data.map((entry) => ({ id: entry.id, version: entry.version }));
 }
 
-export function toPresence(hash: Record<string, string>): ZctrlPresence {
+export function presenceIsLive(hash: Record<string, string>): boolean {
   const registeredAt = hash.registered_at ? Number.parseFloat(hash.registered_at) : Number.NaN;
-  const online = Number.isFinite(registeredAt) && Date.now() / 1000 - registeredAt < PRESENCE_FRESH_SECONDS;
+  return Number.isFinite(registeredAt) && Date.now() / 1000 - registeredAt < PRESENCE_FRESH_SECONDS;
+}
+
+export function toPresence(hash: Record<string, string>): ZctrlPresence {
+  const online = presenceIsLive(hash);
   return {
     online,
     isLeader: online && hash.is_leader === 'True',

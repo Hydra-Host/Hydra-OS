@@ -1,6 +1,6 @@
 import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
-import { PluginContractBindingSchema, PluginStatusSchema } from '../schemas/plugins';
+import { PluginContractBindingSchema, PluginSettingsDocumentSchema, PluginStatusSchema } from '../schemas/plugins';
 import { ErrorResponseSchema } from '../schemas/responses';
 import { type RouteMetadata } from './metadata';
 
@@ -102,6 +102,22 @@ export const pluginsRoutes = c.router({
     summary: 'Plugin status for the instance operator and staff',
     description:
       'Returns the hub SDK version, the config layers in merge order and one row per discovered plugin package with why it is on or off and the source of each setting. It never returns a setting value. Only the instance operator and staff can read it.',
+    metadata: { visibility: 'internal' } satisfies RouteMetadata,
+  },
+
+  getPluginSettings: {
+    method: 'GET',
+    path: '/plugins/status/:pluginId/settings',
+    pathParams: z.object({ pluginId: z.string().describe('Id of a discovered plugin.') }),
+    responses: {
+      200: PluginSettingsDocumentSchema,
+      401: ErrorResponseSchema,
+      403: ErrorResponseSchema,
+      404: ErrorResponseSchema,
+    },
+    summary: 'Read-only settings of one plugin for the instance operator and staff',
+    description:
+      'Returns each top-level setting of the plugin with its source, and its effective value when the plugin does not mark it as secret. It never returns the value of a secret setting. Only the instance operator and staff can read it.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 });

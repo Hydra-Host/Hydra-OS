@@ -152,7 +152,15 @@
         "src/*.generated.d.ts",
         "$TURBO_ROOT$/plugins/.hydraos/**"
       ],
-      "env": ["HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_ROOT", "OPERATOR_ROOT_DIGEST"],
+      "env": [
+        "HYDRAOS_BASE_PRESET",
+        "HYDRAOS_CONFIG",
+        "HYDRAOS_PLUGIN_DB_LAYER",
+        "HYDRAOS_PLUGIN_LAYER_SNAPSHOT",
+        "HYDRAOS_PLUGIN_MANAGEMENT",
+        "HYDRAOS_PLUGIN_ROOT",
+        "OPERATOR_ROOT_DIGEST"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/hydraos.config.{ts,mts,cts,js,mjs,cjs,json}",
@@ -162,7 +170,14 @@
     },
     "@hydrahost/plugins-config#typecheck": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
-      "env": ["HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_ROOT"],
+      "env": [
+        "HYDRAOS_BASE_PRESET",
+        "HYDRAOS_CONFIG",
+        "HYDRAOS_PLUGIN_DB_LAYER",
+        "HYDRAOS_PLUGIN_LAYER_SNAPSHOT",
+        "HYDRAOS_PLUGIN_MANAGEMENT",
+        "HYDRAOS_PLUGIN_ROOT"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/hydraos.config.{ts,mts,cts,js,mjs,cjs,json}",
@@ -227,7 +242,16 @@
     },
     "api#plugins:migrate": {
       "cache": false,
-      "env": ["DATABASE_URL", "HYDRAOS_BASE_PRESET", "HYDRAOS_CONFIG", "HYDRAOS_PLUGIN_ROOT", "NODE_EXTRA_CA_CERTS"],
+      "env": [
+        "DATABASE_URL",
+        "HYDRAOS_BASE_PRESET",
+        "HYDRAOS_CONFIG",
+        "HYDRAOS_PLUGIN_DB_LAYER",
+        "HYDRAOS_PLUGIN_LAYER_SNAPSHOT",
+        "HYDRAOS_PLUGIN_MANAGEMENT",
+        "HYDRAOS_PLUGIN_ROOT",
+        "NODE_EXTRA_CA_CERTS"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/hydraos.config.{ts,mts,cts,js,mjs,cjs,json}",

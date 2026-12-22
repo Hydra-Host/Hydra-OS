@@ -1131,6 +1131,40 @@ describe('DeploymentsService', () => {
       expect(mockLifecycleService.requestReprovision).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { name: 'the tee flag', operatingSystem: 'ubuntu-noble-vanilla', tee: true },
+      { name: 'a tee base variant', operatingSystem: 'ubuntu-noble-tee', tee: false },
+    ])(
+      'rejects $name when the device is TEE-capable but its first gpu is not eligible',
+      async ({ operatingSystem, tee }) => {
+        mockLifecycleService.requestReprovision.mockClear();
+        vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue({
+          ...mockDeployment,
+          isLocked: false,
+          server: { device: { ...mockDevice, ...mockDeviceMetadata } },
+        } as any);
+        vi.spyOn(BaremetalRecord, 'findByIdUnscoped').mockResolvedValue({
+          data: {
+            deletedAt: null,
+            gpus: [{ model: 'NVIDIA A100 80GB' }],
+            server: { teeEnabled: false, teeCapable: TeeCapability.TRUE },
+          },
+        } as unknown as BaremetalRecord);
+
+        await expect(
+          service.reprovisionDirectProvisionDeployment(mockDeployment.id, {
+            deploymentName: 'Test',
+            operatingSystem: operatingSystem as OperatingSystemSlug,
+            sshKeyIds: ['key-1'],
+            diskLayouts: [],
+            tee,
+          } as any),
+        ).rejects.toThrow('TEE is not supported on this device');
+
+        expect(mockLifecycleService.requestReprovision).not.toHaveBeenCalled();
+      },
+    );
+
     it('propagates BadRequestException from resolveZoneBuildId on reprovision', async () => {
       const mockAggregate = {
         ...mockDeployment,

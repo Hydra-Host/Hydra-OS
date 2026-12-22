@@ -18,16 +18,12 @@ import type {
   NomadNodesQuery,
   NomadNodesResult,
   NomadPlanResult,
-  NomadStartRequest,
-  NomadStartResult,
   NomadStartupStatus,
   NomadStatusQuery,
   NomadStopRequest,
   NomadStopResult,
   NomadSubmitResult,
   NomadValidateResult,
-  NomadVarCopyRequest,
-  NomadVarCopyResult,
   NomadVarDeleteRequest,
   NomadVarDeleteResult,
   NomadVarExistsRequest,
@@ -38,7 +34,7 @@ import type {
   NomadVarUpsertRequest,
   NomadVarUpsertResult,
 } from '../schemas';
-import { VAR_COPY_DEADLINE_MS, VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS } from '../schemas';
+import { VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS } from '../schemas';
 import { BRIDGE_SERVICES_JOBSPEC_ID, loadJobspec } from './jobspecs';
 import { NomadClient } from './nomad.client';
 import { isNomadNotFound } from './nomad.errors';
@@ -74,16 +70,16 @@ function encodeVariables(variables: NomadVariables | undefined, stripJobName: bo
 /** Read-merge-write attempts before a var-merge gives up on a variable another writer keeps changing. */
 export const VAR_MERGE_MAX_ATTEMPTS = 5;
 
-export { VAR_COPY_DEADLINE_MS, VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS };
+export { VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS };
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
 }
 
-// Shared var-merge/var-copy/var-delete deadline: each Nomad request gets the time left, and `abortedPhase` says
-// whether the deadline cut a read or a mutation in flight.
-function startVarDeadline(operation: 'merge' | 'delete' | 'copy', limitMs: number) {
+// Shared var-merge/var-delete deadline: each Nomad request gets the time left, and `abortedPhase` says whether
+// the deadline cut a read or a mutation in flight.
+function startVarDeadline(operation: 'merge' | 'delete', limitMs: number) {
   const deadline = Date.now() + limitMs;
   let signal: AbortSignal | undefined;
   let mutating = false;
@@ -111,10 +107,7 @@ function variableItemsEqual(a: Record<string, string>, b: Record<string, string>
 function mapNodeDrivers(drivers: Record<string, NomadDriverInfo> | null | undefined): NomadNode['drivers'] {
   const mapped: NomadNode['drivers'] = {};
   for (const [name, info] of Object.entries(drivers ?? {})) {
-    mapped[name] = {
-      detected: info.Detected ?? null,
-      healthy: info.Healthy ?? null,
-    };
+    mapped[name] = { detected: info.Detected ?? null, healthy: info.Healthy ?? null };
   }
   return mapped;
 }
@@ -157,10 +150,7 @@ function mapJobTask(task: NomadJobDetailTask): NomadJobTask {
   return {
     task: task.Name ?? '',
     config: task.Config ?? null,
-    resources: {
-      cpu: task.Resources?.CPU ?? null,
-      memoryMB: task.Resources?.MemoryMB ?? null,
-    },
+    resources: { cpu: task.Resources?.CPU ?? null, memoryMB: task.Resources?.MemoryMB ?? null },
     env: task.Env ?? null,
   };
 }
@@ -196,40 +186,20 @@ export class NomadJobsService {
     try {
       ({ job, jobId } = await this.resolveJob(input));
     } catch (error) {
-      return {
-        status: 'error',
-        errors: [errorMessage(error)],
-        warnings: null,
-        jobId: null,
-      };
+      return { status: 'error', errors: [errorMessage(error)], warnings: null, jobId: null };
     }
 
     try {
-      const response = await this.client.validateJob({
-        job,
-        namespace: input.namespace,
-      });
+      const response = await this.client.validateJob({ job, namespace: input.namespace });
       const validationErrors = response.ValidationErrors ?? [];
       const hasErrors = validationErrors.length > 0 || Boolean(response.Error);
       if (hasErrors) {
         const errors = response.Error ? [...validationErrors, response.Error] : validationErrors;
-        return {
-          status: 'error',
-          errors,
-          warnings: response.Warnings ?? null,
-          job,
-          jobId,
-        };
+        return { status: 'error', errors, warnings: response.Warnings ?? null, job, jobId };
       }
       return { status: 'ok', warnings: response.Warnings ?? null, job, jobId };
     } catch (error) {
-      return {
-        status: 'error',
-        errors: [errorMessage(error)],
-        warnings: null,
-        job,
-        jobId,
-      };
+      return { status: 'error', errors: [errorMessage(error)], warnings: null, job, jobId };
     }
   }
 
@@ -286,13 +256,7 @@ export class NomadJobsService {
     try {
       ({ job, jobId, submission } = await this.resolveJob(input));
     } catch (error) {
-      return {
-        status: 'error',
-        error: errorMessage(error),
-        evalId: null,
-        jobId: null,
-        submittedAt: null,
-      };
+      return { status: 'error', error: errorMessage(error), evalId: null, jobId: null, submittedAt: null };
     }
 
     try {
@@ -333,11 +297,7 @@ export class NomadJobsService {
       const readBack = await this.client.getVariable({ path, namespace });
       if (!readBack || !variableItemsEqual(readBack.Items, items)) {
         // Static reason only: the diff itself would leak values into logs and receipts.
-        return {
-          status: 'error',
-          path,
-          error: 'post-write verification failed: read-back differs from the write',
-        };
+        return { status: 'error', path, error: 'post-write verification failed: read-back differs from the write' };
       }
       return { status: 'written', path, error: null };
     } catch (error) {
@@ -352,10 +312,7 @@ export class NomadJobsService {
     try {
       const found = await Promise.all(
         paths.map(async (path) => {
-          const stubs = await this.client.listVariables({
-            prefix: path,
-            namespace,
-          });
+          const stubs = await this.client.listVariables({ prefix: path, namespace });
           return stubs.some((stub) => stub.Path === path);
         }),
       );
@@ -366,26 +323,14 @@ export class NomadJobsService {
         error: null,
       };
     } catch (error) {
-      return {
-        status: 'error',
-        present: [],
-        missing: [],
-        error: errorMessage(error),
-      };
+      return { status: 'error', present: [], missing: [], error: errorMessage(error) };
     }
   }
 
   /** Check-and-set merge of the given keys; a conflict re-reads and retries, and no attempt starts past the deadline. */
   async varMerge(input: NomadVarMergeRequest): Promise<NomadVarMergeResult> {
-    return this.mergeWithLimit(input, startVarDeadline('merge', VAR_MERGE_DEADLINE_MS));
-  }
-
-  /** The check-and-set loop shared by varMerge and varCopy; one deadline covers every request of the call. */
-  private async mergeWithLimit(
-    input: NomadVarMergeRequest,
-    limit: ReturnType<typeof startVarDeadline>,
-  ): Promise<NomadVarMergeResult> {
     const { path, items, namespace, keepExisting } = input;
+    const limit = startVarDeadline('merge', VAR_MERGE_DEADLINE_MS);
     const deadlineResult = (suffix: string): NomadVarMergeResult => ({
       status: 'error',
       path,
@@ -410,13 +355,7 @@ export class NomadJobsService {
           : [];
         const merged = { ...stored, ...wanted };
         if (current && variableItemsEqual(stored, merged)) {
-          return {
-            status: 'unchanged',
-            path,
-            error: null,
-            changedKeys: [],
-            driftedKeys,
-          };
+          return { status: 'unchanged', path, error: null, changedKeys: [], driftedKeys };
         }
         if (current && current.ModifyIndex === undefined) {
           return {
@@ -437,13 +376,7 @@ export class NomadJobsService {
         );
         if (result.status === 'written') {
           const changedKeys = Object.keys(wanted).filter((key) => stored[key] !== wanted[key]);
-          return {
-            status: 'written',
-            path,
-            error: null,
-            changedKeys,
-            driftedKeys,
-          };
+          return { status: 'written', path, error: null, changedKeys, driftedKeys };
         }
       }
       return {
@@ -462,55 +395,8 @@ export class NomadJobsService {
             : 'while reading the variable; nothing was written',
         );
       }
-      return {
-        status: 'error',
-        path,
-        error: errorMessage(error),
-        changedKeys: [],
-        driftedKeys: [],
-      };
+      return { status: 'error', path, error: errorMessage(error), changedKeys: [], driftedKeys: [] };
     }
-  }
-
-  /** Copies one Variable's Items to another path inside the plugin; keys stored there are kept unless keepExisting is false. */
-  async varCopy(input: NomadVarCopyRequest): Promise<NomadVarCopyResult> {
-    const { from, to, namespace } = input;
-    const keepExisting = input.keepExisting ?? true;
-    const failed = (error: string): NomadVarCopyResult => ({
-      status: 'error',
-      from,
-      to,
-      error,
-      copiedKeys: [],
-    });
-    if (from === to) {
-      return failed('from and to must be different paths');
-    }
-    const limit = startVarDeadline('copy', VAR_COPY_DEADLINE_MS);
-    let source: { Items: Record<string, string> } | null;
-    try {
-      source = await this.client.getVariable({ path: from, namespace }, { signal: limit.nextRequest(false) });
-    } catch (error) {
-      return failed(
-        limit.abortedPhase()
-          ? limit.message('while reading the source variable; nothing was written')
-          : errorMessage(error),
-      );
-    }
-    if (!source || Object.keys(source.Items).length === 0) {
-      return { status: 'absent', from, to, error: null, copiedKeys: [] };
-    }
-    const merged = await this.mergeWithLimit({ path: to, items: source.Items, namespace, keepExisting }, limit);
-    if (merged.status === 'error') {
-      return failed(merged.error ?? 'copy failed');
-    }
-    return {
-      status: merged.status === 'written' ? 'copied' : 'unchanged',
-      from,
-      to,
-      error: null,
-      copiedKeys: merged.changedKeys,
-    };
   }
 
   /** Deletes one Variable by exact path; the read tells deleted from absent, and the Items never leave this method. */
@@ -554,10 +440,7 @@ export class NomadJobsService {
 
     try {
       const [allocations, job] = await Promise.all([
-        this.client.getJobAllocations({
-          jobId: query.jobId,
-          namespace: query.namespace,
-        }),
+        this.client.getJobAllocations({ jobId: query.jobId, namespace: query.namespace }),
         this.client.getJob({ jobId: query.jobId, namespace: query.namespace }).catch(() => null),
       ]);
 
@@ -603,33 +486,17 @@ export class NomadJobsService {
   /** List allocations for a job (dispatched child IDs included) via GET /v1/job/:jobId/allocations. */
   async allocs(query: NomadAllocsQuery): Promise<NomadAllocsResult> {
     try {
-      const allocations = await this.client.getJobAllocations({
-        jobId: query.jobId,
-        namespace: query.namespace,
-      });
-      return {
-        status: 'ok',
-        error: null,
-        jobId: query.jobId,
-        allocs: allocations.map(mapAllocStub),
-      };
+      const allocations = await this.client.getJobAllocations({ jobId: query.jobId, namespace: query.namespace });
+      return { status: 'ok', error: null, jobId: query.jobId, allocs: allocations.map(mapAllocStub) };
     } catch (error) {
-      return {
-        status: 'error',
-        error: errorMessage(error),
-        jobId: query.jobId,
-        allocs: [],
-      };
+      return { status: 'error', error: errorMessage(error), jobId: query.jobId, allocs: [] };
     }
   }
 
   /** Read a registered job's task Config/Resources/Env via GET /v1/job/:jobId (deploy prefill). */
   async readJob(query: NomadJobQuery): Promise<NomadJobReadResult> {
     try {
-      const job = await this.client.readJob({
-        jobId: query.jobId,
-        namespace: query.namespace,
-      });
+      const job = await this.client.readJob({ jobId: query.jobId, namespace: query.namespace });
       return {
         status: 'ok',
         error: null,
@@ -690,27 +557,9 @@ export class NomadJobsService {
         offset,
         namespace: query.namespace,
       });
-      return {
-        status: 'ok',
-        error: null,
-        text,
-        allocId,
-        task,
-        type,
-        origin,
-        offset,
-      };
+      return { status: 'ok', error: null, text, allocId, task, type, origin, offset };
     } catch (error) {
-      return {
-        status: 'error',
-        error: errorMessage(error),
-        text: null,
-        allocId,
-        task,
-        type,
-        origin,
-        offset,
-      };
+      return { status: 'error', error: errorMessage(error), text: null, allocId, task, type, origin, offset };
     }
   }
 
@@ -725,44 +574,6 @@ export class NomadJobsService {
       return { status: 'ok', error: null, nodes: nodes.map(mapNodeStub) };
     } catch (error) {
       return { status: 'error', error: errorMessage(error), nodes: [] };
-    }
-  }
-
-  /** Registers a stopped job again from the definition Nomad kept, with Stop cleared; a running job is left alone. */
-  async start(input: NomadStartRequest): Promise<NomadStartResult> {
-    const { jobId, namespace } = input;
-    const failed = (error: unknown): NomadStartResult => ({
-      status: 'error',
-      error: errorMessage(error),
-      notFound: isNomadNotFound(error),
-      evalId: null,
-      jobId,
-      wasStopped: false,
-    });
-    try {
-      const job = await this.client.readJob({ jobId, namespace });
-      if (job.Stop !== true) {
-        return {
-          status: 'ok',
-          error: null,
-          evalId: null,
-          jobId,
-          wasStopped: false,
-        };
-      }
-      const response = await this.client.submitParsedJob({
-        job: { ...job, ID: job.ID ?? jobId, Stop: false },
-        namespace,
-      });
-      return {
-        status: 'ok',
-        error: null,
-        evalId: response.EvalID,
-        jobId,
-        wasStopped: true,
-      };
-    } catch (error) {
-      return failed(error);
     }
   }
 
@@ -795,17 +606,12 @@ export class NomadJobsService {
   }
 
   /** Submission source is the HCL we parsed (or the caller's `source` for a pre-parsed job). */
-  private async resolveJob(input: NomadJobRequest): Promise<{
-    job: NomadParsedJob;
-    jobId: string;
-    submission: ResolvedSubmission;
-  }> {
+  private async resolveJob(
+    input: NomadJobRequest,
+  ): Promise<{ job: NomadParsedJob; jobId: string; submission: ResolvedSubmission }> {
     if (input.job) {
       const jobId = ParsedJobIdSchema.parse(input.job).ID;
-      const submission = {
-        source: input.source,
-        variables: encodeVariables(input.variables, false),
-      };
+      const submission = { source: input.source, variables: encodeVariables(input.variables, false) };
       return { job: input.job, jobId, submission };
     }
 
@@ -818,10 +624,7 @@ export class NomadJobsService {
       ? { ...input.variables, namespace: effectiveNamespace }
       : input.variables;
     const encodedVariables = encodeVariables(variablesForParse, usesShippedJobspec);
-    const submission = {
-      source: input.source ?? jobHCL,
-      variables: encodedVariables,
-    };
+    const submission = { source: input.source ?? jobHCL, variables: encodedVariables };
     const parsed = ParsedJobIdSchema.parse(
       await this.client.parseJob({
         jobHCL,
@@ -831,11 +634,7 @@ export class NomadJobsService {
     );
     if (!usesShippedJobspec) {
       if (input.namespace) {
-        return {
-          job: { ...parsed, Namespace: input.namespace },
-          jobId: parsed.ID,
-          submission,
-        };
+        return { job: { ...parsed, Namespace: input.namespace }, jobId: parsed.ID, submission };
       }
       return { job: parsed, jobId: parsed.ID, submission };
     }

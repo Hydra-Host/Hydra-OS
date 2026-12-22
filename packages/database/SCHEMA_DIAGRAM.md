@@ -1716,3 +1716,42 @@ erDiagram
     Zone ||--o{ Stack : "zoneId"
     Stack ||--o{ StackProvisioning : "stackId"
 ```
+
+## Plugin Config
+
+The database config layer of the plugins. Each apply stores the whole layer document as a
+new `PluginConfigRevision`, and the hub reads the newest one at its next start. The three
+tables have no foreign keys: `baseRevision` and `revision` are plain revision numbers.
+
+Classification: **secret** for `document`, `changes` and `edits`, which hold plugin setting values
+in plain text. Internal for the boot records.
+
+```mermaid
+erDiagram
+    PluginConfigRevision {
+        int number PK "autoincrement"
+        json document "the layer document: plugins, bind, prefer, grants"
+        json changes "diff to the previous revision"
+        string authorId "nullable"
+        string authorEmail "nullable"
+        datetime appliedAt
+    }
+
+    PluginConfigPending {
+        int id PK "always 1: one shared pending change set"
+        int baseRevision "nullable, applied revision at the last edit"
+        json edits "ordered list of { edit, authorEmail }"
+        int version "optimistic lock, never starts again: an apply or a discard empties edits and keeps the row"
+        datetime updatedAt
+    }
+
+    PluginConfigBootRecord {
+        string id PK "hostname:pid:startedAt"
+        string hostname
+        int pid
+        int revision "nullable, the revision the process booted with"
+        string recovery "nullable, the recovery switch of the process"
+        datetime startedAt
+        datetime lastSeenAt "indexed, refreshed each minute"
+    }
+```

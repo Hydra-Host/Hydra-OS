@@ -16,6 +16,7 @@ function plugin(fields: Partial<PluginStatusRow> & { id: string }): PluginStatus
     reason: 'default-on',
     settingSources: {},
     ignoredSettings: [],
+    spokeParts: { zoneController: false, agent: false },
     ...fields,
   };
 }

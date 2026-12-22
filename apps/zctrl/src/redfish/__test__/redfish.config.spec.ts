@@ -1,3 +1,4 @@
+import { isTlsCertVerificationError as sharedIsTlsCertVerificationError } from '@repo/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -42,23 +43,9 @@ describe('redfishRejectUnauthorized / isRedfishTlsVerificationEnabled', () => {
 });
 
 describe('isTlsCertVerificationError', () => {
-  it('recognizes certificate-verification error codes', () => {
-    for (const code of [
-      'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
-      'SELF_SIGNED_CERT_IN_CHAIN',
-      'DEPTH_ZERO_SELF_SIGNED_CERT',
-      'CERT_HAS_EXPIRED',
-      'ERR_TLS_CERT_ALTNAME_INVALID',
-    ]) {
-      expect(isTlsCertVerificationError(Object.assign(new Error('tls'), { code }))).toBe(true);
-    }
-  });
-
-  it('does not flag connect/timeout errors or non-errors', () => {
-    expect(isTlsCertVerificationError(Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }))).toBe(false);
-    expect(isTlsCertVerificationError(new Error('no code'))).toBe(false);
-    expect(isTlsCertVerificationError('SELF_SIGNED_CERT_IN_CHAIN')).toBe(false);
-    expect(isTlsCertVerificationError(null)).toBe(false);
+  it('is the shared predicate, re-exported', () => {
+    expect(isTlsCertVerificationError).toBe(sharedIsTlsCertVerificationError);
+    expect(isTlsCertVerificationError(Object.assign(new Error('tls'), { code: 'CERT_HAS_EXPIRED' }))).toBe(true);
   });
 });
 

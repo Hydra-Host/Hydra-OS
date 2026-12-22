@@ -351,6 +351,8 @@ let
   # sensitive secrets at launch. The verb sets a DEVENV_ROOT-relative dotenv provider while the exec
   # runs after cdRepo into HUB_REPO_PATH, so resolve a relative dotenv path against $DEVENV_ROOT first.
   secretspecBin = "${pkgs.secretspec}/bin/secretspec";
+  # the hub reads the database config layer from the file this step writes, so it runs before each start.
+  writeLayerSnapshot = "pnpm --filter api exec tsx src/scripts/write-plugin-layer-snapshot.ts";
   runApi =
     if runtimeSecrets then
       ''
@@ -361,10 +363,10 @@ let
         esac
         exec ${secretspecBin} run --profile '${
           if ss.profile == null then "default" else ss.profile
-        }' --provider "$prov" -- pnpm --filter api dev
+        }' --provider "$prov" -- sh -c '${writeLayerSnapshot} && exec pnpm --filter api dev'
       ''
     else
-      "exec pnpm --filter api dev";
+      "${writeLayerSnapshot} && exec pnpm --filter api dev";
 
   # hub:init's workspace-package build. The fingerprint below reuses this verbatim (plus the cli the
   # task builds separately) so the guard can never describe a narrower set than the task writes.
@@ -516,6 +518,8 @@ in
       # the commit SHA, the form an untagged dev or stg image reports
       export HYDRAOS_VERSION="$(git rev-parse --short=8 HEAD 2>/dev/null)"
       ${sourceEnvDir "hub-env.d"}
+      export HYDRAOS_PLUGIN_LAYER_SNAPSHOT="''${HYDRAOS_PLUGIN_LAYER_SNAPSHOT:-${config.env.DEVENV_STATE}/hub/plugin-layer-$i.json}"
+      mkdir -p "$(dirname "$HYDRAOS_PLUGIN_LAYER_SNAPSHOT")"
       ${runApi}
     '';
     ready = {

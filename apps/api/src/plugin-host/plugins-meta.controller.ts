@@ -34,4 +34,13 @@ export class PluginsMetaController {
       body: this.pluginsMetaService.getPluginStatus(),
     }));
   }
+
+  // authenticated: the service refuses every caller outside the operator audience
+  @TsRestHandler(contract.getPluginSettings)
+  async getPluginSettings() {
+    return tsRestHandler(contract.getPluginSettings, async ({ params }) => ({
+      status: 200,
+      body: this.pluginsMetaService.getPluginSettings(params.pluginId),
+    }));
+  }
 }

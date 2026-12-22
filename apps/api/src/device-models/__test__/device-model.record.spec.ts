@@ -1,5 +1,6 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ActiveRecordRegistry } from '@repo/active-record';
+import { UpdateDeviceModelRequestSchema } from '@repo/api-client';
 import { Airflow, DeviceRole, Prisma } from '@repo/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeviceModelPresenter } from '../device-model.presenter';
@@ -155,7 +156,73 @@ describe('DeviceModelRecord', () => {
 
     expect(deviceModel.update.mock.calls[0][0].data).toEqual({ airflow: Airflow.RearToFront });
     expect(deviceModel.update.mock.calls[1][0].data).toEqual({ airflow: null });
-    expect(deviceModel.update.mock.calls[2][0].data).not.toHaveProperty('airflow');
+    expect(deviceModel.update.mock.calls[2][0].data.airflow).toBeUndefined();
+  });
+
+  it('writes only the request schema fields and the slug on update', async () => {
+    deviceModel.findFirst.mockResolvedValue(row);
+    manufacturerDelegate.findUnique.mockResolvedValue(manufacturer);
+    deviceModel.update.mockResolvedValue(row);
+    const input = {
+      manufacturerId: 'mfr-1',
+      model: 'PowerEdge R770',
+      formFactor: '1U',
+      description: 'dense',
+      isFullDepth: false,
+      heightU: 1,
+      maxPowerW: 800,
+      airflow: Airflow.FrontToRear,
+      id: 'dm-forged',
+      frontImageUrl: 'https://forged.example/front.png',
+      createdAt: new Date(0),
+    };
+
+    await DeviceModelRecord.updateById('dm-1', input);
+
+    const { data } = deviceModel.update.mock.calls[0][0];
+    expect(Object.keys(data).sort()).toEqual([...Object.keys(UpdateDeviceModelRequestSchema.shape), 'slug'].sort());
+    expect(data).toEqual({
+      manufacturerId: 'mfr-1',
+      model: 'PowerEdge R770',
+      slug: 'dell-poweredge-r770',
+      formFactor: '1U',
+      description: 'dense',
+      isFullDepth: false,
+      heightU: 1,
+      maxPowerW: 800,
+      airflow: Airflow.FrontToRear,
+    });
+  });
+
+  it('leaves every omitted field unset on update', async () => {
+    deviceModel.findFirst.mockResolvedValue(row);
+    deviceModel.update.mockResolvedValue(row);
+
+    await DeviceModelRecord.updateById('dm-1', {});
+
+    const { data } = deviceModel.update.mock.calls[0][0];
+    expect(Object.values(data).every((value) => value === undefined)).toBe(true);
+  });
+
+  it('clears each nullable field that an update sets to null', async () => {
+    deviceModel.findFirst.mockResolvedValue(row);
+    deviceModel.update.mockResolvedValue(row);
+
+    await DeviceModelRecord.updateById('dm-1', {
+      formFactor: null,
+      description: null,
+      heightU: null,
+      maxPowerW: null,
+      airflow: null,
+    });
+
+    expect(deviceModel.update.mock.calls[0][0].data).toEqual({
+      formFactor: null,
+      description: null,
+      heightU: null,
+      maxPowerW: null,
+      airflow: null,
+    });
   });
 
   it('detaches soft-deleted devices and deletes an unused model in one transaction', async () => {

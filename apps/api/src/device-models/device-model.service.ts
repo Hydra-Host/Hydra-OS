@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import type {
   CreateDeviceModelRequest,
   DeviceModel,
@@ -15,7 +15,7 @@ import { DeviceModelRecord } from './device-model.record';
 @Injectable()
 export class DeviceModelService {
   constructor(
-    private readonly contextService: ContextService,
+    @Inject(ContextService) private readonly contextService: Pick<ContextService, 'requirePermission'>,
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
   ) {}
 

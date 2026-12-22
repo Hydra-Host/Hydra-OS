@@ -23,8 +23,8 @@ import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import type { ProvisionRequest as EngineProvisionRequest } from 'src/lifecycle/operations/provision.operation';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { validateTeeRequest } from 'src/provision/tee-intent';
 import { WebhookDeliveryService } from 'src/webhook/webhook-delivery.service';
 import { WebhookRepository } from 'src/webhook/webhook.repository';
 import { WebhookEventDTO } from 'src/webhook/webhook.types';
@@ -118,9 +118,7 @@ export class InventoryService {
     const customizations = flattenCustomizations(data.customizations);
     const hw = ServerSpecHelper.hardwareSummary(listing.device);
     const teeCapable = ServerSpecHelper.teeCapable(listing.device);
-    if (isTeeRequested(data.operatingSystem, data.tee, customizations)) {
-      assertTeeAllowed(listing.device);
-    }
+    validateTeeRequest({ tee: data.tee, operatingSystemSlug: data.operatingSystem, customizations }, listing.device);
     const buildId = await resolveZoneBuildId(this.prisma, listing.device.zoneId, {
       strict: true,
       Exception: BadRequestException,

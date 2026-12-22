@@ -65,12 +65,14 @@ function config(options: { plugins?: ConfigEntry[]; bind?: BindSetting[]; file?:
   const file = options.file ?? OPERATOR_FILE;
   return {
     file,
+    management: 'off',
     plugins: (options.plugins ?? []).map((entry) => labelEntry(entry, file)),
     bind: options.bind ?? [],
     preferLists: [],
     grants: [],
     chain: [],
     layers: [],
+    databaseOnly: new Set(),
   };
 }
 

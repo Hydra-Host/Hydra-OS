@@ -22,10 +22,6 @@ import {
   NomadVarExistsResultSchema,
   NomadVarDeleteRequestSchema,
   NomadVarDeleteResultSchema,
-  NomadStartRequestSchema,
-  NomadStartResultSchema,
-  NomadVarCopyRequestSchema,
-  NomadVarCopyResultSchema,
   NomadVarMergeRequestSchema,
   NomadVarMergeResultSchema,
   NomadVarUpsertRequestSchema,
@@ -308,23 +304,6 @@ describe('nomad contract schemas', () => {
     expect(() =>
       NomadVarMergeResultSchema.parse({ status: 'nope', path: 'x', error: null, changedKeys: [] }),
     ).toThrow();
-  });
-
-  it('var-copy request needs two safe paths, and its result has key names but no value field', () => {
-    expect(() => NomadVarCopyRequestSchema.parse({ from: 'nomad/jobs/a', to: 'nomad/jobs/b' })).not.toThrow();
-    expect(() => NomadVarCopyRequestSchema.parse({ from: 'a/../b', to: 'nomad/jobs/b' })).toThrow();
-    expect(() => NomadVarCopyRequestSchema.parse({ from: 'a', to: '/b' })).toThrow();
-    const parsed = NomadVarCopyResultSchema.parse({ status: 'copied', from: 'a', to: 'b', error: null, copiedKeys: ['K'] });
-    expect(Object.keys(parsed).sort()).toEqual(['copiedKeys', 'error', 'from', 'status', 'to']);
-    expect(() => NomadVarCopyResultSchema.parse({ status: 'nope', from: 'a', to: 'b', error: null, copiedKeys: [] })).toThrow();
-  });
-
-  it('start request needs a job id, and its result says whether the job was stopped', () => {
-    expect(() => NomadStartRequestSchema.parse({ jobId: 'brokkr-bridge-a1b2c' })).not.toThrow();
-    expect(() => NomadStartRequestSchema.parse({ jobId: '' })).toThrow();
-    const parsed = NomadStartResultSchema.parse({ status: 'ok', evalId: 'e1', jobId: 'j', wasStopped: true });
-    expect(parsed.wasStopped).toBe(true);
-    expect(() => NomadStartResultSchema.parse({ status: 'ok', evalId: null, jobId: 'j' })).toThrow();
   });
 
   it('var-delete request takes an exact safe path and refuses traversal, and its result has no value field', () => {

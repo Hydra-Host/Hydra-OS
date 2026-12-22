@@ -428,6 +428,7 @@ describe('loadHydraosConfig', () => {
     });
     expect(load(root, root, { HYDRAOS_BASE_PRESET: '  ' })).toEqual({
       file: join(root, 'hydraos.config.json'),
+      management: 'off',
       plugins: [],
       bind: [],
       preferLists: [],
@@ -436,6 +437,7 @@ describe('loadHydraosConfig', () => {
       layers: [
         { spec: join(root, 'hydraos.config.json'), file: join(root, 'hydraos.config.json'), version: undefined },
       ],
+      databaseOnly: new Set(),
     });
   });
 
@@ -656,6 +658,7 @@ describe('@hydrahost/preset-recommended', () => {
     const preset = '@hydrahost/preset-recommended';
     expect(loaded).toEqual({
       file: undefined,
+      management: 'config',
       plugins: [],
       bind: [],
       preferLists: [],
@@ -684,6 +687,7 @@ describe('@hydrahost/preset-recommended', () => {
           version: '0.1.0',
         },
       ],
+      databaseOnly: new Set(),
     });
   });
 });

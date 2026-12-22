@@ -1,11 +1,14 @@
 import {
   type CapabilitySource,
   declaredCapabilities,
+  isSecretSetting,
   type PluginConfigEntry,
   type PluginManifest,
+  settingSchemaSteps,
 } from '@hydrahost/plugin-sdk';
 import type { z } from 'zod';
 
+import { rootObject } from './assemble.js';
 import type { PluginCapabilities } from './resolve-grants.js';
 
 export interface NamedEnv {
@@ -21,6 +24,58 @@ export interface SnapshotRow {
 }
 
 type RegistryEntry = PluginConfigEntry<PluginManifest<z.ZodTypeAny | undefined>>;
+
+// a settings key at any depth that matches needs the secret marker on it or above it, or a line in the allowlist
+const SECRET_KEY_PATTERN = /secret|token|password|passphrase|credential|private|apikey|key$/i;
+
+export interface SettingsFieldRow {
+  name: string;
+  secret: boolean;
+  secretName: boolean;
+}
+
+const PATH_OF_STEP = { value: '.*', item: '[]', same: '' };
+
+// the dotted path of each object key inside the schema, with `[]` for an array item and `*` for a record value.
+// The schema of a record or map key names no settings key, and neither does a type that the SDK cannot look into
+function nestedKeyPaths(schema: z.ZodTypeAny, path: string): string[] {
+  return (settingSchemaSteps(schema) ?? []).flatMap((step) => {
+    if (step.kind === 'entryKey') return [];
+    if (step.kind !== 'key') return nestedKeyPaths(step.schema, `${path}${PATH_OF_STEP[step.kind]}`);
+    const next = `${path}.${step.key}`;
+    return [next, ...nestedKeyPaths(step.schema, next)];
+  });
+}
+
+function lastKey(name: string): string {
+  return name.slice(name.lastIndexOf('.') + 1);
+}
+
+export function settingsFieldRows(entries: readonly RegistryEntry[]): SettingsFieldRow[] {
+  const rows = new Map<string, SettingsFieldRow>();
+  for (const entry of entries) {
+    const schema = entry.plugin.configSchema;
+    const shape = schema === undefined ? undefined : rootObject(schema)?.shape;
+    for (const [key, field] of Object.entries<z.ZodTypeAny>(shape ?? {})) {
+      const top = `${entry.plugin.id}.${key}`;
+      // the hub withholds the whole value of a secret top-level field, so each key inside it is secret too
+      const secret = isSecretSetting(field);
+      for (const name of [top, ...nestedKeyPaths(field, top)]) {
+        rows.set(name, { name, secret, secretName: SECRET_KEY_PATTERN.test(lastKey(name)) });
+      }
+    }
+  }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function secretFieldSnapshot(rows: readonly SettingsFieldRow[]): string {
+  const fields = Object.fromEntries(rows.map((row) => [row.name, row.secret ? 'secret' : 'plain']));
+  return `${JSON.stringify(fields, null, 2)}\n`;
+}
+
+export function unmarkedSecretNames(rows: readonly SettingsFieldRow[], plain: readonly string[]): string[] {
+  return rows.filter((row) => row.secretName && !row.secret && !plain.includes(row.name)).map((row) => row.name);
+}
 
 export function pluginEnvMatrix(
   values: Readonly<Record<string, Readonly<Record<string, string>>>>,

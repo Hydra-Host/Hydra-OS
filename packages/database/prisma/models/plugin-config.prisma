@@ -1,0 +1,38 @@
+/// One applied revision of the database config layer of the plugins.
+model PluginConfigRevision {
+  number      Int      @id @default(autoincrement())
+  document    Json // classification: secret
+  changes     Json // classification: secret
+  authorId    String?  @map("author_id")
+  authorEmail String?  @map("author_email")
+  appliedAt   DateTime @default(now()) @map("applied_at") @db.Timestamptz()
+
+  @@map("plugin_config_revisions")
+}
+
+/// The one shared pending change set. The row with id 1 is the only row. An apply or a discard
+/// empties `edits` and keeps the row, so that `version` never starts again.
+model PluginConfigPending {
+  id           Int      @id @default(1)
+  baseRevision Int?     @map("base_revision")
+  edits        Json // classification: secret
+  version      Int      @default(0)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  @@map("plugin_config_pending")
+}
+
+// classification: internal; hostname, pid and revision number of a hub process
+/// One row per hub process, refreshed each minute while the process runs.
+model PluginConfigBootRecord {
+  id         String   @id
+  hostname   String
+  pid        Int
+  revision   Int?
+  recovery   String?
+  startedAt  DateTime @map("started_at") @db.Timestamptz()
+  lastSeenAt DateTime @map("last_seen_at") @db.Timestamptz()
+
+  @@index([lastSeenAt])
+  @@map("plugin_config_boot_records")
+}

@@ -4,6 +4,8 @@ import { createRequire } from 'node:module';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 
+import type { PluginLayerDocument } from './layer-document.js';
+
 const JSON_STEM = 'hydraos.config.json';
 
 export const HYDRAOS_CONFIG_STEMS: readonly string[] = [
@@ -45,29 +47,39 @@ const grantItem = z
   .regex(CAPABILITY_ITEM_PATTERN, GRANT_ITEM_MESSAGE)
   .refine(isCapabilityItem, { message: GRANT_ITEM_MESSAGE });
 
-export const hydraosConfigSchema = z
-  .object({
-    $schema: z.string().optional(),
-    extends: z.array(z.string()).default([]),
-    plugins: z.array(hydraosPluginEntrySchema).default([]),
-    bind: z.record(contractId, z.union([pluginId, z.record(contractKey, pluginId)])).default({}),
-    prefer: z.record(contractId, z.array(pluginId).min(1), { invalid_type_error: PREFER_RECORD_MESSAGE }).default({}),
-    grants: z.record(pluginId, z.array(grantItem)).default({}),
-  })
-  .strict()
-  .superRefine((config, ctx) => {
-    const seen = new Set<string>();
-    config.plugins.forEach((entry, index) => {
-      if (seen.has(entry.package)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['plugins', index, 'package'],
-          message: `package "${entry.package}" is listed twice`,
-        });
-      }
-      seen.add(entry.package);
-    });
+export const DATABASE_LAYER_SPEC = 'database';
+export const PLUGIN_MANAGEMENT_VALUES = ['off', 'config', 'full'] as const;
+export type PluginManagement = (typeof PLUGIN_MANAGEMENT_VALUES)[number];
+const managementValue = z.enum(PLUGIN_MANAGEMENT_VALUES);
+
+export const hydraosConfigObject = z.object({
+  $schema: z.string().optional(),
+  extends: z.array(z.string()).default([]),
+  management: managementValue.optional(),
+  plugins: z.array(hydraosPluginEntrySchema).default([]),
+  bind: z.record(contractId, z.union([pluginId, z.record(contractKey, pluginId)])).default({}),
+  prefer: z.record(contractId, z.array(pluginId).min(1), { invalid_type_error: PREFER_RECORD_MESSAGE }).default({}),
+  grants: z.record(pluginId, z.array(grantItem)).default({}),
+});
+
+export function rejectDuplicatePackages(
+  config: Pick<z.output<typeof hydraosConfigObject>, 'plugins'>,
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  config.plugins.forEach((entry, index) => {
+    if (seen.has(entry.package)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['plugins', index, 'package'],
+        message: `package "${entry.package}" is listed twice`,
+      });
+    }
+    seen.add(entry.package);
   });
+}
+
+export const hydraosConfigSchema = hydraosConfigObject.strict().superRefine(rejectDuplicatePackages);
 
 const presetPackageSchema = z.object({ version: z.string().optional() });
 
@@ -114,6 +126,8 @@ export interface GrantSetting {
 
 export interface LoadedHydraosConfig {
   file: string | undefined;
+  // from the static layers and HYDRAOS_PLUGIN_MANAGEMENT only; the database layer cannot set it
+  management: PluginManagement;
   plugins: HydraosConfigEntry[];
   bind: BindSetting[];
   preferLists: PreferSetting[];
@@ -121,7 +135,16 @@ export interface LoadedHydraosConfig {
   chain: HydraosConfigLayer[];
   // the chain's layers in merge order, lowest first
   layers: HydraosConfigLayer[];
+  // packages that only the database layer lists
+  databaseOnly: ReadonlySet<string>;
 }
+
+type LoadedLayer = Omit<LoadedHydraosConfig, 'file' | 'management' | 'databaseOnly'> & {
+  management?: PluginManagement;
+};
+
+// a thunk runs only when management is on, so a hub with management off never opens the snapshot
+export type DatabaseLayerOption = PluginLayerDocument | (() => PluginLayerDocument | undefined);
 
 export function findConfigFile(cwd: string, env: NodeJS.ProcessEnv): string | undefined {
   const start = resolve(cwd);
@@ -138,35 +161,75 @@ export function findConfigFile(cwd: string, env: NodeJS.ProcessEnv): string | un
 }
 
 export function loadHydraosConfig(
-  options: { cwd?: string; env?: NodeJS.ProcessEnv; requireFn?: NodeJS.Require } = {},
+  options: {
+    cwd?: string;
+    env?: NodeJS.ProcessEnv;
+    requireFn?: NodeJS.Require;
+    databaseLayer?: DatabaseLayerOption;
+  } = {},
 ): LoadedHydraosConfig {
   const env = options.env ?? process.env;
   const requireFn = options.requireFn ?? createRequire(import.meta.url);
   const file = findConfigFile(options.cwd ?? process.cwd(), env);
   const base = resolveBasePreset(env, requireFn);
   const baseLayers = base === undefined ? [] : [loadLayerChain(base, requireFn)];
-  const layers = [
+  const staticLayers = [
     ...baseLayers.map((layer) => ({ ...layer, bind: layer.bind.map((entry) => ({ ...entry, basePreset: true })) })),
     ...(file === undefined ? [] : [loadHydraosLayer(file, requireFn)]),
   ];
+  const management = managementOf(env, staticLayers);
+  const { databaseLayer } = options;
+  const document =
+    management === 'off' ? undefined : typeof databaseLayer === 'function' ? databaseLayer() : databaseLayer;
+  const layers = document === undefined ? staticLayers : [...staticLayers, databaseLayerOf(document)];
+  const staticNames = new Set(staticLayers.flatMap((layer) => layer.plugins.map((entry) => entry.package)));
+  const databaseOnly = new Set(
+    (document?.plugins ?? []).map((entry) => entry.package).filter((name) => !staticNames.has(name)),
+  );
   const merged = new Map<string, HydraosConfigEntry>();
   for (const layer of layers) mergeLayer(merged, layer.plugins);
   return {
     file,
+    management,
     plugins: [...merged.values()],
     bind: layers.reduce<BindSetting[]>((settings, layer) => mergeBind(settings, layer.bind), []),
     preferLists: layers.reduce<PreferSetting[]>((settings, layer) => mergePreferLists(settings, layer.preferLists), []),
     grants: layers.reduce<GrantSetting[]>((settings, layer) => mergeGrants(settings, layer.grants), []),
     chain: layers.flatMap((layer) => layer.chain),
     layers: layers.flatMap((layer) => layer.layers),
+    databaseOnly,
   };
 }
 
-export function loadHydraosLayer(file: string, requireFn: NodeJS.Require): Omit<LoadedHydraosConfig, 'file'> {
+function managementOf(env: NodeJS.ProcessEnv, layers: readonly LoadedLayer[]): PluginManagement {
+  const raw = env.HYDRAOS_PLUGIN_MANAGEMENT?.trim() ?? '';
+  if (raw === '') return layers.reduce<PluginManagement>((value, layer) => layer.management ?? value, 'off');
+  const parsed = managementValue.safeParse(raw);
+  if (!parsed.success) throw new Error(`HYDRAOS_PLUGIN_MANAGEMENT must be off, config or full, got "${raw}"`);
+  return parsed.data;
+}
+
+function databaseLayerOf(document: PluginLayerDocument): LoadedLayer {
+  const lists = Object.entries(document.prefer).map(([contract, plugins]) => ({
+    contract,
+    plugins,
+    layer: DATABASE_LAYER_SPEC,
+  }));
+  return {
+    plugins: document.plugins.map((entry) => labelEntry(entry, DATABASE_LAYER_SPEC)),
+    bind: bindSettings(document.bind, DATABASE_LAYER_SPEC),
+    preferLists: lists,
+    grants: grantSettings(document.grants, DATABASE_LAYER_SPEC),
+    chain: [],
+    layers: [{ spec: DATABASE_LAYER_SPEC, file: DATABASE_LAYER_SPEC, version: undefined }],
+  };
+}
+
+export function loadHydraosLayer(file: string, requireFn: NodeJS.Require): LoadedLayer {
   return loadLayerChain({ spec: file, file, version: undefined }, requireFn);
 }
 
-function loadLayerChain(top: HydraosConfigLayer, requireFn: NodeJS.Require): Omit<LoadedHydraosConfig, 'file'> {
+function loadLayerChain(top: HydraosConfigLayer, requireFn: NodeJS.Require): LoadedLayer {
   const chain: HydraosConfigLayer[] = [top];
   const layers: HydraosConfigLayer[] = [];
   return { ...resolveLayer(top, [top.file], chain, layers, requireFn), chain, layers };
@@ -212,7 +275,7 @@ export function isNodePackageSpecifier(specifier: string): boolean {
   return !specifier.split('/').includes('..');
 }
 
-function formatZodIssues(error: z.ZodError): string {
+export function formatZodIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `  • ${formatZodIssue(issue)}`).join('\n');
 }
 
@@ -244,9 +307,10 @@ function resolveLayer(
   chain: HydraosConfigLayer[],
   layers: HydraosConfigLayer[],
   requireFn: NodeJS.Require,
-): Pick<LoadedHydraosConfig, 'plugins' | 'bind' | 'preferLists' | 'grants'> {
+): Pick<LoadedLayer, 'plugins' | 'bind' | 'preferLists' | 'grants' | 'management'> {
   const layer = readLayer(current.file, requireFn);
   const merged = new Map<string, HydraosConfigEntry>();
+  let management: PluginManagement | undefined;
   let bind: BindSetting[] = [];
   let preferLists: PreferSetting[] = [];
   let grants: GrantSetting[] = [];
@@ -262,6 +326,7 @@ function resolveLayer(
     bind = mergeBind(bind, resolved.bind);
     preferLists = mergePreferLists(preferLists, resolved.preferLists);
     grants = mergeGrants(grants, resolved.grants);
+    management = resolved.management ?? management;
   }
   mergeLayer(
     merged,
@@ -272,7 +337,7 @@ function resolveLayer(
   preferLists = mergePreferLists(preferLists, lists);
   bind = mergeBind(bind, bindSettings(layer.bind, current.spec));
   grants = mergeGrants(grants, grantSettings(layer.grants, current.spec));
-  return { plugins: [...merged.values()], bind, preferLists, grants };
+  return { plugins: [...merged.values()], bind, preferLists, grants, management: layer.management ?? management };
 }
 
 export function mergeLayer(merged: Map<string, HydraosConfigEntry>, entries: readonly HydraosConfigEntry[]): void {

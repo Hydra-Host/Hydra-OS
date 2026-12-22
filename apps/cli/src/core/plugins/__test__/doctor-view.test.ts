@@ -41,6 +41,7 @@ const STATUS: PluginStatus = {
       layer: OPERATOR_FILE,
       settingSources: { token: OPERATOR_FILE },
       ignoredSettings: [],
+      spokeParts: { zoneController: false, agent: false },
     },
     {
       id: 'nomad',
@@ -52,6 +53,7 @@ const STATUS: PluginStatus = {
       layer: 'HYDRAOS_PLUGIN_NOMAD_ENABLED',
       settingSources: {},
       ignoredSettings: [],
+      spokeParts: { zoneController: false, agent: false },
     },
     {
       id: 'opencage-geocoding',
@@ -62,6 +64,7 @@ const STATUS: PluginStatus = {
       reason: 'default-on',
       settingSources: { apiKey: 'env:OPENCAGE_API_KEY' },
       ignoredSettings: [],
+      spokeParts: { zoneController: false, agent: false },
     },
     {
       id: 'radar-geocoding',
@@ -73,6 +76,7 @@ const STATUS: PluginStatus = {
       missingSettings: ['secretKey'],
       settingSources: {},
       ignoredSettings: [],
+      spokeParts: { zoneController: false, agent: false },
     },
   ],
   bindings: [

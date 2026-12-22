@@ -29,6 +29,8 @@ services:
       ENVIRONMENT: dev
       LOCAL_SIMULATION_ENABLED: 'true'
       BRIDGE_DEVICE_BINDING_MODE: 'observe'
+      # The sim warms the discovery images and powers the VMs on before a hub job opens a boot intent.
+      HYDRAOS_BOOT_INTENT_MODE: 'observe'
       # This compose has no TLS terminator in front of the bridge gRPC port, so agents dial
       # plaintext. Dedicated knob, independent of LOCAL_SIMULATION_ENABLED's bypass/seeding flips.
       GRPC_INSECURE: 'true'

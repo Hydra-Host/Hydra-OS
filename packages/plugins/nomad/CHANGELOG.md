@@ -6,13 +6,6 @@ All notable changes to `@hydrahost/plugin-nomad` are documented in this file.
 
 ### Added
 
-- `POST /plugins/nomad/start` (`nomad:manage`, internal) registers a stopped job again from the definition Nomad kept
-  after a stop without purge, with `Stop` cleared. A running job is left alone (`wasStopped: false`) and a purged
-  job answers `notFound`. A caller can undo a stop when the replacement job could not be submitted.
-- `POST /plugins/nomad/var-copy` (`nomad:manage`, internal) copies one Nomad Variable to another path inside the
-  plugin. It merges with check-and-set, keeps keys already stored at the destination by default, and answers
-  `copied`, `unchanged`, `absent` or `error` with key names only. A caller can carry a Variable to a new job path
-  without ever receiving its values. The token needs `read` on the source and `write` on the destination.
 - `GET /plugins/nomad/job` sets `notFound: true` on an error result when Nomad answered 404 for the job, and
   `false` for any other read failure. A caller no longer has to match the error text. An older plugin omits the field.
 - `POST /plugins/nomad/stop` sets `notFound: true` on an error result when Nomad answered 404 for the job (it is not

@@ -95,7 +95,14 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
   let serverUpdateMany: Mock;
   let serverCreateMany: Mock;
   let applyJobCompleted: Mock;
-  let reconcileUpdateManyCalls: () => unknown[][];
+  let teeEnabledWrites: () => unknown[][];
+  let qualifyOrchestration: {
+    isQualifyDevice: Mock;
+    handleQualifyFailure: Mock;
+    setPhoneHomeRunning: Mock;
+    handleQualifyDeprovisionComplete: Mock;
+  };
+  let logger: { log: Mock; warn: Mock; error: Mock; debug: Mock; verbose: Mock; setContext: Mock };
 
   beforeEach(async () => {
     counterAdd.mockClear();
@@ -109,11 +116,26 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
     serverCreateMany = vi.fn().mockResolvedValue({ count: 0 });
     applyJobCompleted = vi.fn().mockResolvedValue(false);
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
-    reconcileUpdateManyCalls = () =>
+    teeEnabledWrites = () =>
       serverUpdateMany.mock.calls.filter((call) => {
         const first: unknown = call[0];
         return isRecord(first) && isRecord(first.data) && 'teeEnabled' in first.data;
       });
+
+    qualifyOrchestration = {
+      isQualifyDevice: vi.fn().mockResolvedValue(false),
+      handleQualifyFailure: vi.fn(),
+      setPhoneHomeRunning: vi.fn().mockResolvedValue(true),
+      handleQualifyDeprovisionComplete: vi.fn(),
+    };
+    logger = {
+      log: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+      verbose: vi.fn(),
+      setContext: vi.fn().mockReturnThis(),
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -148,15 +170,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
         { provide: ZctrlNetworkScanService, useValue: { storeScanResult: vi.fn() } },
         { provide: DeviceTestRunsService, useValue: { update: vi.fn() } },
         { provide: SanitizationReportService, useValue: { createFromStepResult: vi.fn() } },
-        {
-          provide: QualifyOrchestrationService,
-          useValue: {
-            isQualifyDevice: vi.fn().mockResolvedValue(false),
-            handleQualifyFailure: vi.fn(),
-            setPhoneHomeRunning: vi.fn(),
-            handleQualifyDeprovisionComplete: vi.fn(),
-          },
-        },
+        { provide: QualifyOrchestrationService, useValue: qualifyOrchestration },
         { provide: RenderRequestDispatcher, useValue: { dispatch: vi.fn() } },
         {
           provide: DeviceTokensService,
@@ -173,17 +187,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
         },
         { provide: DeviceRecordPublisher, useValue: { writeForDevice: vi.fn().mockResolvedValue({ written: true }) } },
         { provide: DeviceSecretAuditService, useValue: { record: vi.fn().mockResolvedValue(undefined) } },
-        {
-          provide: 'LoggerServiceZctrlResultsConsumer',
-          useValue: {
-            log: vi.fn(),
-            warn: vi.fn(),
-            error: vi.fn(),
-            debug: vi.fn(),
-            verbose: vi.fn(),
-            setContext: vi.fn().mockReturnThis(),
-          },
-        },
+        { provide: 'LoggerServiceZctrlResultsConsumer', useValue: logger },
       ],
     }).compile();
 
@@ -226,11 +230,12 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
     expect(lifecycleTransitionAdds()).toHaveLength(0);
   });
 
-  it('rescues a FAILED device back to provisioning on provision completion and still reconciles teeEnabled', async () => {
+  it('rescues a FAILED device back to provisioning on provision completion and writes no teeEnabled', async () => {
     jobFindUnique.mockResolvedValue({ deviceId: DEVICE });
     serverFindUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.FAILED });
     lifecycleJobFindUnique.mockResolvedValue({
-      payload: { operatingSystemSlug: 'ubuntu-noble-vanilla', tee: false, customizations: null },
+      createdAt: new Date('2026-09-17T10:00:00Z'),
+      payload: { operatingSystemSlug: 'ubuntu-noble-vanilla', tee: true, customizations: null },
     });
 
     await consumer.invoke(makeJobCompleted());
@@ -242,7 +247,28 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
       to_status: ServerLifecycleStatus.PROVISIONING,
       source: 'saga_completed',
     });
-    expect(reconcileUpdateManyCalls()).toHaveLength(1);
+    expect(teeEnabledWrites()).toEqual([]);
+  });
+
+  describe('provision complete — qualify phone-home wait', () => {
+    it('logs the phone-home wait for a qualify device whose wait opened', async () => {
+      qualifyOrchestration.isQualifyDevice.mockResolvedValue(true);
+
+      await consumer.invoke(makeJobCompleted());
+
+      expect(qualifyOrchestration.setPhoneHomeRunning).toHaveBeenCalledWith(DEVICE, 'plan-1');
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('awaiting phone-home'), 'plan-1');
+    });
+
+    it('logs that the phone_home step is already recorded when the wait did not open', async () => {
+      qualifyOrchestration.isQualifyDevice.mockResolvedValue(true);
+      qualifyOrchestration.setPhoneHomeRunning.mockResolvedValue(false);
+
+      await consumer.invoke(makeJobCompleted());
+
+      expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('phone_home step already recorded'), 'plan-1');
+      expect(logger.log).not.toHaveBeenCalledWith(expect.stringContaining('awaiting phone-home'), expect.anything());
+    });
   });
 
   it('rescues a FAILED device back to provisioning even when the lifecycle engine handled the completion', async () => {

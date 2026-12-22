@@ -105,13 +105,14 @@ const POWER_ACTIONS: Record<ServerPowerAction, { label: string; guard: PowerActi
   off: {
     label: 'Power off',
     guard: 'off',
-    description: 'The zone controller powers the server off through its BMC. Running processes stop immediately.',
+    description:
+      'The zone controller powers the server off through its BMC with a graceful ACPI shutdown and forces the power off only when the host is still on after 90 seconds.',
   },
   cycle: {
     label: 'Power cycle',
     guard: 'power-cycle',
     description:
-      'The zone controller performs a hard reset, equivalent to unplugging and re-plugging the server. Running processes stop immediately.',
+      'The zone controller restarts the server with a graceful ACPI shutdown and forces the power off only when the host is still on after 90 seconds. The server is then powered back on.',
   },
 };
 

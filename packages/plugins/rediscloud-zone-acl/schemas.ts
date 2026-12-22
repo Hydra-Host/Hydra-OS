@@ -1,4 +1,4 @@
-import { envDefault, operatorOrgIdDefault } from '@hydrahost/plugin-sdk';
+import { envDefault, operatorOrgIdDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { z } from 'zod';
 
 export const REDISCLOUD_MODES = ['plan', 'apply'] as const;
@@ -11,13 +11,11 @@ export type RedisCloudMode = z.infer<typeof RedisCloudModeSchema>;
 
 export const RedisCloudZoneAclConfigSchema = z
   .object({
-    apiKey: z
-      .string()
+    apiKey: secretSetting(z.string())
       .min(1)
       .default(envDefault('REDISCLOUD_API_KEY'))
       .describe('RedisCloud account API key used to authenticate management calls.'),
-    apiSecret: z
-      .string()
+    apiSecret: secretSetting(z.string())
       .min(1)
       .default(envDefault('REDISCLOUD_API_SECRET'))
       .describe('RedisCloud account secret key paired with the API key.'),
@@ -37,8 +35,7 @@ export const RedisCloudZoneAclConfigSchema = z
       .min(1)
       .default(envDefault('REDISCLOUD_DATABASE_NAME'))
       .describe('Name of the target RedisCloud database the ACL rule is scoped to.'),
-    kek: z
-      .string()
+    kek: secretSetting(z.string())
       .regex(/^[0-9a-fA-F]{64}$/, 'KEK must be 64 hex characters (32 bytes)')
       .default(envDefault('REDISCLOUD_ZONE_ACL_KEK'))
       .describe(

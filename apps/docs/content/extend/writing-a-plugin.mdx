@@ -290,6 +290,31 @@ export type HelloWorldConfig = z.infer<typeof HelloWorldConfigSchema>;
 
 Secrets come from environment variables. Read them in the schema with `.default(envDefault('NAME'))` from `@hydrahost/plugin-sdk`, so the installer only sets the variable. Never hardcode them. Use `.default(...)` wherever possible so the plugin boots with `settings: {}`.
 
+### Secret settings
+
+The hub shows the settings of each plugin to the instance operator and staff, on the **Plugins** page. It shows the value of each setting that is not secret. Mark each setting that holds a credential with `secretSetting` from `@hydrahost/plugin-sdk`, and the hub never sends its value:
+
+```typescript
+// schemas.ts
+import { envDefault, secretSetting } from '@hydrahost/plugin-sdk';
+import { z } from 'zod';
+
+export const AcmeConfigSchema = z.object({
+  apiUrl: z.string().url().default(envDefault('ACME_API_URL', 'https://api.acme.example')),
+  apiKey: secretSetting(z.string()).min(1).default(envDefault('ACME_API_KEY')),
+});
+```
+
+These rules apply:
+
+- `secretSetting` returns the schema that it gets, with the same type. The methods that follow it, such as `.min(1)`, `.default(...)`, `.optional()` and `.describe(...)`, keep the mark.
+- The hub works on the top-level keys of the schema. A top-level setting is secret when it has the mark, or when a schema inside it has the mark: a field of an object, the element of an array, a set or a tuple, the key or the value of a record or a map, an option of a union, or a side of an intersection. The hub then sends no part of that top-level setting.
+- A top-level setting is also secret when the hub cannot look into a schema of it. This applies to `z.lazy`, `z.unknown`, `z.any`, `z.function` and each type that is not a Zod 3 type, with or without the mark. Give such a setting a schema of known types if the page must show its value.
+- A setting without the mark is plain, and the hub sends its value. A password, a token, an API key, a private key and an encryption key all need the mark.
+- The mark does not change how the settings parse, and the plugin gets the same config.
+
+The plugins in this repo have a guard test, `registry-golden.spec.ts` in `packages/plugins-config`. It fails when a setting key has a name that looks like a credential (`secret`, `token`, `password`, `passphrase`, `credential`, `private`, `apikey`, or a name that ends in `key`) and the hub would send its value. The guard reads the top-level keys and each key inside them: a field of an object, of an array item, of a record value, or of a union option. It names a nested key by its path, such as `my-plugin.upstream.auth.password`, `my-plugin.hosts[].token` for an array item, or `my-plugin.sites.*.token` for a record value. A nested key passes when it has the mark, or when a setting above it has the mark, because the hub then leaves out the whole top-level setting. A key with such a name that is not a credential goes into the allowlist of that test, by the same path. The same test keeps a list of every setting key as `secret` or `plain`, so a new one shows in review. A secret setting with another name, such as `kek`, still needs the mark, because the guard reads only names.
+
 ## Provide or require a contract
 
 A contract is a role that one plugin implements and the host or another plugin reads, such as `hydraos/geocoder/v1`. A contract id has three segments: the owner, the name and the major version. Core owns `hydraos/`. Your plugin defines its own contracts under its plugin id. The contract exports of the SDK are `@experimental` in 1.0.

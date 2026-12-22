@@ -1,6 +1,6 @@
 // the plugins page shows the hub plugin status to the operator audience only, and the plugin pages list to all.
 // the status query and the audience facts are stubs, and the status texts are the real shared functions.
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,17 +46,20 @@ vi.mock('~/hooks/use-viewer-audience-facts', () => ({
   }),
 }));
 
-vi.mock('~/lib/api', () => ({
+vi.mock('~/lib/api', async () => ({
   tsr: {
+    ...(await import('./-status/__test__/management-fixture')).tsrStub,
     getPluginStatus: {
       useQuery: () => {
         state.statusQueries += 1;
         return state.query;
       },
     },
+    getPluginSettings: { useQuery: () => ({ isPending: false, isError: true }) },
   },
 }));
 
+import { api, MANAGEMENT, PENDING, resetApi, setManagement } from './-status/__test__/management-fixture';
 import { STATUS } from './-status/__test__/status-fixture';
 import { Route } from './index';
 
@@ -79,6 +82,7 @@ beforeEach(() => {
   state.statusQueries = 0;
   state.search = {};
   state.navigate = vi.fn();
+  resetApi();
 });
 
 describe('PluginsIndex', () => {
@@ -142,7 +146,9 @@ describe('PluginsIndex', () => {
     renderPage();
 
     expect(screen.getByRole('heading', { name: 'geocoder-a' })).toBeInTheDocument();
-    expect(screen.getByText('@acme/geocoder-a@2.0.0 · on in operator file')).toBeInTheDocument();
+    expect(
+      screen.getByText('@acme/geocoder-a@2.0.0 · installed in operator root · on in operator file'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Geocoder (tenant)' })).toHaveAttribute('href', '/plugins/geocoder-a');
     expect(screen.getByRole('button', { name: /^geocoder-a/ })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByText('Plugin SDK')).not.toBeInTheDocument();
@@ -173,6 +179,62 @@ describe('PluginsIndex', () => {
     const search: unknown = state.navigate.mock.calls[0]?.[0]?.search;
     if (typeof search !== 'function') throw new Error('navigate got no search updater');
     expect(search({ plugin: 'geocoder-a' })).toEqual({ plugin: undefined });
+  });
+
+  it.each([
+    ['is off', { ...STATUS, management: 'off' }],
+    ['is not reported', STATUS],
+  ])('asks for no management state and shows no change set when management %s', (_name, status) => {
+    state.isOperatorAudience = true;
+    state.query = { data: { status: 200, body: status }, isPending: false, isError: false };
+    state.search = { plugin: 'geocoder-a' };
+    setManagement({ ...MANAGEMENT, bootedRevision: 11, restartRequired: true, pending: PENDING });
+
+    renderPage();
+
+    expect(api.managementQueries).toBe(0);
+    expect(screen.queryByRole('region', { name: 'Pending plugin config changes' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Restart required.')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Overview', 'Contracts', 'Grants']);
+  });
+
+  it('shows the change set bar and the banners above the panes when the hub takes config edits', () => {
+    state.isOperatorAudience = true;
+    state.query = {
+      data: { status: 200, body: { ...STATUS, management: 'config' } },
+      isPending: false,
+      isError: false,
+    };
+    setManagement({ ...MANAGEMENT, bootedRevision: 11, restartRequired: true, pending: PENDING });
+
+    renderPage();
+
+    const bar = screen.getByRole('region', { name: 'Pending plugin config changes' });
+    const banner = screen.getByText('Restart required.');
+    const heading = screen.getByRole('heading', { name: 'Needs attention · 2' });
+    expect(bar.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(banner.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens the pending changes after a rollback from the History tab of a plugin', async () => {
+    state.isOperatorAudience = true;
+    state.query = {
+      data: { status: 200, body: { ...STATUS, management: 'config' } },
+      isPending: false,
+      isError: false,
+    };
+    state.search = { plugin: 'geocoder-a' };
+    setManagement({ ...MANAGEMENT, pending: PENDING });
+    api.rollback.mockResolvedValue({ status: 200, body: { ...MANAGEMENT, pending: PENDING } });
+
+    renderPage();
+    const tab = screen.getByRole('tab', { name: 'History' });
+    fireEvent.click(tab);
+    await waitFor(() => expect(tab).toHaveAttribute('aria-selected', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll back to revision 11' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare the rollback' }));
+
+    expect(await screen.findByRole('dialog')).toHaveTextContent('Pending changes');
   });
 
   it('shows a viewer outside the operator audience no plugin pane for a search parameter', () => {

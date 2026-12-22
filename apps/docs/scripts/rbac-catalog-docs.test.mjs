@@ -49,6 +49,11 @@ const core = group(
     action,
   ]),
 );
+const operatorScope = [...CATALOG.matchAll(/\{[^{}]*\}/g)]
+  .map(([entry]) => entry)
+  .filter((entry) => /scope:\s*'operator'/.test(entry))
+  .map((entry) => entry.match(/resource:\s*'([^']+)',\s*action:\s*'([^']+)'/))
+  .map(([, resource, action]) => `${resource}:${action}`);
 const declaredBy = (entries) =>
   group(
     entries.flatMap((entry) =>
@@ -69,6 +74,15 @@ test('the core catalog table lists every resource and action in the code', () =>
 test('the catalog counts match the code', () => {
   const total = [...core.values()].reduce((n, actions) => n + actions.length, 0);
   assert.ok(PAGE.includes(`The core catalog defines ${total} permissions across ${core.size} resources:`));
+});
+
+test('the operator-scope sentence names exactly the operator-scope keys of the core catalog', () => {
+  const marker = ' are the operator-scope permissions of the core catalog';
+  const sentence = PAGE.split('\n').find((line) => line.includes(marker));
+  assert.ok(sentence, 'the operator-scope sentence is missing from the page');
+  const named = [...sentence.slice(0, sentence.indexOf(marker)).matchAll(/`([^`]+)`/g)].map(([, key]) => key);
+  assert.ok(operatorScope.length > 0);
+  assert.deepEqual([...named].sort(), [...operatorScope].sort());
 });
 
 test('the plugin permissions table lists every permission the documented plugins declare', () => {

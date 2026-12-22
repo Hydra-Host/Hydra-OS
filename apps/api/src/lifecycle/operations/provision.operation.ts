@@ -9,6 +9,7 @@ import { DEPLOYMENTS_SERVICE } from 'src/deployments/deployments.tokens';
 import type { DeploymentsService } from 'src/deployments/services/deployments.service';
 import { LoggerService } from 'src/logger/logger.service';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { validateTeeRequest } from 'src/provision/tee-intent';
 import {
   ReservationProvisioningService,
   type BilledProvisionLine,
@@ -140,6 +141,10 @@ export class ProvisionOperation {
     }
     this.provisionValidator.validateDiskGroupHomogeneity(input.diskLayouts, device.storageDrives);
     this.provisionValidator.validateDiskGroupSizeLimits(input.diskLayouts, device.storageDrives);
+    validateTeeRequest(
+      { tee: input.tee, operatingSystemSlug: input.operatingSystemSlug, customizations: input.customizations },
+      device,
+    );
     await this.deviceContext.resolve(input.deviceId);
 
     return {

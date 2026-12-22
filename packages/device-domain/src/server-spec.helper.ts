@@ -10,9 +10,10 @@ import {
   ServersInReservationInvite,
   TeeCapability,
 } from '@repo/database';
-import { hardwareEligibleLayerSlugs, LAYER_SLUGS } from '@repo/layers';
+import { isTeeEligible } from '@repo/layers';
 import { getBillingFrequencyHours, HOURS_IN_MONTH, HOURS_IN_WEEK, mapStatusToDeploymentStatus } from '@repo/utils';
 import { DeviceSpecColumns, DeviceSpecHelper } from './device-spec.helper';
+import { resolveTeeBelief } from './tee-belief';
 
 // `Server.storageLayouts` stays `{}` until discovery finds disks; missing keys present as empty and a
 // blob the contract rejects presents as no layouts, so the response always satisfies StorageLayouts.
@@ -54,6 +55,7 @@ export type ServerSpecsInput = Partial<DeviceSpecColumns> & {
   server?: {
     storageLayouts?: unknown;
     teeEnabled?: boolean | null;
+    teeEnabledObservedAt?: Date | null;
     teeCapable?: TeeCapability | null;
     lifecycleStatus?: ServerLifecycleStatus | null;
   } | null;
@@ -117,7 +119,7 @@ export class ServerSpecHelper extends DeviceSpecHelper {
   }
 
   static teeEnabled(device: ServerSpecsInput): boolean {
-    return device.server?.teeEnabled ?? false;
+    return resolveTeeBelief(device.server).enabled;
   }
 
   static teeCapable(device: ServerSpecsInput): boolean {
@@ -125,10 +127,7 @@ export class ServerSpecHelper extends DeviceSpecHelper {
   }
 
   static isTeeCapable(device: ServerSpecsInput): boolean {
-    const gpuModel = ServerSpecHelper.hardwareSummary(device).gpuModel;
-    return hardwareEligibleLayerSlugs(gpuModel, ServerSpecHelper.teeCapable(device)).includes(
-      LAYER_SLUGS.tee.TEE_SETUP,
-    );
+    return isTeeEligible(ServerSpecHelper.hardwareSummary(device).gpuModel, device.server?.teeCapable);
   }
 
   static storageLayouts(device: ServerSpecsInput): StorageLayouts {

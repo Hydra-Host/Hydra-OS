@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DeviceTokenRevocationReason, TeeCapability } from '@repo/database';
-import { LAYER_SLUGS, LayerRecord, resolveEffectiveBuild } from '@repo/layers';
+import { DeviceTokenRevocationReason, type Gpu } from '@repo/database';
+import { hardwareSummaryInclude, ServerSpecHelper } from '@repo/device-domain';
+import { LayerRecord, resolveEffectiveBuild } from '@repo/layers';
 import { isRamParams, normalizeArchForArtifact, sanitizeSerialConsole, type RamParams } from '@repo/utils';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -10,6 +11,7 @@ import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
 import type { DeploymentOsTokenMaterial, IssuedDeviceToken } from 'src/device-tokens/device-tokens.types';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { requestedTeeIntent } from 'src/provision/tee-intent';
 import { bmcSecretDispatchFields, DeviceContextService } from '../device-context.service';
 import { NetplanPublisherService } from '../netplan/netplan-publisher.service';
 import { ZctrlQueueService } from '../queue/zctrl-queue.service';
@@ -61,12 +63,15 @@ export class ZctrlProvisionService {
     const platform = parsePlatformSlug(operatingSystemSlug, osDistribution, osVersion);
 
     // TEE check must precede any state mutation — a late throw would leave netplan/DeploymentLayer/token writes committed with no rollback.
+    const deviceFacts = await this.fetchProvisionDeviceFacts(deviceId, jobId);
     const teeEnabled = ctx.device.server?.teeEnabled ?? false;
-    const teeCapable = ctx.device.server?.teeCapable === TeeCapability.TRUE;
+    const teeCapable = ServerSpecHelper.isTeeCapable({ gpus: deviceFacts.gpus, server: ctx.device.server });
     const teeRequested =
-      lifecycleData.tee ||
-      platform.variant === 'tee' ||
-      (lifecycleData.customizations ?? []).includes(LAYER_SLUGS.tee.TEE_SETUP);
+      requestedTeeIntent({
+        tee: lifecycleData.tee,
+        operatingSystemSlug,
+        customizations: lifecycleData.customizations,
+      }) === 'teeOn';
     if (teeRequested && !teeCapable) {
       throw new BadRequestException(
         `TEE was requested but the device is not TEE-capable (variant=${platform.variant})`,
@@ -89,7 +94,6 @@ export class ZctrlProvisionService {
       publishedDeployNetplan = published.deployNetplan;
     }
 
-    const deviceFacts = await this.fetchProvisionDeviceFacts(deviceId, jobId);
     const networkType = zone.eastWestNetworkType?.toLowerCase() ?? null;
 
     const deviceData = await this.buildDeviceData(
@@ -249,7 +253,7 @@ export class ZctrlProvisionService {
     networkType: string | null,
   ): Promise<ProvisionDeviceData> {
     const base = {
-      gpu_model: deviceFacts.gpuModel,
+      gpu_model: deviceFacts.gpus[0]?.model ?? null,
       purge_ttys: deviceFacts.purgeTtys ?? false,
       ram_params: deviceFacts.ramParams,
       serial_port: deviceFacts.serialPort,
@@ -280,7 +284,7 @@ export class ZctrlProvisionService {
     const row = await this.prisma.device.findUnique({
       where: { id: deviceId, deletedAt: null },
       select: {
-        gpus: { select: { model: true }, orderBy: { index: 'asc' }, take: 1 },
+        gpus: { ...hardwareSummaryInclude.gpus, take: 1 },
         server: { select: { purgeTtys: true, ramParams: true } },
         deviceModel: { select: { slug: true } },
         solConfig: { select: { optimalPort: true, baudRate: true, resolvedPort: true, resolvedBaud: true } },
@@ -302,7 +306,7 @@ export class ZctrlProvisionService {
       );
     }
     return {
-      gpuModel: row.gpus[0]?.model ?? null,
+      gpus: row.gpus,
       purgeTtys: row.server?.purgeTtys ?? null,
       ramParams: isRamParams(ramParams) ? ramParams : null,
       deviceModelSlug: row.deviceModel?.slug ?? null,
@@ -313,7 +317,7 @@ export class ZctrlProvisionService {
 }
 
 interface ProvisionDeviceFacts {
-  gpuModel: string | null;
+  gpus: Gpu[];
   purgeTtys: boolean | null;
   ramParams: RamParams | null;
   serialPort: string | null;

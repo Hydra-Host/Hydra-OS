@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { OperatingSystemSlug } from '@repo/api-client';
 import { ServerLifecycleStatus } from '@repo/database';
+import { hardwareSummaryInclude } from '@repo/device-domain';
 import { LayerRecord } from '@repo/layers';
 import { PrismaClient } from 'src/prisma/prisma.client';
 
@@ -23,6 +24,7 @@ export class LifecycleRepository {
               deployments: { where: { endDate: null }, include: { customer: true } },
             },
           },
+          gpus: hardwareSummaryInclude.gpus,
           storageDrives: true,
         },
       }),
@@ -54,7 +56,11 @@ export class LifecycleRepository {
             deployments: { none: { endDate: null } },
           },
         },
-        include: { storageDrives: true },
+        include: {
+          storageDrives: true,
+          gpus: hardwareSummaryInclude.gpus,
+          server: { select: { teeCapable: true } },
+        },
       }),
       this.prisma.sshKeys.findMany({
         where: {

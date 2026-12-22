@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   assertDistinctOverlayKeys,
   invalidOverlayGrants,
+  OVERLAY_KINDS,
   overlayEntry,
   overlayGrants,
   overlayKey,
+  overlayVariable,
   readOverlay,
   unmatchedOverlayVariables,
 } from './overlay.js';
@@ -142,5 +144,20 @@ describe('overlay', () => {
       PATH: '/usr/bin',
     });
     expect(overlay.size).toBe(0);
+  });
+
+  it('reads a variable of each kind under the name that overlayVariable builds', () => {
+    const env = Object.fromEntries(OVERLAY_KINDS.map((kind) => [overlayVariable('hello-world', kind), 'true']));
+
+    expect(Object.keys(env)).toEqual([
+      'HYDRAOS_PLUGIN_HELLO_WORLD_ENABLED',
+      'HYDRAOS_PLUGIN_HELLO_WORLD_SETTINGS',
+      'HYDRAOS_PLUGIN_HELLO_WORLD_GRANTS',
+    ]);
+    for (const kind of OVERLAY_KINDS) {
+      const name = overlayVariable('hello-world', kind);
+      const value = kind === 'SETTINGS' ? '{"a":1}' : kind === 'GRANTS' ? 'db:full' : 'true';
+      expect(readOverlay({ [name]: value }).get('HELLO_WORLD')?.variables).toEqual([name]);
+    }
   });
 });

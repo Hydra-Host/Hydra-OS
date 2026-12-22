@@ -557,7 +557,9 @@ export type CollectInventoryResponse = z.infer<typeof CollectInventoryResponseSc
 export const PowerServerRequestSchema = z.object({
   action: z
     .enum(['on', 'off', 'cycle'])
-    .describe('Power action for the device: "on" powers up, "off" shuts down, "cycle" performs a hard reset'),
+    .describe(
+      'Power action for the device: "on" powers up, "off" shuts down, "cycle" restarts it with a graceful ACPI shutdown that is forced only when the host is still on after 90 seconds',
+    ),
 });
 
 export type PowerServerRequest = z.infer<typeof PowerServerRequestSchema>;

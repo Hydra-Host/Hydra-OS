@@ -42,11 +42,11 @@ Read [Inventory API](/api-inventory) and [Renting servers](/deployments/renting)
 
 ## Confidential computing
 
-Tenants request a Trusted Execution Environment (TEE) in three ways: a TEE flag on the provision, a TEE variant of the operating system, or the TEE setup customization layer. All three converge on the same gate. Hydra OS rejects the provision with `TEE is not supported on this device` unless the device is TEE-capable, before any job dispatches to the zone.
+Tenants request a Trusted Execution Environment (TEE) in three ways: a TEE flag on the provision, a TEE variant of the operating system, or the TEE setup customization layer. All three converge on the same gate. Hydra OS rejects the provision or reprovision with `400: TEE is not supported on this device` unless the device is TEE-capable, before any job dispatches to the zone. It runs the same check again when the job dispatches.
 
-The gate checks the TEE capability recorded for the device at discovery. Discovery grants the capability only when the device passes a full hardware verification chain: CPU family and model allowlists, BIOS version allowlists (plus CPLD version where the vendor requires one), and a GPU vBIOS that matches NVIDIA's published attestation list.
+The gate has two conditions. The first is the TEE capability recorded for the device at discovery. Discovery grants the capability only when the device passes a full hardware verification chain: CPU family and model allowlists, BIOS version allowlists (plus CPLD version where the vendor requires one), and a GPU vBIOS that matches NVIDIA's published attestation list. The second is the GPU family: the device's first GPU must be eligible for the TEE layer. A device with no GPU passes the second condition.
 
-The TEE-capable badge on listings adds one more check: the device's GPU family must be eligible for the TEE layer. The badge lets tenants find confidential capacity in the marketplace instead of discovering incompatibility at deploy time.
+The TEE-capable badge on listings applies the same two conditions as the gate. The badge lets tenants find confidential capacity in the marketplace instead of discovering incompatibility at deploy time.
 
 GPU validation first probes each GPU's NVIDIA Confidential Computing mode on the live device. The tests are skipped on devices running in Confidential Compute mode. This avoids conflicts with the attestation boundary.
 

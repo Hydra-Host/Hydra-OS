@@ -34,6 +34,8 @@ export const CLICKPIPES_EXCLUDED_TABLES: readonly ExcludedTable[] = [
   { table: 'Webhook', reason: 'webhook signing secrets' },
   { table: 'WebhookDelivery', reason: 'webhook payloads and third-party response bodies' },
   { table: 'CloudInitTemplate', reason: 'user cloud-init content' },
+  { table: 'plugin_config_revisions', reason: 'applied plugin config documents: setting values can carry credentials' },
+  { table: 'plugin_config_pending', reason: 'pending plugin config edits: setting values can carry credentials' },
   {
     table: 'StorefrontSettings',
     reason: 'no primary key: a published table without a replica identity rejects UPDATE and DELETE',

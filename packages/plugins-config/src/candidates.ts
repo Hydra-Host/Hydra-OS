@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { type CandidateOptions, dependencyNames, type PluginLoadLogger } from './discover.js';
-import { findUp, type LoadedHydraosConfig, loadHydraosConfig } from './hydraos-config.js';
+import { type DatabaseLayerOption, findUp, type LoadedHydraosConfig, loadHydraosConfig } from './hydraos-config.js';
 import { openOperatorRoot, pluginRootDir } from './operator-root.js';
 import { SHARED_PACKAGES, SHARED_SCOPES } from './shared.js';
 
@@ -14,9 +14,10 @@ export function pluginCandidates(options: {
   cwd?: string;
   requireFn: NodeJS.Require;
   logger: PluginLoadLogger;
+  databaseLayer?: DatabaseLayerOption;
 }): { config: LoadedHydraosConfig; candidates: CandidateOptions } {
-  const { env, cwd, requireFn, logger } = options;
-  const config = loadHydraosConfig({ cwd, env, requireFn });
+  const { env, cwd, requireFn, logger, databaseLayer } = options;
+  const config = loadHydraosConfig({ cwd, env, requireFn, databaseLayer });
   const rootDir = pluginRootDir(env, findUp(dirname(fileURLToPath(import.meta.url)), 'pnpm-workspace.yaml'));
   const root = openOperatorRoot(rootDir, requireFn, { names: SHARED_PACKAGES, scopes: SHARED_SCOPES });
   return {
@@ -25,6 +26,11 @@ export function pluginCandidates(options: {
       requireFn,
       dependencyNames: dependencyNames(ownRequire('../package.json')),
       listedPackages: config.plugins,
+      disabledInDatabase: new Set(
+        config.plugins
+          .filter((entry) => entry.enabled === false && config.databaseOnly.has(entry.package))
+          .map((entry) => entry.package),
+      ),
       logger,
       root,
       rootDir,

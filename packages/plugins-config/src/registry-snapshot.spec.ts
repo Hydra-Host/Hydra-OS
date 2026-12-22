@@ -1,8 +1,80 @@
-import { CAPABILITY_KINDS, declaredCapabilities } from '@hydrahost/plugin-sdk';
+import { CAPABILITY_KINDS, declaredCapabilities, secretSetting } from '@hydrahost/plugin-sdk';
+import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
+import type { ZodTypeAny } from 'zod';
 
-import { snapshotRegistry } from './registry-snapshot.js';
+import { settingsFieldRows, snapshotRegistry, unmarkedSecretNames } from './registry-snapshot.js';
 import { capabilitiesOf, type PluginCapabilities } from './resolve-grants.js';
+
+const { z }: typeof import('zod') = createRequire(import.meta.url)('zod');
+
+function rowsOf(configSchema: ZodTypeAny) {
+  return settingsFieldRows([{ plugin: { id: 'acme', version: '1.0.0', configSchema }, enabled: true, settings: {} }]);
+}
+
+describe('settingsFieldRows', () => {
+  it('names a nested key that looks like a credential by its dotted path', () => {
+    const rows = rowsOf(
+      z.object({
+        upstream: z.object({ host: z.string(), auth: z.object({ password: z.string() }).optional() }),
+        region: z.string(),
+      }),
+    );
+
+    expect(rows.map((row) => row.name)).toEqual([
+      'acme.region',
+      'acme.upstream',
+      'acme.upstream.auth',
+      'acme.upstream.auth.password',
+      'acme.upstream.host',
+    ]);
+    expect(unmarkedSecretNames(rows, [])).toEqual(['acme.upstream.auth.password']);
+  });
+
+  it.each([
+    ['an array element', z.array(z.object({ apiKey: z.string() })).default([]), 'acme.field[].apiKey'],
+    ['a record value', z.record(z.object({ token: z.string() })), 'acme.field.*.token'],
+    ['a union option', z.union([z.string(), z.object({ secret: z.string() })]), 'acme.field.secret'],
+    ['a transformed object', z.object({ passphrase: z.string() }).transform((value) => value), 'acme.field.passphrase'],
+    ['a tuple item', z.tuple([z.string(), z.object({ credential: z.string() })]), 'acme.field[].credential'],
+    [
+      'an intersection',
+      z.intersection(z.object({ a: z.string() }), z.object({ privateKey: z.string() })),
+      'acme.field.privateKey',
+    ],
+  ])('finds a credential name in %s', (_name, field, expected) => {
+    expect(unmarkedSecretNames(rowsOf(z.object({ field })), [])).toEqual([expected]);
+  });
+
+  it('names no settings key from the key schema of a map', () => {
+    const rows = rowsOf(z.object({ field: z.map(z.object({ token: z.string() }), z.object({ host: z.string() })) }));
+
+    expect(rows.map((row) => row.name)).toEqual(['acme.field', 'acme.field.*.host']);
+  });
+
+  it('accepts a nested credential name under a secret marker', () => {
+    const rows = rowsOf(z.object({ upstream: secretSetting(z.object({ password: z.string() })) }));
+
+    expect(rows).toEqual([
+      { name: 'acme.upstream', secret: true, secretName: false },
+      { name: 'acme.upstream.password', secret: true, secretName: true },
+    ]);
+    expect(unmarkedSecretNames(rows, [])).toEqual([]);
+  });
+
+  it('accepts a nested credential name that carries the marker itself', () => {
+    const rows = rowsOf(z.object({ upstream: z.object({ host: z.string(), password: secretSetting(z.string()) }) }));
+
+    expect(unmarkedSecretNames(rows, [])).toEqual([]);
+  });
+
+  it('accepts a nested credential name on the allowlist', () => {
+    const rows = rowsOf(z.object({ cache: z.object({ sortKey: z.string() }) }));
+
+    expect(unmarkedSecretNames(rows, [])).toEqual(['acme.cache.sortKey']);
+    expect(unmarkedSecretNames(rows, ['acme.cache.sortKey'])).toEqual([]);
+  });
+});
 
 describe('snapshotRegistry', () => {
   it('lists the granted public route ids as route:public items after the other items', () => {

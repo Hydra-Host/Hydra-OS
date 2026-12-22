@@ -10,6 +10,8 @@ import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 
+import { submitSafely } from '../hooks/submit-safely';
+
 const vrrpSchema = z.object({
   vrrpVipId: z.string().min(1, 'Select an IP address'),
   bindings: z.array(z.object({ bridgeId: z.string(), iface: z.string() })),
@@ -30,8 +32,6 @@ interface PrefixVrrpVipCardProps {
   /** Undefined until loaded; must keep its identity between renders, since a new value resets the form. */
   bindings: readonly VrrpBinding[] | undefined;
   pending: boolean;
-  /** When set, the card cannot set a VIP or add a binding: Save and Add are hidden and removing a binding saves at once. */
-  readOnlyNote?: string;
   onSave: (body: { vrrpVipId: string; bindings: VrrpBinding[] }) => Promise<void>;
   onClear: () => Promise<void>;
 }
@@ -44,7 +44,6 @@ export function PrefixVrrpVipCard({
   zctrls,
   bindings,
   pending,
-  readOnlyNote,
   onSave,
   onClear,
 }: PrefixVrrpVipCardProps) {
@@ -82,7 +81,7 @@ export function PrefixVrrpVipCard({
       value: iface.name,
     }));
 
-  const onSubmit = async (formData: VrrpFormData) => {
+  const onSubmit = submitSafely(async (formData: VrrpFormData) => {
     const hasHalfFilledRow = formData.bindings.some((binding) => (binding.bridgeId === '') !== (binding.iface === ''));
     if (hasHalfFilledRow) {
       toast.error('Each zone controller binding needs both a zone controller and an interface (or remove the row).');
@@ -94,28 +93,14 @@ export function PrefixVrrpVipCard({
         binding.bridgeId && binding.iface ? [{ bridgeId: binding.bridgeId, iface: binding.iface }] : [],
       ),
     });
-  };
+  });
 
-  const handleClear = async () => {
+  const handleClear = submitSafely(async () => {
     await onClear();
     reset({ vrrpVipId: '', bindings: [] });
-  };
+  });
 
-  const readOnly = readOnlyNote !== undefined;
   const canAddZctrl = hasZone && fields.length < zctrls.length;
-
-  const removeBinding = async (index: number) => {
-    if (!readOnly || !currentVrrpVipId) {
-      remove(index);
-      return;
-    }
-    await onSave({
-      vrrpVipId: currentVrrpVipId,
-      bindings: (bindings ?? []).flatMap(({ bridgeId, iface }, bindingIndex) =>
-        bindingIndex === index ? [] : [{ bridgeId, iface }],
-      ),
-    });
-  };
 
   return (
     <Card>
@@ -135,35 +120,29 @@ export function PrefixVrrpVipCard({
             label="Virtual IP address"
             options={ipOptions}
             placeholder={hasZone ? 'Select an IP address from this subnet' : 'Assign this prefix to a zone first'}
-            disabled={!hasZone || readOnly}
+            disabled={!hasZone}
           />
-
-          {readOnly && <p className="text-muted-foreground text-sm">{readOnlyNote}</p>}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">Zone controller bindings</span>
-              {!readOnly && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!canAddZctrl}
-                  onClick={() => append({ bridgeId: '', iface: '' })}
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add zone controller
-                </Button>
-              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canAddZctrl}
+                onClick={() => append({ bridgeId: '', iface: '' })}
+              >
+                <Plus className="mr-2 h-4 w-4" />
+                Add zone controller
+              </Button>
             </div>
 
             {fields.length === 0 && (
               <p className="text-muted-foreground text-sm">
-                {!hasZone
-                  ? 'Assign this prefix to a zone first.'
-                  : readOnly
-                    ? 'No zone controllers bound yet.'
-                    : 'No zone controllers bound yet — add one to advertise the VIP on it.'}
+                {hasZone
+                  ? 'No zone controllers bound yet — add one to advertise the VIP on it.'
+                  : 'Assign this prefix to a zone first.'}
               </p>
             )}
 
@@ -177,7 +156,7 @@ export function PrefixVrrpVipCard({
                     options={zctrlOptionsFor(index)}
                     placeholder="Select a zone controller"
                     onValueChange={() => setValue(`bindings.${index}.iface`, '')}
-                    disabled={!hasZone || readOnly}
+                    disabled={!hasZone}
                   />
                   <FormSelect
                     control={control}
@@ -185,7 +164,7 @@ export function PrefixVrrpVipCard({
                     label="Interface"
                     options={ifaceOptionsFor(index)}
                     placeholder={watchedBindings[index]?.bridgeId ? 'Select a NIC' : 'Pick a zone controller first'}
-                    disabled={!hasZone || readOnly || !watchedBindings[index]?.bridgeId}
+                    disabled={!hasZone || !watchedBindings[index]?.bridgeId}
                   />
                 </div>
                 <Button
@@ -193,7 +172,7 @@ export function PrefixVrrpVipCard({
                   variant="ghost"
                   size="sm"
                   disabled={pending}
-                  onClick={() => void removeBinding(index)}
+                  onClick={() => remove(index)}
                   aria-label="Remove zone controller binding"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -203,11 +182,9 @@ export function PrefixVrrpVipCard({
           </div>
 
           <div className="flex gap-2 pt-2">
-            {!readOnly && (
-              <FormSubmitButton control={control} pending={pending} disabled={!hasZone}>
-                Save
-              </FormSubmitButton>
-            )}
+            <FormSubmitButton control={control} pending={pending} disabled={!hasZone}>
+              Save
+            </FormSubmitButton>
             {currentVrrpVipId && (
               <Button type="button" variant="outline" onClick={handleClear} disabled={pending}>
                 Clear

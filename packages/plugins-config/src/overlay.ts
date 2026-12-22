@@ -3,7 +3,10 @@ import { z } from 'zod';
 
 import { type GrantSetting, type HydraosConfigEntry, labelEntry } from './hydraos-config.js';
 
-const OVERLAY_VARIABLE = /^HYDRAOS_PLUGIN_(.+)_(ENABLED|SETTINGS|GRANTS)$/;
+export const OVERLAY_KINDS = ['ENABLED', 'SETTINGS', 'GRANTS'] as const;
+export type OverlayKind = (typeof OVERLAY_KINDS)[number];
+
+const OVERLAY_VARIABLE = new RegExp(`^HYDRAOS_PLUGIN_(.+)_(${OVERLAY_KINDS.join('|')})$`);
 
 const overlaySettingsSchema = z.record(z.unknown());
 
@@ -23,6 +26,10 @@ export interface InvalidGrant {
 
 export function overlayKey(id: string): string {
   return id.toUpperCase().replace(/[^A-Z0-9]/g, '_');
+}
+
+export function overlayVariable(id: string, kind: OverlayKind): string {
+  return `HYDRAOS_PLUGIN_${overlayKey(id)}_${kind}`;
 }
 
 export function readOverlay(env: NodeJS.ProcessEnv): Map<string, OverlayValue> {
@@ -51,8 +58,7 @@ export function overlayEntry(
   value: OverlayValue,
   labelOf: (variable: string) => string = (variable) => variable,
 ): HydraosConfigEntry {
-  const prefix = `HYDRAOS_PLUGIN_${overlayKey(id)}`;
-  const settingsLabel = labelOf(`${prefix}_SETTINGS`);
+  const settingsLabel = labelOf(overlayVariable(id, 'SETTINGS'));
   return labelEntry(
     {
       package: packageName,
@@ -60,7 +66,7 @@ export function overlayEntry(
       settings: value.settings ?? {},
     },
     // the package label names the variable that was set, so a settings-only overlay does not cite _ENABLED
-    value.enabled === undefined ? settingsLabel : labelOf(`${prefix}_ENABLED`),
+    value.enabled === undefined ? settingsLabel : labelOf(overlayVariable(id, 'ENABLED')),
     settingsLabel,
   );
 }
@@ -70,7 +76,7 @@ export function overlayGrants(
   value: OverlayValue,
   labelOf: (variable: string) => string = (variable) => variable,
 ): GrantSetting[] {
-  const layer = labelOf(`HYDRAOS_PLUGIN_${overlayKey(id)}_GRANTS`);
+  const layer = labelOf(overlayVariable(id, 'GRANTS'));
   return (value.grants ?? []).map((item) => ({ pluginId: id, item, layer }));
 }
 

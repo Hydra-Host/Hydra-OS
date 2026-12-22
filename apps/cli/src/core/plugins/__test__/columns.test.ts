@@ -16,6 +16,7 @@ function row(fields: Pick<PluginStatusRow, 'reason'> & Partial<PluginStatusRow>)
     enabled: false,
     settingSources: {},
     ignoredSettings: [],
+    spokeParts: { zoneController: false, agent: false },
     ...fields,
   };
 }

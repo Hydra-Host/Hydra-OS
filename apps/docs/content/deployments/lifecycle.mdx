@@ -91,14 +91,17 @@ A deprovision ends the deployment and its reservation and revokes the deployment
 
 Watchdogs cover the two known deadlines: phone-home and the power saga. The **stuck sweep** is the backstop for everything else. Every 5 minutes it pages through all non-terminal jobs and terminalizes any that have gone quiet.
 
-| Phase                       | Stuck condition                            | Verdict                                              |
-| --------------------------- | ------------------------------------------ | ---------------------------------------------------- |
-| `REQUESTED` / `AUTHORIZING` | No progress for 15 minutes                 | `ABORTED`: request never dispatched                  |
-| `SCHEDULED`                 | 30 minutes past its resume time            | `ABORTED`: grace timer never resumed the job         |
-| `DISPATCHED`                | No zone controller response for 30 minutes | `FAILED`: no zone controller response after dispatch |
-| `RUNNING`                   | No phase update and no event for 2 hours   | `FAILED`: no zone controller activity while running  |
-| `AWAITING_PHONE_HOME`       | 15 minutes past the phone-home deadline    | `FAILED`: phone-home deadline exceeded               |
+| Phase                       | Stuck condition                            | Verdict                                                         |
+| --------------------------- | ------------------------------------------ | --------------------------------------------------------------- |
+| `REQUESTED` / `AUTHORIZING` | No progress for 15 minutes                 | `ABORTED`: request never dispatched                             |
+| `SCHEDULED`                 | 30 minutes past its resume time            | `ABORTED`: grace timer never resumed the job                    |
+| `DISPATCHED`                | No zone controller response for 30 minutes | `FAILED`: no zone controller response after dispatch            |
+| `RUNNING`                   | No phase update and no event for 2 hours   | `FAILED`: no zone controller activity while running             |
+| `RUNNING`, in a timed wait  | 15 minutes past the deadline of the wait   | `FAILED`: step deadline passed with no zone controller activity |
+| `AWAITING_PHONE_HOME`       | 15 minutes past the phone-home deadline    | `FAILED`: phone-home deadline exceeded                          |
 
 The verdict column shows the reason text exactly as Hydra OS stores it in the job timeline.
+
+A step that waits a long time, such as the boot wait, records a deadline on its timeline event. While that event is the newest one of a `RUNNING` job, the sweep uses the deadline and not the 2-hour rule: it leaves the job alone until 15 minutes past the deadline, and then it fails the job. The next event of the job decides again: an event without a deadline puts the 2-hour rule back, and an event with its own deadline replaces the deadline. The phone-home event of the hub does not count here. A deadline counts for at most 24 hours after the hub recorded its event: the sweep reads a later deadline as that limit, so a wrong deadline cannot keep a job out of the sweep for longer than 24 hours and 15 minutes.
 
 `DEFERRED` jobs are exempt. They wait indefinitely for their out-of-band resolution. Every sweep verdict lands in the job's event timeline with its reason, so the timeline shows what a swept job was waiting for. To disable the sweep on a hub instance, set `LIFECYCLE_STUCK_SWEEP_ENABLED=false`.

@@ -5,6 +5,7 @@ import { isSessionIdentity } from 'src/auth/identity-context';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { LoggerService } from 'src/logger/logger.service';
+import { resolveDeviceEventViewer } from './device-event-viewer';
 import { eventVisibleTo, toWire } from './events.types';
 import { RedisPubSubService } from './redis-pubsub.service';
 
@@ -22,19 +23,14 @@ export class EventsController {
 
   @Sse('api/events/devices')
   streamDeviceEvents(): Observable<SseMessage> {
-    const identity = this.contextService.identity;
-    const organizationId = identity?.organizationId ?? null;
-    const userId = identity ? this.contextService.userId : null;
-    const canReadJobs =
-      identity !== undefined &&
-      this.contextService.isInstanceOperator &&
-      this.contextService.hasPermission('job', 'read');
+    const viewer = resolveDeviceEventViewer(this.contextService);
+    const userId = this.contextService.identity ? this.contextService.userId : null;
     this.logger.log(
-      `[SSE] Client connected to event stream (org: ${organizationId ?? 'unscoped'}, user: ${userId ?? 'unknown'})`,
+      `[SSE] Client connected to event stream (org: ${viewer.organizationId ?? 'unscoped'}, user: ${userId ?? 'unknown'})`,
     );
 
     return this.redisPubSub.deviceEvents$.pipe(
-      filter((event) => eventVisibleTo(event, { organizationId, canReadJobs })),
+      filter((event) => eventVisibleTo(event, viewer)),
       map((event) => ({ data: JSON.stringify(toWire(event)) })),
     );
   }

@@ -113,7 +113,17 @@ export class DeviceModelRecord extends createActiveRecord(DeviceModelPersistence
       () =>
         this._delegate().update({
           where: { id },
-          data: { ...input, slug },
+          data: {
+            manufacturerId: input.manufacturerId,
+            model: input.model,
+            slug,
+            formFactor: input.formFactor,
+            description: input.description,
+            isFullDepth: input.isFullDepth,
+            heightU: input.heightU,
+            maxPowerW: input.maxPowerW,
+            airflow: input.airflow,
+          },
           include: deviceModelInclude(),
         }),
       DUPLICATE_MESSAGE,

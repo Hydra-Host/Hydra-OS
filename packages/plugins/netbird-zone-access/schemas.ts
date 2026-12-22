@@ -1,4 +1,4 @@
-import { envDefault, operatorOrgIdDefault } from '@hydrahost/plugin-sdk';
+import { envDefault, operatorOrgIdDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { z } from 'zod';
 import { LEDGER_KINDS } from './ledger-kinds';
 
@@ -19,8 +19,7 @@ export const NetbirdZoneAccessConfigSchema = z
       .describe(
         'Base URL of the NetBird management API, and the management URL a zone controller setup key returns. Defaults to NetBird cloud; a self-hosted NetBird sets its own, or the token goes to NetBird cloud.',
       ),
-    apiToken: z
-      .string()
+    apiToken: secretSetting(z.string())
       .min(1, 'apiToken must be set — provide a NetBird personal access token')
       .default(envDefault('NETBIRD_API_TOKEN'))
       .describe('NetBird personal access token used to authenticate management API calls.'),

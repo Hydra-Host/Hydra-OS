@@ -1,7 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lookupZctrlPresence, OFFLINE_PRESENCE, toPresence } from '../zctrl-presence.overlay';
+import { lookupZctrlPresence, OFFLINE_PRESENCE, presenceIsLive, toPresence } from '../zctrl-presence.overlay';
+
+describe('presenceIsLive', () => {
+  it('is live inside the 25-second window and not live at its edge', () => {
+    vi.useFakeTimers({ now: 1_767_225_625_000 });
+    try {
+      expect(presenceIsLive({ registered_at: '1767225600.001' })).toBe(true);
+      expect(presenceIsLive({ registered_at: '1767225600.0' })).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([{}, { registered_at: '' }, { registered_at: 'not-a-number' }])('is not live for %j', (hash) => {
+    expect(presenceIsLive(hash)).toBe(false);
+  });
+});
 
 describe('toPresence', () => {
+  it('reads the same presence from a hash that carries capabilities_json', () => {
+    const hash = { registered_at: String(Date.now() / 1000), is_leader: 'True' };
+    const capabilities = '{"hub_zctrl_protocol":{"min":1,"max":1},"sagas":["provision"],"plan_format":1}';
+
+    expect(toPresence({ ...hash, capabilities_json: capabilities })).toEqual(toPresence(hash));
+  });
+
   it('is online when registered_at is within the freshness window', () => {
     expect(toPresence({ registered_at: String(Date.now() / 1000) })).toEqual({
       online: true,

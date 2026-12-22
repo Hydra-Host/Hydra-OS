@@ -48,8 +48,8 @@ describe('nomad plugin fail-closed (enabled: false)', () => {
   });
 
   it('reads the Nomad routes from the plugin contract', () => {
-    expect(NOMAD_ROUTE_KEYS).toEqual(expect.arrayContaining(['nomadHealth', 'nomadStart', 'nomadVarCopy']));
-    expect(NOMAD_PATHS).toContain(`${API_PREFIX}/plugins/nomad/start`);
+    expect(NOMAD_ROUTE_KEYS).toEqual(expect.arrayContaining(['nomadHealth', 'nomadStop', 'nomadVarDelete']));
+    expect(NOMAD_PATHS).toContain(`${API_PREFIX}/plugins/nomad/stop`);
     expect(NOMAD_PATHS).toHaveLength(NOMAD_ROUTE_KEYS.length);
   });
 

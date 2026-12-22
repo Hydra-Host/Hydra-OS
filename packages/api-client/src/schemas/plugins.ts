@@ -40,10 +40,22 @@ export const PluginStatusRowSchema = z.object({
   ignoredSettings: z
     .array(z.string())
     .describe('Top-level setting keys that the plugin settings schema does not read. Never a value.'),
+  spokeParts: z
+    .object({
+      zoneController: z
+        .boolean()
+        .describe('Whether the plugin has a zone controller part, which the BRIDGE_PLUGIN_<ID>_ENABLED flag controls.'),
+      agent: z
+        .boolean()
+        .describe('Whether the plugin has a device agent part, which the BRIDGE_PLUGIN_<ID>_ENABLED flag controls.'),
+    })
+    .describe(
+      'The parts of the plugin that run outside the hub. The hub enable switch does not change them: each zone controller and device agent reads its own flag.',
+    ),
 });
 
 export const PluginConfigLayerSchema = z.object({
-  kind: z.enum(['base-preset', 'preset', 'operator-file', 'overlay']).describe('Kind of config layer.'),
+  kind: z.enum(['base-preset', 'preset', 'operator-file', 'database', 'overlay']).describe('Kind of config layer.'),
   spec: z.string().describe('Preset spec, operator file path, or overlay variable name. Never a value.'),
   version: z.string().optional().describe('Version of a package preset.'),
 });
@@ -95,6 +107,89 @@ export const PluginStatusSchema = z.object({
   grants: z.array(PluginGrantRowSchema).describe('One capability grant row per enabled plugin, in package order.'),
   bindings: z.array(PluginContractBindingSchema).describe('Every contract binding row that the hub resolved at boot.'),
   notices: z.array(PluginNoticeSchema).describe('Binding warnings and notes from boot (codes I2 to I5 and W1).'),
+  management: z
+    .enum(['off', 'config', 'full'])
+    .optional()
+    .describe('Whether the hub accepts plugin config edits. A server older than this field omits it.'),
+  databaseRevision: z
+    .number()
+    .int()
+    .optional()
+    .describe(
+      'The revision of the database config layer that this hub booted with. Absent when the hub booted without that layer.',
+    ),
+});
+
+export const PluginSettingsFieldSchema = z.object({
+  key: z.string().describe('Top-level setting key of the plugin settings schema.'),
+  kind: z
+    .enum(['string', 'number', 'boolean', 'enum', 'json'])
+    .describe(
+      'Type of the setting. "json" is each type that is not a string, a number, a boolean or an enum of strings.',
+    ),
+  options: z
+    .array(z.string())
+    .optional()
+    .describe('Allowed values of an enum setting. Present only when the kind is "enum", and never empty.'),
+  description: z.string().optional().describe('Description of the setting from the plugin settings schema.'),
+  secret: z
+    .boolean()
+    .describe(
+      'Whether the plugin marks the setting, or a setting inside it, as secret. A secret setting has no value.',
+    ),
+  required: z
+    .boolean()
+    .describe('Whether the settings schema refuses a missing value, so a config layer or a variable must supply one.'),
+  default: z
+    .unknown()
+    .optional()
+    .describe(
+      'The value that applies when no config layer and no environment variable sets the setting. Never present for a secret setting, and absent while an environment variable of the setting is set, or when the value is empty or holds a URL with a user, a password or a credential in the query.',
+    ),
+  envNames: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'Names of the environment variables that can supply the setting. Present for a secret setting too, and absent when there is none.',
+    ),
+  set: z.boolean().describe('Whether the setting has a value that is not empty. False when the settings do not parse.'),
+  source: z
+    .string()
+    .optional()
+    .describe(
+      'Source of the setting: a preset spec, the operator file path, an overlay variable name, or env:<NAME>. Absent when the schema default supplies it.',
+    ),
+  value: z
+    .unknown()
+    .optional()
+    .describe('Effective value of a setting that is not secret and is set. Never present for a secret setting.'),
+  credentialsRemoved: z
+    .boolean()
+    .optional()
+    .describe(
+      'True when the value held a URL with a user, a password or a credential in the query, and the hub removed them from the value. Absent otherwise.',
+    ),
+  needsGrantsWrite: z
+    .boolean()
+    .describe(
+      'True for each setting that is not a secret, of a plugin that has a secret setting. An edit of it needs the plugin-grants:write permission as well as plugin-config:write, because the setting can change the host that receives the secret.',
+    ),
+});
+
+export const PluginSettingsDocumentSchema = z.object({
+  pluginId: z.string().describe('Plugin id.'),
+  enabled: z.boolean().describe('Whether the plugin is enabled on the hub.'),
+  hasSchema: z
+    .boolean()
+    .describe(
+      'Whether the hub loaded a settings schema for the plugin. False means the plugin has no settings to show.',
+    ),
+  fields: z
+    .array(PluginSettingsFieldSchema)
+    .describe('One entry per top-level setting key, in the order of the settings schema.'),
+  ignoredSettings: z
+    .array(z.string())
+    .describe('Top-level setting keys that the plugin settings schema does not read. Never a value.'),
 });
 
 export type PluginStatusReason = z.infer<typeof PluginStatusReasonSchema>;
@@ -104,3 +199,5 @@ export type PluginContractBinding = z.infer<typeof PluginContractBindingSchema>;
 export type PluginGrantRow = z.infer<typeof PluginGrantRowSchema>;
 export type PluginNotice = z.infer<typeof PluginNoticeSchema>;
 export type PluginStatus = z.infer<typeof PluginStatusSchema>;
+export type PluginSettingsField = z.infer<typeof PluginSettingsFieldSchema>;
+export type PluginSettingsDocument = z.infer<typeof PluginSettingsDocumentSchema>;

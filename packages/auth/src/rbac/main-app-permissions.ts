@@ -68,6 +68,20 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
     audit: 'mutating',
     scope: 'operator',
   },
+  {
+    resource: 'plugin-config',
+    action: 'write',
+    description: 'Change which plugins are on, their settings and their contract bindings',
+    audit: 'mutating',
+    scope: 'operator',
+  },
+  {
+    resource: 'plugin-grants',
+    action: 'write',
+    description: 'Grant capabilities to plugins',
+    audit: 'mutating',
+    scope: 'operator',
+  },
 
   { resource: 'member', action: 'read', description: 'View organization members', audit: 'read-only' },
   { resource: 'member', action: 'delete', description: 'Remove members from the organization', audit: 'mutating' },

@@ -1,5 +1,6 @@
+import { TeeCapability } from '@repo/database';
 import { describe, expect, it } from 'vitest';
-import { hardwareEligibleLayerSlugs } from '../device-layer-rules.utils';
+import { hardwareEligibleLayerSlugs, isTeeEligible } from '../device-layer-rules.utils';
 
 describe('hardwareEligibleLayerSlugs', () => {
   describe('guard rails', () => {
@@ -192,4 +193,45 @@ describe('hardwareEligibleLayerSlugs', () => {
       expect(slugs).not.toContain('tee-setup');
     });
   });
+});
+
+const TEE_ELIGIBILITY: { gpuModel: string | null; teeCapable: TeeCapability | null | undefined; eligible: boolean }[] =
+  [
+    { gpuModel: null, teeCapable: TeeCapability.TRUE, eligible: true },
+    { gpuModel: null, teeCapable: TeeCapability.PATCH, eligible: false },
+    { gpuModel: null, teeCapable: TeeCapability.FALSE, eligible: false },
+    { gpuModel: null, teeCapable: TeeCapability.UNVERIFIED, eligible: false },
+    { gpuModel: null, teeCapable: null, eligible: false },
+    { gpuModel: null, teeCapable: undefined, eligible: false },
+    { gpuModel: 'NVIDIA H100 80GB HBM3', teeCapable: TeeCapability.TRUE, eligible: true },
+    { gpuModel: 'NVIDIA H100 80GB HBM3', teeCapable: TeeCapability.PATCH, eligible: false },
+    { gpuModel: 'NVIDIA H100 80GB HBM3', teeCapable: TeeCapability.UNVERIFIED, eligible: false },
+    { gpuModel: 'NVIDIA H200', teeCapable: TeeCapability.TRUE, eligible: true },
+    { gpuModel: 'NVIDIA B200', teeCapable: TeeCapability.TRUE, eligible: true },
+    { gpuModel: 'NVIDIA B300', teeCapable: TeeCapability.TRUE, eligible: true },
+    { gpuModel: 'NVIDIA RTX PRO 6000 Blackwell Server Edition', teeCapable: TeeCapability.TRUE, eligible: true },
+    { gpuModel: 'NVIDIA RTX PRO 6000 Blackwell Workstation Edition', teeCapable: TeeCapability.TRUE, eligible: false },
+    { gpuModel: 'NVIDIA GH200', teeCapable: TeeCapability.TRUE, eligible: false },
+    { gpuModel: 'NVIDIA GB200', teeCapable: TeeCapability.TRUE, eligible: false },
+    { gpuModel: 'NVIDIA GB300', teeCapable: TeeCapability.TRUE, eligible: false },
+    { gpuModel: 'NVIDIA A100', teeCapable: TeeCapability.TRUE, eligible: false },
+    { gpuModel: 'Intel Gaudi2', teeCapable: TeeCapability.TRUE, eligible: false },
+  ];
+
+describe('isTeeEligible', () => {
+  it.each(TEE_ELIGIBILITY)(
+    'is $eligible for $gpuModel with teeCapable $teeCapable',
+    ({ gpuModel, teeCapable, eligible }) => {
+      expect(isTeeEligible(gpuModel, teeCapable)).toBe(eligible);
+    },
+  );
+
+  it.each(TEE_ELIGIBILITY)(
+    'offers tee-setup through hardwareEligibleLayerSlugs exactly when $gpuModel with $teeCapable is eligible',
+    ({ gpuModel, teeCapable, eligible }) => {
+      expect(hardwareEligibleLayerSlugs(gpuModel, teeCapable === TeeCapability.TRUE).includes('tee-setup')).toBe(
+        eligible,
+      );
+    },
+  );
 });

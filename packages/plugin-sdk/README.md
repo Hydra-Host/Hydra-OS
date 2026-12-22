@@ -76,6 +76,7 @@ These exports are `@experimental`. A minor release can change or remove them, an
 - `CrmVisitorContext`, `CrmDemandRequest` and `CrmProvider`
 - `InstanceOperatorCandidate`, `InstanceOperatorPolicy`, `OrgTypePolicy`, `SupplyTenancyPolicy`, `ZoneTelemetryPolicy` and `CoreContractId`
 - `collectEnvSources`, and `source` on `EnvDefault`. `EnvDefault` is stable, and `source` is `@experimental`
+- `secretSetting`, `isSecretSetting` and `settingSchemaSteps` (with `SettingSchemaStep`)
 - `extendIfValue`, `deleteIfValue` and `expire` on `PluginRedisClient`. `PluginRedisClient` is stable, and these three members are `@experimental`
 - `PLUGIN_API_KEY_MINT`, `PluginApiKeyMint`, `PluginCreateApiKeyBody` and `PluginMintedApiKey`. `PluginAuthClient` stays verify-only
 - `dataAccess` on `PluginManifest`

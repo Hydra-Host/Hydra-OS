@@ -13,6 +13,25 @@ to the source, to this file, to a runtime field of the manifest or to the list o
 version and a new heading: `check:pack` fails without them. It does not compare the content of `dist`, so a
 change to the build alone needs the new version too, and no check asks for it.
 
+## 1.5.0
+
+### Changed
+
+- `hydraosPackageMetaSchema` rejects the plugin ids `enabled`, `host-context` and `status`. The hub serves its own
+  routes under `/api/v1/plugins/<id>` for these three, where the routes of a plugin with that id would be.
+- `hydraosPackageMetaSchema` rejects the plugin id `management`. The hub serves its own routes under
+  `/api/v1/plugins/management`, where the routes of a plugin with that id would be.
+
+### Experimental
+
+- `secretSetting(schema)` and `isSecretSetting(schema)` (`@experimental`): mark a settings field as secret. The hub
+  leaves the value of a marked top-level field, and of a field that holds a marked one, out of the settings that
+  it serves. A field with a schema that the reader cannot look into, such as `z.lazy` or `z.unknown`, counts as
+  secret.
+- `settingSchemaSteps(schema)` and `SettingSchemaStep` (`@experimental`): the schemas one step inside a settings
+  schema, each with its place (an object key, a record value, a list item). `isSecretSetting` and the host's check
+  of settings key names read the same walk.
+
 ## 1.4.0
 
 ### Experimental

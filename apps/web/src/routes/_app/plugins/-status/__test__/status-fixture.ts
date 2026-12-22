@@ -19,6 +19,7 @@ export const STATUS: PluginStatus = {
       layer: OPERATOR_FILE,
       settingSources: { apiKey: 'env:GEOCODER_KEY' },
       ignoredSettings: ['legacyUrl'],
+      spokeParts: { zoneController: false, agent: false },
     },
     {
       id: 'geocoder-b',
@@ -30,6 +31,7 @@ export const STATUS: PluginStatus = {
       missingSettings: ['token'],
       settingSources: {},
       ignoredSettings: [],
+      spokeParts: { zoneController: false, agent: false },
     },
   ],
   grants: [

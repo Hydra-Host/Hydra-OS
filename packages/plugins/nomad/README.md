@@ -131,11 +131,11 @@ pass. Ordinary tenant users cannot call validate, plan, submit, status, or stop.
 Every route except `GET /plugins/nomad/health` also requires a permission, so
 passing the guard is not enough. A caller whose role lacks the key gets a 403:
 
-| Permission      | Routes                                                           |
-| --------------- | ---------------------------------------------------------------- |
-| `nomad:inspect` | validate, plan, status, logs, allocs, job, nodes, var-exists     |
-| `nomad:run`     | dispatch                                                         |
-| `nomad:manage`  | submit, stop, start, var-upsert, var-merge, var-copy, var-delete |
+| Permission      | Routes                                                       |
+| --------------- | ------------------------------------------------------------ |
+| `nomad:inspect` | validate, plan, status, logs, allocs, job, nodes, var-exists |
+| `nomad:run`     | dispatch                                                     |
+| `nomad:manage`  | submit, stop, var-upsert, var-merge, var-delete              |
 
 `var-upsert` replaces the stored Items of a Variable wholesale and is not
 check-and-set, so it drops a key that another writer added. Use `var-merge` for
@@ -164,16 +164,6 @@ secret is never rotated, and a stored key whose value differs from the one you
 sent is named in `driftedKeys` and left as stored. The response carries a status
 and key names (`changedKeys`, `driftedKeys`). It never carries a value.
 
-`start` registers a job again that was stopped without purge: it reads the job
-Nomad kept and submits it with `Stop` cleared. A job that is not stopped is left
-alone (`wasStopped: false`), and a purged one answers `notFound`.
-
-`var-copy` reads one Variable (`from`) and merges its Items into another (`to`)
-inside the plugin, with the same check-and-set loop and 15 s deadline as
-`var-merge`. A key already stored at `to` keeps its value unless `keepExisting`
-is `false`. It answers `copied`, `unchanged`, `absent` (no source) or `error`, with
-key names only. The Nomad token needs `read` on `from` and `write` on `to`.
-
 Owner, Admin and the Operator system role hold all three. Member and custom
 roles do not unless they are granted the keys.
 
@@ -194,7 +184,6 @@ Routes (under the host `API_PREFIX`, typically `/api/v1`):
 | `POST` | `/plugins/nomad/submit`     | Parse (if needed) + register/update job                   |
 | `GET`  | `/plugins/nomad/status`     | One-shot startup snapshot for a `jobId`                   |
 | `POST` | `/plugins/nomad/stop`       | Stop/deregister a job (`purge` optional)                  |
-| `POST` | `/plugins/nomad/start`      | Register a stopped (not purged) job again                 |
 | `GET`  | `/plugins/nomad/job`        | Read a registered job spec (deploy prefill)               |
 | `GET`  | `/plugins/nomad/nodes`      | List client nodes; `nodeId` reads one with meta           |
 | `GET`  | `/plugins/nomad/allocs`     | List allocations for a `jobId` (child IDs ok)             |
@@ -203,7 +192,6 @@ Routes (under the host `API_PREFIX`, typically `/api/v1`):
 | `POST` | `/plugins/nomad/var-upsert` | Idempotently write one Nomad Variable (status only)       |
 | `POST` | `/plugins/nomad/var-exists` | Metadata-only existence check for a set of Variable paths |
 | `POST` | `/plugins/nomad/var-merge`  | Set some keys of one Variable, check-and-set (names only) |
-| `POST` | `/plugins/nomad/var-copy`   | Copy one Variable's Items to another path (names only)    |
 | `POST` | `/plugins/nomad/var-delete` | Delete one Variable (status only)                         |
 
 Validate / plan / submit bodies accept `job` (parsed JSON), `jobHCL`, or

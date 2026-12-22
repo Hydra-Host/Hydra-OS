@@ -1,6 +1,12 @@
 import { PLUGIN_ENABLED_IDS, type PluginEnabledIds } from '@hydrahost/plugin-sdk';
-import { contractBindings, enabledFrontendPlugins, frontendKinds, pluginStatus } from '@hydrahost/plugins-config';
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  contractBindings,
+  enabledFrontendPlugins,
+  frontendKinds,
+  pluginSettings,
+  pluginStatus,
+} from '@hydrahost/plugins-config';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { type contract } from '@repo/api-client';
 import { type z } from 'zod';
 
@@ -9,6 +15,7 @@ import { ContextService } from '../common/context/context.service';
 type EnabledPluginsBody = z.infer<(typeof contract.getEnabledPlugins.responses)[200]>;
 type PluginHostContextBody = z.infer<(typeof contract.getPluginHostContext.responses)[200]>;
 type PluginStatusBody = z.infer<(typeof contract.getPluginStatus.responses)[200]>;
+type PluginSettingsBody = z.infer<(typeof contract.getPluginSettings.responses)[200]>;
 
 @Injectable()
 export class PluginsMetaService {
@@ -54,5 +61,12 @@ export class PluginsMetaService {
         problem.level === 'fail' ? [] : [{ level: problem.level, code: problem.code, message: problem.message }],
       ),
     };
+  }
+
+  getPluginSettings(pluginId: string): PluginSettingsBody {
+    this.contextService.requireOperatorAudience();
+    const document = pluginSettings(pluginId);
+    if (document === undefined) throw new NotFoundException('Plugin not found');
+    return document;
   }
 }

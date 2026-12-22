@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE } from '@repo/active-record';
-import { LayerKind, RequestSource, StorageDriveType } from '@repo/database';
+import { LayerKind, RequestSource, StorageDriveType, TeeCapability } from '@repo/database';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { ProvisionValidatorService } from 'src/provision/processors';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LifecycleRepository } from '../lifecycle.repository';
 import { ProvisionDispatcher } from '../operations/provision-dispatch';
 import { ReprovisionOperation, type ReprovisionRequest } from '../operations/reprovision.operation';
+import { ineligibleDevices, teeRequests } from './test-helpers';
 
 type FindOne = typeof DeploymentRecord.findOneUnscoped;
 
@@ -187,6 +188,51 @@ describe('ReprovisionOperation', () => {
 
       await expect(operation.assembleContext(input)).rejects.toBeInstanceOf(NotFoundException);
       expect(deviceContext.resolve).not.toHaveBeenCalled();
+    });
+
+    const teeDevice = (gpuModel: string | null, teeCapable: TeeCapability) => ({
+      device: {
+        gpus: gpuModel ? [{ model: gpuModel }] : [],
+        storageDrives: [],
+        server: { teeCapable, deployments: [{ id: 'dep-1', customer: { id: 'org-1' } }] },
+      },
+      sshKeys: [{ id: 'key-1', key: 'ssh-ed25519 AAA' }],
+      baseLayer: { id: 'layer-1', slug: 'ubuntu-22', kind: LayerKind.BASE },
+    });
+
+
+    describe.each(teeRequests)('a reprovision that requests TEE through $name', ({ request }) => {
+      it.each(ineligibleDevices)('is refused on $name before any save', async ({ gpuModel, teeCapable }) => {
+        const findOne = vi.spyOn(DeploymentRecord, 'findOneUnscoped');
+        repo.fetchReprovisionableDevice.mockResolvedValue(teeDevice(gpuModel, teeCapable));
+
+        const attempt = operation.assembleContext({ ...input, ...request });
+
+        await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+        await expect(attempt).rejects.toThrow('TEE is not supported on this device');
+        expect(deviceContext.resolve).not.toHaveBeenCalled();
+        expect(findOne).not.toHaveBeenCalled();
+        expect(provisionDispatcher.dispatch).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { name: 'a capable H100 host', gpuModel: 'NVIDIA H100 80GB HBM3' },
+        { name: 'a capable host without a gpu', gpuModel: null },
+      ])('is accepted on $name', async ({ gpuModel }) => {
+        repo.fetchReprovisionableDevice.mockResolvedValue(teeDevice(gpuModel, TeeCapability.TRUE));
+
+        await expect(operation.assembleContext({ ...input, ...request })).resolves.toMatchObject({
+          deploymentId: 'dep-1',
+        });
+      });
+    });
+
+    it.each(ineligibleDevices)('accepts a reprovision without a TEE signal on $name', async ({ gpuModel, teeCapable }) => {
+      repo.fetchReprovisionableDevice.mockResolvedValue(teeDevice(gpuModel, teeCapable));
+
+      await expect(operation.assembleContext({ ...input, tee: false })).resolves.toMatchObject({
+        deploymentId: 'dep-1',
+      });
     });
   });
 

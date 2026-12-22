@@ -3,6 +3,8 @@ import { z } from 'zod';
 const KEBAB_NAME = '[a-z][a-z0-9]*(-[a-z0-9]+)*';
 const CORE_SLOT_ID = new RegExp(`^${KEBAB_NAME}$`);
 const PLUGIN_SLOT_ID = new RegExp(`^${KEBAB_NAME}/${KEBAB_NAME}$`);
+// the hub serves its own routes under /api/v1/plugins/<segment>, where the routes of a plugin with that id would be
+const HOST_PATH_SEGMENTS: readonly string[] = ['enabled', 'host-context', 'management', 'status'];
 
 /** @experimental The UI slots that a plugin frontend defines or replaces, declared in its `hydraos` key. */
 export const hydraosFrontendSlotsSchema = z
@@ -27,7 +29,16 @@ export const hydraosPackageMetaSchema = z
       .string()
       .regex(new RegExp(`^${KEBAB_NAME}$`))
       .max(56, 'must have at most 56 characters, so that its plugin_<id> schema name fits the 63-byte Postgres limit')
-      .refine((id) => id !== 'hydraos', '"hydraos" is reserved: core contracts own the "hydraos/" prefix')
+      // one refine for both reserved sets: a second one changes the declared type of this stable export
+      .refine(
+        (id) => id !== 'hydraos' && !HOST_PATH_SEGMENTS.includes(id),
+        (id) => ({
+          message:
+            id === 'hydraos'
+              ? '"hydraos" is reserved: core contracts own the "hydraos/" prefix'
+              : `"${id}" is reserved: the hub serves its own routes under /api/v1/plugins/${id}`,
+        }),
+      )
       .describe('Plugin id: lowercase words joined by "-". Unique across the installed packages.'),
     backend: z
       .string()

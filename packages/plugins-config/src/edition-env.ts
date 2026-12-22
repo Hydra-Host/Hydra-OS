@@ -13,6 +13,11 @@ export function openBasePreset(resolve: ResolveSpec): string {
   }
 }
 
+// the alias sets the managed-edition variable, so the status names the variable that the operator set
+export const FORCE_BOSS_LABELS: ReadonlyMap<string, string> = new Map([
+  ['HYDRAOS_PLUGIN_MANAGED_EDITION_ENABLED', 'HH_FORCE_BOSS'],
+]);
+
 export function aliasForceBoss(env: NodeJS.ProcessEnv, resolve: ResolveSpec): NodeJS.ProcessEnv {
   if (env.HH_FORCE_BOSS !== 'true' || (env.HYDRAOS_PLUGIN_MANAGED_EDITION_ENABLED?.trim() ?? '') !== '') return env;
   return { ...env, HYDRAOS_PLUGIN_MANAGED_EDITION_ENABLED: 'false', HYDRAOS_BASE_PRESET: openBasePreset(resolve) };

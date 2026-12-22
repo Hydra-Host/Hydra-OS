@@ -53,12 +53,23 @@ export interface EnabledFrontendPlugin {
   operatorOnly: boolean;
 }
 
+// what the settings document of one plugin is built from on request; no parsed setting value is kept
+export interface PluginSettingsInput {
+  pkg: DiscoveredPackage;
+  entry: HydraosConfigEntry | undefined;
+  enabled: boolean;
+  env: Readonly<Record<string, string | undefined>>;
+}
+
 export interface AssembledRegistry {
   entries: PluginConfigEntry<PluginManifest<z.ZodTypeAny | undefined>>[];
+  settingsInputs: ReadonlyMap<string, PluginSettingsInput>;
   frontendKinds: ReadonlyMap<string, 'bundled'>;
   // the public enabled-plugins route lists these, so a plugin without a frontend never shows its version
   enabledFrontendPlugins: readonly EnabledFrontendPlugin[];
   status: PluginStatusReport;
+  // set by the hub loader: whether it read a snapshot file or marker
+  snapshotRead?: boolean;
   contracts: ContractBindingTable;
   // grants.capabilities, kept beside entries because PluginConfigEntry is a stable SDK type
   capabilities: ReadonlyMap<string, PluginCapabilities>;
@@ -176,10 +187,14 @@ export function assemblePluginsConfig(options: {
   const frontendKinds = new Map<string, 'bundled'>();
   const enabledFrontendPlugins: EnabledFrontendPlugin[] = [];
   const plugins: PluginStatusRow[] = [];
+  const settingsInputs = new Map<string, PluginSettingsInput>();
   for (const pkg of packages) {
     const reason = reasons.get(pkg.name);
     if (reason !== undefined) {
-      plugins.push(statusRow(pkg, enabled.get(pkg.name) === true, reason, merged.get(pkg.name), env));
+      const entry = merged.get(pkg.name);
+      const row = statusRow(pkg, enabled.get(pkg.name) === true, reason, entry, env);
+      plugins.push(row);
+      settingsInputs.set(row.id, { pkg, entry, enabled: row.enabled, env });
     }
     if (pkg.manifest === undefined) continue;
     const isEnabled = enabled.get(pkg.name) === true;
@@ -200,6 +215,7 @@ export function assemblePluginsConfig(options: {
   }
   return {
     entries,
+    settingsInputs,
     frontendKinds,
     enabledFrontendPlugins,
     contracts,
@@ -210,6 +226,7 @@ export function assemblePluginsConfig(options: {
       configLayers: configLayers(config, env, overlayLayers),
       plugins: plugins.sort(byPluginId),
       grants: grants.rows,
+      management: config.management,
     },
   };
 }
@@ -290,11 +307,15 @@ function statusRow(
     ...reason,
     settingSources: settingSources(pkg, entry, env),
     ignoredSettings: entry === undefined ? [] : ignoredSettingKeys(pkg, entry),
+    spokeParts: {
+      zoneController: pkg.meta.bridge !== undefined || pkg.manifest?.bridgeModule !== undefined,
+      agent: pkg.meta.agent !== undefined,
+    },
   };
 }
 
 // a source names the layer or the variable that supplied a key, never its value
-function settingSources(
+export function settingSources(
   pkg: DiscoveredPackage,
   entry: HydraosConfigEntry | undefined,
   env: Readonly<Record<string, string | undefined>>,
@@ -349,13 +370,13 @@ function failsClosed(
   );
 }
 
-function topLevelEnvNames(schema: z.ZodTypeAny): Map<string, string[]> | undefined {
+export function topLevelEnvNames(schema: z.ZodTypeAny): Map<string, string[]> | undefined {
   const root = rootObject(schema);
   if (root === undefined) return undefined;
   return new Map(Object.entries(root.shape).map(([key, field]) => [key, collectEnvNames(field)]));
 }
 
-function rootObject(schema: z.ZodTypeAny): z.ZodObject<z.ZodRawShape> | undefined {
+export function rootObject(schema: z.ZodTypeAny): z.ZodObject<z.ZodRawShape> | undefined {
   let node = schema;
   while (node instanceof ZodEffects) node = node.innerType();
   return isZodObject(node) ? node : undefined;
@@ -379,7 +400,7 @@ function warnIgnoredSettings(pkg: DiscoveredPackage, entry: HydraosConfigEntry, 
   }
 }
 
-function ignoredSettingKeys(pkg: DiscoveredPackage, entry: HydraosConfigEntry): string[] {
+export function ignoredSettingKeys(pkg: DiscoveredPackage, entry: HydraosConfigEntry): string[] {
   const keys = Object.keys(entry.settings);
   if (pkg.manifest === undefined || pkg.stub === true) return [];
   const schema = pkg.manifest.configSchema;

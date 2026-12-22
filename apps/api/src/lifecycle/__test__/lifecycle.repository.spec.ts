@@ -58,7 +58,22 @@ describe('LifecycleRepository scopes SSH-key fetches to the org membership', () 
 
   it('loads storage drives for provision', async () => {
     await build().fetchProvisionableDevice('d1', ['k1'], 'ubuntu-22.04', 'org-1');
-    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ include: { storageDrives: true } }));
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({ include: expect.objectContaining({ storageDrives: true }) }),
+    );
+  });
+
+  it('loads what the TEE eligibility rule reads for provision: the capability flag and the gpus in summary order', async () => {
+    await build().fetchProvisionableDevice('d1', ['k1'], 'ubuntu-22.04', 'org-1');
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: {
+          storageDrives: true,
+          gpus: { orderBy: { index: 'asc' } },
+          server: { select: { teeCapable: true } },
+        },
+      }),
+    );
   });
 
   it('loads storage drives for reprovision', async () => {
@@ -66,6 +81,15 @@ describe('LifecycleRepository scopes SSH-key fetches to the org membership', () 
     expect(findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         include: expect.objectContaining({ storageDrives: true }),
+      }),
+    );
+  });
+
+  it('loads the gpus for reprovision in the order of the hardware summary', async () => {
+    await build().fetchReprovisionableDevice('d1', ['k1'], 'ubuntu-22.04', 'org-1');
+    expect(findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: expect.objectContaining({ gpus: { orderBy: { index: 'asc' } } }),
       }),
     );
   });

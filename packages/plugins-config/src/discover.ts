@@ -47,6 +47,8 @@ export interface CandidateOptions {
   dependencyNames: readonly string[];
   // config entries; sources.package labels the layer that lists each one
   listedPackages: readonly { package: string; sources: { package: string } }[];
+  // listed only by the database layer, with enabled false: a missing package is skipped, not fatal
+  disabledInDatabase?: ReadonlySet<string>;
   logger: PluginLoadLogger;
   root?: OperatorRoot;
   // where a listed package that is not installed belongs, named even before the root exists
@@ -84,6 +86,12 @@ export function readPackageKeys(options: CandidateOptions): PackageKey[] {
     const installedIn: InstalledIn = inRoot.has(name) ? 'operator-root' : 'plugins-config';
     const packageJson = findPackageJson(requireFor(options, installedIn), name);
     if (packageJson === undefined) {
+      if (layer !== undefined && options.disabledInDatabase?.has(name) === true) {
+        logger.warn(
+          `${name} is listed in the database layer with enabled false but is not installed; the entry is skipped`,
+        );
+        continue;
+      }
       if (layer !== undefined) throw new Error(notInstalled(name, layer, options.rootDir));
       logger.log?.(`plugin ${name} not installed — skipped`);
       continue;

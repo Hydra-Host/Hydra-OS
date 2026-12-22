@@ -1,11 +1,18 @@
-import { NOTIFICATION_SSE_EVENT_TYPE, type NotificationPingAlert } from '@repo/api-client';
+// Unit coverage for resolveDeviceEventViewer and EventsController SSE stream filtering.
+import { DeviceEventFrameSchema, NOTIFICATION_SSE_EVENT_TYPE, type NotificationPingAlert } from '@repo/api-client';
 import { Subject } from 'rxjs';
 import { AuthType } from 'src/auth/identity-context';
 import { ContextService } from 'src/common/context/context.service';
 import { LoggerService } from 'src/logger/logger.service';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { resolveDeviceEventViewer, type DeviceEventViewerContext } from '../device-event-viewer';
 import { EventsController } from '../events.controller';
-import { DEVICE_METADATA_UPDATED, JOB_EVENT_RECORDED, type DeviceEvent } from '../events.types';
+import {
+  DEVICE_HEALTH_RECORDED,
+  DEVICE_METADATA_UPDATED,
+  JOB_EVENT_RECORDED,
+  type DeviceEvent,
+} from '../events.types';
 import { RedisPubSubService, type NotificationPing } from '../redis-pubsub.service';
 
 function makeEvent(organizationId: string | null, deviceId: string, supplierId: string | null = null): DeviceEvent {
@@ -17,6 +24,21 @@ function makeEvent(organizationId: string | null, deviceId: string, supplierId: 
     supplierId,
     status: 'inventory',
     powerStatus: null,
+  };
+}
+
+function makeHealthEvent(
+  organizationId: string | null,
+  deviceId: string,
+  supplierId: string | null = null,
+): DeviceEvent {
+  return {
+    type: DEVICE_HEALTH_RECORDED,
+    deviceId,
+    organizationId,
+    supplierId,
+    healthCheckId: 'hc-1',
+    testedAt: '2026-12-21T00:00:00.000Z',
   };
 }
 
@@ -32,13 +54,28 @@ function makeJobEvent(organizationId: string | null, deviceId: string, supplierI
   };
 }
 
-function setup(organizationId: string | null, viewer: { operator?: boolean; jobRead?: boolean } = {}) {
+interface ViewerOptions {
+  isInstanceOperator?: boolean;
+  isOperatorAudience?: boolean;
+  permissions?: readonly string[];
+}
+
+function makeViewerContext(organizationId: string | null, viewer: ViewerOptions = {}): DeviceEventViewerContext {
+  const permissionSet = new Set(viewer.permissions ?? []);
+  return {
+    identity: organizationId ? { organizationId } : undefined,
+    isInstanceOperator: viewer.isInstanceOperator ?? false,
+    isOperatorAudience: viewer.isOperatorAudience ?? false,
+    hasPermission: (resource: string, action: string) => permissionSet.has(`${resource}:${action}`),
+  };
+}
+
+function setup(organizationId: string | null, viewer: ViewerOptions = {}) {
   const deviceEvents$ = new Subject<DeviceEvent>();
   const redisPubSub = { deviceEvents$ } as unknown as RedisPubSubService;
   const contextService = {
-    identity: organizationId ? { organizationId } : undefined,
-    isInstanceOperator: viewer.operator ?? false,
-    hasPermission: () => viewer.jobRead ?? false,
+    ...makeViewerContext(organizationId, viewer),
+    userId: 'user-1',
   } as unknown as ContextService;
   const logger = { log: () => {} } as unknown as LoggerService;
   const controller = new EventsController(redisPubSub, contextService, logger);
@@ -46,12 +83,78 @@ function setup(organizationId: string | null, viewer: { operator?: boolean; jobR
   const received: string[] = [];
   const types: string[] = [];
   controller.streamDeviceEvents().subscribe((msg) => {
-    const frame = JSON.parse(msg.data);
+    const frame = DeviceEventFrameSchema.parse(JSON.parse(msg.data));
     received.push(frame.deviceId);
     types.push(frame.type);
   });
   return { deviceEvents$, received, types };
 }
+
+describe('resolveDeviceEventViewer', () => {
+  it('returns an unscoped viewer with no job read when identity is undefined', () => {
+    const hasPermission = vi.fn(() => true);
+    const viewer = resolveDeviceEventViewer({
+      identity: undefined,
+      isInstanceOperator: true,
+      isOperatorAudience: true,
+      hasPermission,
+    });
+
+    expect(viewer).toEqual({ organizationId: null, canReadJobs: false });
+    expect(hasPermission).not.toHaveBeenCalled();
+  });
+
+  it('unscopes device events for an operator-audience caller holding admin.servers:read', () => {
+    const viewer = resolveDeviceEventViewer(
+      makeViewerContext('org-staff', { isOperatorAudience: true, permissions: ['admin.servers:read'] }),
+    );
+
+    expect(viewer).toEqual({ organizationId: null, canReadJobs: false });
+  });
+
+  it('keeps org scoping for an operator-audience caller lacking admin.servers:read', () => {
+    const viewer = resolveDeviceEventViewer(
+      makeViewerContext('org-staff', { isOperatorAudience: true, permissions: ['admin.organizations:read'] }),
+    );
+
+    expect(viewer).toEqual({ organizationId: 'org-staff', canReadJobs: false });
+  });
+
+  it('keeps org scoping when admin.servers:read is present outside the operator audience', () => {
+    const hasPermission = vi.fn(() => true);
+    const viewer = resolveDeviceEventViewer({
+      identity: { organizationId: 'org-tenant' },
+      isInstanceOperator: false,
+      isOperatorAudience: false,
+      hasPermission,
+    });
+
+    expect(viewer).toEqual({ organizationId: 'org-tenant', canReadJobs: false });
+    expect(hasPermission).not.toHaveBeenCalled();
+  });
+
+  it('preserves canReadJobs gating on isInstanceOperator and job:read', () => {
+    expect(
+      resolveDeviceEventViewer(
+        makeViewerContext('org-operator', {
+          isInstanceOperator: true,
+          isOperatorAudience: true,
+          permissions: ['job:read'],
+        }),
+      ),
+    ).toEqual({ organizationId: 'org-operator', canReadJobs: true });
+
+    expect(
+      resolveDeviceEventViewer(
+        makeViewerContext('org-staff', {
+          isInstanceOperator: false,
+          isOperatorAudience: true,
+          permissions: ['admin.servers:read', 'job:read'],
+        }),
+      ),
+    ).toEqual({ organizationId: null, canReadJobs: false });
+  });
+});
 
 describe('EventsController.streamDeviceEvents', () => {
   it('delivers only the subscriber org events; never null-org pool devices', () => {
@@ -73,6 +176,49 @@ describe('EventsController.streamDeviceEvents', () => {
     expect(received).toEqual(['pool-device', 'other-org-device']);
   });
 
+  it('delivers metadata and health events of all organizations to an operator-audience viewer with admin.servers:read', () => {
+    const { deviceEvents$, received, types } = setup('org-staff', {
+      isOperatorAudience: true,
+      permissions: ['admin.servers:read'],
+    });
+
+    deviceEvents$.next(makeEvent(null, 'pool-device'));
+    deviceEvents$.next(makeEvent('org-customer', 'customer-device', 'org-supplier'));
+    deviceEvents$.next(makeHealthEvent('org-customer', 'customer-health', 'org-supplier'));
+    deviceEvents$.next(makeJobEvent('org-customer', 'customer-job', 'org-supplier'));
+
+    expect(received).toEqual(['pool-device', 'customer-device', 'customer-health']);
+    expect(types).toEqual([DEVICE_METADATA_UPDATED, DEVICE_METADATA_UPDATED, DEVICE_HEALTH_RECORDED]);
+  });
+
+  it('keeps org-filtered delivery for an operator-audience viewer without admin.servers:read', () => {
+    const { deviceEvents$, received } = setup('org-staff', {
+      isOperatorAudience: true,
+      permissions: ['admin.organizations:read'],
+    });
+
+    deviceEvents$.next(makeEvent(null, 'pool-device'));
+    deviceEvents$.next(makeEvent('org-customer', 'customer-device', 'org-supplier'));
+    deviceEvents$.next(makeHealthEvent('org-customer', 'customer-health', 'org-supplier'));
+    deviceEvents$.next(makeEvent('org-staff', 'staff-org-device'));
+
+    expect(received).toEqual(['staff-org-device']);
+  });
+
+  it('keeps org-filtered delivery when a non-operator caller claims admin.servers:read', () => {
+    const { deviceEvents$, received } = setup('org-tenant', {
+      isOperatorAudience: false,
+      permissions: ['admin.servers:read'],
+    });
+
+    deviceEvents$.next(makeEvent(null, 'pool-device'));
+    deviceEvents$.next(makeEvent('org-other', 'other-device'));
+    deviceEvents$.next(makeHealthEvent('org-other', 'other-health'));
+    deviceEvents$.next(makeEvent('org-tenant', 'own-device'));
+
+    expect(received).toEqual(['own-device']);
+  });
+
   it('delivers an event whose supplierId matches the subscriber org', () => {
     const { deviceEvents$, received } = setup('org-supplier');
     deviceEvents$.next(makeEvent('org-customer', 'rented-device', 'org-supplier'));
@@ -80,8 +226,12 @@ describe('EventsController.streamDeviceEvents', () => {
     expect(received).toEqual(['rented-device']);
   });
 
-  it('delivers job step frames to an operator with job read regardless of org scope', () => {
-    const { deviceEvents$, types } = setup('org-operator', { operator: true, jobRead: true });
+  it('delivers job step frames to an instance operator with job read regardless of org scope', () => {
+    const { deviceEvents$, types } = setup('org-operator', {
+      isInstanceOperator: true,
+      isOperatorAudience: true,
+      permissions: ['job:read'],
+    });
     deviceEvents$.next(makeJobEvent('org-customer', 'rented-device', 'org-supplier'));
     expect(types).toEqual([JOB_EVENT_RECORDED]);
   });
@@ -94,7 +244,11 @@ describe('EventsController.streamDeviceEvents', () => {
   });
 
   it('withholds job step frames another organization requested from an operator without job read', () => {
-    const { deviceEvents$, types } = setup('org-operator', { operator: true, jobRead: false });
+    const { deviceEvents$, types } = setup('org-operator', {
+      isInstanceOperator: true,
+      isOperatorAudience: true,
+      permissions: [],
+    });
     deviceEvents$.next(makeJobEvent('org-customer', 'rented-device', null));
     expect(types).toEqual([]);
   });
@@ -105,7 +259,7 @@ describe('EventsController.streamDeviceEvents', () => {
     const contextService = { identity: undefined } as unknown as ContextService;
     const logger = { log: () => {} } as unknown as LoggerService;
     const controller = new EventsController(redisPubSub, contextService, logger);
-    const frames: Record<string, unknown>[] = [];
+    const frames: unknown[] = [];
     controller.streamDeviceEvents().subscribe((msg) => frames.push(JSON.parse(msg.data)));
     deviceEvents$.next(makeEvent('org-a', 'd-1', 'org-b'));
     expect(frames[0]).toEqual({

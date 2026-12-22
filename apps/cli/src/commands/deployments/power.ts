@@ -25,7 +25,7 @@ export function registerPowerCommand(parent: Command): void {
 Actions:
   on     Power on the device via IPMI
   off    Power off the device via IPMI
-  cycle  Hard power cycle (equivalent to unplug + replug)
+  cycle  Graceful shutdown, forced off after 90 seconds, then power on
 
 Examples:
   ${cliName()} deployments:power                                 Interactive mode
@@ -52,7 +52,7 @@ Examples:
             options: [
               { value: 'on' as const, label: 'Power On', hint: 'Turn on via IPMI' },
               { value: 'off' as const, label: 'Power Off', hint: 'Shut down via IPMI' },
-              { value: 'cycle' as const, label: 'Power Cycle', hint: 'Hard restart (like unplugging)' },
+              { value: 'cycle' as const, label: 'Power Cycle', hint: 'Graceful shutdown, forced off after 90 seconds' },
             ],
           }),
         );
@@ -61,7 +61,8 @@ Examples:
       if (action === 'cycle' && !flags.force) {
         const confirmed = prompt(
           await p.confirm({
-            message: 'Power cycle will hard-restart the device. All running processes will be killed. Continue?',
+            message:
+              'Power cycle will shut the device down gracefully, force the power off if it is still on after 90 seconds, and power it back on. All running processes will be stopped. Continue?',
           }),
         );
         if (!confirmed) {

@@ -1,0 +1,211 @@
+---
+title: 'Managing plugins'
+description: Edit plugin config on the Plugins page, the management switch, the database layer and its snapshot step, the recovery switch, and the restart rule.
+section: extend
+order: 7
+slug: extend/managing-plugins
+---
+
+An operator can change the plugin config of a running hub on the Plugins page, without an edit of the operator file. The hub stores each applied change as a numbered revision in its database. The revision takes effect at the next start of the hub.
+
+[Installing plugins](/extend/installing-plugins) covers packages, the operator file and the environment variables. This page covers the edits that the hub stores.
+
+## What you can edit
+
+- The enable state of a plugin.
+- The settings of a plugin, one top-level key at a time. A secret setting is not editable on the page. A setting whose value is a URL with a user name, a password or a credential in the query is not editable on the page either. Supply each of them through the plugin's environment variable.
+- The provider of a contract (`bind`) and the preference order (`prefer`).
+- The grants of a plugin.
+
+## The management switch
+
+The `management` key turns the feature on. It has three values:
+
+| Value    | Effect                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------- |
+| `off`    | The Plugins page is read-only, and the hub ignores every stored revision. This is the default of the hub code. |
+| `config` | The page edits the enable state, settings, bindings, preferences and grants.                                   |
+| `full`   | Reserved. It is the same as `config` in this release. A later release adds the plugin package list to it.      |
+
+`@hydrahost/preset-recommended` sets `config`, and the images name that preset as the base preset. The preset does not set `full`: set it yourself only to prepare for the later release, because it changes nothing today. A hub with another base preset keeps `off` until a layer sets the key.
+
+Set the key in the operator file:
+
+```json
+{
+  "extends": ["@hydrahost/preset-recommended"],
+  "management": "off"
+}
+```
+
+Or set `HYDRAOS_PLUGIN_MANAGEMENT`, which wins over the presets and the operator file. The hub reads the key from these static sources only. A stored revision cannot change it, so an edit on the page cannot turn the feature on or off.
+
+## Who can edit
+
+The edits need a signed-in session of a member of the operator organization. An API key cannot make them, and a staff session cannot either.
+
+| Permission            | Covers                                                                                                                                                           |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plugin-config:write` | Enable state, settings, bindings and preferences. Apply and discard.                                                                                             |
+| `plugin-grants:write` | Grants. A change set with a grant edit needs both permissions before the apply. A rollback always needs both, because it replaces the full layer and its grants. |
+
+An edit that sets or removes a setting of a plugin that has a secret setting needs both permissions as well. Such a setting can name the host that receives the secret, so the hub treats the change like a grant. A `replace` edit that changes such a setting needs both permissions too. The rule covers each setting that is not a secret, of any type. The hub reads which plugin has a secret from the settings schema of the plugin. The apply checks the same rule for each pending edit, so an operator with only `plugin-config:write` cannot apply a set that holds such an edit. The answer for a caller with only `plugin-config:write` states which permission is missing and why. The page shows such a setting as read-only for a viewer without `plugin-grants:write`.
+
+A role that can manage the operator organization as an owner holds both. A member without them sees the pending changes and the history, with no actions.
+
+## Layer order
+
+The stored revision is one more config layer, the database layer. A higher layer wins:
+
+```text
+base preset → extends presets → operator file → database layer → environment variables
+```
+
+The merge rules are those of [a preset layer](/extend/installing-plugins#presets). A layer that sets `enabled` replaces it. `settings` objects merge key by key. `grants` are a union, so the database layer adds grants and cannot remove a grant of a lower layer.
+
+### Locked values
+
+The environment variables are above the database layer. A value that `HYDRAOS_PLUGIN_<ID>_ENABLED` or `HYDRAOS_PLUGIN_<ID>_SETTINGS` sets is locked. The page shows the control as disabled and names the variable. Remove the variable and recreate the hub to edit the value on the page.
+
+A grant that a lower layer gives is locked in the same way. The page shows the layer that gives it.
+
+The hub refuses each edit that changes a value that an environment variable sets. The API answers 400 and names the variable. This includes a rollback and a `replace` edit: when the old revision differs from the applied config in such a value, the hub refuses the full rollback.
+
+## Change, check, apply
+
+All edits go into one pending change set that every operator shares.
+
+1. Edit values on the Plugins page. The page shows the pending set as a list of changes against the applied config. An enable of a plugin that the layer did not hold shows one change. A package change shows only for an entry that an edit adds or removes with no values.
+2. Select **Check**. The hub runs the config checks of the boot on the result: settings validation, contract bindings and capability grants. It reports each problem. The page keeps a result only for the version of the pending set that the hub checked.
+3. Select **Apply**. The hub stores the set as the next revision. The hub refuses a set that fails the check.
+4. Restart the hub.
+
+### What the check covers
+
+A passing check means that the config assembles. It does not mean that the hub starts. The check covers the settings of each enabled plugin, the contract bindings and the capability grants. It runs in the hub process that you apply from, with the environment of that process.
+
+The check does not cover the steps that run later, at the next start:
+
+- The SQL migrations of a plugin that you enable run at the next start. A migration that fails stops the start.
+- The startup of the plugin modules, and the plugin documents that the hub collects at start, run at the next start. An error in them stops the start.
+- A zone controller or an agent. The check looks only at the hub.
+
+When a check passes with warnings, the page lists them. **Apply** goes on only when you accepted the warnings of the latest check result.
+
+The hub checks a setting value when the edit arrives. It refuses the edit with a 400 answer in these cases. The answer never holds the value.
+
+- The value has the wrong type. The answer names the type that the setting needs, and for an enum its options.
+- The value has the right type, and the settings schema of the plugin refuses it. An example is a text that is not a URL for a setting that needs a URL.
+- The setting is a secret. A secret comes from an environment variable.
+- The setting has a type that the hub cannot look into. Such a setting can hold a secret, so the hub treats it as one.
+- The settings schema of the plugin has no plain object at its root. Such a plugin takes no value edit.
+
+A `replace` edit is checked on each setting that it sets or changes.
+
+The hub refuses a value that holds a URL with a user name, a password or a credential in the query. The check also looks inside an object or an array value, and it applies to a plugin with no settings schema, to a key that the schema does not hold and to a rollback. The answer tells you to put the secret in the environment variable of a secret setting. The state route and the revisions route mask such credentials in the values that they return. The stored rows stay as they are.
+
+The hub does not check the value of these edits against a schema when they arrive, but it still refuses a credential in a value. They wait for the check of the set:
+
+- An edit of a plugin that has no settings schema.
+- A key that the settings schema does not hold.
+- A remove of a setting.
+
+One request to the batch route can hold up to 50 edits. The hub stores all of them as one step of the set, or it stores none. When it refuses one edit, the answer names the position of that edit in the request.
+
+**Discard** drops the pending set. The set is shared, so each action names the version of the set that your page shows. When another operator changed the set after that, the action fails with a conflict. Reload the page and try again. A discard leaves a cleared set with its own version, and the next action names that version.
+
+### Plugins with a zone controller or agent part
+
+The switch on the Plugins page controls only the hub part of a plugin. A plugin can also have a zone controller part and a device agent part. The status row of such a plugin says so, and the plugin pane shows a note. `BRIDGE_PLUGIN_<ID>_ENABLED` on the zone controller host and the rollout of the agent control those parts. A change of the switch changes neither of them. The review of an apply lists the same note for a pending enable or disable of such a plugin. See [Zone controller and agent plugins](/extend/bridge-and-agent-plugins).
+
+### An apply needs a restart
+
+The hub reads its plugin config one time, at start. An applied revision changes nothing in the running process, and the hub never restarts itself. The page shows a "restart required" banner until every live hub process runs the applied revision. Restart each hub process with the tool that runs it:
+
+| Target         | Restart after an apply                                     | A changed variable                                                                                                                                                                                                                                                                 |
+| -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Docker Compose | `docker compose restart hydraos-hub`                       | Edit `.env`, then `docker compose up -d hydraos-hub`. A restart keeps the environment that the container was created with.                                                                                                                                                         |
+| Helm           | `kubectl -n hydraos rollout restart deploy/hub-brokkr-hub` | Add the variable to `hub.env`. Replace the Secret with `kubectl -n hydraos delete secret brokkr-hub-env`, then `kubectl -n hydraos create secret generic brokkr-hub-env --from-env-file=hub.env`. Then run the restart command. The pod reads the Secret again at container start. |
+| Nomad          | `nomad job restart -task hub brokkr-hub`                   | Add the key to `hub.env` and run the `nomad var put` line again. The task restarts on the change of the Variable.                                                                                                                                                                  |
+
+The Helm and Nomad names are those of the [Helm](/self-host/helm) and [Nomad](/self-host/nomad) guides. A release or job with another name needs that name.
+
+Each hub process records the revision that it loaded, and the page compares those records with the applied revision. With more than one hub process, the banner stays until every live process reports the applied revision. It names the hosts that still run another revision. The banner does not clear when one process has restarted and another has not.
+
+The page lists the hub processes that refreshed their record in the last three minutes. A hub that stops removes its record at once. A hub that crashes can stay in the list for up to three minutes.
+
+## History and rollback
+
+The History tab lists the 50 newest revisions with author, time and number of changes. A rollback creates a pending change set that equals the old revision. It does not delete a revision. It needs `plugin-config:write` and `plugin-grants:write`, and the hub refuses it when it changes a [locked value](#locked-values). Check and apply it as any other set, then restart the hub.
+
+The hub refuses a rollback in two more cases:
+
+- The revision equals the current config layer, and no change is pending.
+- The pending changes already give the revision.
+
+The hub answers 404 for a revision number that does not exist.
+
+A rollback replaces the pending change set. It does not add to it. The rollback dialog states how many pending edits it removes when the set is not empty. A rollback to the applied revision while other pending changes exist discards those pending changes.
+
+## The snapshot step
+
+The hub loads its plugin config before it connects to the database. A step before the hub start therefore copies the applied revision to a file, the snapshot, and the hub reads that file.
+
+| Variable                        | Value                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------- |
+| `HYDRAOS_PLUGIN_LAYER_SNAPSHOT` | Path of the snapshot file. The hub image sets `/tmp/hydraos-plugin-layer.json`. |
+| `DATABASE_URL`                  | The step reads the revision with the same connection string as the hub.         |
+
+The entrypoint of the hub image runs the step on each container start, so a deployment that uses the image as it is needs no change. With a read-only root file system, point the variable at a writable path.
+
+### A custom start command
+
+If you start the hub with your own command and not with the image entrypoint, add the step before it:
+
+```bash
+export HYDRAOS_PLUGIN_LAYER_SNAPSHOT=/tmp/hydraos-plugin-layer.json
+node dist/scripts/write-plugin-layer-snapshot.js
+exec node dist/main
+```
+
+Run both commands in the working directory of the hub (`/app/apps/api` in the image), with the same environment. The directory of the snapshot file must exist. The file holds setting values, and the step writes it with owner-only access.
+
+The hub checks the snapshot at each start:
+
+| State                                                          | Result                                                       |
+| -------------------------------------------------------------- | ------------------------------------------------------------ |
+| No revision exists, and the snapshot is the empty marker       | The hub boots. The step ran.                                 |
+| No revision exists, and no snapshot exists                     | The hub boots. The page says that the step did not run.      |
+| A revision exists, and the snapshot holds it                   | The hub boots with the revision.                             |
+| A revision exists, and the snapshot is absent or holds another | The boot stops. The message names the step and the variable. |
+| `management` is `off`, or `HYDRAOS_PLUGIN_DB_LAYER` is `off`   | The step removes the file. The hub does not read a snapshot. |
+
+When no revision exists, the step writes an empty marker (`{"revision":null}`) in place of a revision. The hub reads the marker, so the page can tell that the step ran. A hub that did not read a snapshot or a marker at start refuses an apply and a rollback with a 400 answer. The answer starts with "This hub did not read the plugin config snapshot at start, so the snapshot step did not run." The only exception is a hub that runs with `HYDRAOS_PLUGIN_DB_LAYER=off`, which reads no snapshot by design and accepts both. The next start does not load a new revision, so the hub refuses the change before it stores it. Start the hub through the image entrypoint or add the step to your start command, then apply again. When the step cannot write the file, it stops with a message that names the file and the variable.
+
+## The recovery switch
+
+The hub refuses a change set that fails the check, but it checks a revision only when you apply it. At each start it checks the stored revision again against the layers below it, the installed packages and the environment. A change in those layers can make an old revision fail. Two examples:
+
+- A revision enables a plugin, and you then remove that package from the image or from the operator root. The start stops with "`<package>` is listed in database but is not installed".
+- A revision binds a contract to a plugin, and you then remove or disable that plugin in a preset or in the operator file. The start stops with the contract binding error.
+
+The error text of the start names the revision that causes the error and the variable `HYDRAOS_PLUGIN_DB_LAYER`: "Revision 12 of the database layer causes this error. Set HYDRAOS_PLUGIN_DB_LAYER=off to start without it." The text names the revision only when the hub knows it. `HYDRAOS_PLUGIN_DB_LAYER` selects what the next start reads:
+
+| Value    | Effect                                                                                                     |
+| -------- | ---------------------------------------------------------------------------------------------------------- |
+| unset    | The newest revision.                                                                                       |
+| `off`    | No database layer. The hub boots with the presets, the operator file and the variables only.               |
+| a number | The revision with that number, for example `HYDRAOS_PLUGIN_DB_LAYER=12`. An unknown number stops the step. |
+
+Set the variable for the snapshot step and for the hub. With the image, set it on the container. A changed variable needs a new container or task environment, not a plain restart. Use the right command of the [restart table](#an-apply-needs-a-restart): on Docker Compose, add the variable to `.env` and run `docker compose up -d hydraos-hub`. The Plugins page shows a banner while the hub runs with the switch. To recover:
+
+1. Set `HYDRAOS_PLUGIN_DB_LAYER=off`, or the number of the last good revision, and recreate the hub with the new variable.
+2. On the History tab, roll back to a good revision, then check and apply the set.
+3. Remove the variable and recreate the hub again.
+
+The boot stays fail-closed in each case. The switch selects a layer. It does not skip a check.
+
+## Next steps
+
+- [Installing plugins](/extend/installing-plugins): the operator file, presets, bindings and grants.
+- [Configuration reference](/self-host/configuration-reference#complete-variable-reference): each variable that the hub reads.

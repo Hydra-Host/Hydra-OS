@@ -1,3 +1,4 @@
+import { TeeCapability } from '@repo/database';
 import { LAYER_SLUGS } from './layer-catalog';
 
 const MISC_LAYERS = Object.values(LAYER_SLUGS.misc);
@@ -85,10 +86,13 @@ function baseSlugs(gpuModel: string | null): string[] {
   return [];
 }
 
-function teeSetupSlugs(gpuModel: string | null, teeCapable: boolean): string[] {
-  if (!teeCapable) return [];
+export function isTeeEligible(gpuModel: string | null, teeCapable: TeeCapability | null | undefined): boolean {
+  if (teeCapable !== TeeCapability.TRUE) return false;
   // a host with no accelerator has nothing to attest beyond the firmware discovery already verified
-  if (!gpuModel) return [LAYER_SLUGS.tee.TEE_SETUP];
-  if (!TEE_GPU_PATTERN.test(gpuModel) && !TEE_GPU_RTX_PRO_SERVER.test(gpuModel)) return [];
-  return [LAYER_SLUGS.tee.TEE_SETUP];
+  if (!gpuModel) return true;
+  return TEE_GPU_PATTERN.test(gpuModel) || TEE_GPU_RTX_PRO_SERVER.test(gpuModel);
+}
+
+function teeSetupSlugs(gpuModel: string | null, teeCapable: boolean): string[] {
+  return isTeeEligible(gpuModel, teeCapable ? TeeCapability.TRUE : null) ? [LAYER_SLUGS.tee.TEE_SETUP] : [];
 }

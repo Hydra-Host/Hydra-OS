@@ -125,7 +125,7 @@ Manage the full [deployment lifecycle](/deployments/lifecycle) with one-shot com
 
 ```bash
 hydraos deployments --project "prod" --json                # CLI-side project filter (current page only)
-hydraos deployments:power <id> --action cycle --force      # hard power cycle
+hydraos deployments:power <id> --action cycle --force      # graceful shutdown, forced off after 90 s, then power on
 hydraos deployments:lock <id>                              # toggle the lock on destructive actions
 hydraos deployments:reprovision <id> --name "srv" --os ubuntu-noble-vanilla \
   --ssh-keys "key-uuid" --force --json                    # wipe and reinstall

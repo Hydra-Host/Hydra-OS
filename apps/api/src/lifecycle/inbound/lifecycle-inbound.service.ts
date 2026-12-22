@@ -56,9 +56,16 @@ const PROVISION_FAMILY: ReadonlySet<JobType> = new Set([JobType.Provision, JobTy
 const REQUEST_PHASE_STUCK_MS = 15 * 60 * 1000;
 const DISPATCHED_STUCK_MS = 30 * 60 * 1000;
 const RUNNING_IDLE_STUCK_MS = 2 * 60 * 60 * 1000;
+const STEP_DEADLINE_MAX_AFTER_EVENT_MS = 24 * 60 * 60 * 1000;
 const SCHEDULED_RESUME_GRACE_MS = 30 * 60 * 1000;
-const PHONE_HOME_SWEEP_GRACE_MS = 15 * 60 * 1000;
+const DEADLINE_SWEEP_GRACE_MS = 15 * 60 * 1000;
+const PHONE_HOME_SAGA_NAME = 'phone_home';
 export const STUCK_SWEEP_PAGE_SIZE = 500;
+
+interface RunningActivity {
+  lastEventAt?: Date;
+  stepDeadlineAt?: Date;
+}
 
 interface StuckVerdict {
   to: typeof LifecycleJobPhase.FAILED | typeof LifecycleJobPhase.ABORTED;
@@ -194,7 +201,7 @@ export class LifecycleInboundService {
 
     await LifecycleJobRecord.appendEvent({
       jobId: job.data.id,
-      sagaName: 'phone_home',
+      sagaName: PHONE_HOME_SAGA_NAME,
       stepName: 'phone_home',
       operation: PHONE_HOME_OPERATION,
       eventType: PHONE_HOME_EVENT_TYPE,
@@ -223,7 +230,7 @@ export class LifecycleInboundService {
       );
       await LifecycleJobRecord.appendEvent({
         jobId: job.data.id,
-        sagaName: 'phone_home',
+        sagaName: PHONE_HOME_SAGA_NAME,
         stepName: 'phone_home',
         operation: PHONE_HOME_OPERATION,
         eventType: PHONE_HOME_EVENT_TYPE,
@@ -245,7 +252,7 @@ export class LifecycleInboundService {
     this.logger.warn(`Phone-home deadline exceeded for job ${jobId} (device ${job.data.deviceId}) — failing`);
     await LifecycleJobRecord.appendEvent({
       jobId: job.data.id,
-      sagaName: 'phone_home',
+      sagaName: PHONE_HOME_SAGA_NAME,
       stepName: 'phone_home',
       operation: PHONE_HOME_OPERATION,
       eventType: PHONE_HOME_EVENT_TYPE,
@@ -366,11 +373,11 @@ export class LifecycleInboundService {
       cursorId = page[page.length - 1].data.id;
 
       const runningIds = page.filter((job) => job.data.phase === LifecycleJobPhase.RUNNING).map((job) => job.data.id);
-      const lastEventByJob = await this.loadLastRunningEventTimes(runningIds);
+      const activityByJob = await this.loadRunningActivity(runningIds);
 
       for (const job of page) {
         try {
-          if (await this.sweepIfStuck(job, lastEventByJob)) swept++;
+          if (await this.sweepIfStuck(job, activityByJob)) swept++;
         } catch (error) {
           this.logger.error(`Stuck sweep failed for job ${job.data.id}: ${getErrorMessage(error)}`);
         }
@@ -381,22 +388,38 @@ export class LifecycleInboundService {
     return swept;
   }
 
-  private async loadLastRunningEventTimes(jobIds: string[]): Promise<Map<string, Date>> {
-    if (jobIds.length === 0) return new Map();
-    const grouped = await this.prisma.lifecycleJobEvent.groupBy({
-      by: ['jobId'],
-      where: { jobId: { in: jobIds } },
-      _max: { recordedAt: true },
-    });
-    const byJob = new Map<string, Date>();
+  private async loadRunningActivity(jobIds: string[]): Promise<Map<string, RunningActivity>> {
+    const byJob = new Map<string, RunningActivity>();
+    if (jobIds.length === 0) return byJob;
+    const [grouped, newestSteps] = await Promise.all([
+      this.prisma.lifecycleJobEvent.groupBy({
+        by: ['jobId'],
+        where: { jobId: { in: jobIds } },
+        _max: { recordedAt: true },
+      }),
+      // the hub's own phone-home deadline has its own watchdog and sweep arm
+      this.prisma.lifecycleJobEvent.findMany({
+        where: { jobId: { in: jobIds }, sagaName: { not: PHONE_HOME_SAGA_NAME } },
+        orderBy: [{ jobId: 'asc' }, { recordedAt: 'desc' }, { occurredAt: 'desc' }],
+        distinct: ['jobId'],
+        select: { jobId: true, deadlineAt: true, recordedAt: true },
+      }),
+    ]);
     for (const row of grouped) {
-      if (row._max.recordedAt) byJob.set(row.jobId, row._max.recordedAt);
+      if (row._max.recordedAt) byJob.set(row.jobId, { lastEventAt: row._max.recordedAt });
+    }
+    for (const row of newestSteps) {
+      if (!row.deadlineAt || Number.isNaN(row.deadlineAt.getTime())) continue;
+      // a deadline far past its own event is a wire fault; the hub's ingest clock bounds it, not the sender's stamp
+      const latestAllowed = row.recordedAt.getTime() + STEP_DEADLINE_MAX_AFTER_EVENT_MS;
+      const stepDeadlineAt = new Date(Math.min(row.deadlineAt.getTime(), latestAllowed));
+      byJob.set(row.jobId, { ...byJob.get(row.jobId), stepDeadlineAt });
     }
     return byJob;
   }
 
-  private async sweepIfStuck(job: LifecycleJobRecord, lastEventByJob: Map<string, Date>): Promise<boolean> {
-    const verdict = this.stuckVerdict(job, lastEventByJob);
+  private async sweepIfStuck(job: LifecycleJobRecord, activityByJob: Map<string, RunningActivity>): Promise<boolean> {
+    const verdict = this.stuckVerdict(job, activityByJob.get(job.data.id));
     if (!verdict) return false;
 
     const from = job.data.phase;
@@ -437,7 +460,7 @@ export class LifecycleInboundService {
     return true;
   }
 
-  private stuckVerdict(job: LifecycleJobRecord, lastEventByJob: Map<string, Date>): StuckVerdict | null {
+  private stuckVerdict(job: LifecycleJobRecord, activity: RunningActivity | undefined): StuckVerdict | null {
     const now = Date.now();
     const { phase, updatedAt, scheduledAt, phoneHomeDeadline } = job.data;
 
@@ -458,15 +481,23 @@ export class LifecycleInboundService {
         return { to: LifecycleJobPhase.FAILED, reason: 'no zone controller response after dispatch' };
 
       case LifecycleJobPhase.RUNNING: {
+        // a wait step that declared its deadline is judged by it, not by the idle window
+        if (activity?.stepDeadlineAt) {
+          if (now < activity.stepDeadlineAt.getTime() + DEADLINE_SWEEP_GRACE_MS) return null;
+          return {
+            to: LifecycleJobPhase.FAILED,
+            reason: 'step deadline passed with no zone controller activity',
+          };
+        }
         if (now - updatedAt.getTime() < RUNNING_IDLE_STUCK_MS) return null;
-        const lastEventAt = lastEventByJob.get(job.data.id);
+        const lastEventAt = activity?.lastEventAt;
         if (lastEventAt && now - lastEventAt.getTime() < RUNNING_IDLE_STUCK_MS) return null;
         return { to: LifecycleJobPhase.FAILED, reason: 'no zone controller activity while running' };
       }
 
       case LifecycleJobPhase.AWAITING_PHONE_HOME: {
         const deadline = phoneHomeDeadline?.getTime() ?? updatedAt.getTime() + PHONE_HOME_DEADLINE_MS;
-        if (now < deadline + PHONE_HOME_SWEEP_GRACE_MS) return null;
+        if (now < deadline + DEADLINE_SWEEP_GRACE_MS) return null;
         return { to: LifecycleJobPhase.FAILED, reason: 'phone-home deadline exceeded' };
       }
 
@@ -531,7 +562,7 @@ export class LifecycleInboundService {
       );
       await LifecycleJobRecord.appendEvent({
         jobId: job.data.id,
-        sagaName: 'phone_home',
+        sagaName: PHONE_HOME_SAGA_NAME,
         stepName: 'phone_home',
         operation: PHONE_HOME_OPERATION,
         eventType: PHONE_HOME_EVENT_TYPE,
@@ -594,7 +625,7 @@ export class LifecycleInboundService {
       // the watchdog goes first, so a failed append cannot leave the wait without its deadline
       await LifecycleJobRecord.appendEvent({
         jobId: job.data.id,
-        sagaName: 'phone_home',
+        sagaName: PHONE_HOME_SAGA_NAME,
         stepName: 'phone_home',
         operation: PHONE_HOME_OPERATION,
         eventType: PHONE_HOME_EVENT_TYPE,

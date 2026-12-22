@@ -9,6 +9,7 @@ Zod schemas and names for the BullMQ wire between the hub (`apps/api`) and the z
 - `jobResultEnvelopeSchema` parses every `job.result` a zone controller writes to `results:inbox`. It keeps fields it does not declare, so a newer zone controller can add a field before the hub reads it.
 - `teeConfigStepResultSchema` parses the `tee_config` step result.
 - `ZoneControllerPresenceHashSchema` parses the presence hash each zone controller writes at `bridge:instance:<id>`. The zone controller type-checks the hash it writes against `ZoneControllerPresenceHashInput`.
+- `zctrlCapabilitiesSchema` parses the capability advertisement that a zone controller carries as JSON in `capabilities_json` on the presence hash: its protocol range, its saga names and its plan format. `HUB_ZCTRL_PROTOCOL` is the protocol range constant, `{ min: 1, max: 1 }`. `intersectZctrlCapabilities` returns what all given zone controllers share, or `null` for an empty list or no common protocol version.
 
 `BridgePresenceHashSchema`, `BridgePresenceHash`, `BridgePresenceHashInput`, `BRIDGE_TIMESTAMP_UNIT` and `BRIDGE_OWNED` stay exported as deprecated aliases of the names above, so an importer that still uses the old name compiles and behaves the same.
 

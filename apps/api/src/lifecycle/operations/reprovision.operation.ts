@@ -3,6 +3,7 @@ import type { OperatingSystemSlug, ReprovisionDiskLayout } from '@repo/api-clien
 import { LayerKind, RequestSource } from '@repo/database';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { validateTeeRequest } from 'src/provision/tee-intent';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { LifecycleRepository } from '../lifecycle.repository';
 import { ProvisionDispatcher } from './provision-dispatch';
@@ -57,6 +58,10 @@ export class ReprovisionOperation {
     }
     this.provisionValidator.validateDiskGroupHomogeneity(input.diskLayouts, device.storageDrives);
     this.provisionValidator.validateDiskGroupSizeLimits(input.diskLayouts, device.storageDrives);
+    validateTeeRequest(
+      { tee: input.tee, operatingSystemSlug: input.operatingSystemSlug, customizations: input.customizations },
+      device,
+    );
     await this.deviceContext.resolve(input.deviceId);
 
     const activeDeployments = device.server?.deployments ?? [];

@@ -1,4 +1,4 @@
-import { JobType, LifecycleJobPhase, RequestSource } from '@repo/database';
+import { JobType, LifecycleJobPhase, RequestSource, TeeCapability } from '@repo/database';
 import type { JobResultEnvelope } from '@repo/hub-zctrl-protocol';
 import { LifecycleJobRecord } from '@repo/lifecycle';
 import { vi } from 'vitest';
@@ -71,3 +71,18 @@ export function jobBlockedResult(over: Partial<JobResultEnvelope> = {}): JobResu
     ...over,
   };
 }
+
+export type TeeRequestFragment = { tee?: boolean; operatingSystemSlug?: string; customizations?: string[] };
+
+export const teeRequests: { name: string; request: TeeRequestFragment }[] = [
+  { name: 'the tee flag', request: { tee: true } },
+  { name: 'a tee base variant', request: { operatingSystemSlug: 'ubuntu-noble-tee' } },
+  { name: 'the tee-setup layer', request: { customizations: ['tee-setup'] } },
+];
+
+export const ineligibleDevices: { name: string; gpuModel: string | null; teeCapable: TeeCapability }[] = [
+  { name: 'a capable host whose first gpu is an A100', gpuModel: 'NVIDIA A100', teeCapable: TeeCapability.TRUE },
+  { name: 'a capable host whose first gpu is a GB200', gpuModel: 'NVIDIA GB200', teeCapable: TeeCapability.TRUE },
+  { name: 'an H100 host that is not verified capable', gpuModel: 'NVIDIA H100', teeCapable: TeeCapability.PATCH },
+  { name: 'a host without a gpu that is not capable', gpuModel: null, teeCapable: TeeCapability.FALSE },
+];

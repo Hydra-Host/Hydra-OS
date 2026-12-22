@@ -231,6 +231,10 @@ const EXPERIMENTAL = [
   'entity-detail-tabs.d.ts:applicableEntityDetailTabs',
   'contribution-permission.d.ts:contributionAllowed',
   'slot-component.d.ts:isSlotComponent',
+  'secret-setting.d.ts:secretSetting',
+  'secret-setting.d.ts:isSecretSetting',
+  'secret-setting.d.ts:SettingSchemaStep',
+  'secret-setting.d.ts:settingSchemaSteps',
 ];
 // a doc comment that holds the tag, then the name of the declaration or member it documents
 const EXPERIMENTAL_DECLARATION =

@@ -1,14 +1,23 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { useForm, type UseFormReturn } from 'react-hook-form';
 import { describe, expect, it } from 'vitest';
 import { FormNumberInput } from '../form-number-input';
 
 type Values = { count?: number };
 
-function Harness({ initial, onForm }: { initial: Values; onForm: (form: UseFormReturn<Values>) => void }) {
+function Harness({
+  initial,
+  onForm,
+  labelRight,
+}: {
+  initial: Values;
+  onForm: (form: UseFormReturn<Values>) => void;
+  labelRight?: ReactNode;
+}) {
   const form = useForm<Values>({ defaultValues: initial });
   onForm(form);
-  return <FormNumberInput control={form.control} name="count" label="Count" />;
+  return <FormNumberInput control={form.control} name="count" label="Count" labelRight={labelRight} />;
 }
 
 function renderInput(initial: Values) {
@@ -43,5 +52,18 @@ describe('FormNumberInput', () => {
 
     expect(input.value).toBe('42');
     expect(form().getValues('count')).toBe(42);
+  });
+
+  it('shows the content beside the label and keeps the label on the input', () => {
+    render(<Harness initial={{}} onForm={() => undefined} labelRight={<span>Required</span>} />);
+
+    expect(screen.getByText('Required')).toBeInTheDocument();
+    expect(screen.getByLabelText('Count')).toBeInstanceOf(HTMLInputElement);
+  });
+
+  it('shows nothing beside the label when no content is given', () => {
+    renderInput({});
+
+    expect(screen.queryByText('Required')).toBeNull();
   });
 });

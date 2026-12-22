@@ -1,5 +1,6 @@
-import { ZoneControllerPresenceHashSchema } from '@repo/hub-zctrl-protocol';
+import { HUB_ZCTRL_PROTOCOL, zctrlCapabilitiesSchema, ZoneControllerPresenceHashSchema } from '@repo/hub-zctrl-protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { resetBullmqConfigForTests } from '../../bullmq/bullmq.config';
 import { resetRegistryHashesForTests } from '../../zctrl-network/registry-hashes';
@@ -10,6 +11,8 @@ import {
 import { ContextLogger } from '../../logger/logger.service';
 import { resetActiveZctrlPluginsForTests, setActiveZctrlPlugins } from '../../plugin-host/active-plugins-holder';
 import { resetZctrlPluginEventBusForTests, setZctrlPluginEventBus } from '../../plugin-host/zctrl-plugin-event-holder';
+import { PLAN_FORMAT } from '../../saga-framework/plan-format';
+import { clearSagaRegistry, registerSagaDef } from '../../saga-framework/saga-registry';
 import { buildLeaderConfig } from '../leader-election.config';
 import {
   LeaderElectionService,
@@ -317,6 +320,34 @@ describe('LeaderElectionService — registry payload', () => {
     } finally {
       vi.unstubAllEnvs();
       resetBullmqConfigForTests();
+    }
+  });
+
+  it('advertises its capabilities from the sagas registered at each heartbeat', async () => {
+    clearSagaRegistry();
+    try {
+      const { cache, calls } = scriptedCache([
+        { op: 'setNx', returns: true },
+        { op: 'hset', returns: 1 },
+        { op: 'renewIfOwner', returns: true },
+        { op: 'hset', returns: 1 },
+      ]);
+      const service = makeService(cache);
+      registerSagaDef({ name: 'provision', steps: [], payloadSchema: z.object({}) });
+
+      await service.heartbeat();
+      registerSagaDef({ name: 'plugin.late_saga', steps: [], payloadSchema: z.object({}) });
+      await service.heartbeat();
+
+      const advertised = calls.flatMap((call) =>
+        call.op === 'hset' ? [zctrlCapabilitiesSchema.parse(JSON.parse(call.mapping.capabilities_json))] : [],
+      );
+      expect(advertised).toEqual([
+        { hub_zctrl_protocol: HUB_ZCTRL_PROTOCOL, sagas: ['provision'], plan_format: PLAN_FORMAT },
+        { hub_zctrl_protocol: HUB_ZCTRL_PROTOCOL, sagas: ['provision', 'plugin.late_saga'], plan_format: PLAN_FORMAT },
+      ]);
+    } finally {
+      clearSagaRegistry();
     }
   });
 

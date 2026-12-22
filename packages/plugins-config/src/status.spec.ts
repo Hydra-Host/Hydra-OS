@@ -54,6 +54,7 @@ function operatorConfig(entries: readonly ConfigEntry[] = []): LoadedHydraosConf
   );
   return {
     file: OPERATOR_FILE,
+    management: 'off',
     plugins: [...merged.values()],
     bind: [],
     preferLists: [],
@@ -63,6 +64,7 @@ function operatorConfig(entries: readonly ConfigEntry[] = []): LoadedHydraosConf
       { spec: BASE_PRESET, file: '/opt/node_modules/@example/base-preset/preset.json', version: '3.0.0' },
       { spec: OPERATOR_FILE, file: OPERATOR_FILE, version: undefined },
     ],
+    databaseOnly: new Set(),
   };
 }
 
@@ -168,11 +170,32 @@ describe('plugin status', () => {
         reason: 'configured',
         settingSources: { token: OPERATOR_FILE, extra: OPERATOR_FILE, apiKey: 'env:M_KEY' },
         ignoredSettings: ['extra'],
+        spokeParts: { zoneController: false, agent: false },
       },
     ]);
     expect(warnings).toEqual([`plugin m ignores unknown setting extra from ${OPERATOR_FILE}`]);
     expect(JSON.stringify(status)).not.toContain('file-secret-token');
     expect(JSON.stringify(status)).not.toContain('env-secret-key');
+  });
+
+  it('states which parts of a plugin run outside the hub, also for a plugin that the hub leaves off', () => {
+    const { status } = assemble(
+      [
+        pkg('@example/plugin-plain', { id: 'plain', backend: '.' }),
+        pkg('@example/plugin-spoke', { id: 'spoke', backend: '.', bridge: '.', agent: './agent' }),
+        pkg('@example/plugin-agent', { id: 'device', agent: './agent', enable: false }),
+        pkg('@example/plugin-zone', { id: 'zone', bridge: '.', enable: false }),
+      ],
+      {},
+    );
+    const parts = Object.fromEntries(status.plugins.map((row) => [row.id, row.spokeParts]));
+
+    expect(parts).toEqual({
+      plain: { zoneController: false, agent: false },
+      spoke: { zoneController: true, agent: true },
+      device: { zoneController: false, agent: true },
+      zone: { zoneController: true, agent: false },
+    });
   });
 
   it('names the variable whose value the setting parses, not the first one set', () => {
@@ -224,6 +247,28 @@ describe('plugin status', () => {
       { kind: 'preset', spec: './presets/team.json' },
       { kind: 'operator-file', spec: OPERATOR_FILE },
     ]);
+  });
+
+  it('reports the database layer above the operator file, and a preset with the name database as a preset', () => {
+    const config = operatorConfig();
+    const { status } = assemble([pkg('@example/plugin-a', { id: 'a', backend: '.' })], {
+      config: {
+        ...config,
+        management: 'config',
+        layers: [
+          { spec: 'database', file: '/opt/node_modules/database/preset.json', version: '1.0.0' },
+          config.layers[1]!,
+          { spec: 'database', file: 'database', version: undefined },
+        ],
+      },
+    });
+    expect(status.configLayers).toEqual([
+      { kind: 'preset', spec: 'database', version: '1.0.0' },
+      { kind: 'operator-file', spec: OPERATOR_FILE },
+      { kind: 'database', spec: 'database' },
+    ]);
+    expect(status.management).toBe('config');
+    expect(status.databaseRevision).toBeUndefined();
   });
 
   it('lists no missing setting for a root-level issue or for a default that throws', () => {

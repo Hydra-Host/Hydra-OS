@@ -35,36 +35,6 @@ function teeWrite(teeEnabled: boolean) {
   };
 }
 
-function reconcileWrite(teeEnabled: boolean) {
-  return {
-    where: {
-      deviceId: DEVICE_UUID,
-      device: { deletedAt: null },
-      OR: [{ teeEnabledObservedAt: null }, { teeEnabledObservedAt: { lt: PLAN_CREATED_AT } }],
-    },
-    data: { teeEnabled },
-  };
-}
-
-type ServerRow = { teeEnabled: boolean; teeEnabledObservedAt: Date | null };
-type ServerWhere = { OR?: { teeEnabledObservedAt: null | { lt: Date } }[] };
-
-// applies the teeEnabled writes to one in-memory Server row, honouring the reconcile's observation guard
-function serverRowUpdateMany(row: ServerRow) {
-  return ({ where, data }: { where: ServerWhere; data: Partial<ServerRow> }) => {
-    const matches =
-      !where.OR ||
-      where.OR.some(({ teeEnabledObservedAt: cond }) =>
-        cond === null
-          ? row.teeEnabledObservedAt === null
-          : row.teeEnabledObservedAt !== null && row.teeEnabledObservedAt < cond.lt,
-      );
-    if (!matches) return Promise.resolve({ count: 0 });
-    Object.assign(row, data);
-    return Promise.resolve({ count: 1 });
-  };
-}
-
 function makeTeeConfigJob(overrides: Record<string, unknown> = {}) {
   return {
     name: 'job.result',
@@ -294,43 +264,101 @@ describe('ZctrlResultsConsumer — tee_config step results', () => {
     expect(teeEnabledWrites()).toEqual([]);
   });
 
-  it('guards the completion reconcile on no observation since the job was created', async () => {
-    await processResult(makeTeeConfigJob({ result: { action: 'enabled', success: true } }));
+  const COMPLETED_PROVISIONS: { name: string; payload: Record<string, unknown> }[] = [
+    {
+      name: 'the tee flag in the stored request',
+      payload: {
+        operatingSystemSlug: 'ubuntu-noble-vanilla',
+        request: { tee: true, operatingSystemSlug: 'ubuntu-noble-vanilla', customizations: null },
+      },
+    },
+    {
+      name: 'a tee base variant in the stored request',
+      payload: {
+        operatingSystemSlug: 'ubuntu-noble-tee',
+        request: { tee: false, operatingSystemSlug: 'ubuntu-noble-tee', customizations: null },
+      },
+    },
+    {
+      name: 'the tee-setup layer in the stored request',
+      payload: {
+        operatingSystemSlug: 'ubuntu-noble-vanilla',
+        request: { tee: false, operatingSystemSlug: 'ubuntu-noble-vanilla', customizations: ['tee-setup'] },
+      },
+    },
+    {
+      name: 'no tee signal in the stored request',
+      payload: {
+        operatingSystemSlug: 'ubuntu-noble-vanilla',
+        request: { tee: false, operatingSystemSlug: 'ubuntu-noble-vanilla', customizations: null },
+      },
+    },
+    {
+      name: 'the tee flag at the top level of a reprovision payload',
+      payload: { operatingSystemSlug: 'ubuntu-noble-vanilla', tee: true, customizations: null },
+    },
+    {
+      name: 'the tee-setup layer at the top level of a reprovision payload',
+      payload: { operatingSystemSlug: 'ubuntu-noble-vanilla', tee: false, customizations: ['tee-setup'] },
+    },
+    {
+      name: 'a tee base variant at the top level of a reprovision payload',
+      payload: { operatingSystemSlug: 'ubuntu-noble-tee', tee: false, customizations: null },
+    },
+    {
+      name: 'no tee signal at the top level of a reprovision payload',
+      payload: { operatingSystemSlug: 'ubuntu-noble-vanilla', tee: false, customizations: null },
+    },
+  ];
+
+  it.each(COMPLETED_PROVISIONS)('writes nothing when a provision completes with $name', async ({ payload }) => {
+    prisma.lifecycleJob.findUnique.mockResolvedValue({ createdAt: PLAN_CREATED_AT, payload });
+
     await processResult(makeJobCompletedJob());
 
-    expect(prisma.server.updateMany).toHaveBeenCalledTimes(2);
-    expect(prisma.server.updateMany.mock.calls).toEqual([[teeWrite(true)], [reconcileWrite(true)]]);
+    expect(teeEnabledWrites()).toEqual([]);
   });
 
-  it('keeps the observed state over the requested one when the provision completes', async () => {
-    const row: ServerRow = { teeEnabled: true, teeEnabledObservedAt: null };
-    prisma.server.updateMany.mockImplementation(serverRowUpdateMany(row));
+  it('writes nothing when a provision of a legacy job completes', async () => {
+    findByIdUnscoped.mockResolvedValue(null);
+    prisma.lifecycleJob.findUnique.mockResolvedValue(null);
+    prisma.job.findUnique.mockResolvedValue({
+      deviceId: DEVICE_UUID,
+      createdAt: PLAN_CREATED_AT,
+      job: {
+        operatingSystemSlug: 'ubuntu-noble-tee',
+        request: { tee: false, operatingSystemSlug: 'ubuntu-noble-tee', customizations: null },
+      },
+    });
 
-    // TEE was requested, but tee_config verified the BIOS as off
+    await processResult(makeJobCompletedJob());
+
+    expect(teeEnabledWrites()).toEqual([]);
+  });
+
+  it('writes nothing when a provision fails', async () => {
+    await processResult(makeJobCompletedJob({ status: 'failed' }));
+
+    expect(teeEnabledWrites()).toEqual([]);
+  });
+
+  it('writes nothing when a deprovision completes', async () => {
+    await processResult(makeJobCompletedJob({ saga_name: 'deprovision' }));
+
+    expect(teeEnabledWrites()).toEqual([]);
+  });
+
+  it('keeps the observation as the only write when the provision that requested TEE completes', async () => {
     await processResult(makeTeeConfigJob({ result: { action: 'disabled' } }));
     await processResult(makeJobCompletedJob());
 
-    expect(row.teeEnabled).toBe(false);
-    expect(row.teeEnabledObservedAt).toBeInstanceOf(Date);
+    expect(teeEnabledWrites()).toEqual([[teeWrite(false)]]);
   });
 
-  it('falls back to the requested state when tee_config recorded no observation', async () => {
-    const row: ServerRow = { teeEnabled: false, teeEnabledObservedAt: null };
-    prisma.server.updateMany.mockImplementation(serverRowUpdateMany(row));
-
+  it('leaves the stored state when tee_config recorded no observation and the provision completes', async () => {
     await processResult(makeTeeConfigJob({ result: { skipped: true, reason: 'current=false, requested=true' } }));
     await processResult(makeJobCompletedJob());
 
-    expect(row).toEqual({ teeEnabled: true, teeEnabledObservedAt: null });
-  });
-
-  it('falls back to the requested state when the last observation predates the job', async () => {
-    const staleObservation = new Date(PLAN_CREATED_AT.getTime() - 60_000);
-    const row: ServerRow = { teeEnabled: false, teeEnabledObservedAt: staleObservation };
-    prisma.server.updateMany.mockImplementation(serverRowUpdateMany(row));
-
-    await processResult(makeJobCompletedJob());
-
-    expect(row).toEqual({ teeEnabled: true, teeEnabledObservedAt: staleObservation });
+    expect(teeEnabledWrites()).toEqual([]);
   });
 });

@@ -332,6 +332,7 @@ export type {
   PluginWriteDeviceSecretRequest,
   PluginWriteZoneSecretRequest,
 } from './sealed-secrets';
+export { isSecretSetting, secretSetting, settingSchemaSteps, type SettingSchemaStep } from './secret-setting';
 export { PLUGIN_SERVER_DIAGNOSTICS } from './server-diagnostics';
 export type {
   PluginBootExpected,

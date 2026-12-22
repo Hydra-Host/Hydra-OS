@@ -3,12 +3,16 @@ import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import { Skeleton } from '@repo/ui/components/skeleton';
 import { SplitPane } from '@repo/ui/components/split-pane';
 import { cn } from '@repo/ui/utils';
+import { useState } from 'react';
 
 import { tsr } from '~/lib/api';
 
+import { ChangeSetBar } from './change-set-bar';
 import { InstanceOverview } from './instance-overview';
+import { ManagementBanners } from './management-banners';
 import { PluginList } from './plugin-list';
 import { type PluginFrontendFacts, PluginPane, SINGLE_PANE } from './plugin-pane';
+import { isManaged, PLUGIN_STATUS_KEY, PluginManagementProvider } from './use-plugin-management';
 
 interface PanelProps {
   /** The plugin of the `plugin` search parameter, with its facts from the web plugin registry. */
@@ -19,7 +23,8 @@ interface PanelProps {
 
 /** What the hub loaded at boot. The route answers only the instance operator and staff. */
 export function PluginStatusPanel({ selected, onSelectPlugin }: PanelProps) {
-  const { data, isPending, isError } = tsr.getPluginStatus.useQuery({ queryKey: ['plugins', 'status'] });
+  const { data, isPending, isError } = tsr.getPluginStatus.useQuery({ queryKey: PLUGIN_STATUS_KEY });
+  const [pendingOpen, setPendingOpen] = useState(false);
 
   if (isPending) return <Skeleton className="h-64 w-full" data-testid="plugin-status-loading" />;
   if (isError || data.status !== 200) {
@@ -32,8 +37,9 @@ export function PluginStatusPanel({ selected, onSelectPlugin }: PanelProps) {
   }
   const status = data.body;
   const attention = attentionItems(status);
+  const managed = isManaged(status.management);
 
-  return (
+  const panes = (
     <SplitPane
       stackBelow={SINGLE_PANE.below}
       defaultPrimaryWidth={300}
@@ -62,9 +68,22 @@ export function PluginStatusPanel({ selected, onSelectPlugin }: PanelProps) {
             frontend={selected.frontend}
             attention={attention.filter((item) => item.pluginId === selected.pluginId)}
             onSelect={onSelectPlugin}
+            management={managed ? { onShowPending: () => setPendingOpen(true), bindings: status.bindings } : undefined}
           />
         )
       }
     />
+  );
+  // with management off the hub takes no edit, so the page asks for no management state and shows none
+  if (!managed) return panes;
+
+  return (
+    <PluginManagementProvider>
+      <div className="space-y-4">
+        <ManagementBanners />
+        <ChangeSetBar open={pendingOpen} onOpenChange={setPendingOpen} rows={status.plugins} />
+        {panes}
+      </div>
+    </PluginManagementProvider>
   );
 }

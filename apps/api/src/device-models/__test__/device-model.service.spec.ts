@@ -1,7 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { DeviceRole } from '@repo/database';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
-import type { ContextService } from 'src/common/context/context.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceModelRecord } from '../device-model.record';
 import { DeviceModelService } from '../device-model.service';
@@ -28,7 +27,7 @@ const response = { ...shared, deviceCount: 4 };
 function build() {
   const requirePermission = vi.fn();
   const deviceTelemetrySync = createDeviceTelemetrySyncMock();
-  const service = new DeviceModelService({ requirePermission } as unknown as ContextService, deviceTelemetrySync);
+  const service = new DeviceModelService({ requirePermission }, deviceTelemetrySync);
   return { service, requirePermission, deviceTelemetrySync };
 }
 

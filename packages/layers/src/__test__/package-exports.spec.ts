@@ -5,6 +5,7 @@ describe('@repo/layers public exports', () => {
   it('re-exports the symbols the hub imports', () => {
     expect(layers.LAYER_SLUGS).toBeDefined();
     expect(typeof layers.hardwareEligibleLayerSlugs).toBe('function');
+    expect(typeof layers.isTeeEligible).toBe('function');
     expect(typeof layers.resolveEffectiveBuild).toBe('function');
     expect(typeof layers.resolveZoneBuildId).toBe('function');
     expect(typeof layers.hydrateCustomizationCatalogs).toBe('function');

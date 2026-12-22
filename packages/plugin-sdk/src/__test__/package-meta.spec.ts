@@ -69,6 +69,26 @@ describe('readHydraosPackageMeta', () => {
     );
   });
 
+  it.each(['enabled', 'host-context', 'management', 'status'])('rejects the id %s, which is a host path segment', (id) => {
+    expect(() => readHydraosPackageMeta({ hydraos: { id } }, '@acme/plugin')).toThrow(
+      `• id: "${id}" is reserved: the hub serves its own routes under /api/v1/plugins/${id}`,
+    );
+  });
+
+  it('accepts an id that only starts with a host path segment', () => {
+    expect(readHydraosPackageMeta({ hydraos: { id: 'status-page' } }, '@acme/plugin')).toEqual({
+      id: 'status-page',
+      enable: true,
+    });
+  });
+
+  it('accepts an id that only starts with management', () => {
+    expect(readHydraosPackageMeta({ hydraos: { id: 'management-tools' } }, '@acme/plugin')).toEqual({
+      id: 'management-tools',
+      enable: true,
+    });
+  });
+
   it('accepts an id that only starts with hydraos', () => {
     expect(readHydraosPackageMeta({ hydraos: { id: 'hydraos-tools' } }, '@acme/plugin')).toEqual({
       id: 'hydraos-tools',

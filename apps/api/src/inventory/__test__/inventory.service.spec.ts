@@ -477,6 +477,25 @@ describe('InventoryService.provisionDirectProvisionDevice customization validati
 
     expect(lifecycleService.requestProvision).not.toHaveBeenCalled();
   });
+
+  it('rejects tee: true when the device is TEE-capable but its first gpu is not eligible', async () => {
+    const a100Aggregate = {
+      ...aggregate,
+      gpus: [{ model: 'NVIDIA A100 80GB' }],
+      server: { ...aggregate.server, teeEnabled: false, teeCapable: 'TRUE' },
+    };
+    vi.spyOn(InventoryRecord, 'findListableById').mockResolvedValue(a100Aggregate as never);
+
+    await expect(
+      service.provisionDirectProvisionDevice({
+        ...baseData,
+        operatingSystem: 'ubuntu-22',
+        tee: true,
+      }),
+    ).rejects.toThrow('TEE is not supported on this device');
+
+    expect(lifecycleService.requestProvision).not.toHaveBeenCalled();
+  });
 });
 
 describe('InventoryService catalog wiring', () => {

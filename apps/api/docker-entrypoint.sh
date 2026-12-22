@@ -93,5 +93,9 @@ fetch(src, { signal: AbortSignal.timeout(8000) })
   fi
 fi
 
+# the hub reads the database config layer from this file, and stops when the file is behind the database.
+export HYDRAOS_PLUGIN_LAYER_SNAPSHOT="${HYDRAOS_PLUGIN_LAYER_SNAPSHOT:-/tmp/hydraos-plugin-layer.json}"
+node dist/scripts/write-plugin-layer-snapshot.js
+
 # Hand off to the main process.
 exec node dist/main "$@"

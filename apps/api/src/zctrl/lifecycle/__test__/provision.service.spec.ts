@@ -459,6 +459,78 @@ describe('ZctrlProvisionService', () => {
     expect(mockIssueDeploymentOsToken).not.toHaveBeenCalled();
   });
 
+  describe('TEE eligibility of a capable device', () => {
+    const capableContext = () => ({
+      device: makeDevice({ teeCapable: TeeCapability.TRUE }),
+      zoneId: ZONE_ID,
+      tenantId: TENANT_ID,
+      bmcIp: '10.0.0.1',
+      credentials: { bmc_user: 'admin', bmc_pass: 'secret' },
+    });
+
+    const teeRequests = [
+      { name: 'the tee flag', lifecycleData: { ...LIFECYCLE_DATA, tee: true }, slug: OS_SLUG },
+      { name: 'a tee base variant', lifecycleData: LIFECYCLE_DATA, slug: 'ipxe-custom-tee' },
+      {
+        name: 'the tee-setup layer',
+        lifecycleData: { ...LIFECYCLE_DATA, customizations: [layersModule.LAYER_SLUGS.tee.TEE_SETUP] },
+        slug: OS_SLUG,
+      },
+    ];
+
+    describe.each(teeRequests)('requested through $name', ({ lifecycleData, slug }) => {
+      it.each(['NVIDIA A100 80GB', 'NVIDIA GH200', 'NVIDIA GB200', 'NVIDIA RTX PRO 6000 Blackwell Workstation Edition'])(
+        'is refused before any state change when the first gpu is %s',
+        async (gpuModel) => {
+          mockResolveDeviceContext.mockResolvedValueOnce(capableContext());
+          mockDeviceFindUnique.mockResolvedValueOnce(makeProvisionFactsRow({ gpus: [{ model: gpuModel }] }));
+
+          const attempt = service.provisionDevice(DEVICE_UUID, JOB_ID, 'provisioning', lifecycleData, slug);
+
+          await expect(attempt).rejects.toBeInstanceOf(BadRequestException);
+          await expect(attempt).rejects.toThrow(/not TEE-capable/);
+          expect(mockPublishForProvisioning).not.toHaveBeenCalled();
+          expect(mockResolveOsLayers).not.toHaveBeenCalled();
+          expect(mockTransaction).not.toHaveBeenCalled();
+          expect(mockDeploymentLayerDeleteMany).not.toHaveBeenCalled();
+          expect(mockIssueDeploymentOsToken).not.toHaveBeenCalled();
+          expect(mockEnqueueSagaJob).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        { name: 'an H100', gpus: [{ model: GPU_MODEL }] },
+        { name: 'no gpu', gpus: [] },
+      ])('passes the check with $name', async ({ gpus }) => {
+        mockResolveDeviceContext.mockResolvedValueOnce(capableContext());
+        mockDeviceFindUnique.mockResolvedValueOnce(makeProvisionFactsRow({ gpus }));
+
+        const attempt = service
+          .provisionDevice(DEVICE_UUID, JOB_ID, 'provisioning', lifecycleData, slug)
+          .catch((error: unknown) => error);
+
+        expect(String(await attempt)).not.toMatch(/not TEE-capable/);
+        expect(mockPublishForProvisioning).toHaveBeenCalledOnce();
+      });
+    });
+
+    it('sends a request without a TEE signal for a capable device whose gpu is not eligible', async () => {
+      mockResolveDeviceContext.mockResolvedValueOnce(capableContext());
+      mockDeviceFindUnique.mockResolvedValueOnce(makeProvisionFactsRow({ gpus: [{ model: 'NVIDIA A100 80GB' }] }));
+
+      await service.provisionDevice(DEVICE_UUID, JOB_ID, 'provisioning', LIFECYCLE_DATA, OS_SLUG);
+
+      expect(mockEnqueueSagaJob).toHaveBeenCalledWith(
+        expect.anything(),
+        'provision',
+        JOB_ID,
+        expect.objectContaining({ tee_requested: false }),
+        DEVICE_UUID,
+        expect.anything(),
+      );
+    });
+  });
+
   it('enqueues the saga with correct payload after successful publish', async () => {
     await service.provisionDevice(DEVICE_UUID, JOB_ID, 'provisioning', LIFECYCLE_DATA, OS_SLUG);
 
@@ -858,7 +930,7 @@ describe('ZctrlProvisionService', () => {
     expect(mockDeviceFindUnique).toHaveBeenCalledWith({
       where: { id: DEVICE_UUID, deletedAt: null },
       select: {
-        gpus: { select: { model: true }, orderBy: { index: 'asc' }, take: 1 },
+        gpus: { orderBy: { index: 'asc' }, take: 1 },
         server: { select: { purgeTtys: true, ramParams: true } },
         deviceModel: { select: { slug: true } },
         solConfig: { select: { optimalPort: true, baudRate: true, resolvedPort: true, resolvedBaud: true } },

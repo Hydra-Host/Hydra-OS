@@ -69,9 +69,11 @@ The `tee-setup` layer installs an Intel TDX confidential-computing host stack: t
 {BRAND_NAME} does not offer TEE on hardware that cannot deliver it. The layer is offered only when both conditions hold:
 
 - The server's TEE capability is verified `TRUE`, meaning CPU, vendor BIOS, CPLD, and NVIDIA vBIOS attestation all checked. Capable-but-unpatched (`PATCH`) and not-yet-evaluated (`UNVERIFIED`) hardware fails closed.
-- The GPU is a TEE-capable model: H100, H200, B200, B300, or RTX PRO 6000 Blackwell Server Edition.
+- The GPU is a TEE-capable model: H100, H200, B200, B300, or RTX PRO 6000 Blackwell Server Edition. The check reads the server's first GPU. A server with no GPU passes this condition.
 
-TEE can be requested three ways: the `tee-setup` customization, a `-tee` OS variant, or the `tee: true` request field (used with iPXE Custom, where there is no layer to select). All three paths run the same capability assertion. When the server's TEE capability is not verified `TRUE`, every path returns `400: TEE is not supported on this device`. The GPU-model requirement is enforced only on the `tee-setup` path, where an unlisted GPU is rejected by the hardware-eligibility check (`OS customization(s) not compatible with this device: tee-setup`).
+TEE can be requested three ways: the `tee-setup` customization, a `-tee` OS variant, or the `tee: true` request field (used with iPXE Custom, where there is no layer to select). All three paths run the same check, and the check is the two conditions above. When either condition fails, a provision or reprovision request returns `400: TEE is not supported on this device` on every path. The hub refuses the request before it creates a deployment or sends a job to the zone. A request that asks for TEE in none of the three ways skips the check.
+
+The hub runs the same check again when it sends the provision job to the zone. If the server does not pass, the hub does not send the job and writes no netplan, layer selection, or device token for it.
 
 ## iPXE Custom
 

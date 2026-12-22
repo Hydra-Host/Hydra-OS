@@ -1,6 +1,7 @@
 // Pins the presence hash a leader heartbeat writes to the bridge-presence-v1 golden corpus; the hub-side
 // decode of the same hashes is pinned in apps/api/src/dcim-zctrls/__test__/zctrl-presence-golden.spec.ts.
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 
 import { resetBullmqConfigForTests } from '../../bullmq/bullmq.config';
 import { loadCorpus } from '../../__test__/load-corpus.js';
@@ -11,6 +12,7 @@ import {
 import type { DhcpStandbyHealth } from '../../dhcp/dhcp-manager.service';
 import { ContextLogger } from '../../logger/logger.service';
 import { resetActiveZctrlPluginsForTests, setActiveZctrlPlugins } from '../../plugin-host/active-plugins-holder';
+import { clearSagaRegistry, registerSagaDef } from '../../saga-framework/saga-registry';
 import { buildLeaderConfig } from '../leader-election.config';
 import {
   LeaderElectionService,
@@ -28,6 +30,7 @@ interface PresenceVector {
     versions: VersionInfo;
     interfaces: InterfaceEntry[];
     active_plugins: Array<{ id: string; version: string }>;
+    sagas: string[];
     dhcp_standby_health: DhcpStandbyHealth | null;
   };
   key: string;
@@ -44,7 +47,7 @@ interface PresenceCorpus {
 
 const corpus = loadCorpus<PresenceCorpus>({
   name: 'bridge-presence-v1',
-  sha256: '78721f8d3eed4ed133ace33e9cdd3a59fd2eedf2dfc9907a904971bfd1487bde',
+  sha256: '99f1e032227cb09114e4f3f099710b1b06efb560f23a67796377c2903a6b82ab',
   minVectors: { vectors: 3 },
 });
 
@@ -76,6 +79,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   resetActiveZctrlPluginsForTests();
   resetDhcpStandbyHealthGetterForTests();
+  clearSagaRegistry();
 });
 
 describe('bridge-presence-v1 golden corpus (zone-controller writer)', () => {
@@ -85,6 +89,8 @@ describe('bridge-presence-v1 golden corpus (zone-controller writer)', () => {
     resetBullmqConfigForTests();
     vi.spyOn(Date, 'now').mockReturnValue(v.inputs.now_ms);
     setActiveZctrlPlugins(v.inputs.active_plugins);
+    clearSagaRegistry();
+    for (const name of v.inputs.sagas) registerSagaDef({ name, steps: [], payloadSchema: z.object({}) });
     setDhcpStandbyHealthGetter(() => v.inputs.dhcp_standby_health);
     const service = new LeaderElectionService(
       recordingCache(v.inputs.is_leader, hsets),

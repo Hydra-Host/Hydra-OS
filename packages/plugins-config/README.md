@@ -47,7 +47,8 @@ flowchart TD
     direction TB
     presets["1. Base preset (HYDRAOS_BASE_PRESET)"] --> extends["2. Operator file extends"]
     extends --> plugins["3. Operator file plugins"]
-    plugins --> overlay["4. HYDRAOS_PLUGIN_*_ENABLED and _SETTINGS"]
+    plugins --> database["4. Database layer (newest applied revision)"]
+    database --> overlay["5. HYDRAOS_PLUGIN_*_ENABLED and _SETTINGS"]
   end
   layers --> rule["Enable rule"]
   rule --> contracts["Contract bindings: bind and the prefer record"]
@@ -92,15 +93,17 @@ is the subpath that the generated barrel imports, and `frontend.kind` goes to `f
 ## Layers
 
 `src/hydraos-config.ts` merges the base preset, the `extends` presets and the operator file.
-`src/assemble.ts` adds the overlay. The four layers merge by package name, and a higher layer wins.
+It adds the [database layer](#database-layer) above them when `management` is not `off`.
+`src/assemble.ts` adds the overlay. The five layers merge by package name, and a higher layer wins.
 
 | Order       | Layer                                                            | Applies                                                                                                |
 | ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | 1 (lowest)  | The base preset, the package that `HYDRAOS_BASE_PRESET` names    | When the variable is not blank, also when no operator file exists                                      |
 | 2           | The presets in the operator file's `extends`                     | In listed order. A later preset wins over an earlier one                                               |
 | 3           | The operator file's `plugins`                                    | Always                                                                                                 |
-| 4 (highest) | `HYDRAOS_PLUGIN_<ID>_ENABLED` and `HYDRAOS_PLUGIN_<ID>_SETTINGS` | When the variable is set and not blank. `<ID>` is the plugin id in upper case, `-` changed to `_`      |
-| 4 (union)   | `HYDRAOS_PLUGIN_<ID>_GRANTS`                                     | When set and not blank: a comma-separated list of `<kind>:<value>` items that joins the `grants` union |
+| 4           | The database layer, the newest applied revision                  | When `management` is not `off`. See [Database layer](#database-layer)                                  |
+| 5 (highest) | `HYDRAOS_PLUGIN_<ID>_ENABLED` and `HYDRAOS_PLUGIN_<ID>_SETTINGS` | When the variable is set and not blank. `<ID>` is the plugin id in upper case, `-` changed to `_`      |
+| 5 (union)   | `HYDRAOS_PLUGIN_<ID>_GRANTS`                                     | When set and not blank: a comma-separated list of `<kind>:<value>` items that joins the `grants` union |
 
 A layer that sets `enabled` replaces it. `settings` objects merge key by key, and arrays and scalars
 are replaced. For each contract, the `prefer` list of the highest layer replaces the lists below it.
@@ -112,6 +115,47 @@ union per plugin id: no layer removes an item, and the lowest layer that names a
   dependency, and the managed images replace it with `@hydrahost/managed-edition/preset`. The
   recommended preset grants the public plugins their capabilities, and the managed preset extends
   it with the grants of the private ones.
+
+## Database layer
+
+An operator can edit the plugin config on the Plugins page. The hub stores each applied change set
+as a numbered revision in its database, and the newest revision is one more layer. It merges after
+the operator file and before the overlay, with the same merge rules:
+
+```
+base preset → extends presets → operator file → database layer → overlay
+```
+
+The `management` key turns the layer on. Only a static layer sets it: a preset, the operator file,
+or `HYDRAOS_PLUGIN_MANAGEMENT`, which wins over both. A revision cannot set it.
+
+| Value    | Effect                                                                                                              |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| `off`    | The code default. The write routes answer 404, and the loader does not open the snapshot                            |
+| `config` | The loader merges the layer, and the write routes work for enable state, settings, bindings, preferences and grants |
+| `full`   | The same as `config` today. It also covers the plugin package list when the hub manages that list                   |
+
+`@hydrahost/preset-recommended` sets `config`. `full` is reserved and does the same as `config` in this release. `@hydrahost/managed-edition/preset` sets `off`.
+
+The loader is synchronous and cannot query the database, so it reads the layer from a file:
+
+- `src/scripts/write-plugin-layer-snapshot.ts` in `apps/api` runs before each hub start. It writes
+  the applied revision to the file that `HYDRAOS_PLUGIN_LAYER_SNAPSHOT` names, and removes the file
+  when the layer is off. The Docker entrypoint and the devenv hub command run it.
+- `src/layer-snapshot.ts` reads that file. An unset variable or an absent file gives no layer, so
+  each other process that imports this package loads the static layers only.
+- The hub preflight compares the snapshot with the database. A revision exists and the snapshot is
+  absent or holds another revision: the boot stops and names the step. No revision and no snapshot:
+  the hub boots.
+- `HYDRAOS_PLUGIN_DB_LAYER=off` boots without the layer. A number boots with that revision.
+
+A revision takes effect at the next hub start. The hub does not restart itself. A value that the
+overlay sets is locked: an edit of it gets a 400 that names the variable. `grants` stay a union, so
+the layer adds grants and cannot remove a grant of a lower layer.
+
+`src/check.ts` runs the assemble and assert steps of the boot on a candidate layer, and
+`src/layer-diff.ts` lists the changes between two layer documents. The operator guide is
+`apps/docs/content/extend/managing-plugins.mdx`.
 
 ## Enable rule
 
@@ -351,6 +395,7 @@ loader accepts and ignores `$schema`.
 | The plugin catalog table in the docs matches the keys                                                                                                                                                                                         | `apps/docs/scripts/plugin-catalog.test.mjs`                                  |
 | The two example operator files at the repo root load, extend the recommended preset and hold the same config                                                                                                                                  | `src/example-files.spec.ts`                                                  |
 | The first TypeScript and JSON blocks of the operator file docs are the two example files                                                                                                                                                      | `apps/docs/scripts/operator-file-examples-docs.test.mjs`                     |
+| The recommended preset sets `management` to `config`                                                                                                                                                                                          | `src/hydraos-config.spec.ts`                                                 |
 
 Internal builds add a golden for the proprietary plugins and a spec for the managed preset, in
 `packages/managed-edition/src/__test__/`.

@@ -1,10 +1,9 @@
-import { envDefault } from '@hydrahost/plugin-sdk';
+import { envDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { z } from 'zod';
 
 export const RadarGeocodingConfigSchema = z
   .object({
-    secretKey: z
-      .string()
+    secretKey: secretSetting(z.string())
       .min(1)
       .default(envDefault('RADAR_SECRET_KEY'))
       .describe('Radar server-side secret API key (prj_live_sk_… / prj_test_sk_…).'),

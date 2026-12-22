@@ -77,7 +77,7 @@ pnpm --filter @hydrahost/plugins-config add @example/plugin-foo@workspace:*
 
 The command edits the tracked `package.json` of `@hydrahost/plugins-config` and the lockfile, so commit the change with the package. It is not the install route for a community plugin.
 
-List the package in the operator file only when you want to set its `enabled` flag or its `settings`. The operator file can do the same for a built-in package. The entry wins over the package's defaults, and the environment overrides below win over the entry. Two installed packages that declare the same plugin id fail boot, and the message names both packages.
+List the package in the operator file only when you want to set its `enabled` flag or its `settings`. The operator file can do the same for a built-in package. The entry wins over the package's defaults. A stored revision of the [database layer](/extend/managing-plugins#layer-order) wins over the entry, and the environment overrides below win over both. Two installed packages that declare the same plugin id fail boot, and the message names both packages.
 
 ## Community plugins in the operator root
 
@@ -189,7 +189,7 @@ Keep secrets out of the file. Set them as environment variables (see [Environmen
 }
 ```
 
-The layers merge by package name. The file wins over its bases, and a later base wins over an earlier one. A layer that sets `enabled` replaces it. The base preset that `HYDRAOS_BASE_PRESET` names is the lowest layer, so every `extends` preset and the file win over it. A `prefer` list never turns a plugin off. For each contract, the `prefer` list of the highest layer replaces the lists below it. `settings` objects merge key by key; arrays and scalars are replaced.
+The layers merge by package name. The file wins over its bases, and a later base wins over an earlier one. A layer that sets `enabled` replaces it. The base preset that `HYDRAOS_BASE_PRESET` names is the lowest layer, so every `extends` preset and the file win over it. When plugin management is on, the database layer sits between the operator file and the environment overlay, so the order from the lowest layer is: base preset, `extends` presets, operator file, database layer, environment variables. [Managing plugins](/extend/managing-plugins) describes that layer. A `prefer` list never turns a plugin off. For each contract, the `prefer` list of the highest layer replaces the lists below it. `settings` objects merge key by key; arrays and scalars are replaced.
 
 The hub ships one package preset, `@hydrahost/preset-recommended`. It grants the public plugins the capabilities they declare, and the images name it as the base preset. A file that extends it keeps those grants and can add its own.
 
@@ -320,7 +320,7 @@ Three variables override any installed plugin. The plugin can be built in or lis
 | `HYDRAOS_PLUGIN_<ID>_SETTINGS` | A JSON object                   | Merges over `settings`, with the same rules as a preset layer |
 | `HYDRAOS_PLUGIN_<ID>_GRANTS`   | A comma-separated list of items | Joins the `grants` union; see [Grants](#grants)               |
 
-`<ID>` is the plugin's manifest id in upper case, with each character that is not a letter or a digit changed to `_`. For example, `radar-geocoding` becomes `RADAR_GEOCODING`. The variables win over the file. An entry that the variables turn on is validated like any enabled entry. A variable that names no installed plugin logs a warning and is ignored. A plugin's own variables, such as `RADAR_SECRET_KEY`, still supply the defaults of its settings. `_SETTINGS` and the file win over them. Two installed plugin ids that map to the same `<ID>` fail boot and name both.
+`<ID>` is the plugin's manifest id in upper case, with each character that is not a letter or a digit changed to `_`. For example, `radar-geocoding` becomes `RADAR_GEOCODING`. The variables win over the file and over the database layer. An entry that the variables turn on is validated like any enabled entry. A variable that names no installed plugin logs a warning and is ignored. A plugin's own variables, such as `RADAR_SECRET_KEY`, still supply the defaults of its settings. `_SETTINGS` and the file win over them. Two installed plugin ids that map to the same `<ID>` fail boot and name both.
 
 ### Load errors
 
@@ -369,7 +369,7 @@ The hub web app shows the same status on its **Plugins** page (`/plugins`). The 
 ```text
 $ hydraos plugins doctor
 Hub             https://hub.example.com   SDK 1.0.0
-Config layers   @hydrahost/preset-recommended@0.1.0 → /etc/hydraos/hydraos.config.json → HYDRAOS_PLUGIN_NOMAD_ENABLED
+Config layers   @hydrahost/preset-recommended@0.1.0 → /etc/hydraos/hydraos.config.json → database → HYDRAOS_PLUGIN_NOMAD_ENABLED
 Plugins         4 installed, 2 enabled
 
 ┌────────────────────┬─────────┬─────┬─────────────────────────────────────┬──────────────────────────────┐
@@ -407,11 +407,13 @@ Notices
 
 `--json` prints the route body unchanged. The command exits 1 when the session is missing, when the caller is neither the instance operator nor staff, when the hub has no status route, and when the hub does not answer. A hub that fails a boot check does not answer, so read its boot log for the fix.
 
+The `database` entry in the layer chain shows only when the hub loaded a stored revision.
+
 The contract table shows which plugin holds each contract binding and why. The GRANTS table lists each enabled plugin that declares or is granted capability items, with the granted items and the layer each one comes from. "Not bound" lists each enabled plugin that provides a one-provider contract and does not hold it. Its other contributions stay active. "Notices" prints the binding notes and warnings from boot, with warnings in yellow.
 
 ### Read the plugins dashboard
 
-The **Plugins** page is a dashboard for the instance operator and staff. It reads the same status document as `brokkr plugins doctor`, and it is read-only. To change a plugin, edit the operator file or the environment variables, then restart the hub.
+The **Plugins** page is a dashboard for the instance operator and staff. It reads the same status document as `hydraos plugins doctor`, and it is read-only while plugin management is off. With management on, an operator edits the plugin config on the page: see [Managing plugins](/extend/managing-plugins). Otherwise, edit the operator file or the environment variables, then restart the hub.
 
 The page has two panes:
 
@@ -420,7 +422,7 @@ The page has two panes:
 
 **Overview.** Four tiles show the enabled plugins of the installed plugins, the items that need attention, the bound contracts of all contracts, and the plugin SDK version of the hub. The config layers are below the tiles, lowest layer first. The **Needs attention** list has the worst level first, and each item of a plugin has a button that selects that plugin. The **Contracts** and **Grants** tabs show the tables for all plugins.
 
-**One plugin.** Select a plugin in the list. The header shows the id, the state, the package with its version, and the reason of the state. The attention items of the plugin are below the header. Three tabs follow: **Overview** (the state, the source of each setting and the frontend contributions), **Contracts** and **Grants**. The address `/plugins?plugin=<id>` selects the same plugin. Select **Overview** in the list to go back.
+**One plugin.** Select a plugin in the list. The header shows the id, the state, the package with its version, and the reason of the state. The attention items of the plugin are below the header. Three tabs follow: **Overview** (the state, the settings and the frontend contributions), **Contracts** and **Grants**. The address `/plugins?plugin=<id>` selects the same plugin. Select **Overview** in the list to go back.
 
 On a narrow window the page shows one pane at a time. Select **All plugins** above a plugin to see the list again. Drag the line between the panes to change the width of the list.
 
@@ -436,6 +438,31 @@ The attention list has these kinds of item:
 | Notice           | warning or note | A binding warning or note from the boot log, with its code.                                    |
 
 A plugin that is off by default, or off in a layer, is not an attention item.
+
+### Read plugin settings
+
+The **Settings** section of a plugin shows each top-level setting of its settings schema. Each row has the key, the effective value and the source of the value: a preset, the operator file, the database layer, an environment variable, or `default` when the schema supplies it. A disabled plugin shows its settings too, when the hub loaded its manifest. A plugin with no settings schema, for example one whose package did not load, lists each configured key with its source and no value. It shows "This plugin has no settings." when no layer sets a key.
+
+While plugin management is off, the section is read-only. It has no input and no save button. To change a setting, edit the operator file or the environment variables, then restart the hub. With management on, the section edits a setting that no environment variable sets, and the change goes through the check and apply steps of [Managing plugins](/extend/managing-plugins#change-check-apply).
+
+A plugin marks each setting that holds a credential as secret. The page shows such a setting as "Secret, set" or "Secret, not set", with its source and without its value. The hub does not send the value, so the page has nothing to hide:
+
+```mermaid
+flowchart LR
+  schema["Settings schema<br/>one top-level key"] --> check{"Marked secret,<br/>or holds a marked setting?"}
+  check -- yes --> secret["Response: key, source, set<br/>no value"]
+  check -- no --> plain["Response: key, source, set<br/>value"]
+  secret --> form["Settings section<br/>Secret, set"]
+  plain --> form2["Settings section<br/>the value"]
+```
+
+The section reads `GET /api/v1/plugins/status/<plugin-id>/settings`, which only the instance operator and staff can call. `brokkr plugins doctor` and `GET /api/v1/plugins/status` still print no setting value. When the settings of a plugin do not parse, the section shows each key with its source and no value. When the hub does not answer the settings route, the section shows the sources from the status document.
+
+A plain setting can hold a URL with a user or a password, such as `redis://:password@host:6379`. The hub removes the user, the password and each credential in the query from each such URL before it sends the value, also inside an object or an array value, and the page shows "Credentials in this value are hidden" beside it. This applies to a text that is one URL as a whole. The hub does not find a credential in other text, for example in a list of URLs in one string.
+
+A setting that the plugin does not mark is plain, and the hub sends its value to the instance operator and staff. Two tests keep this safe for the plugins in this repo. The leak test in `packages/plugins-config/src/settings-document.spec.ts` fails when the hub copies a secret value into the response. The guard in `packages/plugins-config/src/registry-golden.spec.ts` fails when a setting with a name that looks like a credential has no mark. For a community plugin, read its settings schema before you put a credential into a setting that the page shows with its value.
+
+Because the hub serves its own routes under `/api/v1/plugins/enabled`, `/api/v1/plugins/host-context` and `/api/v1/plugins/status`, no plugin can have the id `enabled`, `host-context` or `status`.
 
 ## Disable or uninstall
 
@@ -472,6 +499,8 @@ The script reads the plugin's Postgres schema and its enabled state from the bui
 </Warning>
 
 The script automates only the database side. It ends by printing the manual follow-up steps: remove the plugin's entry from the operator file if it has one, remove the package from the operator root with `pnpm --dir <root> remove` for a community plugin, or from the plugins-config dependencies with `pnpm --filter @hydrahost/plugins-config remove` for a plugin in this repository, then rebuild the registry, hub, and web app.
+
+When plugin management is on, also check the [database layer](/extend/managing-plugins#layer-order). A stored revision can still list the removed package. An entry with `enabled` set to `false` for a package that is not installed is skipped, and the hub logs a warning that names the package. An entry that is not disabled stops the start with an error that names the package, the revision and `HYDRAOS_PLUGIN_DB_LAYER`. Disable the plugin on the Plugins page before you remove its package, or follow the [recovery steps](/extend/managing-plugins#the-recovery-switch).
 
 ## Next steps
 

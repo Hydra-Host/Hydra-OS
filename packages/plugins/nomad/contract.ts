@@ -17,14 +17,10 @@ import {
   NomadPlanResultSchema,
   NomadStartupStatusSchema,
   NomadStatusQuerySchema,
-  NomadStartRequestSchema,
-  NomadStartResultSchema,
   NomadStopRequestSchema,
   NomadStopResultSchema,
   NomadSubmitResultSchema,
   NomadValidateResultSchema,
-  NomadVarCopyRequestSchema,
-  NomadVarCopyResultSchema,
   NomadVarDeleteRequestSchema,
   NomadVarDeleteResultSchema,
   NomadVarExistsRequestSchema,
@@ -176,20 +172,6 @@ export const contractFragment = c.router(
         'Instance-operator only, and requires the nomad:manage permission.',
       metadata: { visibility: 'internal' as const },
     },
-    nomadVarCopy: {
-      method: 'POST',
-      path: '/plugins/nomad/var-copy',
-      body: NomadVarCopyRequestSchema,
-      responses: { 200: NomadVarCopyResultSchema },
-      summary: 'Copy one Nomad Variable to another path without returning its values',
-      description:
-        'Reads the source Variable inside the plugin and merges its Items into the destination with ' +
-        'check-and-set, keeping a key already stored there unless keepExisting is false. A missing source ' +
-        'answers absent and writes nothing. The Items are never returned: the response carries status and ' +
-        'key names only. Needs read on the source and write on the destination. ' +
-        'Instance-operator only, and requires the nomad:manage permission.',
-      metadata: { visibility: 'internal' as const },
-    },
     nomadVarExists: {
       method: 'POST',
       path: '/plugins/nomad/var-exists',
@@ -213,18 +195,6 @@ export const contractFragment = c.router(
         'a path with a "." or ".." segment is refused. The response says deleted (it existed), absent (it did ' +
         'not) or error; the stored Items are read inside the plugin to tell the first two apart and never ' +
         'returned. Instance-operator only, and requires the nomad:manage permission.',
-      metadata: { visibility: 'internal' as const },
-    },
-    nomadStart: {
-      method: 'POST',
-      path: '/plugins/nomad/start',
-      body: NomadStartRequestSchema,
-      responses: { 200: NomadStartResultSchema },
-      summary: 'Register a stopped Nomad job again',
-      description:
-        'Reads the job Nomad still holds after a stop without purge and registers it again with Stop cleared. ' +
-        'A job that is not stopped is left alone and answers wasStopped=false; a purged job answers notFound. ' +
-        'Instance-operator only, and requires the nomad:manage permission.',
       metadata: { visibility: 'internal' as const },
     },
     nomadStop: {
@@ -264,14 +234,10 @@ export {
   NomadPlanResultSchema,
   NomadStartupStatusSchema,
   NomadStatusQuerySchema,
-  NomadStartRequestSchema,
-  NomadStartResultSchema,
   NomadStopRequestSchema,
   NomadStopResultSchema,
   NomadSubmitResultSchema,
   NomadValidateResultSchema,
-  NomadVarCopyRequestSchema,
-  NomadVarCopyResultSchema,
   NomadVarDeleteRequestSchema,
   NomadVarDeleteResultSchema,
   NomadVarExistsRequestSchema,
@@ -280,7 +246,6 @@ export {
   NomadVarMergeResultSchema,
   NomadVarUpsertRequestSchema,
   NomadVarUpsertResultSchema,
-  VAR_COPY_DEADLINE_MS,
   VAR_DELETE_DEADLINE_MS,
   VAR_MERGE_DEADLINE_MS,
 } from './schemas';

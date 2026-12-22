@@ -1,4 +1,4 @@
-import type { LoadedHydraosConfig } from './hydraos-config.js';
+import { DATABASE_LAYER_SPEC, type LoadedHydraosConfig, type PluginManagement } from './hydraos-config.js';
 
 export type PluginStatusReason =
   | 'default-on'
@@ -22,12 +22,17 @@ export interface PluginStatusRow {
   missingSettings?: string[];
   settingSources: Record<string, string>;
   ignoredSettings: string[];
+  // the hub switch does not reach these parts: the zone controller and the agent read their own flags
+  spokeParts: { zoneController: boolean; agent: boolean };
 }
 
 export type PluginStatusReasonFields = Pick<PluginStatusRow, 'reason' | 'layer' | 'missingSettings'>;
 
+// the api-client enum repeats this list by hand, since that package cannot import this one
+export const PLUGIN_CONFIG_LAYER_KINDS = ['base-preset', 'preset', 'operator-file', 'database', 'overlay'] as const;
+
 export interface PluginConfigLayer {
-  kind: 'base-preset' | 'preset' | 'operator-file' | 'overlay';
+  kind: (typeof PLUGIN_CONFIG_LAYER_KINDS)[number];
   spec: string;
   version?: string;
 }
@@ -46,6 +51,9 @@ export interface PluginStatusReport {
   configLayers: PluginConfigLayer[];
   plugins: PluginStatusRow[];
   grants: PluginGrantRow[];
+  management: PluginManagement;
+  // revision of the database layer that this process loaded; absent when it loaded none
+  databaseRevision?: number;
 }
 
 export function configLayers(
@@ -54,9 +62,15 @@ export function configLayers(
   overlayLabels: readonly string[],
 ): PluginConfigLayer[] {
   const basePreset = env.HYDRAOS_BASE_PRESET?.trim() ?? '';
+  // the file, not the spec: a preset package can have the name "database", and its file is a path
+  const kindOf = (layer: LoadedHydraosConfig['layers'][number]): PluginConfigLayer['kind'] => {
+    if (layer.file === DATABASE_LAYER_SPEC) return 'database';
+    if (layer.spec === config.file) return 'operator-file';
+    return layer.spec === basePreset ? 'base-preset' : 'preset';
+  };
   return [
     ...config.layers.map((layer): PluginConfigLayer => ({
-      kind: layer.spec === config.file ? 'operator-file' : layer.spec === basePreset ? 'base-preset' : 'preset',
+      kind: kindOf(layer),
       spec: layer.spec,
       ...(layer.version === undefined ? {} : { version: layer.version }),
     })),

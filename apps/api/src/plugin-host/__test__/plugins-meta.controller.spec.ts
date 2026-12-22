@@ -1,6 +1,6 @@
 import { PLUGIN_ENABLED_IDS } from '@hydrahost/plugin-sdk';
-import type { ContractBindingTable } from '@hydrahost/plugins-config';
-import { ForbiddenException } from '@nestjs/common';
+import type { ContractBindingTable, PluginSettingsDocument } from '@hydrahost/plugins-config';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { PluginStatus } from '@repo/api-client';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { PluginsMetaController } from '../plugins-meta.controller';
 import { PluginsMetaService } from '../plugins-meta.service';
 
 const STATUS = vi.hoisted(
-  (): Omit<PluginStatus, 'bindings' | 'notices'> => ({
+  (): Omit<PluginStatus, 'bindings' | 'notices' | 'management'> & Required<Pick<PluginStatus, 'management'>> => ({
     sdkVersion: '1.0.0',
     configLayers: [{ kind: 'operator-file', spec: '/etc/hydraos/hydraos.config.json' }],
     plugins: [
@@ -23,9 +23,11 @@ const STATUS = vi.hoisted(
         reason: 'default-on',
         settingSources: { token: 'env:ANALYTICS_TOKEN' },
         ignoredSettings: [],
+        spokeParts: { zoneController: false, agent: false },
       },
     ],
     grants: [],
+    management: 'off',
   }),
 );
 
@@ -75,6 +77,38 @@ const BINDINGS = vi.hoisted(
   }),
 );
 
+const SETTINGS = vi.hoisted(
+  (): PluginSettingsDocument => ({
+    pluginId: 'analytics',
+    enabled: true,
+    hasSchema: true,
+    fields: [
+      {
+        key: 'token',
+        kind: 'string',
+        secret: true,
+        needsGrantsWrite: false,
+        required: false,
+        envNames: ['ANALYTICS_TOKEN'],
+        set: true,
+        source: 'env:ANALYTICS_TOKEN',
+      },
+      {
+        key: 'region',
+        kind: 'string',
+        secret: false,
+        needsGrantsWrite: false,
+        required: false,
+        default: 'us',
+        set: true,
+        source: '/etc/hydraos/hydraos.config.json',
+        value: 'eu',
+      },
+    ],
+    ignoredSettings: [],
+  }),
+);
+
 vi.mock(import('@hydrahost/plugins-config'), async (importOriginal) => ({
   ...(await importOriginal()),
   frontendKinds: new Map<string, 'bundled'>([
@@ -87,7 +121,10 @@ vi.mock(import('@hydrahost/plugins-config'), async (importOriginal) => ({
   ],
   pluginStatus: STATUS,
   contractBindings: BINDINGS,
+  pluginSettings: (pluginId: string) => (pluginId === SETTINGS.pluginId ? SETTINGS : undefined),
 }));
+
+const settingsRequest = (pluginId: string) => ({ headers: {}, params: { pluginId } });
 
 async function controller(
   facts: {
@@ -180,9 +217,7 @@ describe('PluginsMetaController', () => {
   });
 
   it('returns the plugin status to the instance operator', async () => {
-    const handler = await (
-      await controller({ isInstanceOperator: true, isOperatorAudience: true })
-    ).getPluginStatus();
+    const handler = await (await controller({ isInstanceOperator: true, isOperatorAudience: true })).getPluginStatus();
     const response = await handler({ headers: {} });
 
     expect(response).toEqual({
@@ -202,5 +237,30 @@ describe('PluginsMetaController', () => {
     const handler = await (await controller({ isOperatorAudience: false })).getPluginStatus();
 
     await expect(handler({ headers: {} })).rejects.toThrow(ForbiddenException);
+  });
+
+  it('returns the settings of a plugin to the operator audience', async () => {
+    const handler = await (await controller({ isOperatorAudience: true, isStaff: true })).getPluginSettings();
+    const response = await handler(settingsRequest('analytics'));
+
+    expect(response).toEqual({ status: 200, body: SETTINGS });
+  });
+
+  it('refuses the settings of a plugin to every other caller', async () => {
+    const handler = await (await controller({ isOperatorAudience: false })).getPluginSettings();
+
+    await expect(handler(settingsRequest('analytics'))).rejects.toThrow(ForbiddenException);
+  });
+
+  it('refuses the settings of an unknown plugin to another caller before it reports that the id is unknown', async () => {
+    const handler = await (await controller({ isOperatorAudience: false })).getPluginSettings();
+
+    await expect(handler(settingsRequest('absent'))).rejects.toThrow(ForbiddenException);
+  });
+
+  it('answers not found for the settings of an unknown plugin id', async () => {
+    const handler = await (await controller({ isOperatorAudience: true })).getPluginSettings();
+
+    await expect(handler(settingsRequest('absent'))).rejects.toThrow(NotFoundException);
   });
 });

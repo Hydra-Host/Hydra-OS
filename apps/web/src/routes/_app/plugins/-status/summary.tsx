@@ -9,6 +9,7 @@ const LAYER_KIND: Record<PluginConfigLayer['kind'], string> = {
   'base-preset': 'base preset',
   preset: 'preset',
   'operator-file': 'operator file',
+  database: 'database',
   overlay: 'overlay',
 };
 

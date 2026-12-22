@@ -1,4 +1,5 @@
 {
+  "management": "config",
   "grants": {
     "device-monitoring": ["db:full"],
     "netbird-zone-access": ["db:full"],

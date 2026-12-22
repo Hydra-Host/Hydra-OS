@@ -10,7 +10,7 @@ import { NotificationPublisherService } from 'src/notifications/notification-pub
 import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LifecycleInboundService, STUCK_SWEEP_PAGE_SIZE } from '../inbound/lifecycle-inbound.service';
 import { LifecycleService } from '../lifecycle.service';
 
@@ -53,7 +53,7 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),
       createMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
-    lifecycleJobEvent: { groupBy: vi.fn().mockResolvedValue([]) },
+    lifecycleJobEvent: { groupBy: vi.fn().mockResolvedValue([]), findMany: vi.fn().mockResolvedValue([]) },
   };
   const watchdogQueue = { add: vi.fn().mockResolvedValue({ id: 'bull-1' }) };
   const lifecycleService = {
@@ -74,6 +74,7 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
     prisma.lifecycleJobEvent.groupBy.mockResolvedValue([]);
+    prisma.lifecycleJobEvent.findMany.mockResolvedValue([]);
     appendEvent = vi.spyOn(LifecycleJobRecord, 'appendEvent').mockResolvedValue(undefined as never);
     claim = vi.spyOn(LifecycleJobRecord, 'claimTransition').mockResolvedValue(true);
     clearInterruption = vi.spyOn(DeploymentRecord, 'clearScheduledInterruption').mockResolvedValue(undefined);
@@ -218,6 +219,150 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
       LifecycleJobPhase.FAILED,
       'no zone controller activity while running',
     );
+  });
+
+  describe('RUNNING job whose newest step event declares a deadline', () => {
+    const STEP_DEADLINE_REASON = 'step deadline passed with no zone controller activity';
+
+    function runningWithNewestStep(over: { deadlineAt: Date | null; idleFor: number }) {
+      const recordedAt = agoMs(over.idleFor);
+      sweepCandidates(jobAt(LifecycleJobPhase.RUNNING, { updatedAt: recordedAt }));
+      prisma.lifecycleJobEvent.groupBy.mockResolvedValueOnce([{ jobId: 'job-1', _max: { recordedAt } }]);
+      prisma.lifecycleJobEvent.findMany.mockResolvedValueOnce([
+        { jobId: 'job-1', deadlineAt: over.deadlineAt, recordedAt },
+      ]);
+    }
+
+    it('reads the newest event that is not a phone-home event', async () => {
+      runningWithNewestStep({ deadlineAt: null, idleFor: 1 * MINUTES });
+
+      await service.sweepStuckJobs();
+
+      expect(prisma.lifecycleJobEvent.findMany).toHaveBeenCalledWith({
+        where: { jobId: { in: ['job-1'] }, sagaName: { not: 'phone_home' } },
+        orderBy: [{ jobId: 'asc' }, { recordedAt: 'desc' }, { occurredAt: 'desc' }],
+        distinct: ['jobId'],
+        select: { jobId: true, deadlineAt: true, recordedAt: true },
+      });
+    });
+
+    it('keeps a job idle past the idle window while its deadline is in the future', async () => {
+      runningWithNewestStep({ deadlineAt: new Date(Date.now() + 30 * MINUTES), idleFor: 3 * HOURS });
+
+      await expect(service.sweepStuckJobs()).resolves.toBe(0);
+      expect(claim).not.toHaveBeenCalled();
+    });
+
+    it('keeps a job whose deadline passed less than the grace ago', async () => {
+      runningWithNewestStep({ deadlineAt: agoMs(14 * MINUTES), idleFor: 3 * HOURS });
+
+      await expect(service.sweepStuckJobs()).resolves.toBe(0);
+      expect(claim).not.toHaveBeenCalled();
+    });
+
+    it('fails a job past its deadline plus the grace, inside the idle window', async () => {
+      runningWithNewestStep({ deadlineAt: agoMs(16 * MINUTES), idleFor: 20 * MINUTES });
+
+      await expect(service.sweepStuckJobs()).resolves.toBe(1);
+      expect(claim).toHaveBeenCalledWith(
+        'job-1',
+        LifecycleJobPhase.RUNNING,
+        LifecycleJobPhase.FAILED,
+        STEP_DEADLINE_REASON,
+      );
+      expect(appendEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ sagaName: 'stuck_sweep', status: 'failed', error: STEP_DEADLINE_REASON }),
+      );
+      expect(eventBus.emit).toHaveBeenCalledWith(
+        'provision.failed',
+        expect.objectContaining({ jobId: 'job-1', reason: 'deadline_exceeded' }),
+      );
+    });
+
+    describe('bounds the deadline to 24 hours after the hub recorded its event', () => {
+      const CAP = 24 * HOURS;
+      const GRACE = 15 * MINUTES;
+      const YEAR = 365 * 24 * HOURS;
+      const RECORDED_AT = new Date('2026-03-01T00:00:00.000Z');
+
+      beforeEach(() => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+      });
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      it.each([
+        ['keeps a job with a deadline inside the limit until its grace ends', 23 * HOURS, 23 * HOURS + GRACE - 1, 0],
+        ['fails a job with a deadline inside the limit when its grace ends', 23 * HOURS, 23 * HOURS + GRACE, 1],
+        ['keeps a job with a deadline at the limit until its grace ends', CAP, CAP + GRACE - 1, 0],
+        ['fails a job with a deadline at the limit when its grace ends', CAP, CAP + GRACE, 1],
+        ['fails a job with a deadline one millisecond past the limit as if it were at the limit', CAP + 1, CAP + GRACE, 1],
+        ['keeps a job with a deadline a year out until the limit plus the grace', YEAR, CAP + GRACE - 1, 0],
+        ['fails a job with a deadline a year out at the limit plus the grace', YEAR, CAP + GRACE, 1],
+      ])('%s', async (_label, deadlineAfterEvent, sinceEvent, swept) => {
+        vi.setSystemTime(RECORDED_AT.getTime() + sinceEvent);
+        sweepCandidates(jobAt(LifecycleJobPhase.RUNNING, { updatedAt: RECORDED_AT }));
+        prisma.lifecycleJobEvent.groupBy.mockResolvedValueOnce([
+          { jobId: 'job-1', _max: { recordedAt: RECORDED_AT } },
+        ]);
+        prisma.lifecycleJobEvent.findMany.mockResolvedValueOnce([
+          {
+            jobId: 'job-1',
+            deadlineAt: new Date(RECORDED_AT.getTime() + deadlineAfterEvent),
+            recordedAt: RECORDED_AT,
+          },
+        ]);
+
+        await expect(service.sweepStuckJobs()).resolves.toBe(swept);
+        if (swept === 1) {
+          expect(claim).toHaveBeenCalledWith(
+            'job-1',
+            LifecycleJobPhase.RUNNING,
+            LifecycleJobPhase.FAILED,
+            STEP_DEADLINE_REASON,
+          );
+        }
+      });
+    });
+
+    it.each([
+      ['no deadline', null],
+      ['an invalid deadline', new Date(Number.NaN)],
+    ])('applies the idle rule when the newest event has %s', async (_label, deadlineAt) => {
+      runningWithNewestStep({ deadlineAt, idleFor: 1 * HOURS });
+      await expect(service.sweepStuckJobs()).resolves.toBe(0);
+
+      runningWithNewestStep({ deadlineAt, idleFor: 3 * HOURS });
+      await expect(service.sweepStuckJobs()).resolves.toBe(1);
+      expect(claim).toHaveBeenCalledWith(
+        'job-1',
+        LifecycleJobPhase.RUNNING,
+        LifecycleJobPhase.FAILED,
+        'no zone controller activity while running',
+      );
+    });
+
+    it('applies the idle rule to a job that has only phone-home events', async () => {
+      sweepCandidates(jobAt(LifecycleJobPhase.RUNNING, { updatedAt: agoMs(3 * HOURS) }));
+      prisma.lifecycleJobEvent.groupBy.mockResolvedValueOnce([
+        { jobId: 'job-1', _max: { recordedAt: agoMs(10 * MINUTES) } },
+      ]);
+      await expect(service.sweepStuckJobs()).resolves.toBe(0);
+
+      sweepCandidates(jobAt(LifecycleJobPhase.RUNNING, { updatedAt: agoMs(3 * HOURS) }));
+      prisma.lifecycleJobEvent.groupBy.mockResolvedValueOnce([
+        { jobId: 'job-1', _max: { recordedAt: agoMs(3 * HOURS) } },
+      ]);
+      await expect(service.sweepStuckJobs()).resolves.toBe(1);
+      expect(claim).toHaveBeenCalledWith(
+        'job-1',
+        LifecycleJobPhase.RUNNING,
+        LifecycleJobPhase.FAILED,
+        'no zone controller activity while running',
+      );
+    });
   });
 
   it('aborts a SCHEDULED job whose resume never happened and clears the interruption marker', async () => {

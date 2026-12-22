@@ -64,12 +64,14 @@ function layeredConfig(layers: readonly (readonly [string, readonly ConfigEntry[
   }
   return {
     file: OPERATOR_FILE,
+    management: 'off',
     plugins: [...merged.values()],
     bind: [],
     preferLists: [],
     grants: [],
     chain: [],
     layers: [],
+    databaseOnly: new Set(),
   };
 }
 

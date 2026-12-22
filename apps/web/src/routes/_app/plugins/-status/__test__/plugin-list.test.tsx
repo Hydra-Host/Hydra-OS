@@ -15,6 +15,7 @@ const MAILER: PluginStatusRow = {
   reason: 'default-on',
   settingSources: {},
   ignoredSettings: [],
+  spokeParts: { zoneController: false, agent: false },
 };
 
 const PAGER: PluginStatusRow = {
@@ -27,6 +28,7 @@ const PAGER: PluginStatusRow = {
   layer: OPERATOR_FILE,
   settingSources: {},
   ignoredSettings: [],
+  spokeParts: { zoneController: false, agent: false },
 };
 
 const FOUR: PluginStatus = { ...STATUS, plugins: [...STATUS.plugins, MAILER, PAGER] };

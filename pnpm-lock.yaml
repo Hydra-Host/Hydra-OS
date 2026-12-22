@@ -2557,6 +2557,9 @@ importers:
       '@nestjs/common':
         specifier: '>=11.2.7 <12.0.0'
         version: 11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@8.1.1)
+      '@repo/api-client':
+        specifier: workspace:*
+        version: link:../api-client
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../typescript-config

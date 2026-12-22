@@ -1,4 +1,4 @@
-import { envDefault } from '@hydrahost/plugin-sdk';
+import { envDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { createPaginatedResponseSchema, PaginationQuerySchema } from '@repo/api-client';
 import { z } from 'zod';
 
@@ -13,8 +13,7 @@ export const DeviceMonitoringConfigSchema = z.object({
     .string()
     .default(envDefault('AIVEN_THANOS_USERNAME'))
     .describe('Basic-auth username for the query endpoint (AIVEN_THANOS_USERNAME).'),
-  thanosPassword: z
-    .string()
+  thanosPassword: secretSetting(z.string())
     .default(envDefault('AIVEN_THANOS_PASSWORD'))
     .describe('Basic-auth password for the query endpoint (AIVEN_THANOS_PASSWORD).'),
 });

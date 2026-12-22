@@ -43,6 +43,7 @@ import { organizationSsoRoutes } from './organization-sso';
 import { organizationRoutes } from './organizations';
 import { patchPanelRoutes } from './patch-panels';
 import { pduRoutes } from './pdus';
+import { pluginManagementRoutes } from './plugin-management';
 import { pluginsRoutes } from './plugins';
 import { rackAssignmentsRoutes } from './rack-assignments';
 import { rackBrushRoutes } from './rack-brushes';
@@ -124,6 +125,7 @@ const platformContract = c.router(
     ...zoneServiceTuningRoutes,
     ...zoneTelemetrySettingsRoutes,
     ...pluginsRoutes,
+    ...pluginManagementRoutes,
     ...geocodingRoutes,
     ...rackRolesRoutes,
     ...rackAssignmentsRoutes,

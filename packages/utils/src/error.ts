@@ -33,6 +33,26 @@ function codeOf(error: unknown): string | undefined {
   return isRecord(error) && typeof error.code === 'string' ? error.code : undefined;
 }
 
+const TLS_CERT_VERIFICATION_ERROR_CODES: ReadonlySet<string> = new Set([
+  'UNABLE_TO_GET_ISSUER_CERT',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'CERT_UNTRUSTED',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+// node https puts the code on the error, undici's fetch on its cause; an own `code` of any type hides the cause
+export function isTlsCertVerificationError(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const cause = causeOf(error);
+  const code = 'code' in error ? error.code : isRecord(cause) ? cause.code : undefined;
+  return typeof code === 'string' && TLS_CERT_VERIFICATION_ERROR_CODES.has(code);
+}
+
 /** Message plus the `cause` chain, so a wrapped runtime error ("fetch failed") names the real reason. */
 export function describeError(error: unknown): string {
   const parts = [getErrorMessage(error)];

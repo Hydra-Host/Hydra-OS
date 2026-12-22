@@ -26,6 +26,17 @@ describe('ZoneControllerPresenceHashSchema', () => {
     expect(ZoneControllerPresenceHashSchema.parse({ ...HASH, newer_field: 'dropped' })).toEqual(HASH);
   });
 
+  it('keeps capabilities_json and accepts a hash from a zone controller that sends none', () => {
+    const withCapabilities = { ...HASH, capabilities_json: '{"plan_format":1}' };
+    expect(ZoneControllerPresenceHashSchema.parse(withCapabilities)).toEqual(withCapabilities);
+    expect(ZoneControllerPresenceHashSchema.parse(HASH)).not.toHaveProperty('capabilities_json');
+  });
+
+  it('parses for a hub whose schema predates capabilities_json, which drops the field', () => {
+    const olderHubSchema = ZoneControllerPresenceHashSchema.omit({ capabilities_json: true });
+    expect(olderHubSchema.parse({ ...HASH, capabilities_json: '{"plan_format":1}' })).toEqual(HASH);
+  });
+
   it.each([{}, { instance_id: '' }])('rejects %j', (hash) => {
     expect(ZoneControllerPresenceHashSchema.safeParse(hash).success).toBe(false);
   });

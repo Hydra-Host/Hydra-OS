@@ -1515,6 +1515,35 @@ describe('BaremetalService', () => {
       expect(mockLifecycleService.requestProvision).not.toHaveBeenCalled();
     });
 
+    it.each([
+      { name: 'the tee flag', operatingSystem: 'ubuntu-noble-vanilla', tee: true },
+      { name: 'a tee base variant', operatingSystem: 'ubuntu-noble-tee', tee: false },
+    ])(
+      'rejects $name when the device is TEE-capable but its first gpu is not eligible',
+      async ({ operatingSystem, tee }) => {
+        const record = {
+          data: {
+            id: 'device-uuid-1',
+            gpus: [{ model: 'NVIDIA A100 80GB' }],
+            server: { teeEnabled: false, teeCapable: TeeCapability.TRUE },
+          },
+        };
+        vi.spyOn(BaremetalRecord, 'findByDeviceIdOrThrow').mockResolvedValue(record as unknown as BaremetalRecord);
+
+        await expect(
+          service.provisionServer('device-uuid-1', {
+            deploymentName: 'test',
+            operatingSystem: operatingSystem as any,
+            sshKeyIds: ['k1'],
+            tee,
+            contractType: ContractType.RESERVED_ROLLING,
+          } as any),
+        ).rejects.toThrow('TEE is not supported on this device');
+
+        expect(mockLifecycleService.requestProvision).not.toHaveBeenCalled();
+      },
+    );
+
     it('defaults omitted contractType to Reserved Rolling and provisions', async () => {
       const record = { data: { id: 'device-uuid-1' }, applyCoreUpdate: vi.fn() };
       vi.spyOn(BaremetalRecord, 'findByDeviceIdOrThrow').mockResolvedValue(record as unknown as BaremetalRecord);

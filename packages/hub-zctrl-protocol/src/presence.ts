@@ -9,6 +9,8 @@ export const ZoneControllerPresenceHashSchema = z.object({
   registered_at: z.string().optional(),
   interfaces_json: z.string().optional(),
   active_plugins_json: z.string().optional(),
+  // JSON of zctrlCapabilitiesSchema; absent from a zone controller that predates the field
+  capabilities_json: z.string().optional(),
   // JSON of the zone controller dhcp standby health projection; absent from one that predates the field
   dhcp_standby_health: z.string().optional(),
   // which results queue the zone controller writes: 'zone' or 'shared'; absent from one that predates the field

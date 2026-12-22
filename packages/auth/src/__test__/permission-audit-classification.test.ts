@@ -24,6 +24,11 @@ describe('permission audit classification', () => {
     expect(isMutatingPermission(MAIN_APP_PERMISSIONS, 'device-secret:access')).toBe(true);
   });
 
+  it('classifies plugin config and plugin grant writes as mutating', () => {
+    expect(isMutatingPermission(MAIN_APP_PERMISSIONS, 'plugin-config:write')).toBe(true);
+    expect(isMutatingPermission(MAIN_APP_PERMISSIONS, 'plugin-grants:write')).toBe(true);
+  });
+
   it('exposes event-log access as a non-read key that members never derive', () => {
     const entry = MAIN_APP_PERMISSIONS.find(
       (permission) => permission.resource === 'event-log' && permission.action === 'access',

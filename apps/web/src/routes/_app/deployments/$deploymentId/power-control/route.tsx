@@ -53,7 +53,7 @@ function PowerControlLayout() {
                 <TooltipContent>
                   {isDisabledPowerCycle
                     ? 'Device cannot be power cycled in this state'
-                    : 'Hard power cycle (IPMI reset)'}
+                    : 'Graceful shutdown, forced off after 90 seconds, then power on'}
                 </TooltipContent>
               </Tooltip>
             </TooltipProvider>

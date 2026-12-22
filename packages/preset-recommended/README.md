@@ -13,6 +13,12 @@ sandbox: a plugin runs in the hub process, and the grant only records that the o
 what the plugin asks for. A hub that extends no preset must grant these items in its own config, or
 disable the plugin, before it boots.
 
+It also sets `management` to `config`. This turns on plugin management: the hub merges the database
+layer, and the Plugins page can edit the enable state, settings, bindings, preferences and grants.
+The value `full` stays valid and is reserved. It does the same as `config` in this release. An operator file that sets `"management": "off"` turns it off. `HYDRAOS_PLUGIN_MANAGEMENT=off` does
+the same, and the variable wins over the presets and the operator file. See
+[Database layer](../plugins-config/README.md#database-layer).
+
 Extend it from an operator file:
 
 ```json

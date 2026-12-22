@@ -60,8 +60,8 @@ import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import { LoggerService } from 'src/logger/logger.service';
 import { OrganizationsService } from 'src/organizations/organizations.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
 import { ProvisionValidatorService } from 'src/provision/processors';
+import { validateTeeRequest } from 'src/provision/tee-intent';
 import { AgentRevokeService } from 'src/zctrl/agent-revoke/agent-revoke.service';
 import { LiveOsRepublisher } from 'src/zctrl/device-record/live-os-republisher.service';
 import { requireLiveLayerId } from 'src/zctrl/device-record/live-os.reader';
@@ -464,9 +464,7 @@ export class BaremetalService {
     const hw = ServerSpecHelper.hardwareSummary(record.data);
     const customizations = flattenCustomizations(body.customizations);
 
-    if (isTeeRequested(body.operatingSystem, body.tee, customizations)) {
-      assertTeeAllowed(record.data);
-    }
+    validateTeeRequest({ tee: body.tee, operatingSystemSlug: body.operatingSystem, customizations }, record.data);
 
     const buildId = await resolveZoneBuildId(this.prisma, record.data.zoneId, {
       strict: true,

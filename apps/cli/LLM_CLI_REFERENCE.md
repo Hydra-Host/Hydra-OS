@@ -302,7 +302,8 @@ Exit codes: `0` when the hub answers. `1` for a missing session (401), a caller 
       "reason": "layer-off",
       "layer": "HYDRAOS_PLUGIN_NOMAD_ENABLED",
       "settingSources": {},
-      "ignoredSettings": []
+      "ignoredSettings": [],
+      "spokeParts": { "zoneController": false, "agent": false }
     }
   ],
   "bindings": [
@@ -341,6 +342,8 @@ Exit codes: `0` when the hub answers. `1` for a missing session (401), a caller 
 ```
 
 `reason` is one of `default-on`, `configured`, `layer-on`, `default-off`, `not-configured`, `layer-off`, `load-failed` and `no-hub-backend`. The doctor prints a code that it does not know as it is. `configLayers[].kind` is one of `base-preset`, `preset`, `operator-file` and `overlay`.
+
+`spokeParts` states if the plugin has a zone controller part and a device agent part. The hub enable switch does not change these parts: each zone controller and device agent reads its own `BRIDGE_PLUGIN_<ID>_ENABLED` flag.
 
 `bindings` holds every contract binding row that the hub resolved at boot. Its `reason` is one of `bind`, `prefer`, `only-candidate`, `owner-fallback`, `no-candidate`, `every-candidate` and `contest`. `notices` holds the binding warnings and notes from boot. The doctor prints a binding reason or a notice code that it does not know as it is.
 
@@ -498,9 +501,9 @@ hydraos deployments:rename <id> --name "my-server" --json     # JSON output
 
 ### `hydraos deployments:power [id] [--action on|off|cycle] [--force] [--json]`
 
-Power on, off, or hard-cycle a deployment. Interactive mode prompts for deployment and action.
+Power on, off, or power-cycle a deployment. Interactive mode prompts for deployment and action.
 
-Actions: `on` (IPMI power on), `off` (IPMI power off), `cycle` (hard reset, prompts confirmation unless `--force`).
+Actions: `on` (IPMI power on), `off` (IPMI power off), `cycle` (graceful ACPI shutdown, forced off only when the host is still on after 90 seconds, then power on; prompts confirmation unless `--force`).
 
 ```bash
 hydraos deployments:power                                     # Interactive

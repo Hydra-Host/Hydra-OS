@@ -125,6 +125,7 @@ import { PluginSchemaDbFactory } from './plugin-host/plugin-schema-db.factory';
 import { PluginsMetaController } from './plugin-host/plugins-meta.controller';
 import { PluginsMetaService } from './plugin-host/plugins-meta.service';
 import { shareScopedModules } from './plugin-host/scoped-module-imports';
+import { PluginManagementModule } from './plugin-management/plugin-management.module';
 import { ProvisionModule } from './provision/provision.module';
 import { RegionsModule } from './regions/regions.module';
 import { ReservationsModule } from './reservations/reservations.module';
@@ -189,6 +190,7 @@ const enabledPluginEntries = pluginsConfig.filter((entry) => entry.enabled);
     JobLogsModule,
     PluginIpamProvisioningModule,
     PermissionsModule,
+    PluginManagementModule,
     OrganizationsModule,
     PrismaModule,
     LifecycleModule,

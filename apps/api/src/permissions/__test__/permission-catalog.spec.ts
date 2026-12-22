@@ -136,6 +136,8 @@ describe('permission catalog', () => {
       'manufacturer:create',
       'manufacturer:delete',
       'manufacturer:update',
+      'plugin-config:write',
+      'plugin-grants:write',
       'zctrl-egress:read',
     ]);
   });

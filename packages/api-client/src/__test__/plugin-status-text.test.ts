@@ -59,6 +59,7 @@ describe('pluginSettingSources', () => {
         reason: 'configured',
         settingSources: { token: 'env:P_TOKEN', region: OPERATOR_FILE },
         ignoredSettings: [],
+        spokeParts: { zoneController: false, agent: false },
       },
       LAYERS,
     );

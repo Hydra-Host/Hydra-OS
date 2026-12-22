@@ -82,8 +82,9 @@ function PowerCycleRoute() {
         <AlertDialogHeader>
           <AlertDialogTitle>Power Cycle Deployment</AlertDialogTitle>
           <AlertDialogDescription>
-            Power cycling the deployment will perform a hard reset, equivalent to physically unplugging and re-plugging
-            the machine. All running processes will be terminated immediately.
+            Power cycling the deployment restarts the machine with a graceful ACPI shutdown and forces the power off
+            only when the host is still on after 90 seconds. The machine is then powered back on. All running processes
+            will be stopped.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

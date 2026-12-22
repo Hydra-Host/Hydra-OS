@@ -7,7 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { AssembledRegistry } from './assemble.js';
-import { type NamedEnv, pluginEnvMatrix, snapshotRegistry, type SnapshotRow } from './registry-snapshot.js';
+import {
+  type NamedEnv,
+  pluginEnvMatrix,
+  secretFieldSnapshot,
+  settingsFieldRows,
+  snapshotRegistry,
+  type SnapshotRow,
+  unmarkedSecretNames,
+} from './registry-snapshot.js';
+import { settingGuardsSecret } from './setting-value-problem.js';
 
 const VALUES: Record<string, Record<string, string>> = {
   'device-monitoring': {
@@ -59,6 +68,8 @@ const VALUES: Record<string, Record<string, string>> = {
     HYDRAOS_OPERATOR_ORG_ID: 'admin-org',
   },
 };
+
+const PLAIN_FIELDS_WITH_SECRET_NAMES: readonly string[] = [];
 
 const RECOMMENDED_PRESET = '@hydrahost/preset-recommended';
 
@@ -155,6 +166,24 @@ describe('public registry golden', () => {
     }
 
     await expect(`${JSON.stringify(golden, null, 2)}\n`).toMatchFileSnapshot('./__test__/registry-golden.public.json');
+  });
+
+  it('marks every settings field with a secret name as secret', async () => {
+    const rows = await withRegistry({ name: 'none', env: {} }, (registry) => settingsFieldRows(registry.entries));
+
+    expect(rows.length).toBeGreaterThan(0);
+    expect(unmarkedSecretNames(rows, PLAIN_FIELDS_WITH_SECRET_NAMES)).toEqual([]);
+    expect(PLAIN_FIELDS_WITH_SECRET_NAMES.filter((name) => !rows.some((row) => row.name === name))).toEqual([]);
+    await expect(secretFieldSnapshot(rows)).toMatchFileSnapshot('./__test__/secret-fields.public.json');
+  });
+
+  it('guards thanosBaseUrl of device-monitoring, a plain string next to the secret thanosPassword', async () => {
+    const guarded = await withRegistry({ name: 'none', env: {} }, (registry) => {
+      const schema = registry.entries.find((entry) => entry.plugin.id === 'device-monitoring')?.plugin.configSchema;
+      return schema === undefined ? undefined : settingGuardsSecret({ schema, key: 'thanosBaseUrl' });
+    });
+
+    expect(guarded).toBe(true);
   });
 
   it('grants every item each enabled plugin declares and nothing more', async () => {

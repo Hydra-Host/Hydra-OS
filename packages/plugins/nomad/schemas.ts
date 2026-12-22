@@ -1,4 +1,4 @@
-import { envDefault, envParsed, operatorOrgIdDefault } from '@hydrahost/plugin-sdk';
+import { envDefault, envParsed, operatorOrgIdDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { z } from 'zod';
 
 /** Primary shipped jobspec id (filename without .hcl). Shared by contract + runtime allowlist. */
@@ -16,8 +16,7 @@ export const NomadConfigSchema = z
       .url()
       .default(envDefault('NOMAD_ADDR'))
       .describe('Nomad HTTP API base URL (NOMAD_ADDR), e.g. http://127.0.0.1:4646.'),
-    token: z
-      .string()
+    token: secretSetting(z.string())
       .min(1)
       .default(envDefault('NOMAD_TOKEN'))
       .describe('Nomad ACL token SecretID (NOMAD_TOKEN). Sent as the X-Nomad-Token header.'),
@@ -124,28 +123,6 @@ export const NomadStopResultSchema = z.object({
   purge: z.boolean().describe('Whether purge was requested'),
 });
 export type NomadStopResult = z.infer<typeof NomadStopResultSchema>;
-
-/** Body for POST /plugins/nomad/start. */
-export const NomadStartRequestSchema = z
-  .object({
-    jobId: z.string().min(1).describe('Stopped (not purged) Nomad job ID to register again'),
-    namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
-  })
-  .describe('Re-register a stopped Nomad job from the definition Nomad still holds');
-export type NomadStartRequest = z.infer<typeof NomadStartRequestSchema>;
-
-export const NomadStartResultSchema = z.object({
-  status: NomadStepStatusSchema.describe('Outcome of the Nomad start step'),
-  error: z.string().nullable().optional().describe('Error message if the start failed'),
-  notFound: z
-    .boolean()
-    .optional()
-    .describe('True when Nomad answered 404 for the job (purged or never registered); absent or false otherwise'),
-  evalId: z.string().nullable().describe('Nomad evaluation ID when the job was registered again, null otherwise'),
-  jobId: z.string().describe('Job ID the result refers to'),
-  wasStopped: z.boolean().describe('True when the job was stopped and this call registered it again'),
-});
-export type NomadStartResult = z.infer<typeof NomadStartResultSchema>;
 
 /** Nomad Variable path grammar shared by the var routes: slash-separated, no leading/trailing/empty or dot segments. */
 const NomadVariablePathSchema = z
@@ -260,35 +237,6 @@ export const NomadVarMergeResultSchema = z.object({
 });
 export type NomadVarMergeResult = z.infer<typeof NomadVarMergeResultSchema>;
 
-/** Body for POST /plugins/nomad/var-copy. */
-export const NomadVarCopyRequestSchema = z
-  .object({
-    from: NomadVariablePathSchema.describe('Nomad Variable path to read the Items from'),
-    to: NomadVariablePathSchema.describe('Nomad Variable path the Items are merged into; must differ from from'),
-    namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
-    keepExisting: z
-      .boolean()
-      .optional()
-      .describe('Default true: a key already stored at the destination keeps its value and only absent keys are set'),
-  })
-  .describe('Copies one Nomad Variable to another path inside the plugin; responses never echo values');
-export type NomadVarCopyRequest = z.infer<typeof NomadVarCopyRequestSchema>;
-
-export const NomadVarCopyResultSchema = z.object({
-  status: z
-    .enum(['copied', 'unchanged', 'absent', 'error'])
-    .describe(
-      'copied = the destination changed; unchanged = it already held the keys; absent = no source Variable; error = see error',
-    ),
-  from: z.string().describe('Source path the result refers to'),
-  to: z.string().describe('Destination path the result refers to'),
-  error: z.string().nullable().describe('Failure reason when status is error; never contains variable values'),
-  copiedKeys: z
-    .array(z.string())
-    .describe('Key names newly set at the destination; names only, never values. Empty unless status is copied'),
-});
-export type NomadVarCopyResult = z.infer<typeof NomadVarCopyResultSchema>;
-
 /** Body for POST /plugins/nomad/var-delete. */
 export const NomadVarDeleteRequestSchema = z
   .object({
@@ -311,9 +259,6 @@ export type NomadVarDeleteResult = z.infer<typeof NomadVarDeleteResultSchema>;
 
 /** No new var-merge attempt starts past this deadline; callers must cap at a higher value. */
 export const VAR_MERGE_DEADLINE_MS = 15_000;
-
-/** A var-copy is cut off past this deadline; callers must cap at a higher value. */
-export const VAR_COPY_DEADLINE_MS = 15_000;
 
 /** A var-delete read or delete request is aborted past this deadline; callers must cap at a higher value. */
 export const VAR_DELETE_DEADLINE_MS = 8_000;

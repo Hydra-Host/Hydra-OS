@@ -16,9 +16,9 @@ import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import { MaintenanceGateService } from 'src/lifecycle/maintenance-gate.service';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { assertTeeAllowed, isTeeRequested } from 'src/provision/assert-tee-allowed';
 import { ProvisionValidatorService } from 'src/provision/processors';
 import { PowerControlDeploymentJob } from 'src/provision/provision.types';
+import { validateTeeRequest } from 'src/provision/tee-intent';
 import { WebhookDeliveryService } from 'src/webhook/webhook-delivery.service';
 import { WebhookRepository } from 'src/webhook/webhook.repository';
 import { WebhookEventDTO } from 'src/webhook/webhook.types';
@@ -143,9 +143,7 @@ export class DeploymentsService {
     this.provisionValidator.validateDiskGroupSizeLimits(data.diskLayouts, deviceRecord.data.storageDrives ?? []);
     const hw = ServerSpecHelper.hardwareSummary(deviceRecord.data);
     const customizations = flattenCustomizations(data.customizations);
-    if (isTeeRequested(data.operatingSystem, data.tee, customizations)) {
-      assertTeeAllowed(deviceRecord.data);
-    }
+    validateTeeRequest({ tee: data.tee, operatingSystemSlug: data.operatingSystem, customizations }, deviceRecord.data);
     const buildId = await resolveZoneBuildId(this.prisma, deviceRecord.data.zoneId, {
       strict: true,
       Exception: BadRequestException,

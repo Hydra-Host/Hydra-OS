@@ -70,7 +70,6 @@ import { type JobLogLevel, isJobLogSuppressed, JobLogWriterService } from '../jo
 import { SCAN_SAGA_FAILED_MESSAGE, SCAN_STEP_FAILED_MESSAGE } from '../lifecycle/network-scan.messages';
 import { ZctrlNetworkScanService } from '../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../lifecycle/qualify-orchestration.service';
-import { isTeeRequested } from '../lifecycle/tee-requested';
 import { PluginZctrlResultRouter } from '../plugin-sagas/plugin-zctrl-result-router';
 import { RenderRequestDispatcher } from '../render-request/render-request-dispatcher.service';
 import { renderRequestSchema } from '../types/render-request.types';
@@ -927,7 +926,6 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
           if (server?.lifecycleStatus === ServerLifecycleStatus.FAILED) {
             await this.updateServerLifecycle(data.device_id, 'provisioning', data.plan_id, 'saga_completed');
           }
-          await this.reconcileTeeEnabled(data.device_id, data.plan_id);
           let awaitingPhoneHome = true;
           if (await this.qualifyOrchestration.isQualifyDevice(device.id)) {
             awaitingPhoneHome = await this.qualifyOrchestration.setPhoneHomeRunning(device.id, data.plan_id);
@@ -1519,7 +1517,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
   }
 
   // the observed BIOS state lands before the saga ends, so a plan that fails after this step still leaves the
-  // true state behind; reconcileTeeEnabled on job.completed only fills in when no observation landed for the job
+  // true state behind
   private async recordTeeConfigResult(
     data: JobResultEnvelope,
     observed: Set<string>,
@@ -1563,81 +1561,6 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
         planId,
       );
     }
-  }
-
-  // A tee_config observation from this job always wins over the requested state; the guard lives in the
-  // UPDATE's WHERE so a racing observation can't be clobbered.
-  private async reconcileTeeEnabled(deviceId: string, planId: string): Promise<void> {
-    try {
-      const requested = await this.resolveTeeRequestedFromJob(planId);
-      if (requested === null) {
-        this.logger.warn(
-          `Cannot reconcile teeEnabled for device ${deviceId}: no job payload found for plan ${planId}`,
-          planId,
-        );
-        return;
-      }
-      const { teeRequested, jobCreatedAt } = requested;
-      const { count } = await this.prisma.server.updateMany({
-        where: {
-          deviceId,
-          device: { deletedAt: null },
-          OR: [{ teeEnabledObservedAt: null }, { teeEnabledObservedAt: { lt: jobCreatedAt } }],
-        },
-        data: { teeEnabled: teeRequested },
-      });
-      if (count > 0) {
-        this.logger.log(`Device ${deviceId} teeEnabled reconciled to ${teeRequested}`, planId);
-      }
-    } catch (error) {
-      this.logger.error(
-        `Failed to reconcile teeEnabled for device ${deviceId}: ${getErrorMessage(error)}`,
-        undefined,
-        planId,
-      );
-    }
-  }
-
-  // createdAt is the job's start marker: neither table stores a dispatch time, updatedAt moves on every phase
-  // transition, and createdAt always precedes dispatch, so any tee_config observation from this job is newer than it.
-  private async resolveTeeRequestedFromJob(
-    planId: string,
-  ): Promise<{ teeRequested: boolean; jobCreatedAt: Date } | null> {
-    const lifecycleJob = await this.prisma.lifecycleJob.findUnique({
-      where: { id: planId },
-      select: { payload: true, createdAt: true },
-    });
-    if (lifecycleJob) {
-      return { teeRequested: this.extractTeeFromPayload(lifecycleJob.payload), jobCreatedAt: lifecycleJob.createdAt };
-    }
-    const legacyJob = await this.prisma.job.findUnique({
-      where: { id: planId },
-      select: { job: true, createdAt: true },
-    });
-    if (legacyJob) {
-      return { teeRequested: this.extractTeeFromPayload(legacyJob.job), jobCreatedAt: legacyJob.createdAt };
-    }
-    return null;
-  }
-
-  private extractTeeFromPayload(payload: unknown): boolean {
-    if (!isRecord(payload)) return false;
-    const request = payload.request;
-    const osSlug = typeof payload.operatingSystemSlug === 'string' ? payload.operatingSystemSlug : '';
-    if (!isRecord(request)) {
-      const customizations = Array.isArray(payload.customizations)
-        ? payload.customizations.filter((c): c is string => typeof c === 'string')
-        : null;
-      return isTeeRequested(payload.tee === true, osSlug, customizations);
-    }
-    const customizations = Array.isArray(request.customizations)
-      ? request.customizations.filter((c): c is string => typeof c === 'string')
-      : null;
-    return isTeeRequested(
-      request.tee === true,
-      typeof request.operatingSystemSlug === 'string' ? request.operatingSystemSlug : osSlug,
-      customizations,
-    );
   }
 
   private async revokeHydraOsLiveAfterDeprovision(deviceId: string, planId: string): Promise<void> {

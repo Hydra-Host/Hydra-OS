@@ -19,7 +19,7 @@ describe('LAYER_SLUGS', () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
-  it('preserves the slug strings that tee-requested / provision gates hard-code against', () => {
+  it('preserves the slug strings that the tee intent resolver and the provision gates depend on', () => {
     expect(LAYER_SLUGS.tee.TEE_SETUP).toBe('tee-setup');
     expect(LAYER_SLUGS.misc.DOCKER).toBe('docker');
     expect(LAYER_SLUGS.misc.NVIDIA_CONTAINER_TOOLKIT).toBe('nvidia-container-toolkit');

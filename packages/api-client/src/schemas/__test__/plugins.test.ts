@@ -20,6 +20,7 @@ const STATUS = {
       layer: 'HYDRAOS_PLUGIN_NOMAD_ENABLED',
       settingSources: { token: 'env:NOMAD_TOKEN' },
       ignoredSettings: [],
+      spokeParts: { zoneController: false, agent: false },
     },
   ],
   bindings: [
@@ -59,9 +60,34 @@ describe('PluginStatusSchema', () => {
     expect(PluginStatusSchema.parse(STATUS)).toEqual(STATUS);
   });
 
+  it('accepts a plugin with a zone controller part and an agent part', () => {
+    const plugins = [{ ...STATUS.plugins[0], spokeParts: { zoneController: true, agent: true } }];
+    expect(PluginStatusSchema.parse({ ...STATUS, plugins }).plugins[0]?.spokeParts).toEqual({
+      zoneController: true,
+      agent: true,
+    });
+  });
+
+  it('rejects a plugin row without its spoke parts or with a part missing', () => {
+    const withoutParts = { ...STATUS.plugins[0], spokeParts: undefined };
+    const partial = { ...STATUS.plugins[0], spokeParts: { zoneController: true } };
+    expect(PluginStatusSchema.safeParse({ ...STATUS, plugins: [withoutParts] }).success).toBe(false);
+    expect(PluginStatusSchema.safeParse({ ...STATUS, plugins: [partial] }).success).toBe(false);
+  });
+
   it('rejects a reason code outside the closed list', () => {
     const plugins = [{ ...STATUS.plugins[0], reason: 'enabled' }];
     expect(PluginStatusSchema.safeParse({ ...STATUS, plugins }).success).toBe(false);
+  });
+
+  it('accepts the database layer kind, a management value and the booted revision', () => {
+    const configLayers = [...STATUS.configLayers, { kind: 'database', spec: 'database' }];
+    const status = { ...STATUS, configLayers, management: 'config', databaseRevision: 4 };
+    expect(PluginStatusSchema.parse(status)).toEqual(status);
+  });
+
+  it('rejects a management value outside the closed list', () => {
+    expect(PluginStatusSchema.safeParse({ ...STATUS, management: 'on' }).success).toBe(false);
   });
 
   it('rejects a config layer kind outside the closed list', () => {

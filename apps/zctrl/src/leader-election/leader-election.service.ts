@@ -13,6 +13,7 @@ import { ContextLogger } from '../logger/logger.service';
 
 import { projectDhcpStandbyHealth } from './dhcp-standby-health.projection';
 import { getLeaderConfig, type LeaderConfig } from './leader-election.config';
+import { buildZctrlCapabilities } from './zctrl-capabilities';
 
 export interface InterfaceEntry {
   iface: string;
@@ -289,6 +290,7 @@ export class LeaderElectionService {
       registered_at: floatString(Date.now() / 1000),
       interfaces_json: JSON.stringify(interfaces),
       active_plugins_json: JSON.stringify(getActiveZctrlPlugins()),
+      capabilities_json: JSON.stringify(buildZctrlCapabilities()),
       // the same object /api/status exposes; 'null' while DHCP is not running, absent on a host that predates it
       dhcp_standby_health: JSON.stringify(standby === null ? null : projectDhcpStandbyHealth(standby)),
       results_queue: resultsQueueModeOf(getBullmqConfig().resultsQueuePrefix),

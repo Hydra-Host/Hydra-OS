@@ -1,20 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readZoneDhcpHealth } from '../zone-dhcp-health.reader';
+import { fakePresenceRedis, fresh } from './fake-presence-redis';
 
 const ZONE = '550e8400-e29b-41d4-a716-446655440000';
 
 function setup(hashes: Record<string, Record<string, string>> | Error) {
-  const redis = {
-    scan: vi.fn(async () => {
-      if (hashes instanceof Error) throw hashes;
-      return ['0', Object.keys(hashes)] as [string, string[]];
-    }),
-    hgetall: vi.fn(async (key: string) => (hashes instanceof Error ? {} : (hashes[key] ?? {}))),
-  };
-  return { redis };
+  return { redis: fakePresenceRedis(hashes) };
 }
 
-const fresh = () => String(Date.now() / 1000);
 const standby = JSON.stringify({
   is_leader: true,
   hydrated: true,

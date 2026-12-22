@@ -43,6 +43,7 @@ export * from './rack-occupancy.query';
 export * from './redis-keys';
 export * from './scan-keys';
 export * from './server-spec.helper';
+export * from './tee-belief';
 export * from './zctrl-dhcp-health';
 export * from './zone-inventory.query';
 export * from './zone-prefix-by-ip.query';
