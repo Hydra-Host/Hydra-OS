@@ -54,6 +54,8 @@ export async function filterLinkUpEthernetInterfaces(
   return members === null ? [] : members.filter((iface) => asString(iface['LinkStatus']) === 'LinkUp');
 }
 
+const UNSET_MAC = '00:00:00:00:00:00';
+
 // no link filter: a powered-off machine reports every link down, and the wait steps need its MACs before it boots
 export async function collectEthernetInterfaceMacs(
   handler: RedfishBootHandler,
@@ -65,7 +67,8 @@ export async function collectEthernetInterfaceMacs(
     for (const field of ['MACAddress', 'PermanentMACAddress']) {
       const raw = iface[field];
       const mac = typeof raw === 'string' ? canonicalMac(raw) : null;
-      if (mac !== null) macs.add(mac);
+      // skips an all-zero MAC, such as the Redfish host interface some BMCs list among the system's interfaces
+      if (mac !== null && mac !== UNSET_MAC) macs.add(mac);
     }
   }
   return [...macs];
