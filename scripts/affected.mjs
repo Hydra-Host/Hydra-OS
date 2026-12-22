@@ -133,18 +133,19 @@ export function readConfig() {
   return config;
 }
 
+function turboRun(args) {
+  const result = spawnSync(turbo, ['run', ...args], { cwd: root, stdio: 'inherit' });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
 function runTurbo(tasks, filters, flags) {
   if (filters?.length === 0) {
     console.error(`No affected packages for ${tasks.join(', ')}.`);
     return;
   }
   if (!filters) console.error('Using the full graph.');
-  const result = spawnSync(turbo, ['run', ...tasks, ...(filters ?? []).map((name) => `--filter=${name}`), ...flags], {
-    cwd: root,
-    stdio: 'inherit',
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0) process.exit(result.status ?? 1);
+  turboRun([...tasks, ...(filters ?? []).map((name) => `--filter=${name}`), ...flags]);
 }
 
 function expand(filters, packages) {
@@ -179,6 +180,15 @@ export function taskGroups(tasks, files, packages, config, ownTests, expandFilte
   return [...groups.values()];
 }
 
+// Selections that differ still share one Turbo run, and so one task limit: a filter applies to every
+// task of a run, so name each task of each selected package.
+export function packageTasks(groups, packages, expandFilters = expand, runnable = withScript) {
+  return groups.flatMap(({ filters, names }) => {
+    const selected = expandFilters(filters, packages);
+    return names.flatMap((task) => runnable(selected, task).map((pkg) => `${pkg.name}#${task}`));
+  });
+}
+
 function main([command, ...args]) {
   const base = process.env.TURBO_SCM_BASE ?? 'origin/master';
   const files = !base || args.includes('--full') ? null : changedFiles(base, args.includes('--committed'));
@@ -207,6 +217,12 @@ function main([command, ...args]) {
   }
   if (!flags.some((flag) => flag.startsWith('--output-logs'))) flags.unshift('--output-logs=new-only');
   const groups = taskGroups(tasks, files, packages, config, ownTests);
+  if (ownTests && groups.length > 1) {
+    const ids = packageTasks(groups, packages);
+    if (ids.length === 0) console.error(`No affected packages for ${tasks.join(', ')}.`);
+    else turboRun([...ids, ...flags]);
+    return;
+  }
   for (const { filters, names } of groups) runTurbo(names, filters, flags);
 }
 

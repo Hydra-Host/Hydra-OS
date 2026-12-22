@@ -170,6 +170,19 @@ describe('permission catalog', () => {
   });
 
   it.each([
+    ['admin.ssh-keys:read', 'read-only'],
+    ['admin.ssh-keys:create', 'mutating'],
+  ])('leaves %s to the hydra-infra plugin, classified %s, and out of the core catalog', (k, audit) => {
+    expect(coreKeySet.has(k)).toBe(false);
+    const hydraInfraInstalled = pluginsConfig.some((entry) => entry.plugin.id === 'hydra-infra');
+    if (hydraInfraInstalled) {
+      expect(catalogKeys.has(k)).toBe(true);
+      expect(tenantCatalogKeys.has(k)).toBe(false);
+      expect(auditOf(k)).toBe(audit);
+    }
+  });
+
+  it.each([
     'admin.servers:update',
     'admin.servers:update-listing',
     'admin.servers:decommission',

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AgentTokenService } from '../../auth/agent-token.service.js';
 import type { RedisService } from '../../common/redis/redis.service.js';
 import type { EnqueueRenderRequest, EnqueueRenderRequestParams } from '../../device-record/atom/atom-fetcher.js';
-import type { DeviceRecordService } from '../../device-record/device-record.service.js';
+import { DeviceRecordService } from '../../device-record/device-record.service.js';
 import type { NetplanAtomService } from '../../zctrl-network/netplan-atom.service.js';
 import type { ZctrlIpResolutionService } from '../../zctrl-network/zctrl-ip-resolution.service.js';
 import { InitrdOrchestrationService } from '../initrd-orchestration.service.js';
@@ -137,15 +137,33 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownersh
     deviceRecord?: Partial<DeviceRecordService>;
     netplanAtom?: Partial<NetplanAtomService>;
     cache?: Partial<RedisService>;
+    enqueue?: EnqueueRenderRequest;
   }): InitrdOrchestrationService {
+    const cache = (overrides.cache ?? makeColdCache()) as RedisService;
+    const enqueue = overrides.enqueue ?? vi.fn(async () => false);
     return new InitrdOrchestrationService(
-      (overrides.cache ?? makeColdCache()) as RedisService,
-      (overrides.deviceRecord ?? {}) as DeviceRecordService,
+      cache,
+      (overrides.deviceRecord ?? new DeviceRecordService(cache, enqueue)) as DeviceRecordService,
       (overrides.netplanAtom ?? {}) as NetplanAtomService,
       {} as ZctrlIpResolutionService,
       {} as AgentTokenService,
-      vi.fn(async () => false),
+      enqueue,
     );
+  }
+
+  function hubThatPublishes(value: Record<string, unknown>): {
+    cache: Partial<RedisService>;
+    enqueue: ReturnType<typeof vi.fn<EnqueueRenderRequest>>;
+  } {
+    const published = recordCache(value);
+    let answered = false;
+    return {
+      cache: { get: vi.fn(async (key: string, jobId?: string) => (answered ? published.get!(key, jobId) : null)) },
+      enqueue: vi.fn<EnqueueRenderRequest>(async (request) => {
+        answered = request.domain === 'device_record' && request.entityId === DEVICE_ID;
+        return true;
+      }),
+    };
   }
 
   function stubServing(service: InitrdOrchestrationService): ReturnType<typeof vi.fn> {
@@ -190,12 +208,38 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownersh
     expect(result.initrdFile).toBe('/tmp/out.img');
   });
 
-  it('refuses a bound device that has no record', async () => {
-    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) } });
+  it('serves a bound device whose missing record the hub publishes on request', async () => {
+    const { cache, enqueue } = hubThatPublishes({ id: DEVICE_ID, bootIntent: LIVE_INTENT });
+    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) }, cache, enqueue });
     const build = stubServing(service);
 
     const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
 
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(result.initrdFile).toBe('/tmp/out.img');
+  });
+
+  it('refuses a bound device when the record that the hub publishes on request expects no boot', async () => {
+    const { cache, enqueue } = hubThatPublishes({ id: DEVICE_ID, bootIntent: null });
+    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) }, cache, enqueue });
+    const build = stubServing(service);
+
+    const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
+
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(build).not.toHaveBeenCalled();
+    expect(result.initrdFile).toBeNull();
+  });
+
+  it('refuses a bound device whose record the hub does not publish', async () => {
+    const enqueue = vi.fn<EnqueueRenderRequest>(async () => false);
+    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) }, enqueue });
+    const build = stubServing(service);
+
+    const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.5');
+
+    expect(enqueue).toHaveBeenCalledTimes(1);
     expect(build).not.toHaveBeenCalled();
     expect(result.initrdFile).toBeNull();
   });
@@ -214,11 +258,13 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — C2 device-ownersh
   });
 
   it('rejects (404, no build) when the client IP is not an address of the requested device', async () => {
-    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) } });
+    const enqueue = vi.fn<EnqueueRenderRequest>(async () => false);
+    const service = makeService({ netplanAtom: { getLiveNetplan: vi.fn(async () => NETPLAN) }, enqueue });
     const build = stubServing(service);
 
     const result = await service.resolveDownloadByPath('job', UUID_BUILD, '10.0.0.9');
 
+    expect(enqueue).not.toHaveBeenCalled();
     expect(build).not.toHaveBeenCalled();
     expect(result).toEqual({
       initrdFile: null,

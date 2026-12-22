@@ -6,6 +6,7 @@ import {
   PLUGIN_LIVE_OS_SETTINGS,
   PLUGIN_DHCP_REQUESTS,
   PLUGIN_IPAM_PROVISIONING,
+  PLUGIN_LIFECYCLE_REQUESTS,
   PLUGIN_NETPLAN_PUBLISHER,
   PLUGIN_SERVER_DIAGNOSTICS,
   type PluginManifest,
@@ -53,6 +54,7 @@ describe.skipIf(!plugin || !activeRecord)('the operator route audience for API k
     hostProviders: [
       { provide: PLUGIN_DEVICE_OPS_REQUESTS, useValue: {} },
       { provide: PLUGIN_SERVER_DIAGNOSTICS, useValue: {} },
+      { provide: PLUGIN_LIFECYCLE_REQUESTS, useValue: {} },
       { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
       { provide: PLUGIN_NETPLAN_PUBLISHER, useValue: { refreshForDevice: vi.fn() } },
       { provide: PLUGIN_LIVE_OS_SETTINGS, useValue: { republishDeviceModel: vi.fn() } },

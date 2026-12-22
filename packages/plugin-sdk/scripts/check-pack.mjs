@@ -8,10 +8,12 @@ import { fileURLToPath } from 'node:url';
 
 import {
   changelogHeadingFailure,
+  latestPublishedVersion,
   manifestFieldFailure,
   publishedTarballUrl,
   releaseDrift,
   releaseFingerprint,
+  versionStepFailure,
 } from './published-release.mjs';
 import { stableApiReport } from './stable-api.mjs';
 
@@ -741,7 +743,12 @@ function checkStableApi(installed, manifest) {
 async function checkPublished(installed, work) {
   const { name, version } = SOURCE_MANIFEST;
   const url = await publishedTarballUrl(name, version);
-  if (url === undefined) return `${version} is not on npm`;
+  if (url === undefined) {
+    const latest = await latestPublishedVersion(name);
+    const stepFailure = latest && versionStepFailure(version, latest);
+    if (stepFailure) failures.push(stepFailure);
+    return `${version} is not on npm`;
+  }
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`${url} answered status ${response.status}`);
   const published = join(work, 'published');

@@ -93,6 +93,8 @@ let
     # --- sim behavior ---
     LOCAL_SIMULATION_ENABLED = "true";
     BRIDGE_DEVICE_BINDING_MODE = "observe";
+    # fleet:init warms the discovery images and the VMs power on before any hub job opens a boot intent
+    HYDRAOS_BOOT_INTENT_MODE = "observe";
     # Local dev runs no nginx TLS terminator, so agents dial plaintext gRPC. This is the dedicated
     # knob for that (independent of LOCAL_SIMULATION_ENABLED, which also flips auth-bypass/seeding).
     GRPC_INSECURE = "true";

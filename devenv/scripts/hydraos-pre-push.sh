@@ -7,10 +7,8 @@ set -euo pipefail
 # /dev/tty (CI / non-interactive push) → leave stdio as-is. HYDRAOS_PRE_PUSH_TTY names
 # another file to probe and write to, for the tests.
 tty_dev="${HYDRAOS_PRE_PUSH_TTY:-/dev/tty}"
-has_tty=""
 if [ -z "${BROKKR_PRE_PUSH_NO_TTY:-}" ] && { : >"$tty_dev"; } 2>/dev/null; then
   exec >"$tty_dev" 2>&1 <"$tty_dev"
-  has_tty=1
 fi
 
 positive_int() {
@@ -63,13 +61,21 @@ pre_push_tasks() {
 }
 
 # vitest gives each task a worker per core. Share the cores between the test tasks that run at
-# once, and never give one task more than half of them: the type check and the stack need the rest.
-pre_push_workers() { # [<test tasks selected>]
-  local at_once="$TURBO_CONCURRENCY" workers
-  positive_int "$at_once" || at_once=2
+# once. One task gets more than half of them only when no type check runs beside the tests.
+pre_push_workers() { # [<test tasks selected>] [<non-empty: the tests run alone>]
+  local limit="$TURBO_CONCURRENCY" at_once workers twice
+  positive_int "$limit" || limit=2
+  at_once=$limit
   if positive_int "${1:-}" && [ "$1" -lt "$at_once" ]; then at_once=$1; fi
-  [ "$at_once" -lt 2 ] && at_once=2
+  if [ -z "${2:-}" ] && [ "$at_once" -lt 2 ]; then at_once=2; fi
   workers=$((cores / at_once))
+  # suites that all start at once are mostly small and end early, and the large one then runs with
+  # idle cores. Let them use twice the cores for that time, with at most half of the cores each.
+  if positive_int "${1:-}" && [ "$1" -le "$limit" ] && [ "$at_once" -ge 2 ]; then
+    twice=$((2 * cores / at_once))
+    workers=$((cores / 2))
+    [ "$workers" -gt "$twice" ] && workers=$twice
+  fi
   [ "$workers" -lt 2 ] && workers=2
   [ "$workers" -gt 16 ] && workers=16
   export VITEST_MAX_WORKERS="${VITEST_MAX_WORKERS:-$workers}"
@@ -89,11 +95,8 @@ pre_push_slot() {
   [ "$slots" -gt 0 ] || return 0
   local lib="${HYDRAOS_HARDLINK_LOCK_LIB:-$(dirname "${BASH_SOURCE[0]}")/../lib/with-hardlink-lock.sh}"
   slot_wait_s="${HYDRAOS_PRE_PUSH_WAIT:-}"
-  if ! positive_int "$slot_wait_s"; then
-    slot_wait_s=900
-    # a push with no terminal waits in silence, and an agent shell stops a command after 600 s
-    [ -n "$has_tty" ] || slot_wait_s=120
-  fi
+  # a push with no terminal waits in silence, and an agent shell stops a command after 600 s
+  positive_int "$slot_wait_s" || slot_wait_s=120
   slot_dir="${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/hydraos/pre-push"
   if [ ! -r "$lib" ] || ! mkdir -p "$slot_dir" 2>/dev/null; then
     echo "pre-push: no queue on this host ($lib or $slot_dir is not usable)" >&2
@@ -116,9 +119,9 @@ else
   pnpm install --frozen-lockfile
 fi
 
-run_checks() { # <test suites selected, or empty> <command...>
-  pre_push_workers "$1"
-  shift
+run_checks() { # <test suites selected, or empty> <non-empty: the tests run alone> <command...>
+  pre_push_workers "$1" "$2"
+  shift 2
   pre_push_slot
   "$@"
 }
@@ -128,7 +131,7 @@ run_checks() { # <test suites selected, or empty> <command...>
 # the stream renderer for the pre-push run.
 if ! base=$(git merge-base origin/master HEAD 2>/dev/null); then
   echo "pre-push: no merge-base with origin/master; checking the full graph"
-  run_checks "" pnpm turbo run typecheck test --ui stream
+  run_checks "" "" pnpm turbo run typecheck test --ui stream
   exit 0
 fi
 export TURBO_SCM_BASE="$base"
@@ -146,7 +149,7 @@ case "$typechecks$tests" in '' | *[!0-9]*) plan="" ;; esac
 if [ -z "$plan" ]; then
   echo "pre-push: checking packages changed since $base"
   # no count: size as for one suite, which is what this selection got before the plan existed
-  run_checks 1 pnpm test:affected --committed --with-typecheck --ui stream
+  run_checks 1 "" pnpm test:affected --committed --with-typecheck --ui stream
   exit 0
 fi
 if [ "$typechecks" -eq 0 ] && [ "$tests" -eq 0 ]; then
@@ -161,4 +164,6 @@ if [ -n "$own_tests" ]; then
     echo "pre-push: no changed package has a test suite, so this push runs no test"
   fi
 fi
-run_checks "$tests" pnpm test:affected --committed --with-typecheck ${own_tests:+"$own_tests"} --ui stream
+alone=""
+[ "$typechecks" -eq 0 ] && alone=1
+run_checks "$tests" "$alone" pnpm test:affected --committed --with-typecheck ${own_tests:+"$own_tests"} --ui stream

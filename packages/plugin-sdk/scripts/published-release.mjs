@@ -42,6 +42,13 @@ export function changelogHeadingFailure(changelog, version) {
   return `the first version heading of CHANGELOG.md is ${JSON.stringify(first ?? '<none>')}, not ${JSON.stringify(expected)}: package.json has version ${version}`;
 }
 
+export function versionStepFailure(version, latest) {
+  const [major, minor, patch] = latest.split('.').map(Number);
+  const next = [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`];
+  if (next.includes(version)) return undefined;
+  return `version ${version} does not follow ${latest}, the latest version on npm: set ${next[0]}, ${next[1]} or ${next[2]} in package.json. Merge requests share a version until it is on npm, so add your entry under its heading in CHANGELOG.md`;
+}
+
 // key order decides nothing in these maps; in exports and typesVersions it decides what resolves
 const UNORDERED_FIELDS = new Set(['dependencies', 'peerDependencies', 'peerDependenciesMeta', 'engines']);
 
@@ -84,9 +91,8 @@ export function releaseDrift(published, packed) {
   return [...keys].filter((key) => published.get(key) !== packed.get(key)).sort();
 }
 
-export async function publishedTarballUrl(name, version, options = {}) {
+async function publishedManifest(url, options = {}) {
   const { fetch = globalThis.fetch, tries = 3, waitMs = 2000, timeoutMs = 30_000 } = options;
-  const url = `${REGISTRY}/${name}/${version}`;
   let last = '';
   for (let attempt = 1; attempt <= tries; attempt += 1) {
     if (attempt > 1) await sleep(waitMs);
@@ -102,10 +108,25 @@ export async function publishedTarballUrl(name, version, options = {}) {
       last = `status ${response.status}`;
       continue;
     }
-    const tarball = (await response.json())?.dist?.tarball;
-    if (typeof tarball !== 'string') throw new Error(`${url} answered 200 with no dist.tarball`);
-    return tarball;
+    return (await response.json()) ?? {};
   }
   // an unknown answer must not read as unpublished
   throw new Error(`${url} gave no answer in ${tries} tries: ${last}`);
+}
+
+export async function publishedTarballUrl(name, version, options) {
+  const url = `${REGISTRY}/${name}/${version}`;
+  const manifest = await publishedManifest(url, options);
+  if (manifest === undefined) return undefined;
+  const tarball = manifest.dist?.tarball;
+  if (typeof tarball !== 'string') throw new Error(`${url} answered 200 with no dist.tarball`);
+  return tarball;
+}
+
+export async function latestPublishedVersion(name, options) {
+  const url = `${REGISTRY}/${name}/latest`;
+  const manifest = await publishedManifest(url, options);
+  if (manifest === undefined) return undefined;
+  if (!/^\d+\.\d+\.\d+$/.test(manifest.version)) throw new Error(`${url} answered 200 with no X.Y.Z version`);
+  return manifest.version;
 }

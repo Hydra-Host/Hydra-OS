@@ -159,7 +159,7 @@ mock_host() { # <cores> <memory-gb>
 printf "%s %s\n" "$TURBO_CONCURRENCY" "$VITEST_MAX_WORKERS" >>"$PNPM_LOG"'
 }
 
-@test "shares the cores between the test suites that run at once" {
+@test "shares the cores between the test suites, and twice the cores when all suites start at once" {
   mock_install
   commit_in_fixture change
   while read -r cores mem tests expected; do
@@ -179,17 +179,43 @@ printf "%s %s\n" "$TURBO_CONCURRENCY" "$VITEST_MAX_WORKERS" >>"$PNPM_LOG"'
 10 32 4 2 5
 14 48 1 3 7
 14 48 2 3 7
+14 48 3 3 7
 14 48 9 3 4
 18 48 0 4 4
 18 48 1 4 9
 18 48 2 4 9
-18 48 3 4 6
+18 48 3 4 9
+18 48 4 4 9
+18 48 5 4 4
 18 48 9 4 4
 32 64 1 8 16
 32 64 2 8 16
-32 64 4 8 8
+32 64 4 8 16
+32 64 8 8 8
 32 64 9 8 4
 64 32 9 4 16
+HOSTS
+}
+
+@test "a suite with no type check beside it gets all the cores, up to 16" {
+  mock_install
+  commit_in_fixture change
+  while read -r cores mem tests expected; do
+    : >"$PNPM_LOG"
+    mock_host "$cores" "$mem"
+    PLAN="typecheck=0 test=$tests" pre_push_run
+    [ "$status" -eq 0 ]
+    [ "$(log_line 2)" = "$expected" ] || {
+      echo "$cores cores, $mem GB, $tests suites: got '$(log_line 2)', want '$expected'"
+      return 1
+    }
+  done <<'HOSTS'
+4 8 1 1 4
+10 32 1 2 10
+18 48 1 4 16
+18 48 2 4 9
+18 48 4 4 9
+18 48 9 4 4
 HOSTS
 }
 
@@ -327,7 +353,7 @@ HOSTS
   [[ "$output" == *"waited 0s for another push"*"runs beside it after 120s."* ]]
 }
 
-@test "a push with a terminal waits 900 s for the slot by default" {
+@test "a push with a terminal waits 120 s for the slot by default" {
   mock_install
   commit_in_fixture change
   hold_slot 30
@@ -335,7 +361,7 @@ HOSTS
   kill "$HOLDER" 2>/dev/null
   [ "$status" -eq 124 ]
   [ -z "$output" ]
-  grep -q "waited 0s for another push.*runs beside it after 900s\." "$BATS_TEST_TMPDIR/tty"
+  grep -q "waited 0s for another push.*runs beside it after 120s\." "$BATS_TEST_TMPDIR/tty"
 }
 
 @test "HYDRAOS_PRE_PUSH_WAIT sets the wait of a push with no terminal" {

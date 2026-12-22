@@ -1,4 +1,4 @@
-// proves the comparison of a packed sdk with the tarball that npm has, the changelog heading rule and the registry lookup.
+// proves the comparison of a packed sdk with the tarball that npm has, the changelog heading rule, the version step and the registry lookups.
 // each fingerprint case writes two unpacked package dirs into a temp dir, and each lookup case stubs fetch.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,10 +7,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   changelogHeadingFailure,
+  latestPublishedVersion,
   manifestFieldFailure,
   publishedTarballUrl,
   releaseDrift,
   releaseFingerprint,
+  versionStepFailure,
 } from '../../scripts/published-release.mjs';
 
 const dirs: string[] = [];
@@ -162,6 +164,51 @@ describe('releaseDrift', () => {
     const published = packageWith(BASE_MANIFEST, { ...BASE_FILES, 'src/nested/gone.ts': 'export {};\n' });
     const packed = packageWith(BASE_MANIFEST, BASE_FILES);
     expect(releaseDrift(releaseFingerprint(published), releaseFingerprint(packed))).toEqual(['src/nested/gone.ts']);
+  });
+});
+
+describe('versionStepFailure', () => {
+  it.each(['1.4.3', '1.5.0', '2.0.0'])('passes %s after 1.4.2', (version) => {
+    expect(versionStepFailure(version, '1.4.2')).toBeUndefined();
+  });
+
+  it.each(['1.4.4', '1.5.1', '1.6.0', '2.0.1', '2.1.0', '3.0.0'])('fails on %s, a skip after 1.4.2', (version) => {
+    const failure = versionStepFailure(version, '1.4.2');
+    expect(failure).toContain(version);
+    expect(failure).toContain('1.4.3, 1.5.0 or 2.0.0');
+  });
+
+  it.each(['1.4.1', '1.3.0', '1.5.0-beta.1'])('fails on %s, which does not follow 1.4.2', (version) => {
+    expect(versionStepFailure(version, '1.4.2')).toContain('1.4.3, 1.5.0 or 2.0.0');
+  });
+
+  it('compares the parts as numbers', () => {
+    expect(versionStepFailure('1.10.0', '1.9.0')).toBeUndefined();
+  });
+});
+
+describe('latestPublishedVersion', () => {
+  it('returns the version of the latest tag', async () => {
+    const fetch = vi.fn().mockResolvedValue(response(200, { version: '1.4.0' }));
+    await expect(latestPublishedVersion('@hydrahost/plugin-sdk', { fetch, waitMs: 0 })).resolves.toBe('1.4.0');
+    expect(fetch).toHaveBeenCalledWith('https://registry.npmjs.org/@hydrahost/plugin-sdk/latest', expect.anything());
+  });
+
+  it('returns undefined for a package that npm does not have', async () => {
+    const fetch = vi.fn().mockResolvedValue(response(404));
+    await expect(latestPublishedVersion('@hydrahost/plugin-sdk', { fetch, waitMs: 0 })).resolves.toBeUndefined();
+  });
+
+  it('throws after three failures', async () => {
+    const fetch = vi.fn().mockImplementation(async () => response(503));
+    await expect(latestPublishedVersion('@hydrahost/plugin-sdk', { fetch, waitMs: 0 })).rejects.toThrow(/latest.*503/);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([{}, { version: '1.5.0-beta.1' }])('throws on a 200 body with no X.Y.Z version: %j', async (body) => {
+    const fetch = vi.fn().mockImplementation(async () => response(200, body));
+    await expect(latestPublishedVersion('@hydrahost/plugin-sdk', { fetch, waitMs: 0 })).rejects.toThrow(/X\.Y\.Z/);
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
 

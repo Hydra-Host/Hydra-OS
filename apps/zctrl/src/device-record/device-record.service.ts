@@ -218,8 +218,13 @@ export class DeviceRecordService {
     });
   }
 
-  private async fetchRecordOrKnownMissing(deviceId: string, jobId: string, timeoutS: number): Promise<ResolveResult> {
-    const record = await getAtom({
+  // asks the hub to publish a missing record, and answers null when it does not
+  async fetchRecord(
+    deviceId: string,
+    jobId: string,
+    timeoutS: number = DEFAULT_RESOLVE_TIMEOUT_S,
+  ): Promise<DeviceRecord | null> {
+    return getAtom({
       cache: this.cache,
       enqueueRenderRequest: this.enqueueRenderRequest,
       zctrlId: getLeaderConfig().instanceId,
@@ -230,6 +235,10 @@ export class DeviceRecordService {
       timeoutS,
       jobId,
     });
+  }
+
+  private async fetchRecordOrKnownMissing(deviceId: string, jobId: string, timeoutS: number): Promise<ResolveResult> {
+    const record = await this.fetchRecord(deviceId, jobId, timeoutS);
     if (record !== null) return record;
     this.logger.warn(
       `device ${deviceId} resolved via pointer but record atom is missing; treating as known-but-record-missing (no discovery re-registration)`,

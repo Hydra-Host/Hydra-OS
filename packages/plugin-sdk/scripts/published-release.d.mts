@@ -8,6 +8,7 @@ export interface PublishedLookupOptions {
   timeoutMs?: number;
 }
 export function changelogHeadingFailure(changelog: string, version: string): string | undefined;
+export function versionStepFailure(version: string, latest: string): string | undefined;
 export function manifestFieldFailure(manifest: Record<string, unknown>): string | undefined;
 export function releaseFingerprint(packageDir: string): Map<string, string>;
 export function releaseDrift(published: Map<string, string>, packed: Map<string, string>): string[];
@@ -16,3 +17,4 @@ export function publishedTarballUrl(
   version: string,
   options?: PublishedLookupOptions,
 ): Promise<string | undefined>;
+export function latestPublishedVersion(name: string, options?: PublishedLookupOptions): Promise<string | undefined>;

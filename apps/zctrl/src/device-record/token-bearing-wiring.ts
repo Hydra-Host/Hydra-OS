@@ -1,10 +1,7 @@
-import { deviceRecord } from '../common/redis/redis-keys.js';
 import type { RedisService } from '../common/redis/redis.service.js';
 import type { NetplanAtomService } from '../zctrl-network/netplan-atom.service.js';
 
-import { readAtom } from './atom/atom-fetcher.js';
 import { resolveClientBindingMode } from './client-device-binding.js';
-import { deviceRecordSchema } from './device-record.schema.js';
 import { isResolveOutcome, type DeviceRecordService } from './device-record.service.js';
 import {
   decideTokenBearing,
@@ -28,8 +25,7 @@ export function createTokenBearingGuard(
       return isResolveOutcome(record) ? null : record.id;
     },
     getNetplan: (deviceId: string, lookupJobId: string) => netplan.getLiveNetplan(deviceId, { jobId: lookupJobId }),
-    getDeviceRecord: (deviceId: string, lookupJobId: string) =>
-      readAtom(redis, deviceRecord(deviceId), deviceRecordSchema, { jobId: lookupJobId }),
+    getDeviceRecord: (deviceId: string, lookupJobId: string) => records.fetchRecord(deviceId, lookupJobId),
     nowMs: () => Date.now(),
   };
   return (query, jobId) =>

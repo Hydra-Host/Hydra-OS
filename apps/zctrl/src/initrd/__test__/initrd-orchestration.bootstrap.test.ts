@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { resetAgentAuthConfigForTests } from '../../auth/agent-auth.config.js';
 import { type AgentTokenCache, AgentTokenService } from '../../auth/agent-token.service.js';
 import type { RedisService } from '../../common/redis/redis.service.js';
-import type { DeviceRecordService } from '../../device-record/device-record.service.js';
+import { DeviceRecordService } from '../../device-record/device-record.service.js';
 import { ContextLogger } from '../../logger/logger.service.js';
 import type { NetplanAtomService } from '../../zctrl-network/netplan-atom.service.js';
 import type { ZctrlIpResolutionService } from '../../zctrl-network/zctrl-ip-resolution.service.js';
@@ -206,9 +206,9 @@ describe('InitrdOrchestrationService.resolveDownloadByPath — agent bootstrap a
         return null;
       }),
     } as unknown as RedisService;
-    const records = {
+    const records = Object.assign(new DeviceRecordService(redis, vi.fn(async () => false)), {
       resolveByPointerOnly: vi.fn(async () => ({ id: DEVICE_ID })),
-    } as unknown as DeviceRecordService;
+    }) as unknown as DeviceRecordService;
     const deviceService = new InitrdOrchestrationService(
       redis,
       records,

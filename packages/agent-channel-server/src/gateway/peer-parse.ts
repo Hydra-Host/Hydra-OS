@@ -38,9 +38,11 @@ function parseSocketPeerIp(peer: unknown): string | null {
       const close = rest.indexOf(']:');
       if (close !== -1) return rest.slice(1, close);
     }
+    return null;
   }
 
-  return null;
+  // grpc-js reports `address:port` with no scheme and no brackets around an ipv6 address
+  return firstValidIp([peer.slice(0, Math.max(0, peer.lastIndexOf(':')))]);
 }
 
 function firstValidIp(values: readonly unknown[]): string | null {

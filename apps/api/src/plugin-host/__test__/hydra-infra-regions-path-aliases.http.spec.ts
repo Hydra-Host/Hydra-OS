@@ -9,6 +9,7 @@ import {
   PLUGIN_DHCP_REQUESTS,
   PLUGIN_EMAIL,
   PLUGIN_IPAM_PROVISIONING,
+  PLUGIN_LIFECYCLE_REQUESTS,
   PLUGIN_NETPLAN_PUBLISHER,
   PLUGIN_SCHEMA_DB,
   PLUGIN_SERVER_DIAGNOSTICS,
@@ -119,6 +120,7 @@ describe.skipIf(!backend || !manifestModule)('the admin regions paths as aliases
       { provide: PLUGIN_EMAIL, useValue: { send: vi.fn() } },
       { provide: PLUGIN_DEVICE_OPS_REQUESTS, useValue: {} },
       { provide: PLUGIN_SERVER_DIAGNOSTICS, useValue: {} },
+      { provide: PLUGIN_LIFECYCLE_REQUESTS, useValue: {} },
       { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
       { provide: PLUGIN_NETPLAN_PUBLISHER, useValue: { refreshForDevice: vi.fn() } },
       { provide: PLUGIN_LIVE_OS_SETTINGS, useValue: { republishDeviceModel: vi.fn() } },
@@ -264,6 +266,7 @@ describe.skipIf(!backend || !manifestModule || !activeRecord)(
       hostProviders: [
         { provide: PLUGIN_DEVICE_OPS_REQUESTS, useValue: {} },
         { provide: PLUGIN_SERVER_DIAGNOSTICS, useValue: {} },
+        { provide: PLUGIN_LIFECYCLE_REQUESTS, useValue: {} },
         { provide: PLUGIN_DEVICE_TELEMETRY, useValue: { markManufacturerDirty: vi.fn() } },
         { provide: PLUGIN_NETPLAN_PUBLISHER, useValue: { refreshForDevice: vi.fn() } },
         { provide: PLUGIN_LIVE_OS_SETTINGS, useValue: { republishDeviceModel: vi.fn() } },

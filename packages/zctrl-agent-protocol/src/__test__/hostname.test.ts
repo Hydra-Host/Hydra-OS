@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseZctrlHostname, ZCTRL_HOSTNAME_PATTERN, zctrlHostname } from '../hostname.js';
+import { parseZctrlHostname, ZCTRL_HOSTNAME_PATTERN, zctrlHostname, zctrlNomadCertCommonName } from '../hostname.js';
 
 const ZONE_ID = 'deca8b4c-2e65-4f75-96e5-67bdcdc9d79a';
 const DEVICE_ID = '0b9c1f2e-3d4a-4b5c-8d6e-7f8091a2b3c4';
@@ -15,6 +15,13 @@ describe('zctrlHostname', () => {
 
   it('mints a name the agent hostname gate accepts', () => {
     expect(ZCTRL_HOSTNAME_PATTERN.test(zctrlHostname(ZONE_ID, DEVICE_ID))).toBe(true);
+  });
+});
+
+describe('zctrlNomadCertCommonName', () => {
+  it('joins the zone and device suffixes under the zctrl- prefix, lowercased', () => {
+    expect(zctrlNomadCertCommonName(ZONE_ID, DEVICE_ID)).toBe('zctrl-9d79a-2b3c4');
+    expect(zctrlNomadCertCommonName(ZONE_ID.toUpperCase(), DEVICE_ID.toUpperCase())).toBe('zctrl-9d79a-2b3c4');
   });
 });
 
