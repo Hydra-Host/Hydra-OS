@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { prefixDescriptionInputSchema } from '@repo/api-client';
 import { PrefixVrrpVipCard } from '@repo/domain-ui/components/prefix-vrrp-vip-card';
 import { PrefixDhcpConfigCard } from '@repo/domain-ui/dhcp/prefix-dhcp-config-card';
 import { Button } from '@repo/ui/components/button';
@@ -27,14 +28,16 @@ import {
   PREFIX_ROLE_OPTIONS,
   PREFIX_STATUS_OPTIONS,
   prefixFormSchema,
-  toPrefixPayload,
+  toPrefixEditPayload,
 } from '../-prefix-form';
 
-const editPrefixSchema = prefixFormSchema.extend({
-  vlanId: z.string(),
-});
+const editPrefixSchemaFor = (storedDescription: string | null) =>
+  prefixFormSchema.extend({
+    vlanId: z.string(),
+    description: prefixDescriptionInputSchema(storedDescription),
+  });
 
-type EditPrefixFormData = z.infer<typeof editPrefixSchema>;
+type EditPrefixFormData = z.infer<ReturnType<typeof editPrefixSchemaFor>>;
 
 export const Route = createFileRoute('/_app/ipam/prefixes/$prefixId/edit')({
   staticData: { breadcrumb: 'Edit' },
@@ -60,7 +63,7 @@ function EditPrefixPage() {
   const zoneSeed = prefix?.zone ? { value: prefix.zone.id, label: prefix.zone.name } : undefined;
 
   const { control, handleSubmit, reset } = useForm<EditPrefixFormData>({
-    resolver: zodResolver(editPrefixSchema),
+    resolver: zodResolver(editPrefixSchemaFor(prefix?.description ?? null)),
     defaultValues: { ...PREFIX_FORM_DEFAULTS, vlanId: '' },
   });
 
@@ -84,7 +87,7 @@ function EditPrefixPage() {
 
   const onSubmit = async (formData: EditPrefixFormData) => {
     const oldZoneId = prefix.zoneId;
-    const payload = toPrefixPayload(formData);
+    const payload = toPrefixEditPayload(formData, prefix.description);
     const newZoneId = payload.zoneId;
 
     await updateMutation.mutateAsync({

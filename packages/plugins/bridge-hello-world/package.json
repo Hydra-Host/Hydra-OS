@@ -38,9 +38,9 @@
     "agent"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c ../../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*"
@@ -53,8 +53,7 @@
     "@nestjs/common": "^11.1.11",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "zod": "^3.25.0"
   }
 }

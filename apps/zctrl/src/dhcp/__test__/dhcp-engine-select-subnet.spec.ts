@@ -2,7 +2,7 @@
 // One /24 with pool .10-.20; MAC X holds .10 so the hint (.11) differs from the lowest free address once .10 is revoked.
 import { describe, expect, it, vi } from 'vitest';
 
-import { DHCPDISCOVER, DHCPREQUEST, OPT_RELAY_AGENT_INFO, OPT_REQUESTED_IP, encodeIp } from '../dhcp-options.js';
+import { DHCPDISCOVER, DHCPREQUEST, OPT_RELAY_AGENT_INFO, OPT_REQUESTED_IP, OPT_SERVER_ID, encodeIp } from '../dhcp-options.js';
 import { DhcpEngine } from '../dhcp-server.js';
 import type { DhcpMessage } from '../protocol.js';
 import type { SubnetConfig } from '../subnet.js';
@@ -12,6 +12,7 @@ const SERVER_ID = '10.0.0.1';
 const MAC_X = '00:00:00:00:00:01';
 const MAC_A = '00:00:00:00:00:0a';
 const MAC_C = '00:00:00:00:00:0c';
+const RELAY = '192.0.2.1';
 const OUT_OF_POOL = '10.0.0.5';
 const FOREIGN_LEASE = '10.232.6.102';
 
@@ -35,6 +36,7 @@ function subnetConfig(): SubnetConfig {
     bootServerAddress: '',
     declineBackoffSeconds: 600,
     dhcpOptions: [],
+    relayAgentIp: RELAY,
   };
 }
 
@@ -46,6 +48,14 @@ function buildEngine(): DhcpEngine {
     { warn: vi.fn(), error: vi.fn() },
   );
   expect(engine.handle(request(DHCPDISCOVER, { chaddr: MAC_X }), SERVER_ID)?.yiaddr).toBe('10.0.0.10');
+  const selecting = request(DHCPREQUEST, {
+    chaddr: MAC_X,
+    options: new Map([
+      [OPT_SERVER_ID, encodeIp(SERVER_ID)],
+      [OPT_REQUESTED_IP, encodeIp('10.0.0.10')],
+    ]),
+  });
+  expect(engine.handle(selecting, SERVER_ID)?.yiaddr).toBe('10.0.0.10');
   return engine;
 }
 
@@ -81,7 +91,7 @@ describe('DhcpEngine group-allocation hint', () => {
   it('sets the hint when selectSubnet runs the group path', () => {
     const engine = buildEngine();
 
-    expect(engine.selectSubnet(request(DHCPDISCOVER, { chaddr: MAC_A }), null)).not.toBeNull();
+    expect(engine.selectSubnet(request(DHCPDISCOVER, { chaddr: MAC_A }), null, null)).not.toBeNull();
     engine.revokeLease('10.0.0.10');
 
     expect(engine.handle(discoverOnRequestedIpPath(MAC_A), SERVER_ID)?.yiaddr).toBe('10.0.0.11');
@@ -92,11 +102,11 @@ describe('DhcpEngine group-allocation hint', () => {
       'link selection',
       request(DHCPDISCOVER, {
         chaddr: MAC_A,
-        giaddr: '192.0.2.1',
+        giaddr: RELAY,
         options: new Map([[OPT_RELAY_AGENT_INFO, Buffer.from([5, 4, 10, 0, 0, 1])]]),
       }),
     ],
-    ['giaddr', request(DHCPDISCOVER, { chaddr: MAC_A, giaddr: '10.0.0.2' })],
+    ['giaddr', request(DHCPDISCOVER, { chaddr: MAC_A, giaddr: RELAY })],
     ['ciaddr', request(DHCPDISCOVER, { chaddr: MAC_A, ciaddr: '10.0.0.30' })],
     [
       'requested-IP',
@@ -106,7 +116,7 @@ describe('DhcpEngine group-allocation hint', () => {
     const engine = buildEngine();
     engine.handle(hintlessRequest(MAC_A), SERVER_ID);
 
-    expect(engine.selectSubnet(nonGroup, null)).not.toBeNull();
+    expect(engine.selectSubnet(nonGroup, null, nonGroup.giaddr === '0.0.0.0' ? null : nonGroup.giaddr)).not.toBeNull();
     engine.revokeLease('10.0.0.10');
 
     expect(engine.handle(discoverOnRequestedIpPath(MAC_A), SERVER_ID)?.yiaddr).toBe('10.0.0.11');
@@ -121,7 +131,7 @@ describe('DhcpEngine group-allocation hint', () => {
   it('selects no subnet for a REQUEST that names an address outside every subnet', () => {
     const engine = buildEngine();
 
-    expect(engine.selectSubnet(foreignRequestedIp(DHCPREQUEST), null)).toBeNull();
+    expect(engine.selectSubnet(foreignRequestedIp(DHCPREQUEST), null, null)).toBeNull();
   });
 
   it('clears the hint once a DISCOVER consumed it', () => {
@@ -138,7 +148,7 @@ describe('DhcpEngine group-allocation hint', () => {
     const engine = buildEngine();
     engine.handle(hintlessRequest(MAC_A), SERVER_ID);
 
-    expect(engine.selectSubnet(request(DHCPDISCOVER, { chaddr: MAC_X }), null)).not.toBeNull();
+    expect(engine.selectSubnet(request(DHCPDISCOVER, { chaddr: MAC_X }), null, null)).not.toBeNull();
     engine.revokeLease('10.0.0.10');
 
     expect(engine.handle(discoverOnRequestedIpPath(MAC_A), SERVER_ID)?.yiaddr).toBe('10.0.0.10');

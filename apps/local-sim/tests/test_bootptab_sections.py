@@ -6,7 +6,7 @@ def _fleet():
     return Fleet.model_validate(
         {
             "network": {
-                "name": "brokkr-net",
+                "name": "hydraos-net",
                 "cidr": "192.168.200.0/24",
                 "domain": "sim.local",
                 "bmc_cidr": "192.168.105.0/24",
@@ -32,13 +32,13 @@ def _fleet():
 
 def test_render_section_wraps_markers():
     out = render_bootptab_section(_fleet(), 0)
-    assert out.startswith("# >>> brokkr-slot-0\n")
-    assert out.rstrip().endswith("# <<< brokkr-slot-0")
+    assert out.startswith("# >>> hydraos-slot-0\n")
+    assert out.rstrip().endswith("# <<< hydraos-slot-0")
     assert "cpu-1\t1\t52:54:00:da:00:01\t192.168.200.10" in out
     assert "cpu-4\t1\t52:54:00:da:00:04\t192.168.200.13" in out
 
 
 def test_render_section_uses_slot_marker():
     out = render_bootptab_section(_fleet(), 3)
-    assert out.startswith("# >>> brokkr-slot-3\n")
-    assert out.rstrip().endswith("# <<< brokkr-slot-3")
+    assert out.startswith("# >>> hydraos-slot-3\n")
+    assert out.rstrip().endswith("# <<< hydraos-slot-3")

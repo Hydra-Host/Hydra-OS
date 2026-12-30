@@ -19,6 +19,12 @@ export const LifecycleJobSummarySchema = z.object({
   source: z.string().describe('How the job was requested (UI, API, DEVICE, ...)'),
   performedBy: z.string().nullable().describe('User id that requested the job, when known'),
   error: z.string().nullable().describe('Failure summary for FAILED/ABORTED jobs'),
+  rescue: z
+    .enum(['enter', 'exit'])
+    .optional()
+    .describe(
+      "Rescue toggle a Reboot job carries: 'enter' boots the rescue OS, 'exit' the deployed OS; absent for a plain reboot and every other kind",
+    ),
   createdAt: z.string().describe('ISO 8601 timestamp when the job was requested'),
   completedAt: z
     .string()

@@ -49,12 +49,13 @@ describe('hydraos org current', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
-  async function runCurrentJson(): Promise<{ output: unknown; exitCode: number | undefined }> {
+  async function runCurrentJson(): Promise<{ output: unknown; stderr: string; exitCode: number | undefined }> {
     const lines: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => {
       lines.push(args.map(String).join(' '));
     });
     vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     let exitCode: number | undefined;
     vi.spyOn(process, 'exit').mockImplementation((code) => {
       exitCode = Number(code ?? 0);
@@ -66,7 +67,11 @@ describe('hydraos org current', () => {
     registerOrgCurrentCommand(program);
     await program.parseAsync(['current', '--json'], { from: 'user' }).catch(() => {});
 
-    return { output: lines.length ? JSON.parse(lines.join('\n')) : undefined, exitCode };
+    return {
+      output: lines.length ? JSON.parse(lines.join('\n')) : undefined,
+      stderr: stderr.mock.calls.map(([chunk]) => String(chunk)).join(''),
+      exitCode,
+    };
   }
 
   it('reports the org bound to HYDRAOS_API_KEY when no org file exists', async () => {
@@ -106,6 +111,22 @@ describe('hydraos org current', () => {
 
     expect(exitCode).toBe(1);
     expect(output).toBeUndefined();
+  });
+
+  it('exits 1 without blaming the API key when the hub redirects to another address', async () => {
+    vi.stubEnv('HYDRAOS_API_KEY', ENV_KEY);
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: 'https://login.example.net/' } }),
+    );
+
+    const { output, stderr, exitCode } = await runCurrentJson();
+
+    expect(exitCode).toBe(1);
+    expect(output).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+    expect(stderr).toContain('redirected to another address (https://login.example.net)');
+    expect(stderr).not.toMatch(/API key invalid|Session expired|login --api-key/);
   });
 
   it('reports the stored org for a cookie session without calling the API', async () => {

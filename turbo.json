@@ -42,6 +42,7 @@
     "STACK_ALLOCATABLE_STATUSES",
     "STACK_HOST_OS",
     "STACK_LOCAL_IMAGE_REFS",
+    "STACK_REGISTRY_ALLOWED_PORTS",
     "HYDRA_DATACENTER_SUBNETS"
   ],
   "tasks": {
@@ -89,13 +90,13 @@
         "!$TURBO_ROOT$/packages/auth/src/*.test.ts",
         "!$TURBO_ROOT$/packages/auth/src/__test__/**/*.test.ts",
         "!$TURBO_ROOT$/packages/{ip-country,managed-edition,plugin-runtime}/src/**/*.spec.ts",
-        "!$TURBO_ROOT$/packages/{forge-registry-contract,ipmi,monitoring-common,registry}/src/**/*.{test,spec}.ts",
+        "!$TURBO_ROOT$/packages/{forge-registry-contract,ipmi,monitoring-common,redfish-identity,registry}/src/**/*.{test,spec}.ts",
         "!$TURBO_ROOT$/packages/{active-record,dcim-domain,device-domain,domain-ui,global-catalogs,layers,lifecycle,tags,ui}/src/**/*.{test,spec}.{ts,tsx}",
         "!$TURBO_ROOT$/packages/{agent-channel-server,plugin-sdk,vite-config}/src/**/__test__/**/*.spec.ts",
         "!$TURBO_ROOT$/packages/plugins/*/**/__test__/**/*.spec.{ts,tsx}"
       ],
       "outputs": ["dist/**"],
-      "env": ["AGENT_VERSION"]
+      "env": ["AGENT_VERSION", "TSC_BUILD_FLAGS"]
     },
     // The API reference of the docs image: it reads the api source and the built workspace packages.
     "api#docs:generate": {
@@ -159,7 +160,8 @@
         "HYDRAOS_PLUGIN_LAYER_SNAPSHOT",
         "HYDRAOS_PLUGIN_MANAGEMENT",
         "HYDRAOS_PLUGIN_ROOT",
-        "OPERATOR_ROOT_DIGEST"
+        "OPERATOR_ROOT_DIGEST",
+        "TSC_BUILD_FLAGS"
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -193,7 +195,7 @@
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/apps/api/eslint.config.mjs",
+        "$TURBO_ROOT$/apps/api/.oxlintrc.json",
         "$TURBO_ROOT$/apps/api/package.json",
         "$TURBO_ROOT$/packages/plugins/*/package.json",
         "$TURBO_ROOT$/packages/preset-recommended/preset.json"
@@ -231,9 +233,9 @@
         "$TURBO_ROOT$/packages/database/prisma/migrations/20261218120000_secret_reveal_audit/migration.sql"
       ]
     },
-    // the lint fixture test lints through the repository root eslint config.
+    // the lint fixture test lints through the repository root oxlint config.
     "@repo/eslint-config#test": {
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/eslint.config.mjs"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/.oxlintrc.json", "$TURBO_ROOT$/apps/*/.oxlintrc.json"]
     },
     // no build script: only the files that another package imports belong in the hash of its consumers. lint names the rest itself.
     "@repo/eslint-config#build": {
@@ -294,8 +296,7 @@
       "dependsOn": ["^lint:inputs"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/eslint.config.mjs",
-        "eslint.config.mjs",
+        "$TURBO_ROOT$/.oxlintrc.json",
         "src/**",
         "{backend,frontend}/**/*.{ts,tsx}",
         "*.{ts,tsx,mjs,cjs,js}",
@@ -313,7 +314,7 @@
     "typecheck": {
       "dependsOn": ["^build", "gen"]
     },
-    // Check the complete solution after the runtime build so tsc6 reuses its outputs and checks the test project once.
+    // Check the complete solution after the runtime build so tsc reuses its outputs and checks the test project once.
     "@hydrahost/plugin-analytics#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-bid-ask#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-commerce#typecheck": { "dependsOn": ["build"] },
@@ -331,6 +332,7 @@
     "@hydrahost/plugin-operator-inventory#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-operator-lifecycle#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-operator-observability#typecheck": { "dependsOn": ["build"] },
+    "@hydrahost/plugin-operator-secrets#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-platform-hosts#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-radar-geocoding#typecheck": { "dependsOn": ["build"] },
     "@hydrahost/plugin-rediscloud-zone-acl#typecheck": { "dependsOn": ["build"] },
@@ -358,6 +360,16 @@
         "$TURBO_ROOT$/apps/admin-api/src/service-users/service-users.service.ts",
         "$TURBO_ROOT$/packages/plugins/rediscloud-zone-acl/backend/hydraos-events.types.ts",
         "$TURBO_ROOT$/packages/plugins/rediscloud-zone-acl/backend/zone-acl-reconciler.service.ts"
+      ]
+    },
+    "@hydrahost/plugin-hydra-connect#test": {
+      "dependsOn": ["^build", "gen"],
+      "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS"],
+      "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/src/events/hydraos-events.types.ts",
+        "$TURBO_ROOT$/packages/lifecycle/src/lifecycle-events.ts"
       ]
     },
     "@repo/cli#test": {
@@ -389,12 +401,12 @@
       ]
     },
     // ZCTRL_COVERAGE turns the coverage floor on, so a pass without the floor is never replayed where it is on.
-    // Its coverage-switch spec reads this file.
+    // Its coverage-switch spec reads this file, and its base image spec reads the telegraf-manager Dockerfile.
     "zctrl#test": {
       "dependsOn": ["^build", "gen"],
       "env": ["DATABASE_URL", "E2E_DATABASE_SERVER_URL", "BROKKR_REAL_DB_TESTS", "ZCTRL_COVERAGE"],
       "passThroughEnv": ["DATABASE_URL", "PGBOUNCER_CONNECTION_STRING", "DEVICE_TOKEN_PEPPER", "BROKKR_REAL_DB_TESTS"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/turbo.json"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/turbo.json", "$TURBO_ROOT$/apps/telegraf-manager/Dockerfile"]
     },
     "telegraf-manager#test": {
       "dependsOn": ["^build", "gen"],
@@ -416,12 +428,13 @@
         "$TURBO_ROOT$/apps/admin-web/src/lib/env.ts",
         "$TURBO_ROOT$/apps/telegraf-manager/Dockerfile",
         "$TURBO_ROOT$/apps/telegraf-manager/telegraf/Dockerfile",
+        "$TURBO_ROOT$/apps/zctrl/Dockerfile",
         "$TURBO_ROOT$/apps/zctrl-agent/systemd/brokkr-bridge-agent.service",
         "$TURBO_ROOT$/packages/domain-ui/src/device-role-label.ts"
       ]
     },
     // the deploy drift specs under apps/api/src/common/__test__ read the job specs and env templates of the deploy tree, the lint scripts of scripts/ci,
-    // the terraform files that name the same values (load-balancer.tf, variables.tf, zone-secrets.tf, tfvars/, admin-oidc.tf), the ops and common-stub taskfiles and one deploy guide;
+    // the terraform files that name the same values (load-balancer.tf, variables.tf, zone-secrets.tf, tfvars/, admin-oidc.tf, admin-auth-secret.tf, CLAUDE.md), the ops and common-stub taskfiles and one deploy guide;
     // without these inputs a change there replays a cached pass. test:affected derives the reader from these globs.
     "api#test": {
       "dependsOn": ["^build", "gen", "@repo/database#db:generate"],
@@ -439,11 +452,12 @@
         "$TURBO_ROOT$/devenv/modules/hub.nix",
         "$TURBO_ROOT$/apps/admin-api/{docker-entrypoint.sh,src/permissions/permissions.constants.ts,src/common/bootstrap/seed-hydra-roles.ts}",
         "$TURBO_ROOT$/apps/admin-web/src/lib/{env,admin-nav}.ts",
-        "$TURBO_ROOT$/apps/zctrl/src/{bullmq/bullmq.types,dhcp/dhcp-atom-value.schema,dns/dns-atom-value.schema,dns/dns-records-reader.schema,logger/job-log-sink-registry,logger/logger.service}.ts",
+        "$TURBO_ROOT$/apps/zctrl/src/{bullmq/bullmq.types,dhcp/dhcp-atom-value.schema,dns/dns-atom-value.schema,dns/dns-records-reader.schema,logger/job-log-sink-registry,logger/logger.service,zone-crypto/sealed-zone-config-atom.schema,zone-crypto/zone-config-atom-open}.ts",
         "$TURBO_ROOT$/nomad/**",
         "$TURBO_ROOT$/scripts/ci/nomad-lint.sh",
         "$TURBO_ROOT$/scripts/ci/hub-sourced-vars.sh",
-        "$TURBO_ROOT$/terraform/admin-oidc.tf",
+        "$TURBO_ROOT$/terraform/{admin-auth-secret,admin-oidc}.tf",
+        "$TURBO_ROOT$/terraform/CLAUDE.md",
         "$TURBO_ROOT$/terraform/load-balancer.tf",
         "$TURBO_ROOT$/terraform/modules/traefik-hosts/**",
         "$TURBO_ROOT$/terraform/variables.tf",

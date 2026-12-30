@@ -86,6 +86,10 @@ A VLAN's VID is unique within its organization and VRF. To reuse VID 100, place 
 
 A VLAN group carries an optional zone and a `minVid`/`maxVid` window (defaults 2 to 4094, kept within that range). Assigning VLANs to a group, which scopes VID uniqueness to the group, is in development.
 
+## Names and descriptions
+
+VRF and VLAN names and the descriptions of VRFs, VLANs, and prefixes are plain text. A value that contains `<`, `>`, `"`, `'`, `/`, `\`, an HTML entity or a bidirectional control character is rejected with `400`. A record that already holds such a value keeps it. To change another field of that record through the API, leave the unchanged `name` or `description` out of the update body.
+
 ## Derived configuration
 
 The prefix row carries the network's operational intent. Hydra OS derives per-prefix configuration from it, and each zone's zone controllers reconcile to that configuration:

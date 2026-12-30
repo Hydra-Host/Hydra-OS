@@ -5,6 +5,7 @@ import { deviceRecordSchema, type DeviceRecord } from '../../device-record/devic
 import { ResolveOutcome, type ResolveResult } from '../../device-record/device-record.service';
 
 import { logWarning } from '../../logger/logger.service';
+import type { ChainCallerBindingPort } from '../chain-caller-binding';
 import { ChainRateLimitService } from '../chain-rate-limit.service';
 import { ChainService } from '../chain.service';
 import { IpxeServiceError } from '../ipxe-errors';
@@ -61,8 +62,8 @@ function recordingReply(): { reply: any; recorded: RecordedReply } {
   return { reply, recorded };
 }
 
-function makeRequest(): any {
-  return { headers: {}, ip: '127.0.0.1', query: {}, body: {} };
+function makeRequest(ip = '127.0.0.1'): any {
+  return { headers: {}, ip, query: {}, body: {} };
 }
 
 function realRecord(overrides: Partial<DeviceRecord> = {}): DeviceRecord {
@@ -144,9 +145,11 @@ function buildController(
   recordChainHit?: ChainHitRecorder,
   recordGiveup?: GiveupRecorder,
   rateLimit?: StubRateLimit,
+  callerBinding: ChainCallerBindingPort = async () => ({ bound: true, allowed: true }),
 ): IpxeController {
   return new IpxeController(
     stub as unknown as ChainService,
+    callerBinding,
     registrar,
     results as unknown as import('../../bullmq/results.service').ResultsService | undefined,
     recordChainHit,
@@ -590,7 +593,7 @@ describe('iPXE controller — /api/chain', () => {
         ipmi_ip: '10.0.0.9',
         manufacturer: 'Dell',
       },
-      makeRequest(),
+      makeRequest('10.0.0.5'),
       reply,
     );
     expect(recorded.status).toBe(200);

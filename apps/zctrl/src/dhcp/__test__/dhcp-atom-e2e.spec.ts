@@ -50,7 +50,7 @@ function makeRedis(store: Map<string, string>) {
 }
 
 function createReader(store: Map<string, string>): DhcpConfigReaderService {
-  return new DhcpConfigReaderService(makeRedis(store) as never, makeLogger() as never);
+  return new DhcpConfigReaderService(makeRedis(store) as never, makeLogger() as never, 'zone-e2e');
 }
 
 interface DecodedReply {

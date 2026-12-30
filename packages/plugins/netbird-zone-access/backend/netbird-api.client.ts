@@ -98,10 +98,10 @@ export interface NetbirdPolicySpec {
   }>;
 }
 
-const routerBody = (peerGroupId: string) => ({
+const routerBody = (peerGroupId: string, masquerade: boolean) => ({
   peer_groups: [peerGroupId],
   metric: 9999,
-  masquerade: true,
+  masquerade,
   enabled: true,
 });
 
@@ -250,7 +250,7 @@ export class NetbirdApiClient {
     return this.request({
       method: 'POST',
       url: `/api/networks/${networkId}/routers`,
-      data: routerBody(peerGroupId),
+      data: routerBody(peerGroupId, this.config.routerMasquerade),
       schema: NetbirdRouterSchema,
     });
   }
@@ -259,7 +259,7 @@ export class NetbirdApiClient {
     return this.request({
       method: 'PUT',
       url: `/api/networks/${networkId}/routers/${id}`,
-      data: routerBody(peerGroupId),
+      data: routerBody(peerGroupId, this.config.routerMasquerade),
       schema: NetbirdRouterSchema,
     });
   }

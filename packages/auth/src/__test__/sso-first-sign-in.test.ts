@@ -45,7 +45,7 @@ describe('first sso sign-in of a new user', () => {
     const { given_name: _given, name: _name, ...claims } = authentikClaims;
     const { callback, tables } = await signInViaSso(claims);
 
-    expect(callback.headers.get('location')).toContain('error=A+name+is+required+to+create+a+user.');
+    expect(callback.headers.get('location')).toContain('error=USER_NAME_REQUIRED&error_description=A+name+is+required+to+create+a+user.');
     expect(tables['user']).toHaveLength(0);
   });
 });

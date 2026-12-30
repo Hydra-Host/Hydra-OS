@@ -6,7 +6,7 @@
 # modules/fleet-topology.nix config.fleet base (kept in sync by hand — no eval in unit tests); the
 # seed_as_server: false node exercises the commissioning path (sql-seed/51) beside them.
 network:
-  name: brokkr-net
+  name: hydraos-net
   cidr: 192.168.200.0/24
   domain: sim.local
   bmc_cidr: 192.168.105.0/24

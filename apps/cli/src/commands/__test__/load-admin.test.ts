@@ -1,9 +1,14 @@
 import { Command } from 'commander';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('loadAdminCommands', () => {
   beforeEach(() => {
     vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('is a no-op when the admin package is absent', async () => {
@@ -61,17 +66,22 @@ describe('loadAdminCommands', () => {
     expect(program.commands.find((c) => c.name() === 'admin')).toBeDefined();
   });
 
-  it('skips loading when BROKKR_NO_ADMIN=1', async () => {
+  it.each([
+    ['HYDRAOS_NO_ADMIN', { HYDRAOS_NO_ADMIN: '1' }, 0],
+    ['BROKKR_NO_ADMIN, with one notice', { BROKKR_NO_ADMIN: '1' }, 1],
+    ['HYDRAOS_NO_ADMIN over BROKKR_NO_ADMIN', { HYDRAOS_NO_ADMIN: '1', BROKKR_NO_ADMIN: '0' }, 0],
+  ])('skips loading on %s', async (_case, env, notices) => {
     vi.doMock('@hydrahost/admin-cli', () => ({
       registerAdminCommands: (p: Command) => {
         p.command('admin');
       },
     }));
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { loadAdminCommands } = await import('../../admin/load-admin.js');
     const program = new Command();
-    process.env.BROKKR_NO_ADMIN = '1';
     await loadAdminCommands(program);
-    delete process.env.BROKKR_NO_ADMIN;
     expect(program.commands.find((c) => c.name() === 'admin')).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalledTimes(notices);
   });
 });

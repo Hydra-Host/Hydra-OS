@@ -151,7 +151,7 @@ describe('deployOs password override', () => {
       storage: storageDict(),
       deviceNetplan: 'network: {}',
     });
-    const cloudInit = (calls[0]?.input as Record<string, unknown>)['cloud_init_vars'] as Record<string, unknown>;
+    const cloudInit = (calls[0]!.input as Record<string, unknown>)['cloud_init_vars'] as Record<string, unknown>;
     expect('password_hash' in cloudInit).toBe(false);
   });
 
@@ -165,7 +165,7 @@ describe('deployOs password override', () => {
       storage: storageDict(),
       deviceNetplan: 'network: {}',
     });
-    const cloudInit = (calls[0]?.input as Record<string, unknown>)['cloud_init_vars'] as Record<string, unknown>;
+    const cloudInit = (calls[0]!.input as Record<string, unknown>)['cloud_init_vars'] as Record<string, unknown>;
     expect(cloudInit['password_hash']).toBe(hash);
   });
 });

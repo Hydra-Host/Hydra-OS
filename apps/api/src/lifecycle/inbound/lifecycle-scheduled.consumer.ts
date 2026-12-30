@@ -25,7 +25,8 @@ export class LifecycleScheduledConsumer extends WorkerHost {
     const { jobId } = scheduledJobDataSchema.parse(bullJob.data);
     try {
       if (bullJob.name === START_LINKED_PROVISION_JOB) {
-        await this.lifecycle.startLinkedProvision(jobId);
+        const finalAttempt = bullJob.attemptsMade + 1 >= (bullJob.opts.attempts ?? 1);
+        await this.lifecycle.startLinkedProvision(jobId, { finalAttempt });
       } else {
         await this.lifecycle.resumeScheduled(jobId);
       }

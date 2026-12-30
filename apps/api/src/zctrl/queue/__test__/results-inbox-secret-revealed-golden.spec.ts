@@ -32,7 +32,7 @@ import { TestableConsumer, zctrlQueueServiceProvider } from './zctrl-results-tes
 
 const corpus = loadZctrlWireVectors(
   'results-inbox-payloads-v1',
-  '5a84e5d45ca17db7351288d8bec35e6d04e0b080de77dd2e753924aae630810e',
+  '0471d48fb93ff1d8ac807a4d96cc70b4561845b9c70272b6ce5cc35e5b4eaf8f',
   z.object({
     zone_id: z.string(),
     vectors: z.array(z.object({ name: z.string(), job_name: z.string(), bytes: z.string() })),
@@ -61,7 +61,14 @@ async function makeConsumer(store: Map<string, string>, auditRecord: ReturnType<
         provide: PrismaClient,
         useValue: {
           device: { findUnique: vi.fn(async () => ({ zoneId: corpus.zone_id })) },
-          deviceSecretAuditEvent: { findFirst: vi.fn(async () => null) },
+          deviceSecretAuditEvent: {
+            findFirst: vi.fn(async () => ({
+              purpose: null,
+              kind: null,
+              version: null,
+              payload: { zoneId: corpus.zone_id },
+            })),
+          },
         },
       },
       {

@@ -183,7 +183,7 @@ describe('rendering zone settings', () => {
 
   it('parses the readings redfish owns out of the ipmi scrape in every zone, since the gap-fill is decided per device at collect time', () => {
     const chassisScrape = (conf: string) =>
-      conf.split('[[inputs.http]]').find((input) => input.includes('"group": "chassis_status"')) ?? '';
+      conf.split('[[inputs.http]]').find((input) => input.includes('\\"group\\":\\"chassis_status\\"')) ?? '';
 
     const conf = chassisScrape(renderOwnedDevicesConf([SERVER], withZoneConfig(BASE, null)));
 

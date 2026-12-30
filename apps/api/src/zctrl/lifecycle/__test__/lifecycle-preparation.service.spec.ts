@@ -85,7 +85,9 @@ describe('LifecyclePreparationService', () => {
         },
         {
           provide: DeviceRecordPublisher,
-          useValue: { writeForDevice: mockWriteRecordForDevice },
+          useValue: Object.assign(Object.create(DeviceRecordPublisher.prototype), {
+            writeForDevice: mockWriteRecordForDevice,
+          }),
         },
         { provide: ConfigAtomWriter, useValue: { delKey: mockDelKey } },
         {
@@ -353,6 +355,56 @@ describe('LifecyclePreparationService', () => {
 
     it('returns null when there is no open deployment', async () => {
       await expect(service.readActiveRescueLayerId(DEVICE_UUID)).resolves.toBeNull();
+    });
+  });
+
+  describe('revertRescueBootTarget', () => {
+    const rescue = { deploymentId: 'dep-1', layerId: null, priorLayerId: 'layer-live' };
+
+    it('puts the prior boot target back only while the deployment still holds the one the job set, then republishes', async () => {
+      const callOrder: string[] = [];
+      mockDeploymentUpdateMany.mockImplementation(async () => {
+        callOrder.push('restore');
+        return { count: 1 };
+      });
+      mockWriteRecordForDevice.mockImplementation(async () => {
+        callOrder.push('republish');
+        return { written: true };
+      });
+
+      await service.revertRescueBootTarget(DEVICE_UUID, JOB_ID, rescue);
+
+      expect(mockDeploymentUpdateMany).toHaveBeenCalledWith({
+        where: { id: 'dep-1', endDate: null, rescueLayerId: null },
+        data: { rescueLayerId: 'layer-live' },
+      });
+      expect(mockWriteRecordForDevice).toHaveBeenCalledWith(DEVICE_UUID, { requestId: JOB_ID });
+      expect(callOrder).toEqual(['restore', 'republish']);
+    });
+
+    it('leaves device_record alone when a newer boot target replaced the one the job set', async () => {
+      mockDeploymentUpdateMany.mockResolvedValueOnce({ count: 0 });
+
+      await service.revertRescueBootTarget(DEVICE_UUID, JOB_ID, rescue);
+
+      expect(mockWriteRecordForDevice).not.toHaveBeenCalled();
+    });
+
+    it("logs and resolves when the restore fails, so the reboot's own error is not masked", async () => {
+      mockDeploymentUpdateMany.mockRejectedValueOnce(new Error('db down'));
+
+      await expect(service.revertRescueBootTarget(DEVICE_UUID, JOB_ID, rescue)).resolves.toBeUndefined();
+      expect(mockLogger.error).toHaveBeenCalledWith(expect.stringContaining('db down'), undefined, JOB_ID);
+      expect(mockWriteRecordForDevice).not.toHaveBeenCalled();
+    });
+
+    it('resolves with a warning when the republish after the restore fails', async () => {
+      mockDeploymentUpdateMany.mockResolvedValueOnce({ count: 1 });
+      mockWriteRecordForDevice.mockRejectedValueOnce(new Error('redis down'));
+
+      await expect(service.revertRescueBootTarget(DEVICE_UUID, JOB_ID, rescue)).resolves.toBeUndefined();
+      expect(mockLogger.warn).toHaveBeenCalledWith(expect.stringContaining('redis down'), JOB_ID);
+      expect(mockLogger.error).not.toHaveBeenCalled();
     });
   });
 

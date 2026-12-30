@@ -7,6 +7,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 . devenv/lib/stack-registry.sh
+. devenv/lib/sim-host-names.sh
 
 : "${DEVENV_STATE:?DEVENV_STATE unset — run inside the devenv shell}"
 : "${DEVENV_ROOT:?DEVENV_ROOT unset — run inside the devenv shell}"
@@ -37,7 +38,7 @@ stack_reject_args() {
 }
 
 stack_teardown_slot() {
-  local verb=$1 slot=$2 suffix="" local_state storage agent
+  local verb=$1 slot=$2 suffix="" local_state storage agent marker
   stack-down || true
   stack-await-down
 
@@ -51,9 +52,11 @@ stack_teardown_slot() {
   # probe the helper, not the allowlisted /usr/bin/true: a sibling checkout's drop-in allowlists that
   # too while pinning a different helper, so the probe would pass and the call below prompt.
   if sudo -n "${LOCAL_SIM_PRIV_BIN:?LOCAL_SIM_PRIV_BIN unset}" noop 2>/dev/null; then
-    sudo "${LOCAL_SIM_PRIV_BIN:?LOCAL_SIM_PRIV_BIN unset}" bootptab-section-remove "brokkr-slot-$slot" || true
+    for marker in "$SIM_BOOTPTAB_MARKER" "$LEGACY_SIM_BOOTPTAB_MARKER"; do
+      sudo "${LOCAL_SIM_PRIV_BIN:?LOCAL_SIM_PRIV_BIN unset}" bootptab-section-remove "$marker-$slot" || true
+    done
   else
-    echo "$verb: no passwordless sudo — slot $slot's bootptab section (brokkr-slot-$slot) stays; remove it with sudo later." >&2
+    echo "$verb: no passwordless sudo — slot $slot's bootptab section ($SIM_BOOTPTAB_MARKER-$slot) stays; remove it with sudo later." >&2
   fi
   # a failed nuke leaves this slot's tagged domains defined; once the claim is gone no sweep can
   # find them, so keep the claim and the sim state for a retry.

@@ -1,7 +1,14 @@
 import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Inject, Injectable } from '@nestjs/common';
-import { JobType, LifecycleJobPhase, Prisma, ServerLifecycleStatus, ServerPowerStatus } from '@repo/database';
+import {
+  JobType,
+  LifecycleJobPhase,
+  Prisma,
+  ServerLifecycleStatus,
+  ServerPowerStatus,
+  fabricHoldWhere,
+} from '@repo/database';
 import type { JobResultEnvelope } from '@repo/hub-zctrl-protocol';
 import {
   DeviceTelemetrySync,
@@ -42,14 +49,19 @@ import { PrismaClient } from 'src/prisma/prisma.client';
 import { ReservationRecord } from 'src/reservations/reservation.record';
 import { createDeviceLifecycleTransitionsCounter } from 'src/telemetry/domain-metrics';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { LifecyclePreparationService, RescueBootTargetSchema } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import { jobBlockedDetail, zctrlTimestampToDate, type JobCompletedData } from 'src/zctrl/types/queue.types';
+import { z } from 'zod';
 import { Logger } from '../../common/decorators/logger.decorator';
 import { getErrorMessage } from '../../common/error-utils';
 import { LoggerService } from '../../logger/logger.service';
+import { EAST_WEST_FAILED_CUSTOMER_ERROR } from '../cluster-network.service';
 import { endOpenRentalWithRevocation } from '../end-open-rental';
 import { LifecycleService } from '../lifecycle.service';
 
 const PHONE_HOME_DEADLINE_MS = 30 * 60 * 1000;
+
+const RescueRebootPayloadSchema = z.object({ rescue: RescueBootTargetSchema });
 
 const PROVISION_FAMILY: ReadonlySet<JobType> = new Set([JobType.Provision, JobType.Reprovision]);
 
@@ -60,6 +72,7 @@ const STEP_DEADLINE_MAX_AFTER_EVENT_MS = 24 * 60 * 60 * 1000;
 const SCHEDULED_RESUME_GRACE_MS = 30 * 60 * 1000;
 const DEADLINE_SWEEP_GRACE_MS = 15 * 60 * 1000;
 const PHONE_HOME_SAGA_NAME = 'phone_home';
+export const FABRIC_HOLD_STUCK_MS = 60 * 60 * 1000;
 export const STUCK_SWEEP_PAGE_SIZE = 500;
 
 interface RunningActivity {
@@ -71,6 +84,9 @@ interface StuckVerdict {
   to: typeof LifecycleJobPhase.FAILED | typeof LifecycleJobPhase.ABORTED;
   reason: string;
 }
+
+/** `lost`: the row left the phase this handler read before the save, so nothing was written and no side effect ran. */
+type TransitionOutcome = 'applied' | 'skipped' | 'lost';
 
 type ServerStatusWrite = { lifecycleStatus?: ServerLifecycleStatus; powerStatus?: ServerPowerStatus | null };
 
@@ -98,6 +114,7 @@ export class LifecycleInboundService {
     private readonly deviceRecordPublisher: DeviceRecordPublisher,
     @Logger(LifecycleInboundService.name) private readonly logger: LoggerService,
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
+    private readonly lifecyclePrep: LifecyclePreparationService,
   ) {
     // Pre-register at zero: increase()/rate() can't see a series' birth, so the first
     // engine-written FAILED transition post-restart would never fire the saga-failures alert.
@@ -140,15 +157,21 @@ export class LifecycleInboundService {
       occurredAt: this.zctrlStamp(data.timestamp, data.plan_id),
     });
 
-    const next = nextPhaseForBridge(job.data.jobType, job.data.phase, data.event_type, data.status, data.step_name);
-    await this.transition(job, next, data.error?.message);
-    await this.publishJobEvent(
-      job.data.id,
-      job.data.deviceId,
-      job.data.deploymentId,
-      job.data.organizationId,
-      job.data.phase,
+    const { job: settled, outcome } = await this.transitionFromFreshPhase(
+      job,
+      data.plan_id,
+      data.error?.message,
+      (phase) => nextPhaseForBridge(job.data.jobType, phase, data.event_type, data.status, data.step_name),
     );
+    if (settled && outcome !== 'lost') {
+      await this.publishJobEvent(
+        settled.data.id,
+        settled.data.deviceId,
+        settled.data.deploymentId,
+        settled.data.organizationId,
+        settled.data.phase,
+      );
+    }
     return true;
   }
 
@@ -166,30 +189,32 @@ export class LifecycleInboundService {
       occurredAt: this.zctrlStamp(data.timestamp, data.plan_id),
     });
 
-    const next = nextPhaseForBridge(
-      job.data.jobType,
-      job.data.phase,
-      'job_completed',
-      data.status,
-      SAGA_PLAN_STEP_NAME,
+    const {
+      job: settled,
+      outcome,
+      target,
+    } = await this.transitionFromFreshPhase(job, data.plan_id, data.error?.message, (phase) =>
+      nextPhaseForBridge(job.data.jobType, phase, 'job_completed', data.status, SAGA_PLAN_STEP_NAME),
     );
-    const applied = await this.transition(job, next, data.error?.message);
+    if (!settled) return true;
     if (
-      !applied &&
-      next === LifecycleJobPhase.COMPLETED &&
-      job.data.jobType === JobType.Deprovision &&
-      job.data.phase !== LifecycleJobPhase.REQUESTED &&
-      job.data.phase !== LifecycleJobPhase.ABORTED
+      outcome === 'skipped' &&
+      target === LifecycleJobPhase.COMPLETED &&
+      settled.data.jobType === JobType.Deprovision &&
+      settled.data.phase !== LifecycleJobPhase.REQUESTED &&
+      settled.data.phase !== LifecycleJobPhase.ABORTED
     ) {
-      await this.ensureDeploymentEnded(job);
+      await this.ensureDeploymentEnded(settled);
     }
-    await this.publishJobEvent(
-      job.data.id,
-      job.data.deviceId,
-      job.data.deploymentId,
-      job.data.organizationId,
-      job.data.phase,
-    );
+    if (outcome !== 'lost') {
+      await this.publishJobEvent(
+        settled.data.id,
+        settled.data.deviceId,
+        settled.data.deploymentId,
+        settled.data.organizationId,
+        settled.data.phase,
+      );
+    }
     return true;
   }
 
@@ -209,7 +234,7 @@ export class LifecycleInboundService {
       occurredAt: new Date(),
     });
 
-    if (await this.transition(job, LifecycleJobPhase.COMPLETED)) {
+    if ((await this.transition(job, LifecycleJobPhase.COMPLETED)) === 'applied') {
       await this.publishJobEvent(
         job.data.id,
         job.data.deviceId,
@@ -237,7 +262,7 @@ export class LifecycleInboundService {
         status: 'complete',
         occurredAt: new Date(),
       });
-      if (await this.transition(job, LifecycleJobPhase.COMPLETED)) {
+      if ((await this.transition(job, LifecycleJobPhase.COMPLETED)) === 'applied') {
         await this.publishJobEvent(
           job.data.id,
           job.data.deviceId,
@@ -261,7 +286,10 @@ export class LifecycleInboundService {
       occurredAt: new Date(),
     });
 
-    if (await this.transition(job, LifecycleJobPhase.FAILED, 'phone-home deadline exceeded', 'deadline_exceeded')) {
+    if (
+      (await this.transition(job, LifecycleJobPhase.FAILED, 'phone-home deadline exceeded', 'deadline_exceeded')) ===
+      'applied'
+    ) {
       this.watchdogTimeouts.add(1);
       await this.publishJobEvent(
         job.data.id,
@@ -285,9 +313,32 @@ export class LifecycleInboundService {
   }
 
   async checkPowerSagaDeadline(jobId: string): Promise<void> {
-    const job = await this.loadJob(jobId);
-    if (!job) return;
-    if (job.data.phase !== LifecycleJobPhase.DISPATCHED && job.data.phase !== LifecycleJobPhase.RUNNING) return;
+    const isPending = (job: LifecycleJobRecord) =>
+      job.data.phase === LifecycleJobPhase.DISPATCHED || job.data.phase === LifecycleJobPhase.RUNNING;
+    let job = await this.loadJob(jobId);
+    if (!job || !isPending(job)) return;
+
+    let outcome = await this.transition(
+      job,
+      LifecycleJobPhase.FAILED,
+      'power saga deadline exceeded',
+      'deadline_exceeded',
+    );
+    if (outcome === 'lost') {
+      // the one-shot watchdog is not re-armed, so a step result that moved the job forward must not swallow the deadline
+      job = await this.loadJob(jobId);
+      if (!job || !isPending(job)) return;
+      outcome = await this.transition(
+        job,
+        LifecycleJobPhase.FAILED,
+        'power saga deadline exceeded',
+        'deadline_exceeded',
+      );
+      if (outcome === 'lost') {
+        this.logger.error(`Job ${jobId} changed phase again while failing it at the power deadline; dropping it`);
+      }
+    }
+    if (outcome !== 'applied') return;
 
     await LifecycleJobRecord.appendEvent({
       jobId: job.data.id,
@@ -299,17 +350,14 @@ export class LifecycleInboundService {
       error: 'power saga deadline exceeded',
       occurredAt: new Date(),
     });
-
-    if (await this.transition(job, LifecycleJobPhase.FAILED, 'power saga deadline exceeded', 'deadline_exceeded')) {
-      this.watchdogTimeouts.add(1);
-      await this.publishJobEvent(
-        job.data.id,
-        job.data.deviceId,
-        job.data.deploymentId,
-        job.data.organizationId,
-        LifecycleJobPhase.FAILED,
-      );
-    }
+    this.watchdogTimeouts.add(1);
+    await this.publishJobEvent(
+      job.data.id,
+      job.data.deviceId,
+      job.data.deploymentId,
+      job.data.organizationId,
+      LifecycleJobPhase.FAILED,
+    );
   }
 
   // same settle sequence as sweepIfStuck; kept apart because the sweep also fails jobs and blames a deadline
@@ -353,7 +401,7 @@ export class LifecycleInboundService {
 
     await this.applySideEffects(job, LifecycleJobPhase.ABORTED);
     this.emitForPhase(job, LifecycleJobPhase.ABORTED, 'dispatch_failed');
-    await this.chainLinkedJob(job, LifecycleJobPhase.ABORTED);
+    await this.settleTakeover(job, LifecycleJobPhase.ABORTED);
     this.logger.warn(`Plan cancel: job ${job.data.id} (${job.data.jobType}) ${from} → ABORTED: ${reason}`);
     return true;
   }
@@ -374,10 +422,11 @@ export class LifecycleInboundService {
 
       const runningIds = page.filter((job) => job.data.phase === LifecycleJobPhase.RUNNING).map((job) => job.data.id);
       const activityByJob = await this.loadRunningActivity(runningIds);
+      const evictionByTakeover = await this.loadEvictions(page);
 
       for (const job of page) {
         try {
-          if (await this.sweepIfStuck(job, activityByJob)) swept++;
+          if (await this.sweepIfStuck(job, activityByJob, evictionByTakeover)) swept++;
         } catch (error) {
           this.logger.error(`Stuck sweep failed for job ${job.data.id}: ${getErrorMessage(error)}`);
         }
@@ -385,7 +434,69 @@ export class LifecycleInboundService {
 
       if (page.length < STUCK_SWEEP_PAGE_SIZE) break;
     }
-    return swept;
+    return swept + (await this.endStaleFabricHolds());
+  }
+
+  // A partition result that never comes (a lost job, a zone controller down for hours) would hold the provision, its
+  // rental and its reservation forever. One resume first catches a result a hub restart lost.
+  private async endStaleFabricHolds(): Promise<number> {
+    let stale: LifecycleJobRecord[];
+    try {
+      stale = await LifecycleJobRecord.findManyUnscoped({
+        where: { ...fabricHoldWhere, updatedAt: { lt: new Date(Date.now() - FABRIC_HOLD_STUCK_MS) } },
+        orderBy: { id: 'asc' },
+        take: STUCK_SWEEP_PAGE_SIZE,
+      });
+    } catch (error) {
+      this.logger.error(`Stuck sweep could not list the fabric holds: ${getErrorMessage(error)}`);
+      return 0;
+    }
+    let ended = 0;
+    for (const job of stale) {
+      try {
+        if (await this.endStaleFabricHold(job)) ended++;
+      } catch (error) {
+        this.logger.error(`Stuck sweep failed to end the fabric hold of job ${job.data.id}: ${getErrorMessage(error)}`);
+      }
+    }
+    return ended;
+  }
+
+  private async endStaleFabricHold(job: LifecycleJobRecord): Promise<boolean> {
+    const jobId = job.data.id;
+    const waited = `${Math.round(FABRIC_HOLD_STUCK_MS / 60_000)} minutes`;
+    try {
+      if (await this.lifecycleService.resumeDeferred(jobId)) {
+        this.logger.warn(`Stuck sweep: provision ${jobId} had its InfiniBand partition after ${waited}; resumed it`);
+        return false;
+      }
+    } catch (error) {
+      this.logger.warn(`Stuck sweep: resuming the held provision ${jobId} failed: ${getErrorMessage(error)}`);
+    }
+    if (!(await this.lifecycleService.abortDeferred(jobId, EAST_WEST_FAILED_CUSTOMER_ERROR))) return false;
+
+    const reason = `no InfiniBand partition result within ${waited}`;
+    await LifecycleJobRecord.appendEvent({
+      jobId,
+      sagaName: 'stuck_sweep',
+      stepName: 'stuck_sweep',
+      operation: STUCK_SWEEP_OPERATION,
+      eventType: STUCK_SWEEP_EVENT_TYPE,
+      status: 'failed',
+      error: reason,
+      occurredAt: new Date(),
+    });
+    await this.publishJobEvent(
+      jobId,
+      job.data.deviceId,
+      job.data.deploymentId,
+      job.data.organizationId,
+      LifecycleJobPhase.ABORTED,
+    );
+    this.logger.warn(
+      `Stuck sweep: provision ${jobId} (deployment ${job.data.deploymentId}) DEFERRED → ABORTED: ${reason}`,
+    );
+    return true;
   }
 
   private async loadRunningActivity(jobIds: string[]): Promise<Map<string, RunningActivity>> {
@@ -418,8 +529,27 @@ export class LifecycleInboundService {
     return byJob;
   }
 
-  private async sweepIfStuck(job: LifecycleJobRecord, activityByJob: Map<string, RunningActivity>): Promise<boolean> {
-    const verdict = this.stuckVerdict(job, activityByJob.get(job.data.id));
+  private async loadEvictions(jobs: LifecycleJobRecord[]): Promise<Map<string, LifecycleJobRecord>> {
+    const waitingIds = jobs
+      .filter(({ data }) => data.jobType === JobType.Provision && data.phase === LifecycleJobPhase.REQUESTED)
+      .map(({ data }) => data.id);
+    const byTakeover = new Map<string, LifecycleJobRecord>();
+    if (waitingIds.length === 0) return byTakeover;
+    const evictions: LifecycleJobRecord[] = await LifecycleJobRecord.findManyUnscoped({
+      where: { linkedJobId: { in: waitingIds } },
+    });
+    for (const eviction of evictions) {
+      if (eviction.data.linkedJobId) byTakeover.set(eviction.data.linkedJobId, eviction);
+    }
+    return byTakeover;
+  }
+
+  private async sweepIfStuck(
+    job: LifecycleJobRecord,
+    activityByJob: Map<string, RunningActivity>,
+    evictionByTakeover: Map<string, LifecycleJobRecord>,
+  ): Promise<boolean> {
+    const verdict = this.stuckVerdict(job, activityByJob.get(job.data.id), evictionByTakeover.get(job.data.id));
     if (!verdict) return false;
 
     const from = job.data.phase;
@@ -453,22 +583,30 @@ export class LifecycleInboundService {
 
     await this.applySideEffects(job, verdict.to);
     this.emitForPhase(job, verdict.to, 'deadline_exceeded');
-    await this.chainLinkedJob(job, verdict.to);
+    await this.settleTakeover(job, verdict.to);
     this.logger.warn(
       `Stuck sweep: job ${job.data.id} (${job.data.jobType}) ${from} → ${verdict.to}: ${verdict.reason}`,
     );
     return true;
   }
 
-  private stuckVerdict(job: LifecycleJobRecord, activity: RunningActivity | undefined): StuckVerdict | null {
+  private stuckVerdict(
+    job: LifecycleJobRecord,
+    activity: RunningActivity | undefined,
+    eviction: LifecycleJobRecord | undefined,
+  ): StuckVerdict | null {
     const now = Date.now();
     const { phase, updatedAt, scheduledAt, phoneHomeDeadline } = job.data;
 
     switch (phase) {
       case LifecycleJobPhase.REQUESTED:
-      case LifecycleJobPhase.AUTHORIZING:
-        if (now - updatedAt.getTime() < REQUEST_PHASE_STUCK_MS) return null;
+      case LifecycleJobPhase.AUTHORIZING: {
+        // The eviction has its own limits and aborts its takeover when it hits one, so the takeover's limit starts after it.
+        if (eviction && !TERMINAL_PHASES.has(eviction.data.phase)) return null;
+        const idleSince = Math.max(updatedAt.getTime(), eviction?.data.updatedAt.getTime() ?? 0);
+        if (now - idleSince < REQUEST_PHASE_STUCK_MS) return null;
         return { to: LifecycleJobPhase.ABORTED, reason: `stuck in ${phase}: request never dispatched` };
+      }
 
       case LifecycleJobPhase.SCHEDULED: {
         const resumeDue = (scheduledAt ?? updatedAt).getTime() + SCHEDULED_RESUME_GRACE_MS;
@@ -538,38 +676,52 @@ export class LifecycleInboundService {
     return job;
   }
 
+  /** One reload after a lost save: the newer phase may already make the move moot, or still need it (job.completed behind a step result). */
+  private async transitionFromFreshPhase(
+    job: LifecycleJobRecord,
+    planId: string,
+    error: string | undefined,
+    deriveTarget: (phase: LifecycleJobPhase) => LifecycleJobPhase | null,
+  ): Promise<{ job: LifecycleJobRecord | null; outcome: TransitionOutcome; target: LifecycleJobPhase | null }> {
+    const target = deriveTarget(job.data.phase);
+    const outcome = await this.transition(job, target, error);
+    if (outcome !== 'lost') return { job, outcome, target };
+
+    const reloaded = await this.loadJob(planId);
+    if (!reloaded) return { job: null, outcome: 'skipped', target };
+    const retryTarget = deriveTarget(reloaded.data.phase);
+    const retried = await this.transition(reloaded, retryTarget, error);
+    if (retried === 'lost') {
+      this.logger.error(`Job ${planId} changed phase again while retrying an inbound transition; dropping it`);
+    }
+    return { job: reloaded, outcome: retried, target: retryTarget };
+  }
+
   private async transition(
     job: LifecycleJobRecord,
     target: LifecycleJobPhase | null,
     error?: string,
     cause: LifecycleFailureCause = 'bridge_failed',
-  ): Promise<boolean> {
-    if (!target || target === job.data.phase) return false;
+  ): Promise<TransitionOutcome> {
+    if (!target || target === job.data.phase) return 'skipped';
     if (TERMINAL_PHASES.has(job.data.phase)) {
       this.logger.warn(`Ignoring ${target} for terminal job ${job.data.id} (${job.data.phase})`);
-      return false;
+      return 'skipped';
     }
 
     // A plan_id only exists after the DISPATCHED save — a result for a REQUESTED job signals corruption, not progress.
     if (job.data.phase === LifecycleJobPhase.REQUESTED) {
       this.logger.error(`Ignoring ${target} for job ${job.data.id}: result arrived while still REQUESTED`);
-      return false;
+      return 'skipped';
     }
 
+    let recordPhoneHomeComplete = false;
     if (target === LifecycleJobPhase.AWAITING_PHONE_HOME && (await this.deployedOsAlreadyPhonedHome(job))) {
       this.logger.warn(
         `Job ${job.data.id}: device ${job.data.deviceId} already PROVISIONED at saga completion — completing without a phone-home wait`,
       );
-      await LifecycleJobRecord.appendEvent({
-        jobId: job.data.id,
-        sagaName: PHONE_HOME_SAGA_NAME,
-        stepName: 'phone_home',
-        operation: PHONE_HOME_OPERATION,
-        eventType: PHONE_HOME_EVENT_TYPE,
-        status: 'complete',
-        occurredAt: new Date(),
-      });
       target = LifecycleJobPhase.COMPLETED;
+      recordPhoneHomeComplete = true;
     }
 
     // CAS must guard on the phase as read, before the normalization below mutates it.
@@ -578,14 +730,14 @@ export class LifecycleInboundService {
     if (fromPhase === LifecycleJobPhase.AWAITING_PHONE_HOME && TERMINAL_PHASES.has(target)) {
       const failError = target === LifecycleJobPhase.FAILED ? (error ?? 'zone controller reported failure') : error;
       const claimed = await LifecycleJobRecord.claimTransition(job.data.id, fromPhase, target, failError);
-      if (!claimed) return false;
+      if (!claimed) return 'skipped';
       if (target === LifecycleJobPhase.COMPLETED) job.complete();
       else job.fail(failError!);
 
       await this.applySideEffects(job, target);
       this.emitForPhase(job, target, cause);
-      await this.chainLinkedJob(job, target);
-      return true;
+      await this.settleTakeover(job, target);
+      return 'applied';
     }
 
     // Zone controller results are facts about work already done, so the job is at least DISPATCHED: SCHEDULED/AUTHORIZING means a resume retry rewound it after a partial dispatch (re-walk forward edges); job.completed can also arrive before any stage_changed.
@@ -608,13 +760,28 @@ export class LifecycleInboundService {
         job.fail(error ?? 'zone controller reported failure');
         break;
       default:
-        return false;
+        return 'skipped';
     }
-    await job.save();
+    if (!(await job.saveFromPhase(fromPhase))) {
+      this.logger.warn(`Job ${job.data.id} left ${fromPhase} before ${target} was saved`);
+      return 'lost';
+    }
+
+    if (recordPhoneHomeComplete) {
+      await LifecycleJobRecord.appendEvent({
+        jobId: job.data.id,
+        sagaName: PHONE_HOME_SAGA_NAME,
+        stepName: 'phone_home',
+        operation: PHONE_HOME_OPERATION,
+        eventType: PHONE_HOME_EVENT_TYPE,
+        status: 'complete',
+        occurredAt: new Date(),
+      });
+    }
 
     await this.applySideEffects(job, target);
     this.emitForPhase(job, target, cause);
-    await this.chainLinkedJob(job, target);
+    await this.settleTakeover(job, target);
 
     if (target === LifecycleJobPhase.AWAITING_PHONE_HOME) {
       await this.watchdogQueue.add(
@@ -634,7 +801,7 @@ export class LifecycleInboundService {
         occurredAt: new Date(),
       });
     }
-    return true;
+    return 'applied';
   }
 
   private async applySideEffects(job: LifecycleJobRecord, phase: LifecycleJobPhase): Promise<void> {
@@ -642,6 +809,11 @@ export class LifecycleInboundService {
     if (!deviceId) return;
     const jobType = job.data.jobType;
     if (SYSTEM_JOB_TYPES.has(jobType)) return;
+
+    if (jobType === JobType.Reboot && (phase === LifecycleJobPhase.FAILED || phase === LifecycleJobPhase.ABORTED)) {
+      const payload = RescueRebootPayloadSchema.safeParse(job.data.payload);
+      if (payload.success) await this.lifecyclePrep.revertRescueBootTarget(deviceId, job.data.id, payload.data.rescue);
+    }
 
     if (phase === LifecycleJobPhase.FAILED) {
       const write: ServerStatusWrite =
@@ -663,6 +835,10 @@ export class LifecycleInboundService {
       }
       if (jobType === JobType.PowerOff) {
         await this.writeServer(deviceId, job.data.id, { powerStatus: ServerPowerStatus.Off });
+        return;
+      }
+      if (jobType === JobType.PowerOn) {
+        await this.writeServer(deviceId, job.data.id, { powerStatus: ServerPowerStatus.On });
         return;
       }
     }
@@ -757,7 +933,13 @@ export class LifecycleInboundService {
       );
   }
 
-  private async chainLinkedJob(job: LifecycleJobRecord, phase: LifecycleJobPhase): Promise<void> {
+  private async settleTakeover(job: LifecycleJobRecord, phase: LifecycleJobPhase): Promise<void> {
+    if (job.data.jobType === JobType.Provision) {
+      if (phase === LifecycleJobPhase.FAILED || phase === LifecycleJobPhase.ABORTED) {
+        await this.lifecycleService.releaseTakeoverClaim(job.data.payload);
+      }
+      return;
+    }
     const linkedJobId = job.data.linkedJobId;
     if (!linkedJobId || job.data.jobType !== JobType.Deprovision) return;
 

@@ -214,6 +214,35 @@ describe('EmailDomainPolicyService.assertAllowed', () => {
   });
 });
 
+describe('EmailDomainPolicyService.refuses', () => {
+  it('answers false for an address no list names, without a count or a log line', async () => {
+    const { service, logger } = build();
+
+    await expect(service.refuses('ada@example.com', 'lead')).resolves.toBe(false);
+    expect(counterAdd).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('answers true for a refused address and reports it to the counter, the log and the evidence row', async () => {
+    vi.stubEnv('HYDRAOS_OPERATOR_ORG_ID', 'operator-org');
+    const { service, logger, eventLog } = build();
+
+    await expect(service.refuses('probe@mailinator.com', 'lead')).resolves.toBe(true);
+
+    expect(counterAdd).toHaveBeenCalledWith('brokkr.email_address.refused', 1, {
+      flow: 'lead',
+      reason: 'disposable-domain',
+    });
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('flow=lead'));
+    expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        errorCode: 'disposable-domain',
+        metadata: expect.objectContaining({ flow: 'lead' }),
+      }),
+    );
+  });
+});
+
 describe('the operator organization and its reserved domains', () => {
   beforeEach(() => {
     vi.stubEnv('HYDRAOS_OPERATOR_ORG_ID', 'operator-org');

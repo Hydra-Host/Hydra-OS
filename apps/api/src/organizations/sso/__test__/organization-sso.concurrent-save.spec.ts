@@ -199,6 +199,7 @@ function build(opts: { existing: Row | null; assignable: boolean; ownerCapable?:
     { consume: vi.fn(), recordFailure: vi.fn() } as never,
     { recordBestEffort: vi.fn() } as never,
     { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
+    { consume: vi.fn() } as never,
   );
   return { service, table, rbac };
 }

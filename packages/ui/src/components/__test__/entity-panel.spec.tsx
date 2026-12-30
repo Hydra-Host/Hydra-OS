@@ -50,7 +50,13 @@ const rackPanel = definePanel<Rack>(Server, {
   fullPage: (rack) => linkOptions({ to: '/dcim/racks/$rackId', params: { rackId: rack.id } }),
 });
 
-const EntityPanel = createEntityPanel<'rack' | 'zone'>({ rack: rackPanel });
+const zonePanel = definePanel<Rack>(Server, {
+  useItem: (id) => ({ item: racks[id] ?? null, isPending: false }),
+  title: (rack) => rack.name,
+  sections: () => null,
+});
+
+const EntityPanel = createEntityPanel<'rack' | 'zone' | 'cable'>({ rack: rackPanel, zone: zonePanel });
 
 function renderPanel(props: Partial<Parameters<typeof EntityPanel>[0]>) {
   const onClose = vi.fn();
@@ -105,7 +111,15 @@ describe('EntityPanel', () => {
   });
 
   it('renders nothing for a kind without a registry entry', () => {
-    renderPanel({ kind: 'zone' });
+    renderPanel({ kind: 'cable' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('leaves out the full page link for a kind without one', async () => {
+    renderPanel({ kind: 'zone' });
+
+    expect(await screen.findByText('R12')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Close' }).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('link', { name: /open full page/i })).toBeNull();
   });
 });

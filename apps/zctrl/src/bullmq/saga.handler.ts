@@ -174,9 +174,9 @@ export class SagaJobHandler {
     if (sagaDef === null) {
       throw new UnknownSagaWorkflow(sagaName);
     }
-    validateSagaPayload(sagaName, payload, sagaDef.payloadSchema);
+    const parsed = validateSagaPayload(sagaName, payload, sagaDef.payloadSchema);
 
-    const redactedPayload = redactPayloadForLog(payload);
+    const redactedPayload = redactPayloadForLog(parsed);
     await this.logger.debug(`Saga '${sagaName}' payload: ${JSON.stringify(redactedPayload)}`, { jobId: planId });
 
     await this.planManager.start();

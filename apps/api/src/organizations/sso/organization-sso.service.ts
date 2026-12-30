@@ -24,12 +24,13 @@ import {
 import { AuthType } from 'src/auth/identity-context';
 import { SsoEgressUnavailableError } from 'src/auth/sso-egress/sso-egress-unavailable.error';
 import { getSsoSecretPepper } from 'src/auth/sso-secret-pepper';
-import { ContextService } from 'src/common/context/context.service';
+import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { redactEgressUrl } from 'src/common/egress/egress-policy';
 import { getErrorMessage } from 'src/common/error-utils';
 import { buildContextEventWrite } from 'src/event-log/context-event-write';
 import { EventLogService } from 'src/event-log/event-log.service';
+import type { EventLogMetadata } from 'src/event-log/event-log.types';
 import { LoggerService } from 'src/logger/logger.service';
 import { z } from 'zod';
 import {
@@ -45,8 +46,9 @@ import {
 } from './organization-sso-provider.writer';
 import { OrganizationSsoRepository, UNVERIFIED_DOMAIN_STATE } from './organization-sso.repository';
 import { SsoClaimRules, type SsoClaimRefusal } from './sso-claim-rules';
-import { SsoDiscoveryBudget } from './sso-discovery-budget';
+import { type SsoDiscoveryPurpose, SsoDiscoveryBudget } from './sso-discovery-budget';
 import { SSO_DOMAIN_TXT_RESOLVER, SsoDomainTxtLookupError, type SsoDomainTxtResolver } from './sso-domain-txt-resolver';
+import { SsoProviderWriteThrottle } from './sso-provider-write-throttle';
 import { SsoRoleMappingsRepository } from './sso-role-mapping.repository';
 
 type UpsertOrganizationSsoProviderRequest = z.infer<typeof contract.upsertOrganizationSsoProvider.body>;
@@ -127,6 +129,7 @@ export class OrganizationSsoService {
     private readonly discoveryBudget: SsoDiscoveryBudget,
     private readonly eventLog: EventLogService,
     private readonly claimRules: SsoClaimRules,
+    private readonly writeThrottle: SsoProviderWriteThrottle,
   ) {
     this.providerWriter = new OrganizationSsoProviderWriter(
       repository,
@@ -147,8 +150,14 @@ export class OrganizationSsoService {
     return { ssoAvailable: matched?.enabled ?? false };
   }
 
-  async getProvider() {
+  /** A read holds the mutating configure permission, so only a refusal records an intent: an allowed read is not a configure action. */
+  private requireConfigureSsoRead(): void {
+    if (this.contextService.hasPermission('organization', 'configure-sso')) return;
     this.contextService.requirePermission('organization', 'configure-sso');
+  }
+
+  async getProvider() {
+    this.requireConfigureSsoRead();
     const providerId = ssoProviderIdForOrganization(this.contextService.organizationId);
     const row = await this.repository.findByProviderId(providerId);
     if (!row) {
@@ -160,6 +169,7 @@ export class OrganizationSsoService {
   async upsertProvider(headers: HeadersInit, dto: UpsertOrganizationSsoProviderRequest) {
     this.contextService.requirePermission('organization', 'configure-sso');
     const organizationId = this.contextService.organizationId;
+    await this.consumeWriteBudget(organizationId, 'save');
     const providerId = ssoProviderIdForOrganization(organizationId);
     const domain = normalizeOrganizationSsoDomain(dto.domain);
 
@@ -545,6 +555,7 @@ export class OrganizationSsoService {
   async testConnection(): Promise<TestSsoConnectionResult> {
     this.contextService.requirePermission('organization', 'configure-sso');
     const organizationId = this.contextService.organizationId;
+    await this.consumeWriteBudget(organizationId, 'connection-test');
     const providerId = ssoProviderIdForOrganization(organizationId);
 
     const provider = await this.repository.findByProviderId(providerId);
@@ -554,7 +565,7 @@ export class OrganizationSsoService {
 
     // a stored row that holds a reserved claim gets no request to its issuer
     await this.requireAllowedClaim({ organizationId, domain: provider.domain, issuer: provider.issuer });
-    await this.consumeDiscoveryBudget();
+    await this.consumeDiscoveryBudget('connection-test');
     const discovery = await this.testDiscovery(provider.issuer);
     const roleMapping = await this.testRoleMapping(provider, organizationId);
 
@@ -679,8 +690,8 @@ export class OrganizationSsoService {
     return `org=${organizationId} user=${userId} requestId=${requestId ?? 'none'}`;
   }
 
-  private consumeDiscoveryBudget(): Promise<void> {
-    return this.discoveryBudget.consume(this.contextService.organizationId, this.contextService.userId);
+  private consumeDiscoveryBudget(purpose: SsoDiscoveryPurpose = 'save'): Promise<void> {
+    return this.discoveryBudget.consume(this.contextService.organizationId, this.contextService.userId, purpose);
   }
 
   /** A failed discovery counts toward the lockout and leaves an event log row, whatever the reason of the issuer. A fault of the outbound guard is no such failure and is thrown on. */
@@ -696,13 +707,25 @@ export class OrganizationSsoService {
     }
   }
 
+  /** The first refused request of a window leaves one event row per counter, so the organization can see the lockout. */
+  private consumeWriteBudget(organizationId: string, purpose: SsoDiscoveryPurpose): Promise<void> {
+    return this.writeThrottle.consume(organizationId, this.contextService.userId, purpose, (counter, refusal) =>
+      this.recordProviderEvent('throttled', undefined, 'FAILED', {
+        purpose,
+        counter,
+        limit: refusal.limit,
+        windowSeconds: refusal.windowSeconds,
+      }),
+    );
+  }
+
   private recordProviderEvent(
-    action: 'created' | 'updated' | 'discovery-failed' | 'claim-refused' | 'claim-contested',
-    issuer: string,
+    action: 'created' | 'updated' | 'discovery-failed' | 'claim-refused' | 'claim-contested' | 'throttled',
+    issuer: string | undefined,
     outcome: 'SUCCEEDED' | 'FAILED',
-    details: Record<string, string> = {},
+    details: EventLogMetadata = {},
   ): Promise<void> {
-    const issuerOrigin = redactEgressUrl(issuer);
+    const issuerOrigin = issuer === undefined ? null : redactEgressUrl(issuer);
     return this.eventLog.recordBestEffort({
       ...buildContextEventWrite(this.contextService, {
         resource: 'sso-provider',
@@ -710,7 +733,7 @@ export class OrganizationSsoService {
         actionKey: `sso-provider.${action}`,
         targetId: ssoProviderIdForOrganization(this.contextService.organizationId),
         targetLabel: issuerOrigin,
-        metadata: { issuer: issuerOrigin, ...details },
+        metadata: { ...(issuerOrigin === null ? {} : { issuer: issuerOrigin }), ...details },
       }),
       tier: 'ACTIVITY',
       durability: 'BEST_EFFORT',
@@ -779,7 +802,7 @@ export class OrganizationSsoService {
   }
 
   async listRoleMappings(): Promise<SsoRoleMappingResult[]> {
-    this.contextService.requirePermission('organization', 'configure-sso');
+    this.requireConfigureSsoRead();
     const organizationId = this.contextService.organizationId;
     const providerId = ssoProviderIdForOrganization(organizationId);
 
@@ -793,7 +816,7 @@ export class OrganizationSsoService {
   }
 
   async upsertRoleMapping(dto: UpsertSsoRoleMappingRequest): Promise<SsoRoleMappingResult> {
-    this.contextService.requirePermission('organization', 'configure-sso');
+    this.requireSessionForMappingChange(this.contextService.requirePermission('organization', 'configure-sso'));
     const organizationId = this.contextService.organizationId;
     const providerId = ssoProviderIdForOrganization(organizationId);
 
@@ -805,32 +828,49 @@ export class OrganizationSsoService {
     const actorPermissions = this.contextService.permissions;
     const externalValue = dto.externalValue.trim();
     // the lock that every other grant of a role takes, so a count of the holders of a role taken under it stays true
-    const mapping = await this.rbacService.withOwnerLock(organizationId, async (tx) => {
+    const { mapping, previousRoleId } = await this.rbacService.withOwnerLock(organizationId, async (tx) => {
       const role = await this.rbacService.getRoleById(dto.internalRoleId, organizationId, tx);
       // a mapping assigns the role at sign-in, so it takes the same check as a direct assignment
       this.rbacService.assertRoleAssignableBy(role, actorPermissions, true);
-      return this.roleMappings.upsert(providerId, externalValue, dto.internalRoleId, tx);
+
+      const existing = await this.roleMappings.findByExternalValue(providerId, externalValue, tx);
+      if (existing && existing.internalRoleId !== dto.internalRoleId) {
+        await this.assertStoredMappingRoleAssignable(existing.internalRoleId, organizationId, actorPermissions, tx);
+      }
+      return {
+        mapping: await this.roleMappings.upsert(providerId, externalValue, dto.internalRoleId, tx),
+        previousRoleId: existing?.internalRoleId ?? null,
+      };
     });
 
     const audit = this.contextService.buildAuditPayload();
     this.logger.log(
-      `SSO role mapping ${providerId}:${externalValue} -> role=${dto.internalRoleId} org=${organizationId} | actor=${audit.triggeredByEmail} (${audit.triggeredBy})`,
+      `SSO role mapping ${providerId}:${externalValue} -> role=${dto.internalRoleId} (was ${previousRoleId ?? 'none'}) org=${organizationId} | actor=${audit.triggeredByEmail} (${audit.triggeredBy})`,
     );
 
     return this.toMappingResponse(mapping);
   }
 
   async deleteRoleMapping(mappingId: string): Promise<{ success: true }> {
-    this.contextService.requirePermission('organization', 'configure-sso');
+    this.requireSessionForMappingChange(this.contextService.requirePermission('organization', 'configure-sso'));
     const organizationId = this.contextService.organizationId;
     const providerId = ssoProviderIdForOrganization(organizationId);
 
-    const existing = await this.roleMappings.findByIdForProvider(mappingId, providerId);
-    if (!existing) {
+    const found = await this.roleMappings.findByIdForProvider(mappingId, providerId);
+    if (!found) {
       throw new NotFoundException('SSO role mapping not found');
     }
 
-    await this.roleMappings.delete(mappingId);
+    const actorPermissions = this.contextService.permissions;
+    const existing = await this.rbacService.withOwnerLock(organizationId, async (tx) => {
+      const current = await this.roleMappings.findByIdForProvider(mappingId, providerId, tx);
+      if (!current) {
+        throw new NotFoundException('SSO role mapping not found');
+      }
+      await this.assertStoredMappingRoleAssignable(current.internalRoleId, organizationId, actorPermissions, tx);
+      await this.roleMappings.delete(mappingId, tx);
+      return current;
+    });
 
     const audit = this.contextService.buildAuditPayload();
     this.logger.log(
@@ -838,6 +878,32 @@ export class OrganizationSsoService {
     );
 
     return { success: true };
+  }
+
+  private requireSessionForMappingChange(permissionIntent: PermissionIntentHandle | undefined): void {
+    if (this.contextService.identity?.authType === AuthType.ApiKey) {
+      // finalize the allowed intent of the passed gate so a refused key leaves one denied row, not a failed one too
+      if (permissionIntent) this.contextService.finalizeIntents([permissionIntent]);
+      this.contextService.pushIntent('organization', 'configure-sso', true);
+      throw new ForbiddenException('Role mappings can be changed only from a signed-in session');
+    }
+  }
+
+  /** A role that is archived or gone grants nothing, so a mapping that still names it can be changed or removed by anyone who may configure SSO. */
+  private async assertStoredMappingRoleAssignable(
+    roleId: string,
+    organizationId: string,
+    actorPermissions: ReadonlySet<string>,
+    tx: Prisma.TransactionClient,
+  ): Promise<void> {
+    let storedRole: ResolvedRole;
+    try {
+      storedRole = await this.rbacService.getRoleById(roleId, organizationId, tx);
+    } catch (error) {
+      if (error instanceof NotFoundException) return;
+      throw error;
+    }
+    this.rbacService.assertRoleAssignableBy(storedRole, actorPermissions, true);
   }
 
   private toMappingResponse(mapping: {

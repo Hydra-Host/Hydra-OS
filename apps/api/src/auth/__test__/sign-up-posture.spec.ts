@@ -38,7 +38,7 @@ describe('buildAuthClient sign-up posture wiring', () => {
       { provision: vi.fn(async () => {}) },
       { recordBestEffort: vi.fn(async () => {}) } as never,
       { requestFields: vi.fn(() => ({})), requestId: null } as never,
-      { findStrictByBreakGlassUser: vi.fn(async () => []) },
+      { findStrictByBreakGlassUser: vi.fn(async () => []), findOrganizationIdOfProvider: vi.fn(async () => null) },
     );
     const response = await authClient.handler(new Request('http://localhost:3000/api/v1/auth/sign-up/mode'));
     return z.object({ mode: z.string() }).parse(await response.json()).mode;

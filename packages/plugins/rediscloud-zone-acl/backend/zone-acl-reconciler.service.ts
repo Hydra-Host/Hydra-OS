@@ -8,6 +8,7 @@ import { RedisCloudDatabaseNotActiveError } from './rediscloud-api-client';
 import { ZoneAclLedgerRepository } from './zone-acl-ledger.repository';
 import type { LedgerRow } from './zone-acl-ledger.schemas';
 import {
+  isZoneAclRuleOutdated,
   ZoneAclProvisionerService,
   type ExistingZoneAcl,
   type ZoneAclProvisionTarget,
@@ -73,12 +74,17 @@ export class ZoneAclReconciler {
     const createdZoneIds: string[] = [];
     const adoptedZoneIds: string[] = [];
     const deactivatedZoneIds: string[] = [];
+    const ruleUpdatedZoneIds: string[] = [];
+    const onRuleUpdated = (zoneId: string): void => {
+      ruleUpdatedZoneIds.push(zoneId);
+    };
     const errors: { zoneId: string; message: string }[] = [];
     const drift: { zoneId: string; kind: ZoneAclDriftKind }[] = [];
     const result = (): ReconcileResult => ({
       createdZoneIds: [...createdZoneIds],
       adoptedZoneIds: [...adoptedZoneIds],
       deactivatedZoneIds: [...deactivatedZoneIds],
+      ruleUpdatedZoneIds: [...ruleUpdatedZoneIds],
       mode: this.config.mode,
       errors: [...errors],
       drift: [...drift],
@@ -166,13 +172,35 @@ export class ZoneAclReconciler {
 
     if (existingAcls !== null) {
       drift.push(...findDrift(ledger, existingAcls, options.zoneId));
-      for (const [index, zone] of pendingZones.entries()) {
+      const isOutdated = (zone: { id: string }): boolean => isZoneAclRuleOutdated(zone.id, existingAcls.get(zone.id));
+      // provisionZone returns early for an active zone, so its outdated rule is rewritten here; a pending zone's is
+      // rewritten inside provisionZone. No zone is handled twice.
+      const outdatedActiveZones = zones.filter((zone) => alreadyActive.has(zone.id) && isOutdated(zone));
+      for (const zone of [...outdatedActiveZones, ...pendingZones.filter(isOutdated)]) {
+        drift.push({ zoneId: zone.id, kind: 'rule_outdated' });
+      }
+      const total = outdatedActiveZones.length + pendingZones.length;
+      let done = 0;
+      for (const zone of outdatedActiveZones) {
+        await changeAcl(zone.id, () =>
+          this.provisioner.updateOutdatedRule(zone.id, existingAcls.get(zone.id), options.signal, onRuleUpdated),
+        );
+        done += 1;
+        await report({ phase: 'provision', done, total });
+      }
+      for (const zone of pendingZones) {
         await changeAcl(zone.id, async () => {
-          const outcome = await this.provisioner.provisionZone(zone.id, existingAcls.get(zone.id), options.signal);
+          const outcome = await this.provisioner.provisionZone(
+            zone.id,
+            existingAcls.get(zone.id),
+            options.signal,
+            onRuleUpdated,
+          );
           if (outcome === 'created') createdZoneIds.push(zone.id);
           if (outcome === 'adopted') adoptedZoneIds.push(zone.id);
         });
-        await report({ phase: 'provision', done: index + 1, total: pendingZones.length });
+        done += 1;
+        await report({ phase: 'provision', done, total });
       }
     }
 

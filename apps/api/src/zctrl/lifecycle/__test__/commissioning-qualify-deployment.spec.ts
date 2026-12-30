@@ -1,9 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
-import { LayerKind } from '@repo/database';
+import { LayerKind, ServerLifecycleStatus } from '@repo/database';
 import { LayerRecord } from '@repo/layers';
+import { LifecycleJobRecord } from '@repo/lifecycle';
 import { DeploymentProjectRecord } from 'src/deployments/deployment-project.record';
+import { DeviceLifecycleClaim } from 'src/lifecycle/device-lifecycle-claim';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { Mock, vi } from 'vitest';
 import { DeviceContextService } from '../../device-context.service';
@@ -71,6 +73,7 @@ describe('ZctrlCommissioningService — createQualifyDeployment guard paths', ()
     mockDeviceFindUnique = vi.fn();
     mockOsFindUnique = vi.fn();
     mockMemberFindMany = vi.fn();
+    vi.spyOn(LifecycleJobRecord, 'findOneUnscoped').mockResolvedValue(null);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -87,7 +90,15 @@ describe('ZctrlCommissioningService — createQualifyDeployment guard paths', ()
         },
         { provide: ZctrlQueueService, useValue: {} },
         { provide: ZctrlProvisionService, useValue: { provisionDevice: vi.fn().mockResolvedValue({}) } },
-        { provide: LifecyclePreparationService, useValue: { prepareForProvision: vi.fn() } },
+        { provide: LifecyclePreparationService, useValue: {
+            prepareForProvision: vi.fn(),
+            readServerLifecycle: vi.fn().mockResolvedValue(ServerLifecycleStatus.PROVISIONING),
+          },
+        },
+        {
+          provide: DeviceLifecycleClaim,
+          useValue: { runExclusive: (_deviceId: string, work: () => Promise<unknown>) => work() },
+        },
         { provide: DeviceContextService, useValue: {} },
         { provide: ConfigService, useValue: { get: vi.fn() } },
         { provide: `LoggerService${ZctrlCommissioningService.name}`, useValue: noopLogger() },

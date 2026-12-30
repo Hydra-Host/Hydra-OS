@@ -3,11 +3,7 @@
 ARG VERSION=0.0.0-dev
 
 # Base image with pnpm
-FROM node:24.22-slim AS base
-ENV PNPM_HOME="/pnpm"
-# pnpm 11 installs global bins into $PNPM_HOME/bin and refuses `add -g` unless that exact
-# directory is on PATH; pnpm 8 used $PNPM_HOME itself. Both are listed so either resolves.
-ENV PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH"
+FROM node:24.22-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS base
 # Pin must match the workspace packageManager (package.json) and apps/zctrl/Dockerfile.
 RUN corepack enable && corepack install -g pnpm@11.21.0
 # pnpm 11 defaults verifyDepsBeforeRun to `install`, so `pnpm exec` / `pnpm run` fire an implicit
@@ -16,7 +12,7 @@ RUN corepack enable && corepack install -g pnpm@11.21.0
 ENV pnpm_config_verify_deps_before_run=false
 
 # community plugins: docker buildx build --build-context operator-plugins=<root dir> replaces this stage.
-# the marker keeps the COPY cache key apart from a build context's: an empty stage reuses the last root copied.
+# the marker keeps the cache key of the operator-root RUN apart from a build context's: an empty stage reuses the last root copied.
 FROM scratch AS operator-plugins
 COPY <<EOF /.no-operator-root
 EOF
@@ -28,7 +24,7 @@ WORKDIR /app
 # re-prunes with each upstream release, silently cold-rebuilding every layer below —
 # and 2.10.x emits broken pruned lockfiles for some workspace subsets (see
 # apps/zctrl/Dockerfile). Bump this pin alongside the root turbo devDependency.
-RUN pnpm add -g turbo@2.7.5
+RUN npm install -g --ignore-scripts turbo@2.9.14
 # Prune both api and web since api serves web's static files.
 # turbo leaves .pnpmfile.cjs out of the pruned tree, and the lockfile records that file's checksum.
 # The build context is a bind mount, not a layer: `COPY . .` writes every file of the context again
@@ -44,16 +40,15 @@ FROM base AS lockfile
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
 # pnpm prunes the root lockfile, so nothing is resolved again. turbo's pruned lockfile lacks vitest
-# (2.7.5 does not read a versioned override, vitest@4), and a repair of it takes the newest release.
-RUN pnpm install --lockfile-only --fix-lockfile
+# (2.9.14 does not read a versioned override, vitest@4), and a repair of it takes the newest release.
+RUN pnpm --lockfile-only --fix-lockfile install
 
 # Stage 2: Install dependencies
 FROM base AS deps
 WORKDIR /app
 
 # Install OpenSSL for Prisma
-# hadolint ignore=DL3008
-RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache && apk add --no-cache openssl=~3.5
 
 # First install dependencies (as they change less often)
 COPY --from=lockfile /app/ .
@@ -63,7 +58,7 @@ COPY --from=lockfile /app/ .
 # it after a source change.
 # A workspace package is only its package.json at this point, so those go: the deploy step of the
 # build stage puts in the built packages.
-RUN pnpm install --frozen-lockfile && \
+RUN pnpm --frozen-lockfile install && \
     pnpm --config.trustLockfile=true --filter=api deploy --prod /api-deps && \
     rm -rf /api-deps/node_modules/@repo /api-deps/node_modules/@hydrahost
 
@@ -74,11 +69,17 @@ FROM deps AS installer
 COPY --from=pruner /app/out/full/ .
 
 # the operator root; without a build context it holds no package.json, and the install below does nothing.
-COPY --from=operator-plugins / /app/plugins/
+# The named context bypasses the root .dockerignore, so the same RUN that copies the root removes the repository folders, env files and key files,
+# and no layer holds them (BuildKit's COPY --exclude is not parsed by the pinned hadolint).
+# The .npmrc files stay for the install and are removed after it, before the root is copied into the image.
+RUN --mount=type=bind,from=operator-plugins,target=/operator-root \
+    mkdir -p /app/plugins && cp -a /operator-root/. /app/plugins/ && \
+    find /app/plugins \( -name '.git' -o -name '.secrets' -o -name 'certs' -o -name '.env' -o -name '.env.*' -o -name 'env.sh' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name 'ssh_host_*_key' -o -name 'id_rsa' -o -name 'id_ed25519' -o -name 'id_ecdsa' \) -prune -exec rm -rf {} +
 RUN if [ -f /app/plugins/package.json ]; then \
       { test -f /app/plugins/pnpm-workspace.yaml || { echo "the operator root has no pnpm-workspace.yaml; run pnpm plugins:root init" >&2; exit 1; }; } && \
       rm -rf /app/plugins/node_modules /app/plugins/.hydraos && \
-      pnpm --dir /app/plugins install --frozen-lockfile; \
+      pnpm --dir /app/plugins install --frozen-lockfile && \
+      find /app/plugins -path /app/plugins/node_modules -prune -o -name .npmrc -exec rm -f {} +; \
     fi
 
 # Build both api and web apps; turbo's @repo/database#build depends on db:generate,
@@ -126,8 +127,7 @@ FROM base AS runner
 WORKDIR /app
 
 # Install OpenSSL for Prisma runtime
-# hadolint ignore=DL3008
-RUN apt-get update -y && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache && apk add --no-cache openssl=~3.5
 
 # Don't run as root
 RUN addgroup --system --gid 1001 nodejs && \
@@ -182,7 +182,7 @@ ARG VERSION
 ENV HYDRAOS_VERSION=${VERSION}
 
 # Docs site URL override; empty falls back to getDocsUrl in apps/web/src/lib/runtime-config.ts.
-ENV BROKKR_DOCS_URL=""
+ENV HYDRAOS_DOCS_URL=""
 
 EXPOSE 3000
 

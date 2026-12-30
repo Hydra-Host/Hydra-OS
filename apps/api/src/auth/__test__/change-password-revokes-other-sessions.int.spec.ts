@@ -45,6 +45,16 @@ describe.each<Mode>(['database only', 'database + secondary storage'])(
         delete: async (k) => {
           map.delete(k);
         },
+        getAndDelete: async (k) => {
+          const value = map.get(k) ?? null;
+          map.delete(k);
+          return value;
+        },
+        increment: async (k) => {
+          const next = Number(map.get(k) ?? 0) + 1;
+          map.set(k, String(next));
+          return next;
+        },
       };
       const auth = createAuthClient({
         prismaClient: prisma,

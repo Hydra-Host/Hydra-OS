@@ -1,10 +1,10 @@
+import { D2 } from '@d2lang/d2';
 import { resolvePluginDocs } from '@hydrahost/plugins-config/docs';
 import mdx from '@mdx-js/rollup';
 import { REACT_SINGLETON_DEDUPE } from '@repo/vite-config/dedupe';
 import { devAllowedHosts, devBindHost, devStrictPort } from '@repo/vite-config/dev-server';
 import tailwindcss from '@tailwindcss/vite';
 import tanstackRouter from '@tanstack/router-plugin/vite';
-import { D2 } from '@terrastruct/d2';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import { fromHtml } from 'hast-util-from-html';
@@ -37,7 +37,7 @@ function hastText(node: HastNode): string {
   return (node.children ?? []).map(hastText).join('');
 }
 
-// Renders ```d2 fences to inline SVG at compile time (@terrastruct/d2 WASM, no system binary).
+// Renders ```d2 fences to inline SVG at compile time (@d2lang/d2 WASM, no system binary).
 function rehypeD2() {
   return async (tree: HastNode) => {
     const targets: { parent: HastNode; index: number; source: string }[] = [];

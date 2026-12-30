@@ -4,6 +4,8 @@ import { ServerSpecHelper } from '@repo/device-domain';
 import { LayerRecord } from '@repo/layers';
 import { BaremetalRecord } from 'src/devices/baremetal.record';
 import type { DeploymentsService } from 'src/deployments/services/deployments.service';
+import * as deprovisionInFlight from 'src/lifecycle/deprovision-in-flight';
+import { DeviceLifecycleClaim } from 'src/lifecycle/device-lifecycle-claim';
 import type { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import type { PrismaClient } from 'src/prisma/prisma.client';
 import type { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
@@ -20,6 +22,11 @@ describe('StackProvisioningService.provisionAllocatedHost', () => {
   const deployments = { createDeployment: vi.fn() };
   const lifecyclePrep = { prepareForProvision: vi.fn() };
   const zctrlProvision = { provisionDevice: vi.fn() };
+  const deviceClaim = {
+    acquireWithin: vi.fn(),
+    release: vi.fn(),
+    runExclusive: DeviceLifecycleClaim.prototype.runExclusive,
+  };
   let service: StackProvisioningService;
 
   beforeEach(() => {
@@ -30,6 +37,9 @@ describe('StackProvisioningService.provisionAllocatedHost', () => {
     deployments.createDeployment.mockReset().mockResolvedValue({ id: 'deployment-1' });
     lifecyclePrep.prepareForProvision.mockReset();
     zctrlProvision.provisionDevice.mockReset();
+    deviceClaim.acquireWithin.mockReset().mockResolvedValue('claim-1');
+    deviceClaim.release.mockReset();
+    vi.spyOn(deprovisionInFlight, 'hasDeprovisionInFlight').mockResolvedValue(false);
     vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-1', kind: LayerKind.BASE } as never);
     vi.spyOn(ServerSpecHelper, 'defaultDiskLayouts').mockReturnValue([{ name: 'disk0' }] as never);
     vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: 'job-1' } as never);
@@ -41,6 +51,7 @@ describe('StackProvisioningService.provisionAllocatedHost', () => {
       deployments as unknown as DeploymentsService,
       lifecyclePrep as unknown as LifecyclePreparationService,
       {} as unknown as LifecycleService,
+      deviceClaim as unknown as DeviceLifecycleClaim,
     );
   });
 
@@ -79,6 +90,29 @@ describe('StackProvisioningService.provisionAllocatedHost', () => {
     await expect(service.provisionAllocatedHost('server-1', ['ssh-key'], 'org-1')).rejects.toThrow('db down');
 
     expect(deployments.createDeployment).not.toHaveBeenCalled();
+    expect(zctrlProvision.provisionDevice).not.toHaveBeenCalled();
+  });
+
+  it('settles the job row Failed and creates no deployment when the device stays claimed', async () => {
+    deviceClaim.acquireWithin.mockResolvedValue(null);
+
+    await service.provisionAllocatedHost('server-1', ['ssh-key'], 'org-1');
+
+    expect(BaremetalRecord.settleDispatchedJob).toHaveBeenCalledWith(
+      'job-1',
+      JobStatus.Failed,
+      'Device device-1 is still held by another lifecycle request',
+    );
+    expect(deployments.createDeployment).not.toHaveBeenCalled();
+    expect(deviceClaim.release).not.toHaveBeenCalled();
+  });
+
+  it('releases the claim when the deployment cannot be created', async () => {
+    deployments.createDeployment.mockRejectedValue(new Error('db down'));
+
+    await service.provisionAllocatedHost('server-1', ['ssh-key'], 'org-1');
+
+    expect(deviceClaim.release).toHaveBeenCalledWith('device-1', 'claim-1');
     expect(zctrlProvision.provisionDevice).not.toHaveBeenCalled();
   });
 });

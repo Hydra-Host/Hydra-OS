@@ -97,7 +97,7 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
     prisma = {
       device: {
         update: vi.fn().mockResolvedValue({}),
-        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID }),
+        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: ZONE }),
       },
       server: {
         updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -673,7 +673,7 @@ describe('ZctrlResultsConsumer — Commission Job lifecycle', () => {
         async (args: { where: { deletedAt?: null }; select: { lastJobId?: boolean } }) => {
           if (args.select.lastJobId) return { id: DEVICE_UUID, lastJobId: null };
           if (args.where.deletedAt === null) return null;
-          return { id: DEVICE_UUID };
+          return { id: DEVICE_UUID, zoneId: ZONE };
         },
       );
 

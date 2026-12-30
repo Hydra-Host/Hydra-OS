@@ -1,11 +1,21 @@
-// Proves: the hub's auth client refuses a listed or reserved address at sign-up before it touches the database or the mail queue.
+// Proves: the hub auth client refuses a listed or reserved address at sign-up and passes the operator provider exemption on.
 // Setup: buildAuthClient over a Prisma client with no database behind it, so any query would fail the request.
 import { PrismaPg } from '@prisma/adapter-pg';
-import { EMAIL_NOT_ALLOWED_CODE, EMAIL_NOT_ALLOWED_MESSAGE, INTERNAL_CLIENT_IP_HEADER } from '@repo/auth';
+import {
+  createAuthClient,
+  EMAIL_NOT_ALLOWED_CODE,
+  EMAIL_NOT_ALLOWED_MESSAGE,
+  INTERNAL_CLIENT_IP_HEADER,
+} from '@repo/auth';
 import { buildAuthClient } from 'src/auth/auth-client.module';
 import { EmailDomainPolicyService } from 'src/auth/email-domain-policy.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('@repo/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/auth')>();
+  return { ...actual, createAuthClient: vi.fn(actual.createAuthClient) };
+});
 
 const ORIGIN = 'http://localhost:3000';
 const REFUSAL = { code: EMAIL_NOT_ALLOWED_CODE, message: EMAIL_NOT_ALLOWED_MESSAGE };
@@ -49,7 +59,7 @@ async function build() {
     { provision: vi.fn(async () => {}) },
     eventLog as never,
     contextService as never,
-    { findStrictByBreakGlassUser: vi.fn(async () => []) },
+    { findStrictByBreakGlassUser: vi.fn(async () => []), findOrganizationIdOfProvider: vi.fn(async () => null) },
     null,
     policy,
   );
@@ -64,7 +74,7 @@ async function build() {
     const parsed: unknown = await response.json();
     return { status: response.status, body: parsed };
   };
-  return { post, enqueue, logger, eventLog, authClient };
+  return { post, enqueue, logger, eventLog };
 }
 
 beforeEach(() => {
@@ -118,29 +128,6 @@ describe('the hub auth client under the email domain policy', () => {
   });
 
   describe('where the operator organization is named by HYDRAOS_OPERATOR_ORG_ID and holds no designation flag', () => {
-    const newUser = (email: string) => ({
-      id: 'user-1',
-      email,
-      emailVerified: true,
-      name: 'Ada Lovelace',
-      firstName: 'Ada',
-      lastName: 'Lovelace',
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-    const ssoCallback = (providerId: string) => ({
-      path: '/sso/callback/:providerId',
-      params: { providerId },
-      request: new Request(`${ORIGIN}/api/v1/auth/sso/callback/${providerId}`),
-      context: {},
-    });
-    const createUser = async (email: string, providerId: string) => {
-      const { authClient } = await build();
-      const before = authClient.options.databaseHooks?.user?.create?.before;
-      if (!before) throw new Error('the auth client registers no user create hook');
-      return before(newUser(email), ssoCallback(providerId) as never);
-    };
-
     it('reserves the SSO domain of that organization and refuses open sign-up on it', async () => {
       const { post, enqueue } = await build();
 
@@ -151,23 +138,13 @@ describe('the hub auth client under the email domain policy', () => {
       expect(enqueue).not.toHaveBeenCalled();
     });
 
-    it('lets the SSO provider of that organization create a user on the reserved domain', async () => {
-      await expect(createUser('staff@operator.example', 'operator-sso')).resolves.toMatchObject({
-        data: { email: 'staff@operator.example' },
-      });
-    });
+    it('hands the operator provider exemption to the auth package', async () => {
+      await build();
 
-    it('refuses the same user from the SSO provider of another organization', async () => {
-      await expect(createUser('staff@operator.example', 'customer-sso')).rejects.toMatchObject({
-        statusCode: 400,
-        body: REFUSAL,
-      });
-    });
+      const exempt = vi.mocked(createAuthClient).mock.lastCall?.[0].isEmailPolicyExemptSsoProvider;
 
-    it('lets a customer provider create a user on its own domain', async () => {
-      await expect(createUser('ada@customer.example', 'customer-sso')).resolves.toMatchObject({
-        data: { email: 'ada@customer.example' },
-      });
+      await expect(exempt?.('operator-sso')).resolves.toBe(true);
+      await expect(exempt?.('customer-sso')).resolves.toBe(false);
     });
   });
 });

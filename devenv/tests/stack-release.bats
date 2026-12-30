@@ -70,7 +70,7 @@ seed_stack() {
   [ ! -e "$SANDBOX/opt/brokkr/agent-s7" ]
   [ ! -e "$HOME/.local/share/local-s7" ]
   [ ! -e "$DEVENV_STATE/stack-slot-applied" ]
-  [ ! -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-7.json" ]
+  [ ! -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-7.json" ]
 }
 
 @test "release spares the roots and registry entries of other slots" {
@@ -83,7 +83,7 @@ seed_stack() {
   [ -d "$SANDBOX/tmp/hydraos-dev-s1" ]
   [ -d "$SANDBOX/opt/brokkr/agent-s1" ]
   [ -d "$HOME/.local/share/local-s1" ]
-  [ -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-1.json" ]
+  [ -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-1.json" ]
 }
 
 @test "release of a non-zero slot spares slot 0's legacy roots" {
@@ -111,7 +111,7 @@ seed_stack() {
   [ ! -s "$MOCKLOG" ]
   [ -d "$SANDBOX/tmp/hydraos-dev-s7" ]
   [ -f "$DEVENV_STATE/stack-slot-applied" ]
-  [ -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-7.json" ]
+  [ -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-7.json" ]
 }
 
 @test "release refuses an unrecognized argument and tears nothing down" {
@@ -123,7 +123,7 @@ seed_stack() {
   [ ! -s "$MOCKLOG" ]
   [ -d "$SANDBOX/tmp/hydraos-dev-s7" ]
   [ -f "$DEVENV_STATE/stack-slot-applied" ]
-  [ -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-7.json" ]
+  [ -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-7.json" ]
 }
 
 @test "release gates the slot's bootptab sweep on the helper, not on an allowlisted command" {
@@ -131,8 +131,11 @@ seed_stack() {
   bash devenv/scripts/stack-release.sh
   run grep -F "sudo -n $LOCAL_SIM_PRIV_BIN noop" "$MOCKLOG"
   [ "$status" -eq 0 ]
-  run grep -F "sudo $LOCAL_SIM_PRIV_BIN bootptab-section-remove brokkr-slot-7" "$MOCKLOG"
-  [ "$status" -eq 0 ]
+  . devenv/lib/sim-host-names.sh
+  for marker in "$SIM_BOOTPTAB_MARKER" "$LEGACY_SIM_BOOTPTAB_MARKER"; do
+    run grep -F "sudo $LOCAL_SIM_PRIV_BIN bootptab-section-remove $marker-7" "$MOCKLOG"
+    [ "$status" -eq 0 ]
+  done
   run grep -F 'sudo -n true' "$MOCKLOG"
   [ "$status" -ne 0 ]
 }
@@ -141,7 +144,7 @@ seed_stack() {
   seed_stack 7
   bash devenv/scripts/stack-reslot.sh
   [ ! -e "$SANDBOX/tmp/hydraos-dev-s7" ]
-  [ ! -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-7.json" ]
+  [ ! -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-7.json" ]
 }
 
 @test "release keeps the claim and the sim state when the fleet nuke fails" {
@@ -150,7 +153,7 @@ seed_stack() {
   run bash devenv/scripts/stack-release.sh
   [ "$status" -ne 0 ]
   [[ "$output" == *"slot 7 stays claimed"* ]]
-  [ -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-7.json" ]
+  [ -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-7.json" ]
   [ -e "$HOME/.local/share/local-s7" ]
   [ -e "$DEVENV_STATE/stack-slot-applied" ]
   run grep -F 'stack-wipe-data' "$MOCKLOG"

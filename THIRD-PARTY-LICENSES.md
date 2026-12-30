@@ -3,7 +3,7 @@
 > **Auto-generated — do not edit by hand.** Regenerate with `pnpm licenses:third-party`
 > (`scripts/generate-third-party-licenses.mjs`, sourced from `pnpm licenses list --prod --json`).
 
-This project bundles the following 978 production dependencies. Their licenses and, where
+This project bundles the following 974 production dependencies. Their licenses and, where
 available, their license texts are reproduced below to satisfy attribution requirements.
 
 > Platform-specific prebuilt native binaries (e.g. `@esbuild/<os>`, `@rollup/rollup-<os>-<libc>`,
@@ -23,10 +23,10 @@ available, their license texts are reproduced below to satisfy attribution requi
 | Apache-2.0 | 88 |
 | BSD-2-Clause | 10 |
 | BSD-3-Clause | 31 |
-| BlueOak-1.0.0 | 2 |
+| BlueOak-1.0.0 | 3 |
 | CC-BY-4.0 | 1 |
 | ISC | 43 |
-| MIT | 790 |
+| MIT | 785 |
 | MIT AND ISC | 1 |
 | MIT-0 | 1 |
 | MPL-2.0 | 1 |
@@ -724,7 +724,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @better-auth/api-key@1.6.23
+### @better-auth/api-key@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com/docs/plugins/api-key
@@ -752,7 +752,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/core@1.6.23
+### @better-auth/core@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com
@@ -780,7 +780,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/drizzle-adapter@1.6.23
+### @better-auth/drizzle-adapter@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com/docs/adapters/drizzle
@@ -808,7 +808,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/kysely-adapter@1.6.23
+### @better-auth/kysely-adapter@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com/docs/adapters/kysely
@@ -836,7 +836,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/memory-adapter@1.6.23
+### @better-auth/memory-adapter@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com
@@ -864,7 +864,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/mongo-adapter@1.6.23
+### @better-auth/mongo-adapter@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com/docs/adapters/mongodb
@@ -892,7 +892,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/prisma-adapter@1.6.23
+### @better-auth/prisma-adapter@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com/docs/adapters/prisma
@@ -920,7 +920,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/sso@1.6.23
+### @better-auth/sso@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com/docs/plugins/sso
@@ -949,7 +949,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/telemetry@1.6.23
+### @better-auth/telemetry@1.7.28
 
 - License: `MIT`
 - Homepage: https://www.better-auth.com
@@ -977,15 +977,37 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### @better-auth/utils@0.4.2
+### @better-auth/utils@0.5.1
 
 - License: `MIT`
 - Homepage: https://github.com/better-auth/utils#readme
 - Author: Bereket Engida
 
-_No license text found in the package; see the SPDX identifier above._
+```
+MIT License
 
-### @better-fetch/fetch@1.3.1
+Copyright (c) 2024 - present, Bereket Engida
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### @better-fetch/fetch@1.3.3
 
 - License: `MIT`
 - Homepage: https://github.com/better-auth/better-fetch#readme
@@ -1032,7 +1054,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @bufbuild/protobuf@2.14.0
+### @bufbuild/protobuf@2.16.0
 
 - License: `(Apache-2.0 AND BSD-3-Clause)`
 - Homepage: https://protobufes.com/
@@ -1913,14 +1935,14 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @connectrpc/connect@2.1.2
+### @connectrpc/connect@2.3.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/connectrpc/connect-es#readme
 
 _No license text found in the package; see the SPDX identifier above._
 
-### @connectrpc/connect-node@2.1.2
+### @connectrpc/connect-node@2.3.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/connectrpc/connect-es#readme
@@ -2600,7 +2622,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @fastify/cors@11.3.0
+### @fastify/cors@11.4.3
 
 - License: `MIT`
 - Homepage: https://github.com/fastify/fastify-cors#readme
@@ -2781,7 +2803,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @fastify/middie@9.3.4
+### @fastify/middie@9.3.10
 
 - License: `MIT`
 - Homepage: https://github.com/fastify/middie#readme
@@ -2811,7 +2833,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @fastify/otel@0.20.1
+### @fastify/otel@0.21.4
 
 - License: `MIT`
 - Homepage: https://github.com/fastify/otel#readme
@@ -2841,7 +2863,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @fastify/proxy-addr@5.1.0
+### @fastify/proxy-addr@5.1.3
 
 - License: `MIT`
 - Homepage: https://github.com/fastify/proxy-addr#readme
@@ -2851,9 +2873,7 @@ SOFTWARE.
 MIT License
 
 Copyright (c) 2014-2016 Douglas Christopher Wilson
-Copyright (c) 2021-present The Fastify team
-
-The Fastify team members are listed at https://github.com/fastify/fastify#team.
+Copyright (c) 2021-present The Fastify team <https://github.com/fastify/fastify#team>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -3194,7 +3214,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-### @grpc/grpc-js@1.14.5
+### @grpc/grpc-js@1.14.6
 
 - License: `Apache-2.0`
 - Homepage: https://grpc.io/
@@ -3404,7 +3424,7 @@ Apache License
    limitations under the License.
 ```
 
-### @grpc/proto-loader@0.7.15, 0.8.1
+### @grpc/proto-loader@0.8.1
 
 - License: `Apache-2.0`
 - Homepage: https://grpc.io/
@@ -3621,36 +3641,7 @@ Apache License
 
 _No license text found in the package; see the SPDX identifier above._
 
-### @heroicons/react@2.2.0
-
-- License: `MIT`
-- Homepage: https://github.com/tailwindlabs/heroicons#readme
-
-```
-MIT License
-
-Copyright (c) Tailwind Labs, Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### @hono/node-server@1.19.17
+### @hono/node-server@2.1.13
 
 - License: `MIT`
 - Homepage: https://github.com/honojs/node-server
@@ -3739,6 +3730,68 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### @isaacs/nonrecursive-glob-match@1.1.0
+
+- License: `BlueOak-1.0.0`
+
+```
+# Blue Oak Model License
+
+Version 1.0.0
+
+## Purpose
+
+This license gives everyone as much permission to work with
+this software as possible, while protecting contributors
+from liability.
+
+## Acceptance
+
+In order to receive this license, you must agree to its
+rules.  The rules of this license are both obligations
+under that agreement and conditions to your license.
+You must not do anything with this software that triggers
+a rule that you cannot or will not follow.
+
+## Copyright
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe that contributor's
+copyright in it.
+
+## Notices
+
+You must ensure that everyone who gets a copy of
+any part of this software from you, with or without
+changes, also gets the text of this license or a link to
+<https://blueoakcouncil.org/license/1.0.0>.
+
+## Excuse
+
+If anyone notifies you in writing that you have not
+complied with [Notices](#notices), you can keep your
+license by taking all practical steps to comply within 30
+days after the notice.  If you do not do so, your license
+ends immediately.
+
+## Patent
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe any patent claims
+they can license or become able to license.
+
+## Reliability
+
+No contributor can revoke this license.
+
+## No Liability
+
+***As far as the law allows, this software comes as is,
+without any warranty or condition, and no contributor
+will be liable to anyone for any damages related to this
+software or this license, under any kind of legal claim.***
 ```
 
 ### @jridgewell/gen-mapping@0.3.13
@@ -3939,10 +3992,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @lezer/common@1.5.2
+### @lezer/common@1.5.7
 
 - License: `MIT`
-- Homepage: https://github.com/lezer-parser/common#readme
 - Author: Marijn Haverbeke
 
 ```
@@ -4256,7 +4308,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @nestjs/common@11.2.7
+### @nestjs/common@11.2.13
 
 - License: `MIT`
 - Homepage: https://nestjs.com
@@ -4317,7 +4369,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @nestjs/core@11.2.7
+### @nestjs/core@11.2.13
 
 - License: `MIT`
 - Homepage: https://nestjs.com
@@ -4409,7 +4461,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @nestjs/microservices@11.2.7
+### @nestjs/microservices@11.2.13
 
 - License: `MIT`
 - Homepage: https://nestjs.com
@@ -4440,7 +4492,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @nestjs/platform-express@11.2.7
+### @nestjs/platform-express@11.2.13
 
 - License: `MIT`
 - Homepage: https://nestjs.com
@@ -4471,7 +4523,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### @nestjs/platform-fastify@11.2.7
+### @nestjs/platform-fastify@11.2.13
 
 - License: `MIT`
 - Homepage: https://nestjs.com
@@ -4594,7 +4646,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @nestjs/throttler@6.5.0
+### @nestjs/throttler@6.7.1
 
 - License: `MIT`
 - Homepage: https://github.com/nestjs/throttler#readme
@@ -4673,7 +4725,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### @nodable/entities@3.0.0
+### @nodable/entities@3.1.0
 
 - License: `MIT`
 - Homepage: https://github.com/nodable/val-parsers#readme
@@ -4891,7 +4943,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/api-logs@0.207.0, 0.219.0, 0.220.0
+### @opentelemetry/api-logs@0.207.0, 0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/api-logs
@@ -5101,7 +5153,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/configuration@0.220.0
+### @opentelemetry/configuration@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/configuration
@@ -5311,7 +5363,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/context-async-hooks@2.9.0
+### @opentelemetry/context-async-hooks@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-context-async-hooks
@@ -5521,7 +5573,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/core@2.9.0
+### @opentelemetry/core@2.9.0, 2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-core
@@ -5731,7 +5783,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-logs-otlp-grpc@0.220.0
+### @opentelemetry/exporter-logs-otlp-grpc@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-grpc
@@ -5941,7 +5993,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-logs-otlp-http@0.220.0
+### @opentelemetry/exporter-logs-otlp-http@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-http
@@ -6151,7 +6203,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-logs-otlp-proto@0.220.0
+### @opentelemetry/exporter-logs-otlp-proto@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-logs-otlp-proto
@@ -6361,7 +6413,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-metrics-otlp-grpc@0.220.0
+### @opentelemetry/exporter-metrics-otlp-grpc@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-grpc
@@ -6571,7 +6623,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-metrics-otlp-http@0.220.0
+### @opentelemetry/exporter-metrics-otlp-http@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-http
@@ -6781,7 +6833,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-metrics-otlp-proto@0.220.0
+### @opentelemetry/exporter-metrics-otlp-proto@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-metrics-otlp-proto
@@ -6991,7 +7043,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-prometheus@0.220.0
+### @opentelemetry/exporter-prometheus@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-exporter-prometheus
@@ -7201,7 +7253,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-trace-otlp-grpc@0.220.0
+### @opentelemetry/exporter-trace-otlp-grpc@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-grpc
@@ -7411,7 +7463,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-trace-otlp-http@0.220.0
+### @opentelemetry/exporter-trace-otlp-http@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-http
@@ -7621,7 +7673,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-trace-otlp-proto@0.220.0
+### @opentelemetry/exporter-trace-otlp-proto@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/exporter-trace-otlp-proto
@@ -7831,7 +7883,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/exporter-zipkin@2.9.0
+### @opentelemetry/exporter-zipkin@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-exporter-zipkin
@@ -8041,7 +8093,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation@0.207.0, 0.219.0, 0.220.0
+### @opentelemetry/instrumentation@0.207.0, 0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation
@@ -8251,7 +8303,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-express@0.68.0
+### @opentelemetry/instrumentation-express@0.71.1
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-express#readme
@@ -8461,7 +8513,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-grpc@0.220.0
+### @opentelemetry/instrumentation-grpc@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-grpc
@@ -8671,7 +8723,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-http@0.220.0
+### @opentelemetry/instrumentation-http@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-http
@@ -8881,7 +8933,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-ioredis@0.68.0
+### @opentelemetry/instrumentation-ioredis@0.71.0
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-ioredis#readme
@@ -9091,7 +9143,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-nestjs-core@0.66.0
+### @opentelemetry/instrumentation-nestjs-core@0.70.0
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-nestjs-core#readme
@@ -9301,7 +9353,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-pg@0.72.0
+### @opentelemetry/instrumentation-pg@0.76.0
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-pg#readme
@@ -9511,7 +9563,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-runtime-node@0.33.0
+### @opentelemetry/instrumentation-runtime-node@0.36.1
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-runtime-node#readme
@@ -9721,7 +9773,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/instrumentation-undici@0.30.0
+### @opentelemetry/instrumentation-undici@0.33.0
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js-contrib/tree/main/packages/instrumentation-undici#readme
@@ -9931,7 +9983,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/otlp-exporter-base@0.220.0
+### @opentelemetry/otlp-exporter-base@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-exporter-base
@@ -10141,7 +10193,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/otlp-grpc-exporter-base@0.220.0
+### @opentelemetry/otlp-grpc-exporter-base@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-grpc-exporter-base
@@ -10351,7 +10403,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/otlp-transformer@0.220.0
+### @opentelemetry/otlp-transformer@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/otlp-transformer
@@ -10561,7 +10613,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/propagator-b3@2.9.0
+### @opentelemetry/propagator-b3@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-propagator-b3
@@ -10771,7 +10823,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/propagator-jaeger@2.9.0
+### @opentelemetry/propagator-jaeger@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-propagator-jaeger
@@ -11191,7 +11243,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/resources@2.9.0
+### @opentelemetry/resources@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-resources
@@ -11401,7 +11453,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/sdk-logs@0.220.0
+### @opentelemetry/sdk-logs@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/sdk-logs
@@ -11611,7 +11663,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/sdk-metrics@2.9.0
+### @opentelemetry/sdk-metrics@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-metrics
@@ -11821,7 +11873,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/sdk-node@0.220.0
+### @opentelemetry/sdk-node@0.223.3
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-sdk-node
@@ -12031,7 +12083,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/sdk-trace@2.9.0
+### @opentelemetry/sdk-trace@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/sdk-trace
@@ -12241,7 +12293,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/sdk-trace-base@2.9.0
+### @opentelemetry/sdk-trace-base@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-base
@@ -12451,7 +12503,7 @@ Apache License
    limitations under the License.
 ```
 
-### @opentelemetry/sdk-trace-node@2.9.0
+### @opentelemetry/sdk-trace-node@2.12.2
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/open-telemetry/opentelemetry-js/tree/main/packages/opentelemetry-sdk-trace-node
@@ -15709,7 +15761,7 @@ However, you may not remove or alter Prisma branding (logos, attribution, etc.) 
 See https://www.prisma.io/terms for details.
 ```
 
-### @prometheus-io/lezer-promql@0.312.0-rc.0
+### @prometheus-io/lezer-promql@0.313.7
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/prometheus/prometheus/blob/main/web/ui/module/lezer-promql/README.md
@@ -18043,36 +18095,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### @tanstack/react-router-devtools@1.167.1
-
-- License: `MIT`
-- Homepage: https://tanstack.com/router
-- Author: Tanner Linsley
-
-```
-MIT License
-
-Copyright (c) 2021-present Tanner Linsley
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
 ### @tanstack/react-store@0.9.3
 
 - License: `MIT`
@@ -18164,36 +18186,6 @@ SOFTWARE.
 ```
 
 ### @tanstack/router-core@1.171.25
-
-- License: `MIT`
-- Homepage: https://tanstack.com/router
-- Author: Tanner Linsley
-
-```
-MIT License
-
-Copyright (c) 2021-present Tanner Linsley
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-### @tanstack/router-devtools-core@1.168.1
 
 - License: `MIT`
 - Homepage: https://tanstack.com/router
@@ -21268,7 +21260,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### acorn@8.18.0, 8.19.0
+### acorn@8.19.0
 
 - License: `MIT`
 - Homepage: https://github.com/acornjs/acorn
@@ -21388,7 +21380,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### ajv@8.17.1, 8.20.0
+### ajv@8.20.0
 
 - License: `MIT`
 - Homepage: https://ajv.js.org
@@ -22139,7 +22131,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### axios@1.20.0
+### axios@1.22.0
 
 - License: `MIT`
 - Homepage: https://axios-http.com
@@ -22510,7 +22502,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### better-auth@1.6.23
+### better-auth@1.7.28
 
 - License: `MIT`
 - Homepage: https://better-auth.com
@@ -22538,7 +22530,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### better-call@1.3.7
+### better-call@1.4.9
 
 - License: `MIT`
 - Homepage: https://github.com/better-auth/better-call#readme
@@ -22683,7 +22675,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### body-parser@2.3.0
+### body-parser@2.4.0
 
 - License: `MIT`
 - Homepage: https://github.com/expressjs/body-parser#readme
@@ -24676,7 +24668,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### content-disposition@1.1.0
+### content-disposition@1.1.0, 2.0.1
 
 - License: `MIT`
 - Homepage: https://github.com/jshttp/content-disposition#readme
@@ -27064,7 +27056,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### es-toolkit@1.51.0
+### es-toolkit@1.54.0
 
 - License: `MIT`
 - Homepage: https://es-toolkit.dev
@@ -27524,7 +27516,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### express@5.2.1
+### express@5.2.1, 5.3.0
 
 - License: `MIT`
 - Homepage: https://expressjs.com/
@@ -27557,14 +27549,14 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### express-rate-limit@8.6.2
+### express-rate-limit@8.7.6
 
 - License: `MIT`
 - Homepage: https://github.com/express-rate-limit/express-rate-limit
 - Author: Nathan Friedly
 
 ```
-# MIT License
+MIT License
 
 Copyright 2023 Nathan Friedly, Vedant K
 
@@ -27579,11 +27571,12 @@ The above copyright notice and this permission notice shall be included in all
 copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```
 
 ### exsolve@1.1.1
@@ -27955,7 +27948,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### fast-uri@3.1.7, 4.2.1
+### fast-uri@3.1.9, 4.2.3
 
 - License: `BSD-3-Clause`
 - Homepage: https://github.com/fastify/fast-uri
@@ -27994,7 +27987,7 @@ The complete list of contributors can be found at:
 - https://github.com/garycourt/uri-js/graphs/contributors
 ```
 
-### fast-xml-builder@1.3.1
+### fast-xml-builder@1.3.2
 
 - License: `MIT`
 - Homepage: https://github.com/NaturalIntelligence/fast-xml-builder#readme
@@ -28024,7 +28017,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### fast-xml-parser@5.11.0
+### fast-xml-parser@5.12.1
 
 - License: `MIT`
 - Homepage: https://github.com/NaturalIntelligence/fast-xml-parser#readme
@@ -28054,7 +28047,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### fastify@5.12.5
+### fastify@5.12.10
 
 - License: `MIT`
 - Homepage: https://fastify.dev/
@@ -28232,7 +28225,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### find-my-way@9.8.0
+### find-my-way@9.10.1
 
 - License: `MIT`
 - Homepage: https://github.com/delvedor/find-my-way#readme
@@ -29290,7 +29283,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### hono@4.13.13
+### hono@4.13.26
 
 - License: `MIT`
 - Homepage: https://hono.dev
@@ -29943,7 +29936,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### ip-address@10.7.3
+### ip-address@10.7.4
 
 - License: `MIT`
 - Homepage: https://github.com/beaugunderson/ip-address#readme
@@ -30271,7 +30264,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### is-unsafe@2.0.0
+### is-unsafe@2.0.3
 
 - License: `MIT`
 - Homepage: https://github.com/NaturalIntelligence/is-unsafe#readme
@@ -30301,7 +30294,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### isbot@4.4.0, 5.2.1
+### isbot@5.2.1
 
 - License: `Unlicense`
 - Homepage: https://isbot.js.org
@@ -30441,7 +30434,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### jose@6.2.9
+### jose@6.3.1
 
 - License: `MIT`
 - Homepage: https://github.com/panva/jose
@@ -30531,7 +30524,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### js-yaml@4.3.2, 5.3.0
+### js-yaml@4.3.3, 5.4.1
 
 - License: `MIT`
 - Homepage: https://github.com/nodeca/js-yaml#readme
@@ -31916,7 +31909,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### lru.min@1.1.4
+### lru.min@1.1.5
 
 - License: `MIT`
 - Homepage: https://github.com/wellwelwel/lru.min#readme
@@ -33728,7 +33721,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### minimatch@10.2.6
+### minimatch@11.0.13
 
 - License: `BlueOak-1.0.0`
 - Homepage: https://github.com/isaacs/minimatch#readme
@@ -34082,7 +34075,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### multer@2.4.0
+### multer@2.5.0
 
 - License: `MIT`
 - Homepage: https://github.com/expressjs/multer#readme
@@ -34107,7 +34100,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### mysql2@3.24.3
+### mysql2@3.25.0
 
 - License: `MIT`
 - Homepage: https://sidorares.github.io/node-mysql2/docs
@@ -34133,36 +34126,6 @@ Copyright (c) 2016 Andrey Sidorov (sidorares@yandex.ru) and contributors
  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  THE SOFTWARE.
-```
-
-### named-placeholders@1.1.6
-
-- License: `MIT`
-- Homepage: https://github.com/mysqljs/named-placeholders#readme
-- Author: Andrey Sidorov
-
-```
-The MIT License (MIT)
-
-Copyright (c) 2014 Andrey Sidorov
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 ```
 
 ### nanoid@3.3.18
@@ -34315,42 +34278,13 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### net-snmp@3.26.3
+### net-snmp@3.29.3
 
 - License: `MIT`
 - Homepage: https://github.com/markabrahams/node-net-snmp#readme
 - Author: Mark Abrahams
 
 _No license text found in the package; see the SPDX identifier above._
-
-### next-themes@0.4.6
-
-- License: `MIT`
-- Homepage: https://github.com/pacocoursey/next-themes#readme
-
-```
-MIT License
-
-Copyright (c) 2022 Paco Coursey
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
 
 ### node-abi@3.94.0
 
@@ -34810,7 +34744,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### nodemailer@10.0.13
+### nodemailer@10.6.11
 
 - License: `MIT-0`
 - Homepage: https://nodemailer.com/
@@ -35543,7 +35477,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### path-to-regexp@8.4.2
+### path-to-regexp@8.4.2, 9.0.1
 
 - License: `MIT`
 - Homepage: https://github.com/pillarjs/path-to-regexp#readme
@@ -35709,7 +35643,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pg@8.23.0
+### pg@8.23.1
 
 - License: `MIT`
 - Homepage: https://github.com/brianc/node-postgres
@@ -35739,7 +35673,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pg-cloudflare@1.4.0
+### pg-cloudflare@1.4.1
 
 - License: `MIT`
 - Homepage: https://github.com/brianc/node-postgres#readme
@@ -35768,7 +35702,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pg-connection-string@2.14.0
+### pg-connection-string@2.14.1
 
 - License: `MIT`
 - Homepage: https://github.com/brianc/node-postgres/tree/master/packages/pg-connection-string
@@ -35797,6 +35731,14 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### pg-copy-streams@7.0.0
+
+- License: `MIT`
+- Homepage: https://github.com/brianc/node-pg-copy-streams#readme
+- Author: Brian M. Carlson
+
+_No license text found in the package; see the SPDX identifier above._
 
 ### pg-int8@1.0.1
 
@@ -35849,7 +35791,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### pg-protocol@1.16.0
+### pg-protocol@1.16.0, 1.16.1
 
 - License: `MIT`
 - Homepage: https://github.com/brianc/node-postgres#readme
@@ -37075,7 +37017,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### protobufjs@7.6.5
+### protobufjs@7.6.6
 
 - License: `BSD-3-Clause`
 - Homepage: https://protobufjs.github.io/protobuf.js/
@@ -37154,35 +37096,6 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### proxy-from-env@2.1.0
-
-- License: `MIT`
-- Homepage: https://github.com/Rob--W/proxy-from-env#readme
-- Author: Rob Wu
-
-```
-The MIT License
-
-Copyright (C) 2016-2018 Rob Wu <rob@robwu.nl>
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
-FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
-COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
-IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
-CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-```
-
 ### pump@3.0.4
 
 - License: `MIT`
@@ -37251,7 +37164,7 @@ SOFTWARE.
 
 _No license text found in the package; see the SPDX identifier above._
 
-### qs@6.15.3
+### qs@6.17.2
 
 - License: `BSD-3-Clause`
 - Homepage: https://github.com/ljharb/qs
@@ -38148,7 +38061,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### redoc@2.5.2
+### redoc@2.5.4
 
 - License: `MIT`
 - Homepage: https://github.com/Redocly/redoc#readme
@@ -39443,7 +39356,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### rou3@0.7.12
+### rou3@0.9.2
 
 - License: `MIT`
 - Homepage: https://github.com/h3js/rou3#readme
@@ -39950,7 +39863,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### semver@6.3.1, 7.7.3, 7.8.5
+### semver@6.3.2, 7.8.6
 
 - License: `ISC`
 - Homepage: https://github.com/npm/node-semver#readme
@@ -40006,7 +39919,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### seroval@1.6.8
+### seroval@1.6.11
 
 - License: `MIT`
 - Homepage: https://github.com/lxsmnsyc/seroval/tree/main/packages/seroval
@@ -40022,7 +39935,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### seroval-plugins@1.6.8
+### seroval-plugins@1.6.11
 
 - License: `MIT`
 - Homepage: https://github.com/lxsmnsyc/seroval/tree/main/packages/plugins
@@ -40657,7 +40570,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### smol-toml@1.9.0
+### smol-toml@1.9.1
 
 - License: `BSD-3-Clause`
 - Homepage: https://github.com/squirrelchat/smol-toml#readme
@@ -40964,7 +40877,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### sql-escaper@1.5.1
+### sql-escaper@1.10.5
 
 - License: `MIT`
 - Homepage: https://github.com/mysqljs/sql-escaper#readme
@@ -41342,7 +41255,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### strnum@2.4.2
+### strnum@2.5.1
 
 - License: `MIT`
 - Homepage: https://github.com/NaturalIntelligence/strnum#readme
@@ -41542,7 +41455,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### swagger-ui-dist@5.17.14, 5.32.13
+### swagger-ui-dist@5.32.13, 5.36.0
 
 - License: `Apache-2.0`
 - Homepage: https://github.com/swagger-api/swagger-ui#readme
@@ -41925,7 +41838,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### tar@8.0.4
+### tar@8.1.9
 
 - License: `BlueOak-1.0.0`
 - Homepage: https://github.com/isaacs/node-tar#readme
@@ -41989,7 +41902,7 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-### tar-fs@2.1.5
+### tar-fs@2.1.6
 
 - License: `MIT`
 - Homepage: https://github.com/mafintosh/tar-fs
@@ -42067,7 +41980,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### terser@5.50.0
+### terser@5.51.3
 
 - License: `BSD-2-Clause`
 - Homepage: https://terser.org
@@ -42252,7 +42165,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### tldts@6.1.86, 7.4.10
+### tldts@7.6.8
 
 - License: `MIT`
 - Homepage: https://github.com/remusao/tldts#readme
@@ -42274,7 +42187,7 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
  WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### tldts-core@6.1.86, 7.4.10
+### tldts-core@7.6.8
 
 - License: `MIT`
 - Homepage: https://github.com/remusao/tldts#readme
@@ -42472,7 +42385,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### tsx@4.23.12
+### tsx@4.23.16
 
 - License: `MIT`
 - Homepage: https://tsx.hirok.io
@@ -42763,7 +42676,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### undici@8.12.3
+### undici@8.14.1
 
 - License: `MIT`
 - Homepage: https://undici.nodejs.org
@@ -43290,7 +43203,7 @@ FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### uuid@11.1.0
+### uuid@11.1.1
 
 - License: `MIT`
 - Homepage: https://github.com/uuidjs/uuid#readme
@@ -43307,7 +43220,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### valibot@1.2.0, 1.4.2
+### valibot@1.4.2
 
 - License: `MIT`
 - Homepage: https://valibot.dev
@@ -46215,7 +46128,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### ws@8.23.1
+### ws@8.23.4
 
 - License: `MIT`
 - Homepage: https://github.com/websockets/ws
@@ -46471,7 +46384,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### yaml@1.10.3, 2.9.0, 2.9.1
+### yaml@1.10.3, 2.9.1
 
 - License: `ISC`
 - Homepage: https://eemeli.org/yaml/

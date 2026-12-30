@@ -1,5 +1,10 @@
 import { Reflector } from '@nestjs/core';
-import { isMutatingPermission, MAIN_APP_PERMISSIONS, permissionKey } from '@repo/auth/rbac';
+import {
+  isMutatingPermission,
+  MAIN_APP_PERMISSIONS,
+  permissionKey,
+  type RoleAssignmentContext,
+} from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
 import { AuthType, type IdentityContext } from 'src/auth/identity-context';
 import { DesignationOperatorPolicy } from 'src/common/authz/operator-policy';
@@ -30,7 +35,7 @@ const TX = {
   },
 } as unknown as Prisma.TransactionClient;
 
-type Emit = (tx: Prisma.TransactionClient) => Promise<void>;
+type Emit = (tx: Prisma.TransactionClient, context: RoleAssignmentContext) => Promise<void>;
 
 function identity(): IdentityContext {
   return {
@@ -43,7 +48,7 @@ function identity(): IdentityContext {
   } as unknown as IdentityContext;
 }
 
-function build(targetUserId: string = TARGET_USER) {
+function build(targetUserId: string = TARGET_USER, previousRoleId = 'role-before') {
   const membership = {
     id: MEMBERSHIP,
     userId: targetUserId,
@@ -79,7 +84,7 @@ function build(targetUserId: string = TARGET_USER) {
     ),
     assignRoleToMember: vi.fn(async (_o, _m, _r, _a, emit?: Emit) => {
       if (emit) emits.push(emit);
-      await emit?.(TX);
+      await emit?.(TX, { previousRoleIdByMemberId: new Map([[MEMBERSHIP, previousRoleId]]) });
       return { id: MEMBERSHIP };
     }),
   };
@@ -181,7 +186,11 @@ describe('OrganizationMembershipsService event capture', () => {
       targetId: MEMBERSHIP,
       targetLabel: TARGET_EMAIL,
     });
-    expect(writes[0].metadata).toMatchObject({ userId: TARGET_USER, assignedRoleId: 'role-admin' });
+    expect(writes[0].metadata).toEqual({
+      userId: TARGET_USER,
+      assignedRoleId: 'role-admin',
+      previousRoleId: 'role-before',
+    });
   });
 
   it('hands RbacService a single emit callback so the shipped roles path cannot double it', async () => {

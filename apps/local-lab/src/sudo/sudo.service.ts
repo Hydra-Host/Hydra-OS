@@ -12,6 +12,7 @@ const KEEPALIVE_INTERVAL_MS = 60_000;
 export const SUDO_MAX_GRACE_MS = 30 * 60_000;
 const SUDOERS_D = '/etc/sudoers.d';
 const PROBE_FALLBACK = '/usr/bin/true';
+const DROP_IN_PREFIX = 'hydraos-sim';
 const LEGACY_DROP_IN = 'brokkr-sim';
 
 const SETUP_HINT = 'run `task sudo:setup` in a terminal (its one prompt needs a tty), then retry';
@@ -25,7 +26,7 @@ export interface SudoPreflight {
  *  overwrite each other. Same derivation as install-sim-sudoers.sh / modules/sudo.nix. */
 export function sudoersDropInName(helperBin: string): string | null {
   const store = basename(dirname(dirname(helperBin)));
-  return /^[0-9a-z]{12}/.test(store) ? `brokkr-sim-${store.slice(0, 12)}` : null;
+  return /^[0-9a-z]{12}/.test(store) ? `${DROP_IN_PREFIX}-${store.slice(0, 12)}` : null;
 }
 
 /** Does the host's installed policy authorise THIS checkout's helper — the one question that
@@ -39,7 +40,7 @@ export function sudoersDrift(input: { helperBin: string | null; installed: strin
   if (expected !== LEGACY_DROP_IN && input.installed.includes(LEGACY_DROP_IN))
     return `the legacy host-wide ${LEGACY_DROP_IN} drop-in shadows this checkout's`;
   if (input.installed.includes(expected)) return null;
-  return input.installed.some((entry) => entry.startsWith('brokkr-sim'))
+  return input.installed.some((entry) => entry.startsWith(DROP_IN_PREFIX) || entry.startsWith(LEGACY_DROP_IN))
     ? "the installed passwordless sim sudo drop-ins authorise other checkouts' helpers, not this one"
     : 'the passwordless sim sudo drop-in has never been installed';
 }

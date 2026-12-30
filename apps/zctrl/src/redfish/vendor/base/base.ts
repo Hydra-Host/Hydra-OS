@@ -1,34 +1,28 @@
 import http from 'node:http';
 import https from 'node:https';
 
-import { isRecord } from '@repo/utils';
+import { extractNestedValue, isRecord } from '@repo/utils';
 import { z } from 'zod';
 import { envInt } from '../../../common/env-utils.js';
 import { getLogger } from '../../../logger/logger.service.js';
 import { type BmcCoordinates, bmcCoordinates } from '../../bmc-coordinates.js';
-import { redactSensitive } from '../../redact.js';
+import { maskSecretValues, redactSensitive, sensitiveValues } from '../../redact.js';
 import {
   isTlsCertVerificationError,
   redfishRejectUnauthorized,
   redfishTlsVerificationFailureHint,
   warnRedfishTlsVerificationDisabledOnce,
 } from '../../redfish.config.js';
+import { type BmcResponse, requestBmc } from '../../transport/bmc-response.js';
+import { classifyRedfishError } from '../../transport/message-class.js';
+import { redfishMessageSchema } from '../../transport/message.js';
+import type { RedfishHttpResponse, RedfishRequester, RedfishRequestParams } from '../../transport/requester.js';
+import type { TransportFailure, TransportFailureCause } from '../../transport/transport-error.js';
 
 export { sleep } from '@repo/utils';
 
 const APP_CLASS = 'adapters-redfish';
-
-// A *LicenseNotPassed MessageId (e.g. Supermicro SMC.1.0.OemLicenseNotPassed) means the resource
-// exists but this BMC lacks the license to read it — expected, not a fetch failure.
-function isLicenseNotPassedError(errorBody: unknown): boolean {
-  if (!isRecord(errorBody)) return false;
-  const extendedInfo = errorBody['@Message.ExtendedInfo'];
-  if (!Array.isArray(extendedInfo)) return false;
-  return extendedInfo.some((info) => {
-    const messageId = isRecord(info) ? info['MessageId'] : undefined;
-    return typeof messageId === 'string' && messageId.endsWith('LicenseNotPassed');
-  });
-}
+const MISSING: unique symbol = Symbol('missing');
 
 let warnedTlsVerificationFailure = false;
 function warnRedfishTlsVerificationFailureOnce(host: string): void {
@@ -57,23 +51,7 @@ export const logger = {
   },
 };
 
-export interface RedfishHttpResponse {
-  status: number;
-  text: string;
-  headers: Record<string, string>;
-}
-
-export interface RedfishRequestParams {
-  url: string;
-  method: string;
-  headers: Record<string, string>;
-  username: string;
-  password: string;
-  body: string | null;
-  timeoutS: number;
-}
-
-export type RedfishRequester = (params: RedfishRequestParams) => Promise<RedfishHttpResponse>;
+export type { RedfishHttpResponse, RedfishRequester, RedfishRequestParams };
 
 class RedfishRequestTimeout extends Error {
   constructor(timeoutS: number) {
@@ -149,6 +127,7 @@ export interface CallStackEntry {
   response: JsonRecord | null;
   responseHeaders: Record<string, string>;
   status: number | null;
+  transportFailure?: TransportFailureCause;
 }
 
 export function asRecord(value: unknown): JsonRecord {
@@ -270,44 +249,6 @@ export function headerValue(headers: Record<string, string>, name: string): stri
   return undefined;
 }
 
-const MISS: unique symbol = Symbol('miss');
-
-export function isDigitString(value: string): boolean {
-  return /^\d+$/.test(value);
-}
-
-function traverse(obj: unknown, path: string, separator: string): unknown {
-  let current: unknown = obj;
-  for (const key of path.split(separator)) {
-    if (isDigitString(key)) {
-      const index = parseInt(key, 10);
-      if (Array.isArray(current)) {
-        if (index < 0 || index >= current.length) return MISS;
-        current = current[index];
-      } else if (typeof current === 'string') {
-        if (index < 0 || index >= current.length) return MISS;
-        current = current.charAt(index);
-      } else if (isRecord(current)) {
-        return MISS;
-      } else {
-        return MISS;
-      }
-    } else if (isRecord(current)) {
-      if (!(key in current)) return MISS;
-      current = current[key];
-    } else {
-      return MISS;
-    }
-  }
-  return current;
-}
-
-export function extractNestedValue(obj: unknown, path: string, separator = '_', defaultValue: unknown = null): unknown {
-  if (obj == null || !path) return defaultValue;
-  const result = traverse(obj, path, separator);
-  return result === MISS ? defaultValue : result;
-}
-
 const DEFAULT_REBOOT_WAITS = 15;
 const DEFAULT_REBOOT_TIMEOUT_S = 45;
 
@@ -393,6 +334,60 @@ export class RedfishDevice {
   }
 }
 
+type UnreachableLogLine = (endpoint: string, bmc: string, timeoutS: number, failure: TransportFailure) => string;
+
+const CONNECTION_ERROR_LINE: UnreachableLogLine = (endpoint, bmc, _timeoutS, failure) =>
+  `Connection error to BMC at ${bmc} for ${endpoint}: ${failure.detail}`;
+const UNHANDLED_ERROR_LINE: UnreachableLogLine = (endpoint, _bmc, _timeoutS, failure) =>
+  `unhandled error for ${endpoint}: ${failure.errorName}: ${failure.detail}`;
+
+const UNREACHABLE_LOG_LINES: Readonly<Record<TransportFailureCause, UnreachableLogLine>> = {
+  refused: CONNECTION_ERROR_LINE,
+  reset: CONNECTION_ERROR_LINE,
+  hostUnreachable: CONNECTION_ERROR_LINE,
+  dnsFailure: CONNECTION_ERROR_LINE,
+  timeout: (endpoint, _bmc, timeoutS) => `request timeout for ${endpoint} (${timeoutS}s exceeded)`,
+  tls: UNHANDLED_ERROR_LINE,
+  unknown: UNHANDLED_ERROR_LINE,
+};
+
+function withLogFields(message: string, fields: Readonly<Record<string, unknown>>): string {
+  return `${message} ${JSON.stringify(fields)}`;
+}
+
+function legacyTextRecord(text: string): JsonRecord {
+  return text.startsWith('<?xml') ? { xml: text } : { unknown: text };
+}
+
+// a Redfish Message requires only MessageId, so a message without the field contributes nothing
+function legacyMessageField(info: unknown, field: 'Message' | 'Resolution'): unknown[] {
+  if (!isRecord(info)) throw new RecordKeyError(field);
+  if (field in info) return [info[field]];
+  if (redfishMessageSchema.safeParse(info).success) return [];
+  throw new RecordKeyError(field);
+}
+
+function requireMessageText(value: unknown): string {
+  if (typeof value !== 'string') throw new RecordTypeError(`expected string in array, got ${typeof value}`);
+  return value;
+}
+
+type AnsweredBmcResponse = Exclude<BmcResponse, { readonly kind: 'unreachable' }>;
+
+function leavesBmc(base: string, url: string): boolean {
+  if (!URL.canParse(url) || !URL.canParse(base)) return true;
+  return new URL(url).origin !== new URL(base).origin;
+}
+
+async function refuseOtherAddress(): Promise<never> {
+  throw new Error('the endpoint does not stay on the address of the BMC');
+}
+
+interface RedfishExchange {
+  readonly entry: CallStackEntry;
+  readonly response: BmcResponse;
+}
+
 export class RedfishBaseHandler {
   device: RedfishDevice;
   jobId: string;
@@ -412,6 +407,35 @@ export class RedfishBaseHandler {
     headers?: Record<string, string>,
     timeout = 60,
   ): Promise<JsonRecord> {
+    const { entry, response } = await this.exchange(method, endpoint, payload, headers, timeout);
+    if (response.kind === 'unreachable') {
+      this.logUnreachable(endpoint, timeout, response);
+      return {};
+    }
+    if (response.body.kind === 'text') return entry.response ?? {};
+    const record = entry.response;
+    if (record === null) {
+      const value = response.body.value;
+      throw new PropertyAccessError(`cannot read property 'get' of ${Array.isArray(value) ? 'array' : typeof value}`);
+    }
+    this.logResponseMessages(endpoint, record, response, payload);
+    return record;
+  }
+
+  /** @internal Public so the identity probe reads the transport's classification, not the legacy record. */
+  async readResponse(endpoint: string, timeout = 60): Promise<BmcResponse> {
+    const { response } = await this.exchange('GET', endpoint, {}, undefined, timeout);
+    if (response.kind === 'unreachable') this.logUnreachable(endpoint, timeout, response);
+    return response;
+  }
+
+  private async exchange(
+    method: string,
+    endpoint: string,
+    payload: JsonRecord,
+    headers: Record<string, string> | undefined,
+    timeout: number,
+  ): Promise<RedfishExchange> {
     const requestHeaders: Record<string, string> = {
       ...(headers ?? {}),
       Accept: 'application/json',
@@ -419,7 +443,8 @@ export class RedfishBaseHandler {
       'Content-Type': 'application/json',
     };
 
-    const url = `${this.device.protocol}://${this.device.bmcIp}:${this.device.port}${endpoint}`;
+    const base = `${this.device.protocol}://${this.device.bmcIp}:${this.device.port}`;
+    const url = `${base}${endpoint}`;
     const hasBody = !isEmptyRecord(payload);
 
     const entry: CallStackEntry = {
@@ -432,121 +457,82 @@ export class RedfishBaseHandler {
     };
     this.device.callStack.push(entry);
 
-    let responseText: string;
-    let responseStatus: number;
-    const responseHeaders: Record<string, string> = {};
-    try {
-      logger.debug(
-        `curl -X ${method} -H ` +
-          Object.entries(requestHeaders)
-            .map(([key, value]) => `'${key}: ${value}'`)
-            .join(' -H ') +
-          ` ${url}` +
-          (hasBody ? ` -d '${JSON.stringify(redactSensitive(payload))}'` : ''),
-        { jobId: this.device.jobId, appClassName: APP_CLASS },
-      );
+    logger.debug(
+      `curl -X ${method} -H ` +
+        Object.entries(requestHeaders)
+          .map(([key, value]) => `'${key}: ${value}'`)
+          .join(' -H ') +
+        ` ${url}` +
+        (hasBody ? ` -d '${JSON.stringify(redactSensitive(payload))}'` : ''),
+      { jobId: this.device.jobId, appClassName: APP_CLASS },
+    );
 
-      const response = await this.requester({
-        url,
-        method,
-        headers: requestHeaders,
-        username: this.device.username,
-        password: this.device.password,
-        body: hasBody ? JSON.stringify(payload) : null,
-        timeoutS: timeout,
-      });
-      responseText = response.text;
-      responseStatus = response.status;
-      for (const [key, value] of Object.entries(response.headers)) {
-        responseHeaders[key] = value;
-      }
-    } catch (err) {
-      const CONNECTOR_CODES = new Set([
-        'ECONNREFUSED',
-        'ENETUNREACH',
-        'EHOSTUNREACH',
-        'ENOTFOUND',
-        'EAI_AGAIN',
-        'EADDRNOTAVAIL',
-        'ECONNRESET',
-      ]);
-      const errCode = err instanceof Error && 'code' in err ? (err as { code?: unknown }).code : undefined;
-      if (typeof errCode === 'string' && CONNECTOR_CODES.has(errCode)) {
-        const detail =
-          err instanceof Error && err.cause instanceof Error
-            ? err.cause.message
-            : err instanceof Error
-              ? err.message
-              : String(err);
-        logger.error(`Connection error to BMC at ${this.device.bmcIp}:${this.device.port} for ${endpoint}: ${detail}`, {
-          jobId: this.jobId,
-          appClassName: APP_CLASS,
-        });
-        return {};
-      }
-      if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
-        logger.error(`request timeout for ${endpoint} (${timeout}s exceeded)`, {
-          jobId: this.jobId,
-          appClassName: APP_CLASS,
-        });
-        return {};
-      }
-      const name = err instanceof Error ? err.constructor.name : typeof err;
-      const message = err instanceof Error ? err.message : String(err);
-      logger.error(`unhandled error for ${endpoint}: ${name}: ${message}`, {
-        jobId: this.jobId,
-        appClassName: APP_CLASS,
-      });
-      return {};
+    const response = await requestBmc(leavesBmc(base, url) ? refuseOtherAddress : this.requester, {
+      url,
+      method,
+      headers: requestHeaders,
+      username: this.device.username,
+      password: this.device.password,
+      body: hasBody ? JSON.stringify(payload) : null,
+      timeoutS: timeout,
+    });
+    if (response.kind === 'unreachable') {
+      entry.transportFailure = response.cause;
+      return { entry, response };
     }
 
-    entry.status = responseStatus;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(responseText);
-    } catch {
-      entry.response = responseText.startsWith('<?xml') ? { xml: responseText } : { unknown: responseText };
-      return entry.response;
+    entry.status = response.status;
+    if (response.body.kind === 'text') {
+      entry.response = legacyTextRecord(response.body.text);
+      return { entry, response };
     }
+    entry.responseHeaders = { ...response.headers };
+    if (isRecord(response.body.value)) entry.response = response.body.value;
+    return { entry, response };
+  }
 
-    entry.response = parsed as JsonRecord;
-    entry.responseHeaders = responseHeaders;
-    if (!isRecord(parsed)) {
-      throw new PropertyAccessError(`cannot read property 'get' of ${Array.isArray(parsed) ? 'array' : typeof parsed}`);
-    }
-    const extendedInfoRaw = '@Message.ExtendedInfo' in entry.response ? entry.response['@Message.ExtendedInfo'] : [];
+  private logUnreachable(endpoint: string, timeout: number, failure: TransportFailure): void {
+    const line = UNREACHABLE_LOG_LINES[failure.cause](
+      endpoint,
+      `${this.device.bmcIp}:${this.device.port}`,
+      timeout,
+      failure,
+    );
+    logger.error(withLogFields(line, { cause: failure.cause }), { jobId: this.jobId, appClassName: APP_CLASS });
+  }
+
+  private logResponseMessages(
+    endpoint: string,
+    record: JsonRecord,
+    response: AnsweredBmcResponse,
+    payload: JsonRecord,
+  ): void {
+    const context = { jobId: this.jobId, appClassName: APP_CLASS };
+    // a BMC can echo what the request sent, and these lines reach the job log
+    const secrets = [...sensitiveValues(payload), this.device.password];
+    const line = (message: string, fields: Readonly<Record<string, unknown>>): string =>
+      maskSecretValues(withLogFields(message, fields), secrets);
+    const extendedInfoRaw = '@Message.ExtendedInfo' in record ? record['@Message.ExtendedInfo'] : [];
     if (Array.isArray(extendedInfoRaw) ? extendedInfoRaw.length > 0 : !!extendedInfoRaw) {
       if (!Array.isArray(extendedInfoRaw)) {
         throw new RecordTypeError(`'${extendedInfoRaw === null ? 'null' : typeof extendedInfoRaw}' is not iterable`);
       }
-      const messageValues = extendedInfoRaw.map((info) => {
-        const rec = info as Record<string, unknown>;
-        if (!rec || typeof rec !== 'object' || !('Message' in rec)) throw new RecordKeyError('Message');
-        return rec['Message'];
-      });
-      for (const value of messageValues) {
-        if (typeof value !== 'string') {
-          throw new RecordTypeError(`expected string in array, got ${typeof value}`);
-        }
-      }
-      const messages = (messageValues as string[]).join(' ');
-      logger.info(`extended info: ${messages}`, { jobId: this.jobId, appClassName: APP_CLASS });
-    } else if ('error' in entry.response) {
-      const errorBody = entry.response['error'];
-      if (isLicenseNotPassedError(errorBody)) {
-        logger.info(`skipping license-gated ${endpoint} (BMC not licensed to read it)`, {
-          jobId: this.jobId,
-          appClassName: APP_CLASS,
-        });
-      } else {
-        logger.error(`failed to fetch ${endpoint}: ${JSON.stringify(errorBody)}`, {
-          jobId: this.jobId,
-          appClassName: APP_CLASS,
-        });
-      }
+      const messages = extendedInfoRaw
+        .flatMap((info) => legacyMessageField(info, 'Message'))
+        .map(requireMessageText)
+        .join(' ');
+      const messageIds = response.messages.map((message) => message.MessageId);
+      logger.info(line(`extended info: ${messages}`, { messageIds }), context);
+      return;
     }
-
-    return entry.response;
+    if (!('error' in record)) return;
+    const { messageIds, messageClass } = classifyRedfishError(record);
+    const fields = { status: response.status, messageIds, messageClass };
+    if (messageClass === 'licenseGated') {
+      logger.info(line(`skipping license-gated ${endpoint} (BMC not licensed to read it)`, fields), context);
+      return;
+    }
+    logger.error(line(`failed to fetch ${endpoint}: ${JSON.stringify(record['error'])}`, fields), context);
   }
 
   /** @internal Public so brand boot profiles (vendor/<brand>/) can extract BMC response paths. */
@@ -558,8 +544,8 @@ export class RedfishBaseHandler {
     silent = true,
   ): unknown {
     if (obj == null || !path) return defaultValue;
-    const result = traverse(obj, path, separator);
-    if (result === MISS) {
+    const result = extractNestedValue(obj, path, separator, MISSING);
+    if (result === MISSING) {
       if (!silent) {
         logger.error(`failed to extract a value at path "${path}" from ${JSON.stringify(obj)}`, {
           jobId: this.jobId,
@@ -594,21 +580,14 @@ export class RedfishBaseHandler {
   }
 
   protected lastResponseMessages(): unknown[] {
-    const response = this.lastResponse();
-    if (response === null) return [];
-    const extendedInfoPath = 'error' in response ? 'error_@Message.ExtendedInfo' : '@Message.ExtendedInfo';
-    const raw = this.extractNestedValue(response, extendedInfoPath, '_', []);
-    if (!Array.isArray(raw)) {
-      throw new RecordTypeError(`'${raw === null ? 'null' : typeof raw}' is not iterable`);
-    }
-    return raw.map((info) => {
-      const rec = info as Record<string, unknown>;
-      if (!rec || typeof rec !== 'object' || !('Message' in rec)) throw new RecordKeyError('Message');
-      return rec['Message'];
-    });
+    return this.lastResponseExtendedInfo().flatMap((info) => legacyMessageField(info, 'Message'));
   }
 
   protected lastResponseResolutions(): unknown[] {
+    return this.lastResponseExtendedInfo().flatMap((info) => legacyMessageField(info, 'Resolution'));
+  }
+
+  private lastResponseExtendedInfo(): unknown[] {
     const response = this.lastResponse();
     if (response === null) return [];
     const extendedInfoPath = 'error' in response ? 'error_@Message.ExtendedInfo' : '@Message.ExtendedInfo';
@@ -616,10 +595,6 @@ export class RedfishBaseHandler {
     if (!Array.isArray(raw)) {
       throw new RecordTypeError(`'${raw === null ? 'null' : typeof raw}' is not iterable`);
     }
-    return raw.map((info) => {
-      const rec = info as Record<string, unknown>;
-      if (!rec || typeof rec !== 'object' || !('Resolution' in rec)) throw new RecordKeyError('Resolution');
-      return rec['Resolution'];
-    });
+    return raw;
   }
 }

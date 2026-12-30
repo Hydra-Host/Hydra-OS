@@ -22,11 +22,16 @@ describe('saga-framework state exports', () => {
     expect(TERMINAL_STATUSES.has(JobStatus.BLOCKED)).toBe(false);
   });
 
-  it('coerceStatus is callable and falls back to PENDING for unknown', () => {
+  it('coerceStatus recognizes valid statuses and fails closed to CANCELLED for unknown values', () => {
+    expect(coerceStatus('pending')).toBe(JobStatus.PENDING);
     expect(coerceStatus('running')).toBe(JobStatus.RUNNING);
     expect(coerceStatus('blocked')).toBe(JobStatus.BLOCKED);
-    expect(coerceStatus('garbage')).toBe(JobStatus.PENDING);
-    expect(coerceStatus(undefined)).toBe(JobStatus.PENDING);
+    expect(coerceStatus('complete')).toBe(JobStatus.COMPLETED);
+    expect(coerceStatus('failed')).toBe(JobStatus.FAILED);
+    expect(coerceStatus('cancelled')).toBe(JobStatus.CANCELLED);
+    expect(coerceStatus('aborted')).toBe(JobStatus.CANCELLED);
+    expect(coerceStatus('garbage')).toBe(JobStatus.CANCELLED);
+    expect(coerceStatus(undefined)).toBe(JobStatus.CANCELLED);
   });
 
   it('transitionTimestamps is callable and returns the same shape', () => {

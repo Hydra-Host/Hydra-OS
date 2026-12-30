@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PENDING_DEVICE_TTL_S } from '../../common/redis/boot-markers.schema';
-import { dhcpPxeDecision, discoveryPending, ipxeChainHit, ipxeGiveup } from '../../common/redis/redis-keys';
+import { dhcpPxeDecision, discoveryPending, ipxeChainHit, ipxeGiveup } from '../../common/redis/hub-wire-keys';
 import { clearZoneCrypto, installZoneCrypto } from '../../oob/steps/__test__/sealed-bmc.testutil';
 import { PlanCancelled } from '../../saga-framework/saga-runner.service';
 import { JobStatus } from '../../saga-framework/state.types';

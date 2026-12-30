@@ -61,6 +61,8 @@ LOG_FILE=''
 LOG_DIR=''
 LOG_KEEP=''
 NO_LOG=''
+VERBOSE=''
+OLD_ENV_NAMES=''
 LOG_FOOTER_DONE=''
 STEP_LOG_MARK=0
 C_RESET='' C_BOLD='' C_DIM='' C_BLUE='' C_GREEN='' C_YELLOW='' C_RED=''
@@ -98,6 +100,7 @@ warn() {
   printf '%s⚠%s  %s\n' "$C_YELLOW" "$C_RESET" "$*" >&2
 }
 die() {
+  note_old_env_names
   log_write "  FAIL $*"
   printf '%s✗%s  %s\n' "$C_RED" "$C_RESET" "$*" >&2
   print_log_hint
@@ -120,29 +123,31 @@ Usage:
   curl -fsSL <url> | sh -s -- [options]
 
 Options:
-  --repo URL        repository to clone   (env BROKKR_REPO_URL)
-  --ref REF         branch or tag         (env BROKKR_REPO_REF)
-  --ssh-key PATH    ssh key for a remote that needs one (env BROKKR_SSH_KEY)
-  --dir PATH        clone target          (env BROKKR_DIR,           default ./hydra-os)
-  --no-up           stop before `task up` (env BROKKR_NO_UP=1)
-  --yes             never prompt          (env BROKKR_YES=1)
-  --docker-wait N   macOS Docker budget   (env BROKKR_DOCKER_WAIT,   default 180)
-  --stop-after P    stop after a phase    (env BROKKR_STOP_AFTER)
+  --repo URL        repository to clone   (env HYDRAOS_REPO_URL)
+  --ref REF         branch or tag         (env HYDRAOS_REPO_REF)
+  --ssh-key PATH    ssh key for a remote that needs one (env HYDRAOS_SSH_KEY)
+  --dir PATH        clone target          (env HYDRAOS_DIR,           default ./hydra-os)
+  --no-up           stop before `task up` (env HYDRAOS_NO_UP=1)
+  --yes             never prompt          (env HYDRAOS_YES=1)
+  --docker-wait N   macOS Docker budget   (env HYDRAOS_DOCKER_WAIT,   default 180)
+  --stop-after P    stop after a phase    (env HYDRAOS_STOP_AFTER)
                     P is one of: deps clone bootstrap path ready
-  --log PATH        write the run log here (env BROKKR_LOG)
-  --no-log          write no run log      (env BROKKR_NO_LOG=1)
+  --log PATH        write the run log here (env HYDRAOS_LOG)
+  --no-log          write no run log      (env HYDRAOS_NO_LOG=1)
   --help            this text
+
+Each HYDRAOS_ name above also accepts its old BROKKR_ name; the HYDRAOS_ name wins when both are set.
 
 Progress: the devenv build is mostly Nix evaluation, which prints nothing on its own for
 minutes. The installer streams devenv's phase markers and, during genuine silence, names
-the phase it is waiting on every 30s. BROKKR_PROGRESS_INTERVAL changes that interval (0
-disables it); BROKKR_VERBOSE=1 streams devenv's full -v output unfiltered.
+the phase it is waiting on every 30s. HYDRAOS_PROGRESS_INTERVAL changes that interval (0
+disables it); HYDRAOS_VERBOSE=1 streams devenv's full -v output unfiltered.
 
-Log file: every run appends a plain-text log under ~/.local/state/brokkr-local/logs, named
+Log file: every run appends a plain-text log under ~/.local/state/hydraos-local/logs, named
 install-<timestamp>.log, with latest.log pointing at the newest and the 10 newest kept. It
 holds this narrative plus devenv's COMPLETE output, including the lines the terminal view
 filters out, so a failed run leaves something to attach to a bug report. --log writes
-somewhere else, --no-log writes nothing, and BROKKR_LOG_KEEP changes how many are kept.
+somewhere else, --no-log writes nothing, and HYDRAOS_LOG_KEEP changes how many are kept.
 
 The installer stores no credential of its own. With no --ssh-key it reuses whatever git
 already has (an ssh agent, or a stored https credential). --ssh-key points it at an ssh
@@ -153,60 +158,109 @@ over ssh.
 EOF
 }
 
+# env_option <var> <suffix> [default] — sets <var> from HYDRAOS_<suffix>, else from BROKKR_<suffix> (recorded in
+# OLD_ENV_NAMES for the notice), else from <default>
+env_option() {
+  eval "_eo_new=\${HYDRAOS_$2:-} _eo_old=\${BROKKR_$2:-}"
+  if [ -n "$_eo_new" ]; then
+    eval "$1=\$_eo_new"
+  elif [ -n "$_eo_old" ]; then
+    eval "$1=\$_eo_old"
+    OLD_ENV_NAMES="$OLD_ENV_NAMES BROKKR_$2"
+  else
+    eval "$1=\${3:-}"
+  fi
+}
+
+# drop_old_env_name <suffix> — a flag set the option, so the run did not use its BROKKR_ name after all
+drop_old_env_name() {
+  _do_kept=''
+  for _do_name in $OLD_ENV_NAMES; do
+    [ "$_do_name" = "BROKKR_$1" ] || _do_kept="$_do_kept $_do_name"
+  done
+  OLD_ENV_NAMES="$_do_kept"
+}
+
+# env_name <suffix> — the name that supplied an option read from the environment: HYDRAOS_<suffix> when it is set,
+# else BROKKR_<suffix>, so an error names the variable the user actually set
+env_name() {
+  eval "_en_new=\${HYDRAOS_$1:-}"
+  if [ -n "$_en_new" ]; then printf 'HYDRAOS_%s' "$1"; else printf 'BROKKR_%s' "$1"; fi
+}
+
 parse_args() {
-  REPO_URL="${BROKKR_REPO_URL:-$DEFAULT_REPO_URL}"
-  REPO_REF="${BROKKR_REPO_REF:-}"
-  SSH_KEY="${BROKKR_SSH_KEY:-}"
-  TARGET_DIR="${BROKKR_DIR:-$DEFAULT_DIR}"
-  NO_UP="${BROKKR_NO_UP:-}"
-  ASSUME_YES="${BROKKR_YES:-}"
-  DOCKER_WAIT="${BROKKR_DOCKER_WAIT:-$DEFAULT_DOCKER_WAIT}"
-  STOP_AFTER="${BROKKR_STOP_AFTER:-}"
-  PROGRESS_INTERVAL="${BROKKR_PROGRESS_INTERVAL:-$DEFAULT_PROGRESS_INTERVAL}"
-  LOG_FILE="${BROKKR_LOG:-}"
-  NO_LOG="${BROKKR_NO_LOG:-}"
-  LOG_KEEP="${BROKKR_LOG_KEEP:-$DEFAULT_LOG_KEEP}"
+  OLD_ENV_NAMES=''
+  env_option REPO_URL REPO_URL "$DEFAULT_REPO_URL"
+  env_option REPO_REF REPO_REF
+  env_option SSH_KEY SSH_KEY
+  env_option TARGET_DIR DIR "$DEFAULT_DIR"
+  env_option NO_UP NO_UP
+  env_option ASSUME_YES YES
+  env_option DOCKER_WAIT DOCKER_WAIT "$DEFAULT_DOCKER_WAIT"
+  env_option STOP_AFTER STOP_AFTER
+  env_option PROGRESS_INTERVAL PROGRESS_INTERVAL "$DEFAULT_PROGRESS_INTERVAL"
+  env_option LOG_FILE LOG
+  env_option NO_LOG NO_LOG
+  env_option LOG_KEEP LOG_KEEP "$DEFAULT_LOG_KEEP"
+  env_option VERBOSE VERBOSE
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
     --repo)
-      REPO_URL="${2:?--repo needs a URL}"
+      [ -n "${2:-}" ] || die "--repo needs a URL"
+      REPO_URL="$2"
+      drop_old_env_name REPO_URL
       shift 2
       ;;
     --ref)
-      REPO_REF="${2:?--ref needs a ref}"
+      [ -n "${2:-}" ] || die "--ref needs a ref"
+      REPO_REF="$2"
+      drop_old_env_name REPO_REF
       shift 2
       ;;
     --ssh-key)
-      SSH_KEY="${2:?--ssh-key needs a path}"
+      [ -n "${2:-}" ] || die "--ssh-key needs a path"
+      SSH_KEY="$2"
+      drop_old_env_name SSH_KEY
       shift 2
       ;;
     --dir)
-      TARGET_DIR="${2:?--dir needs a path}"
+      [ -n "${2:-}" ] || die "--dir needs a path"
+      TARGET_DIR="$2"
+      drop_old_env_name DIR
       shift 2
       ;;
     --docker-wait)
-      DOCKER_WAIT="${2:?--docker-wait needs a number}"
+      [ -n "${2:-}" ] || die "--docker-wait needs a number"
+      DOCKER_WAIT="$2"
+      drop_old_env_name DOCKER_WAIT
       shift 2
       ;;
     --stop-after)
-      STOP_AFTER="${2:?--stop-after needs a phase}"
+      [ -n "${2:-}" ] || die "--stop-after needs a phase"
+      STOP_AFTER="$2"
+      drop_old_env_name STOP_AFTER
       shift 2
       ;;
     --log)
-      LOG_FILE="${2:?--log needs a path}"
+      [ -n "${2:-}" ] || die "--log needs a path"
+      LOG_FILE="$2"
+      drop_old_env_name LOG
       shift 2
       ;;
     --no-log)
       NO_LOG=1
+      drop_old_env_name NO_LOG
       shift
       ;;
     --no-up)
       NO_UP=1
+      drop_old_env_name NO_UP
       shift
       ;;
     --yes | -y)
       ASSUME_YES=1
+      drop_old_env_name YES
       shift
       ;;
     --help | -h)
@@ -230,7 +284,7 @@ parse_args() {
   esac
 
   case "$PROGRESS_INTERVAL" in
-  '' | *[!0-9]*) die "BROKKR_PROGRESS_INTERVAL must be a whole number of seconds (0 disables)" ;;
+  '' | *[!0-9]*) die "$(env_name PROGRESS_INTERVAL) must be a whole number of seconds (0 disables)" ;;
   esac
 
   # --no-log outranks --log, so that a NO_LOG in the environment cannot be defeated by a
@@ -238,8 +292,16 @@ parse_args() {
   [ -z "$NO_LOG" ] || LOG_FILE=''
 
   case "$LOG_KEEP" in
-  '' | *[!0-9]*) die "BROKKR_LOG_KEEP must be a whole number of log files to keep" ;;
+  '' | *[!0-9]*) die "$(env_name LOG_KEEP) must be a whole number of log files to keep" ;;
   esac
+}
+
+# note_old_env_names — one line naming each BROKKR_* option parse_args read because its HYDRAOS_* name is unset.
+# Once per run: die calls it too, so a run that fails in parse_args still names the old names it read.
+note_old_env_names() {
+  [ -n "$OLD_ENV_NAMES" ] || return 0
+  info "old option names still work, but use the HYDRAOS_ name of each:$OLD_ENV_NAMES"
+  OLD_ENV_NAMES=''
 }
 
 # stop_here <phase> — true once the run has reached the requested --stop-after boundary. It
@@ -293,7 +355,7 @@ detect_tty() {
 confirm() {
   [ -z "$ASSUME_YES" ] || return 0
   [ "$HAVE_TTY" = 1 ] ||
-    die "no terminal to confirm on — re-run with BROKKR_YES=1 (or --yes) to proceed unattended."
+    die "no terminal to confirm on — re-run with HYDRAOS_YES=1 (or --yes) to proceed unattended."
   printf '\nProceed? [y/N] '
   read -r _cf_reply </dev/tty || _cf_reply=''
   case "$_cf_reply" in
@@ -523,9 +585,11 @@ prune_logs() {
   done
 }
 
-# init_log — resolve and create the log before anything can want to write to it. brokkr-local
-# is the state prefix bootstrap.sh and devenv/lib/stack-registry.sh already share; it is also
-# the only one available here, since DEVENV_STATE needs a checkout that does not exist yet.
+# init_log — resolve and create the log before anything can want to write to it. The default is
+# the hydraos-local state folder bootstrap.sh and devenv/lib/stack-registry.sh share; it is also
+# the only one available here, since DEVENV_STATE needs a checkout that does not exist yet. While
+# only the pre-rebrand brokkr-local folder exists the log goes there: creating hydraos-local now
+# would stop devenv/lib/local-state.sh moving it, and the symlink that move leaves keeps this path.
 # Never PHASE_DIR: cleanup deletes that on every exit path, including the failing one.
 init_log() {
   [ -z "$NO_LOG" ] || {
@@ -535,7 +599,10 @@ init_log() {
   _il_default=''
   if [ -z "$LOG_FILE" ]; then
     _il_default=1
-    LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/brokkr-local/logs"
+    _il_state="${XDG_STATE_HOME:-$HOME/.local/state}"
+    _il_folder=hydraos-local
+    [ ! -d "$_il_state/brokkr-local" ] || [ -e "$_il_state/hydraos-local" ] || _il_folder=brokkr-local
+    LOG_DIR="$_il_state/$_il_folder/logs"
     LOG_FILE="$LOG_DIR/install-$(date '+%Y%m%d-%H%M%S').log"
   else
     LOG_DIR="$(dirname -- "$LOG_FILE")"
@@ -875,10 +942,10 @@ resolve_ssh_url() {
 # which on Linux only exists after the package step.
 resolve_ssh_key() {
   [ -n "$SSH_KEY" ] || return 0
-  # a quoted BROKKR_SSH_KEY='~/...' never passes through a shell that would expand the ~
+  # a quoted HYDRAOS_SSH_KEY='~/...' never passes through a shell that would expand the ~
   _rk_untilde="${SSH_KEY#\~/}"
   [ "$_rk_untilde" = "$SSH_KEY" ] || SSH_KEY="$HOME/$_rk_untilde"
-  [ -f "$SSH_KEY" ] || die "no ssh key at $SSH_KEY (--ssh-key / BROKKR_SSH_KEY)."
+  [ -f "$SSH_KEY" ] || die "no ssh key at $SSH_KEY (--ssh-key / HYDRAOS_SSH_KEY)."
   [ -r "$SSH_KEY" ] || die "cannot read the ssh key at $SSH_KEY."
   # ssh resolves -i against its own cwd, and later git runs it from inside the checkout, not from
   # here — a relative path would authenticate the clone and then break every fetch after it
@@ -1009,7 +1076,7 @@ clone_failed() {
   info "The installer reuses git's own credentials for the remote — it never takes one."
   info "  ssh URL   : make sure your key is loaded (ssh-add -l) and authorized on the host"
   info "  https URL : make sure a credential helper has a token stored"
-  info "  elsewhere : point at another remote with BROKKR_REPO_URL (or --repo)"
+  info "  elsewhere : point at another remote with HYDRAOS_REPO_URL (or --repo)"
   print_log_hint
   exit 1
 }
@@ -1160,7 +1227,7 @@ filter_devenv_line() {
 
 # devenv_stream <command-string> — like devenv_run, but surfaces devenv's phase markers as they
 # arrive and records the unfiltered stream. The while loop runs in a subshell, so devenv's exit
-# status comes back through a file rather than a variable. BROKKR_VERBOSE=1 prints every line
+# status comes back through a file rather than a variable. HYDRAOS_VERBOSE=1 prints every line
 # instead of only the markers.
 devenv_stream() {
   _ds_rcfile="$PHASE_DIR/rc"
@@ -1170,10 +1237,10 @@ devenv_stream() {
     printf '%s\n' "$?" >"$_ds_rcfile"
   } | strip_ansi | while IFS= read -r _ds_line; do
     # the log gets every line; the terminal gets only the markers, which is the whole point of
-    # having a log at all. BROKKR_VERBOSE shares this pipeline rather than bypassing it, so the
+    # having a log at all. HYDRAOS_VERBOSE shares this pipeline rather than bypassing it, so the
     # debugging mode is not the one mode that records nothing.
     log_raw "$_ds_line"
-    if [ -n "${BROKKR_VERBOSE:-}" ]; then
+    if [ -n "${VERBOSE:-}" ]; then
       printf '%s\n' "$_ds_line"
     else
       filter_devenv_line "$_ds_line"
@@ -1487,6 +1554,7 @@ main() {
   # before detect_host: an unsupported-host rejection is worth having on disk too
   init_log
   log_header "$@"
+  note_old_env_names
   detect_host
   detect_tty
   # before print_plan so the plan shows the absolute path the clone will really land in, and
@@ -1561,4 +1629,4 @@ main() {
 }
 
 # tests source this file to exercise single functions; only a real invocation runs main
-[ "${BROKKR_INSTALL_LIB:-}" = 1 ] || main "$@"
+[ "${HYDRAOS_INSTALL_LIB:-${BROKKR_INSTALL_LIB:-}}" = 1 ] || main "$@"

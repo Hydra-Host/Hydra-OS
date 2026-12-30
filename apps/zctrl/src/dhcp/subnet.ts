@@ -1,5 +1,6 @@
+import type { LeaseRecord } from '../wire/index.js';
+
 import { type DhcpMode, type DhcpOptionSpec, type DhcpReservation, intToIp, ipToInt } from './dhcp.config.js';
-import type { LeaseRecord } from './lease-store/lease-record.js';
 
 /** Per-subnet in-memory lease entry. */
 export interface SubnetLease {
@@ -63,9 +64,14 @@ export interface SubnetConfig {
   proxyAllowedMacs?: Set<string>;
 }
 
-export interface SubnetLogger {
-  warn(message: string): void;
+/** An address held in memory for the MAC it was offered to, until that MAC's REQUEST or the TTL. */
+interface SubnetOffer {
+  ip: string;
+  expiresAt: number;
 }
+
+/** How long an OFFER reserves its address; the lease store is written only at the ACK. */
+export const OFFER_TTL_SECONDS = 60;
 
 export class Subnet {
   readonly networkInt: number;
@@ -82,6 +88,8 @@ export class Subnet {
   private readonly leasesByMac = new Map<string, SubnetLease>();
   private readonly macByIp = new Map<string, string>();
   readonly blockedUntil = new Map<string, number>();
+  private readonly offersByMac = new Map<string, SubnetOffer>();
+  private readonly macByOfferIp = new Map<string, string>();
 
   private readonly reservedByMac: Map<string, string>;
   private readonly reservedIps: Set<string>;
@@ -94,7 +102,6 @@ export class Subnet {
   constructor(
     config: SubnetConfig,
     private readonly now: () => number,
-    private readonly logger?: SubnetLogger,
   ) {
     this.config = config;
     this.subnetMask = config.subnetMask;
@@ -201,6 +208,9 @@ export class Subnet {
     const existing = this.leasesByMac.get(mac);
     if (existing !== undefined && this.hintUsable(existing.ip, mac)) return existing.ip;
 
+    const offered = this.offeredTo(mac);
+    if (offered !== null && this.hintUsable(offered, mac)) return offered;
+
     if (hint !== null && this.hintUsable(hint, mac)) return hint;
 
     // poolHint (a free address groupAllocate already found) is still validated via hintUsable
@@ -241,10 +251,73 @@ export class Subnet {
   }
 
   heldByOther(ip: string, mac: string): boolean {
+    const offerHolder = this.macByOfferIp.get(ip);
+    if (offerHolder !== undefined && offerHolder !== mac && this.offeredTo(offerHolder) === ip) return true;
     const holder = this.macByIp.get(ip);
     if (holder === undefined || holder === mac) return false;
     const lease = this.leasesByMac.get(holder);
     return lease !== undefined && lease.expiresAt > this.now();
+  }
+
+  /** The address currently offered to `mac`, or null once the offer expired or was committed. */
+  offeredTo(mac: string): string | null {
+    const offer = this.offersByMac.get(mac);
+    if (offer === undefined) return null;
+    if (offer.expiresAt <= this.now()) {
+      this.clearOffer(mac);
+      return null;
+    }
+    return offer.ip;
+  }
+
+  /** Reserve `ip` for `mac` in memory only; a prior offer of that MAC is replaced. */
+  offer(mac: string, ip: string): void {
+    this.clearOffer(mac);
+    this.pruneExpiredOffers();
+    this.offersByMac.set(mac, { ip, expiresAt: this.now() + OFFER_TTL_SECONDS });
+    this.macByOfferIp.set(ip, mac);
+  }
+
+  clearOffer(mac: string): void {
+    const offer = this.offersByMac.get(mac);
+    if (offer === undefined) return;
+    this.offersByMac.delete(mac);
+    if (this.macByOfferIp.get(offer.ip) === mac) this.macByOfferIp.delete(offer.ip);
+  }
+
+  private pruneExpiredOffers(): void {
+    const now = this.now();
+    for (const [mac, offer] of this.offersByMac) {
+      if (offer.expiresAt <= now) this.clearOffer(mac);
+    }
+  }
+
+  /** True when `mac` has a reservation of `ip`, or a lease record of it (expired or not). */
+  holdsBinding(mac: string, ip: string): boolean {
+    return this.reservedByMac.get(mac) === ip || this.leasesByMac.get(mac)?.ip === ip;
+  }
+
+  /** Unexpired leases, for carrying them into a rebuilt subnet. */
+  liveLeases(): SubnetLease[] {
+    const now = this.now();
+    return [...this.leasesByMac.values()].filter((lease) => lease.expiresAt > now);
+  }
+
+  /** Unexpired offers, for carrying them into a rebuilt subnet. */
+  liveOffers(): Array<{ mac: string; ip: string; expiresAt: number }> {
+    const now = this.now();
+    const live: Array<{ mac: string; ip: string; expiresAt: number }> = [];
+    for (const [mac, offer] of this.offersByMac) {
+      if (offer.expiresAt > now) live.push({ mac, ip: offer.ip, expiresAt: offer.expiresAt });
+    }
+    return live;
+  }
+
+  /** Re-home an offer with its original expiry; a conflicting hold wins. */
+  adoptOffer(mac: string, ip: string, expiresAt: number): void {
+    if (this.heldByOther(ip, mac) || this.offersByMac.has(mac)) return;
+    this.offersByMac.set(mac, { ip, expiresAt });
+    this.macByOfferIp.set(ip, mac);
   }
 
   holdsActiveBinding(mac: string, ip: string): boolean {
@@ -290,6 +363,8 @@ export class Subnet {
         if (this.reservedIps.has(ip)) continue;
         if (this.excludeIps.has(ip)) continue;
         if (this.isBlocked(ip)) continue;
+        const offerHolder = this.macByOfferIp.get(ip);
+        if (offerHolder !== undefined && this.offeredTo(offerHolder) === ip) continue;
         const holder = this.macByIp.get(ip);
         if (holder === undefined) return ip;
         const lease = this.leasesByMac.get(holder);
@@ -304,6 +379,8 @@ export class Subnet {
     this.leasesByMac.clear();
     this.macByIp.clear();
     this.blockedUntil.clear();
+    this.offersByMac.clear();
+    this.macByOfferIp.clear();
   }
 
   /** Ingest a lease record (from hydrate). Returns true if the IP belongs to this subnet. */
@@ -333,6 +410,7 @@ export class Subnet {
   // ---- Atomic lease mutations (keep leasesByMac + macByIp in lockstep) ----
 
   commitLease(mac: string, ip: string, expiresAt: number): void {
+    this.clearOffer(mac);
     this.leasesByMac.set(mac, { ip, mac, expiresAt });
     this.macByIp.set(ip, mac);
   }

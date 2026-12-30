@@ -41,7 +41,7 @@ const SHARED_OPTIONS = {
   plugins: [stripShebangPlugin],
   banner: { js: BANNER },
   define: {
-    ...(DIST ? {} : { 'process.env.NODE_ENV': '"production"', 'process.env.BROKKR_DEFAULT_ENV': '"brokkr"' }),
+    ...(DIST ? {} : { 'process.env.NODE_ENV': '"production"', 'process.env.HYDRAOS_DEFAULT_ENV': '"brokkr"' }),
     BROWSER_DOCS_CONTENT: JSON.stringify(docsContent),
     BROKKR_CLI_VERSION: JSON.stringify(version),
   },

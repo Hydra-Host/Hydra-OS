@@ -68,6 +68,8 @@ The BMC identifiers matter because a factory-fresh machine's NIC MAC may not be 
 
 ## The `/api/chain` decision
 
+The zone controller checks the caller address before it resolves or writes anything: the address must hold the zone controller's lease for the MAC the request names. An address that holds no lease also passes when the identifiers resolve to a device, the MAC the request names (if any) belongs to that device, and the address is a static address in that device's netplan. An address leased to a different MAC never passes. Once the identifiers resolve to a device, the caller must also be bound to that device. A machine that is registered by its BMC only and has no installed OS or network config yet is accepted with a lease on its NIC MAC, even before that MAC is registered. A caller that does not pass receives HTTP 403 and nothing is written, with one exception: a device with an installed OS still receives the disk boot script, which carries no credential. A zone whose DHCP is served elsewhere (proxy mode or an external server) has no lease records, so give its devices a static netplan address, or set `BRIDGE_DEVICE_BINDING_MODE=observe` there for a short time. `observe` turns the caller check off for the initrd, custom script and chain routes of that zone. `/api/chain-unreachable` makes the same check: for an unbound beacon it answers 200 without recording the give-up.
+
 The zone controller rejects requests with an unsupported build architecture before resolution. It returns HTTP 400 and no script. For every other request, it drops locally administered MACs and BIOS placeholder values, resolves the remaining identifiers to a device record, and renders a script from live state:
 
 | Device state                                                    | Rendered script                                                                                                                        |
@@ -78,7 +80,7 @@ The zone controller rejects requests with an unsupported build architecture befo
 | Rescue requested, or no OS installed, or discovery OS installed | Discovery boot (a missing OS also triggers inventory collection)                                                                       |
 | OS installed                                                    | Disk boot: chainload GRUB from the zone controller where the platform supports it, otherwise boot the local disk directly              |
 
-Customer iPXE script URLs pass an injection guard before the zone controller chains them: HTTP or HTTPS only, with no control characters. A failed lookup degrades to the status-based boot rather than failing the request. Unknown machines appear in commissioning as soon as they chain, before any OS has run on them. See [Inventory and discovery](/infrastructure/inventory-and-discovery).
+Customer iPXE script URLs pass an injection guard before the zone controller chains them: HTTP or HTTPS only, with no control characters. A failed lookup degrades to the status-based boot rather than failing the request. A machine that holds a lease from the zone controller appears in commissioning as soon as it chains, before any OS has run on it. See [Inventory and discovery](/infrastructure/inventory-and-discovery).
 
 The discovery and disk-boot scripts tag their downloads with an `x-brokkr-job-id` header, so operators can correlate fetches with the originating job.
 

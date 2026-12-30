@@ -199,7 +199,7 @@ describe('authentik oidc provider (compliant baseline, real discovery/claims sha
       const authorizeResponse = await fetch(authorizeUrl, { redirect: 'manual' });
       const redirectLocation = new URL(authorizeResponse.headers.get('location') ?? '');
       return auth.handler(
-        new Request(`${ORIGIN}/api/v1/auth/sso/callback/${ROLE_PROVIDER_ID}${redirectLocation.search}`, {
+        new Request(`${ORIGIN}/api/v1/auth/sso/callback${redirectLocation.search}`, {
           headers: { cookie: cookieHeader(start), origin: ORIGIN },
         }),
       );
@@ -257,7 +257,7 @@ describe('authentik oidc provider (compliant baseline, real discovery/claims sha
           jwksEndpoint: discovered.jwksEndpoint,
           // No userInfoEndpoint: buildOidcConfig omits it once rolesClaimName is set.
           tokenEndpointAuthentication: discovered.tokenEndpointAuthentication,
-          mapping: { id: 'sub', email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
+          mapping: { email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
         }),
       });
 

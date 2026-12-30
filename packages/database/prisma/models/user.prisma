@@ -84,6 +84,8 @@ model Session {
 
   // written by the auth session-create hook only; true for a session created on the staff hostname
   staffHost Boolean @default(false)
+
+  @@index([userId])
 }
 
 model Account {

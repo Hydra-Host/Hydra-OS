@@ -50,10 +50,12 @@ import { type BilledProvisionLine } from 'src/reservations/reservation-provision
 import { ReservationsService } from 'src/reservations/reservations.service';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { type RescueBootTarget } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import { ZctrlQueueService } from 'src/zctrl/queue/zctrl-queue.service';
 import { z } from 'zod';
 import { getErrorMessage } from '../common/error-utils';
 import { ClusterNetworkService } from './cluster-network.service';
+import { hasDeprovisionInFlight } from './deprovision-in-flight';
 import { DeviceLifecycleClaim } from './device-lifecycle-claim';
 import { endOpenRentalWithRevocation } from './end-open-rental';
 import { MaintenanceGateService } from './maintenance-gate.service';
@@ -66,7 +68,11 @@ import {
   type ProvisionRequest,
 } from './operations/provision.operation';
 import { RebootOperation } from './operations/reboot.operation';
-import { ReprovisionOperation, type ReprovisionRequest } from './operations/reprovision.operation';
+import {
+  REPROVISION_ACTIVE_DEPLOYMENT_NOT_FOUND,
+  ReprovisionOperation,
+  type ReprovisionRequest,
+} from './operations/reprovision.operation';
 
 export interface RebootRequest {
   deviceId: string;
@@ -75,9 +81,13 @@ export interface RebootRequest {
   organizationId: string | null;
   source: RequestSource;
   triggeredByEmail?: string;
+  /** Set by a rescue toggle: the reboot applies this boot target and puts the prior one back if it fails. */
+  rescue?: RescueBootTarget;
+  /** Runs after the request is accepted and before the reboot is sent; a failure aborts the job. */
+  prepare?: () => Promise<void>;
 }
 
-export interface PowerControlRequest extends RebootRequest {
+export interface PowerControlRequest extends Omit<RebootRequest, 'prepare'> {
   operation: 'on' | 'off';
 }
 
@@ -88,9 +98,11 @@ export interface DeprovisionRequest {
   source: RequestSource;
   triggeredByEmail?: string;
   gateOverride?: boolean;
+  /** Checked under the device claim; omitted ends whichever rental of the organization is active. */
+  expectedDeploymentId?: string;
 }
 
-export interface InterruptibleDeprovisionRequest extends DeprovisionRequest {
+export interface InterruptibleDeprovisionRequest extends Omit<DeprovisionRequest, 'expectedDeploymentId'> {
   interruptionWarningTime: number;
 }
 
@@ -100,6 +112,8 @@ export interface DeprovisionWithoutDeploymentRequest {
   userId: string;
   source: RequestSource;
   triggeredByEmail?: string;
+  /** `null` checks under the device claim that no rental is active. */
+  expectedDeploymentId?: null;
 }
 
 /** Audit extras on the job payload; `retried*` are retry-only. `request.userId` stays the original owner. */
@@ -140,6 +154,8 @@ type IncomingProvisionPayload = z.infer<typeof IncomingProvisionPayloadSchema>;
 
 const SCHEDULED_RESUME_ATTEMPTS = 5;
 const SCHEDULED_RESUME_BACKOFF_MS = 30_000;
+// Covers an ordinary request that holds the server, so a takeover seldom waits for the queue backoff.
+const LINKED_PROVISION_CLAIM_WAIT_MS = 5_000;
 
 const POWER_SAGA_DEADLINE_MS = 15 * 60 * 1000;
 
@@ -166,6 +182,8 @@ interface RunParams {
   hold?: (jobId: string, prep: PrepareResult) => Promise<string | null>;
   dispatch: (jobId: string, prep: PrepareResult) => Promise<void>;
   bypassMaintenanceGate?: boolean;
+  /** `null` expects no active rental; `undefined` skips the check. */
+  expectedDeploymentId?: string | null;
 }
 
 type DeferralCause = HydraOsEventMap['lifecycle.deferred']['cause'];
@@ -211,6 +229,7 @@ export class LifecycleService {
   }
 
   async requestReboot(input: RebootRequest, options?: LifecycleRequestOptions): Promise<LifecycleJobRecord> {
+    const prepare = input.prepare;
     return this.run({
       jobType: JobType.Reboot,
       deviceId: input.deviceId,
@@ -219,8 +238,14 @@ export class LifecycleService {
       performedBy: input.userId,
       source: input.source,
       triggeredByEmail: input.triggeredByEmail,
-      payload: {},
-      dispatch: (jobId) => this.rebootOperation.dispatch(input.deviceId, jobId),
+      payload: input.rescue ? { rescue: input.rescue } : {},
+      prepare: prepare
+        ? async () => {
+            await prepare();
+            return {};
+          }
+        : undefined,
+      dispatch: (jobId) => this.rebootOperation.dispatch(input.deviceId, jobId, input.rescue),
       bypassMaintenanceGate: options?.bypassMaintenanceGate,
     });
   }
@@ -395,7 +420,7 @@ export class LifecycleService {
   }
 
   async requestDeprovision(input: DeprovisionRequest): Promise<LifecycleJobRecord> {
-    const { deploymentId } = await this.deprovisionOperation.assembleContext(input.deviceId, input.organizationId);
+    const deploymentId = await this.resolveDeploymentToEnd(input);
 
     return this.run({
       jobType: JobType.Deprovision,
@@ -406,6 +431,7 @@ export class LifecycleService {
       source: input.source,
       triggeredByEmail: input.triggeredByEmail,
       payload: {},
+      expectedDeploymentId: input.expectedDeploymentId,
       gateOverride: input.gateOverride,
       gate: (jobId, override) =>
         this.runDeprovisionGate(
@@ -428,14 +454,26 @@ export class LifecycleService {
     });
   }
 
+  // An expected rental is only checked under the claim: a lookup here could answer 404 for a rental that was replaced.
+  private async resolveDeploymentToEnd(input: DeprovisionRequest): Promise<string> {
+    if (input.expectedDeploymentId === undefined) {
+      const context = await this.deprovisionOperation.assembleContext(input.deviceId, input.organizationId);
+      return context.deploymentId;
+    }
+    await this.deprovisionOperation.assertDispatchable(input.deviceId);
+    return input.expectedDeploymentId;
+  }
+
   /** Get a stuck device unstuck: wipes a device with NO active deployment; rejects if one exists.
    * Skips the billing-shaped deprovision.authorize gate — there's no deployment/org to authorize. */
   async requestDeprovisionWithoutDeployment(input: DeprovisionWithoutDeploymentRequest): Promise<LifecycleJobRecord> {
-    const existing = await DeploymentRecord.findAggregateUnscoped({
-      where: { endDate: null, server: { deviceId: input.deviceId } },
-    });
-    if (existing) {
-      throw new BadRequestException('Device has an active deployment — end the rental instead of deprovisioning it');
+    if (input.expectedDeploymentId === undefined) {
+      const existing = await DeploymentRecord.findAggregateUnscoped({
+        where: { endDate: null, server: { deviceId: input.deviceId } },
+      });
+      if (existing) {
+        throw new BadRequestException('Device has an active deployment — end the rental instead of deprovisioning it');
+      }
     }
     await this.deprovisionOperation.assertDispatchable(input.deviceId);
 
@@ -447,6 +485,7 @@ export class LifecycleService {
       source: input.source,
       triggeredByEmail: input.triggeredByEmail,
       payload: {},
+      expectedDeploymentId: input.expectedDeploymentId,
       dispatch: (jobId) => this.deprovisionOperation.dispatchWithoutDeployment({ deviceId: input.deviceId, jobId }),
     });
   }
@@ -700,7 +739,7 @@ export class LifecycleService {
     );
   }
 
-  async startLinkedProvision(linkedJobId: string): Promise<void> {
+  async startLinkedProvision(linkedJobId: string, { finalAttempt = false } = {}): Promise<void> {
     const job: LifecycleJobRecord | null = await LifecycleJobRecord.findByIdUnscoped(linkedJobId);
     if (!job) {
       this.logger.warn(`startLinkedProvision: no LifecycleJob ${linkedJobId}`);
@@ -725,30 +764,28 @@ export class LifecycleService {
       internalProvision,
     });
 
-    if (
-      !(await LifecycleJobRecord.claimTransition(
-        linkedJobId,
-        LifecycleJobPhase.REQUESTED,
-        LifecycleJobPhase.AUTHORIZING,
-      ))
-    ) {
+    // The job stays REQUESTED until its rental can be created, so a retry of this queue job still finds it. Each
+    // attempt restarts the stuck-sweep window, so slow gates and the queue backoff cannot use it up.
+    const { count } = await ActiveRecordRegistry.client.lifecycleJob.updateMany({
+      where: { id: linkedJobId, phase: LifecycleJobPhase.REQUESTED },
+      data: { updatedAt: new Date() },
+    });
+    if (count === 0) {
       this.logger.warn(`startLinkedProvision: job ${linkedJobId} left REQUESTED concurrently — skipping`);
       return;
     }
-    job.authorize();
 
-    let reservationId: string | undefined;
-    let deploymentId: string;
-    let ctx: ProvisionContext;
+    let supplierOrganizationId: string | null;
     let deferredReason: string | undefined;
     let deferredBy: string | null = null;
     try {
-      ctx = await this.provisionOperation.assembleContextForReplay(request);
+      ({ supplierOrganizationId } = await this.provisionOperation.assembleContextForReplay(request));
     } catch (error) {
       await this.failLinkedProvision(job, payload.interruptibleClaimId, error);
       return;
     }
 
+    // Gates can outlast the device claim, so they run before it and the server is checked again under it.
     try {
       await this.gateBus.runGate(
         'provision.authorize',
@@ -761,7 +798,7 @@ export class LifecycleService {
           manualBilling,
           fromInvite,
           knownAccount,
-          supplierOrganizationId: ctx.supplierOrganizationId,
+          supplierOrganizationId,
         }),
       );
     } catch (error) {
@@ -774,15 +811,9 @@ export class LifecycleService {
       }
     }
 
-    try {
-      reservationId = await this.provisionOperation.createReservation(request);
-      deploymentId = await this.provisionOperation.createDeployment(request, ctx.baseLayerId, reservationId);
-      job.attachDeployment(deploymentId);
-      await job.save();
-    } catch (error) {
-      await this.failLinkedProvision(job, payload.interruptibleClaimId, error, reservationId);
-      return;
-    }
+    const rental = await this.createLinkedRental(job, payload, finalAttempt);
+    if (!rental) return;
+    const { ctx, reservationId, deploymentId } = rental;
 
     let deferralCause: DeferralCause = 'gate';
     if (deferredReason === undefined) {
@@ -859,6 +890,57 @@ export class LifecycleService {
       source: request.source,
       performedBy: request.userId,
     });
+  }
+
+  private async createLinkedRental(
+    job: LifecycleJobRecord,
+    { request, interruptibleClaimId }: IncomingProvisionPayload,
+    finalAttempt: boolean,
+  ): Promise<{ ctx: ProvisionContext; reservationId: string; deploymentId: string } | null> {
+    const jobId = job.data.id;
+    const claim = await this.deviceClaim.acquireWithin(request.deviceId, LINKED_PROVISION_CLAIM_WAIT_MS);
+    if (!claim) {
+      await this.yieldLinkedProvision(jobId, 'another lifecycle request holds the server', finalAttempt);
+      return null;
+    }
+    let reservationId: string | undefined;
+    try {
+      let ctx: ProvisionContext;
+      try {
+        ctx = await this.provisionOperation.assembleContextForReplay(request);
+      } catch (error) {
+        await this.failLinkedProvision(job, interruptibleClaimId, error);
+        return null;
+      }
+      if (await hasDeprovisionInFlight(request.deviceId)) {
+        await this.yieldLinkedProvision(jobId, 'the server is being deprovisioned', finalAttempt);
+        return null;
+      }
+      if (
+        !(await LifecycleJobRecord.claimTransition(jobId, LifecycleJobPhase.REQUESTED, LifecycleJobPhase.AUTHORIZING))
+      ) {
+        this.logger.warn(`startLinkedProvision: job ${jobId} left REQUESTED concurrently — skipping`);
+        return null;
+      }
+      job.authorize();
+      try {
+        reservationId = await this.provisionOperation.createReservation(request);
+        const deploymentId = await this.provisionOperation.createDeployment(request, ctx.baseLayerId, reservationId);
+        job.attachDeployment(deploymentId);
+        await job.save();
+        return { ctx, reservationId, deploymentId };
+      } catch (error) {
+        await this.failLinkedProvision(job, interruptibleClaimId, error, reservationId);
+        return null;
+      }
+    } finally {
+      await this.deviceClaim.release(request.deviceId, claim);
+    }
+  }
+
+  private async yieldLinkedProvision(jobId: string, reason: string, finalAttempt: boolean): Promise<void> {
+    if (!finalAttempt) throw new ConflictException(`Linked provision ${jobId} has to wait: ${reason}`);
+    await this.abortLinkedProvision(jobId, `server not available for the takeover: ${reason}`);
   }
 
   async abortLinkedProvision(linkedJobId: string, reason: string): Promise<void> {
@@ -1179,6 +1261,15 @@ export class LifecycleService {
     }
   }
 
+  // For a job that ended outside this service. A completed claim is the record of a takeover that started, so it stays.
+  async releaseTakeoverClaim(jobPayload: unknown): Promise<void> {
+    const claimId = this.tryReadClaimId(jobPayload);
+    if (!claimId) return;
+    await ActiveRecordRegistry.client.interruptibleClaim.deleteMany({
+      where: { id: claimId, status: InterruptibleClaimStatus.Pending },
+    });
+  }
+
   private parseIncomingProvisionPayload(payload: unknown): IncomingProvisionPayload {
     return IncomingProvisionPayloadSchema.parse(payload);
   }
@@ -1398,6 +1489,18 @@ export class LifecycleService {
     );
   }
 
+  private async assertExpectedRental({ deviceId, organizationId, expectedDeploymentId }: RunParams): Promise<void> {
+    const rental = await DeploymentRecord.findOneUnscoped({ where: { endDate: null, server: { deviceId } } });
+    if ((rental?.data.id ?? null) !== expectedDeploymentId) {
+      throw new ConflictException(
+        'The rental of this server changed, so nothing was done. Check the server before you try again.',
+      );
+    }
+    if (rental && rental.data.customerId !== organizationId) {
+      throw new NotFoundException('No active deployment to deprovision for this device');
+    }
+  }
+
   // Atomic per-device claim: two requests that arrive together cannot both create a job and enqueue a saga.
   private async run(params: RunParams): Promise<LifecycleJobRecord> {
     // Read-only refusal, so it stays ahead of the claim: a device under maintenance answers the specific
@@ -1421,6 +1524,7 @@ export class LifecycleService {
 
   private async runClaimed(params: RunParams): Promise<LifecycleJobRecord> {
     await this.assertNoZctrlSagaInFlight(params.deviceId);
+    if (params.expectedDeploymentId !== undefined) await this.assertExpectedRental(params);
     const job: LifecycleJobRecord = LifecycleJobRecord.build({
       jobType: params.jobType,
       phase: LifecycleJobPhase.REQUESTED,
@@ -1536,7 +1640,9 @@ export class LifecycleService {
     emitLifecycleOutcome(this.eventBus, job, 'dispatch_failed');
     const jobType = job.data.jobType;
     if (jobType !== JobType.Provision && jobType !== JobType.Reprovision) return;
-    if (jobType === JobType.Provision && !job.data.deploymentId) return;
+    if (!job.data.deploymentId) return;
+    // Skip provision.failed when a reprovision found no active rental at dispatch so the prior customer is not notified.
+    if (jobType === JobType.Reprovision && job.data.error === REPROVISION_ACTIVE_DEPLOYMENT_NOT_FOUND) return;
     this.eventBus.emit('provision.failed', {
       jobId: job.data.id,
       jobType,

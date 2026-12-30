@@ -7,7 +7,7 @@ import { getErrorMessage } from 'src/common/error-utils';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import 'src/events/hydraos-events.types';
 
-import { ClusterNetworkService } from '../cluster-network.service';
+import { ClusterNetworkService, EAST_WEST_FAILED_CUSTOMER_ERROR } from '../cluster-network.service';
 import { LifecycleService } from '../lifecycle.service';
 
 // A fast result can land before the provision has parked itself in DEFERRED, so the lookup is retried briefly.
@@ -57,10 +57,12 @@ export class FabricHoldObserver implements OnModuleInit, OnModuleDestroy {
     try {
       const job = await this.heldProvision(event.deploymentId);
       if (job !== null) {
-        await this.lifecycle.abortDeferred(
-          job.data.id,
-          `InfiniBand partition${event.pkey === null ? '' : ` ${event.pkey}`} apply failed: ${event.message}`,
+        // The abort reason reaches the customer, so the zone controller's error stays in this log.
+        this.logger.warn(
+          `Ending the provision held for deployment ${event.deploymentId}: InfiniBand partition ` +
+            `${event.pkey ?? 'unknown'} apply failed (${event.errorCode}): ${event.message}`,
         );
+        await this.lifecycle.abortDeferred(job.data.id, EAST_WEST_FAILED_CUSTOMER_ERROR);
         return;
       }
       if (await this.deploymentEnded(event.deploymentId)) {

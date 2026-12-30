@@ -31,6 +31,7 @@ import {
 } from '../tftp/tftp-wrapper.js';
 import { getTftpConfig, type TftpConfig } from '../tftp/tftp.config.js';
 
+import { acceptDeviceNetworkSource } from './atom-served-ips-holder.js';
 import { getDhcpLeaseCacheOrThrow, isDhcpLeaseCacheBound } from './dhcp-lease-cache-holder.js';
 
 const tftpServerNestLogger = new Logger('tftpy.TftpServer');
@@ -87,6 +88,7 @@ function buildTftpServerInstance(tftproot: string, dynFileFunc: StateDynFileFunc
     flock: true,
     sessionFactory: buildTftpSessionFactory(),
     onSessionEnd: recordSessionLinkHealth,
+    acceptSource: acceptDeviceNetworkSource,
     logger: tftpServerLogger,
   });
 }

@@ -85,7 +85,7 @@ describe('buildLiveBootReadinessChecks', () => {
 
   function deps(overrides: Partial<BootReadinessLiveDeps> = {}): BootReadinessLiveDeps {
     return {
-      dhcp: { readAll: async () => ({ ok: true, configs: new Map() }) },
+      dhcp: { readAll: async () => ({ ok: true, configs: new Map(), dropped: 0 }) },
       dns: { readZoneConfig: async () => ({ ok: false, reason: 'missing' }) },
       fileExists: async () => true,
       readTextFile: async () => JSON.stringify({ chain_base_url: getIpxeConfig().zctrlUrl }),
@@ -143,7 +143,7 @@ describe('buildLiveBootReadinessChecks', () => {
     process.env.BRIDGE_TLS_TERMINATED = 'true';
     const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
 
-    const checks = buildLiveBootReadinessChecks(deps({ dhcp: { readAll: async () => ({ ok: true, configs }) } }));
+    const checks = buildLiveBootReadinessChecks(deps({ dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) } }));
 
     await expect(runNamed(checks, 'chain_reachability')).resolves.toEqual([]);
   });
@@ -156,7 +156,7 @@ describe('buildLiveBootReadinessChecks', () => {
       ['p2', { mode: 'AUTHORITATIVE' as const }],
     ]);
 
-    const checks = buildLiveBootReadinessChecks(deps({ dhcp: { readAll: async () => ({ ok: true, configs }) } }));
+    const checks = buildLiveBootReadinessChecks(deps({ dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) } }));
     const findings = await runNamed(checks, 'chain_reachability');
 
     expect(findings?.map((f) => f.code)).toEqual(['PXE-07']);
@@ -214,7 +214,7 @@ describe('buildLiveBootReadinessChecks', () => {
     const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
     const checks = buildLiveBootReadinessChecks(
       deps({
-        dhcp: { readAll: async () => ({ ok: true, configs }) },
+        dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) },
         standby: () => health({ answering: false, pxePortBound: false }),
       }),
     );
@@ -228,7 +228,7 @@ describe('buildLiveBootReadinessChecks', () => {
     const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
     const checks = buildLiveBootReadinessChecks(
       deps({
-        dhcp: { readAll: async () => ({ ok: true, configs }) },
+        dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) },
         standby: () => health({ answering: true, pxePortBound: true }),
       }),
     );
@@ -239,7 +239,46 @@ describe('buildLiveBootReadinessChecks', () => {
   it('emits PXE-107 when the standby snapshot is null', async () => {
     const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
     const checks = buildLiveBootReadinessChecks(
-      deps({ dhcp: { readAll: async () => ({ ok: true, configs }) }, standby: () => null }),
+      deps({ dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) }, standby: () => null }),
+    );
+
+    const findings = await runNamed(checks, 'dhcp_answering');
+
+    expect(findings?.map((f) => f.code)).toEqual(['PXE-107']);
+  });
+
+  it('reports one PXE-107 when records were dropped and the standby snapshot is null', async () => {
+    const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
+    const checks = buildLiveBootReadinessChecks(
+      deps({ dhcp: { readAll: async () => ({ ok: true, configs, dropped: 1 }) }, standby: () => null }),
+    );
+
+    const findings = await runNamed(checks, 'dhcp_answering');
+
+    expect(findings?.map((f) => f.code)).toEqual(['PXE-107']);
+  });
+
+  it('adds PXE-107 to the answering findings when records were dropped and a serving mode remains', async () => {
+    const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
+    const checks = buildLiveBootReadinessChecks(
+      deps({
+        dhcp: { readAll: async () => ({ ok: true, configs, dropped: 1 }) },
+        standby: () => health({ answering: false, pxePortBound: false }),
+      }),
+    );
+
+    const findings = await runNamed(checks, 'dhcp_answering');
+
+    expect(findings?.map((f) => f.code)).toEqual(['PXE-107', 'PXE-105', 'PXE-105']);
+  });
+
+  it('reports only PXE-107 when records were dropped and the engine answers with the pxe socket bound', async () => {
+    const configs = new Map([['p1', { mode: 'PROXY' as const }]]);
+    const checks = buildLiveBootReadinessChecks(
+      deps({
+        dhcp: { readAll: async () => ({ ok: true, configs, dropped: 1 }) },
+        standby: () => health({ answering: true, pxePortBound: true }),
+      }),
     );
 
     const findings = await runNamed(checks, 'dhcp_answering');
@@ -251,7 +290,7 @@ describe('buildLiveBootReadinessChecks', () => {
     const configs = new Map([['p1', { mode: 'OFF' as const }]]);
     const checks = buildLiveBootReadinessChecks(
       deps({
-        dhcp: { readAll: async () => ({ ok: true, configs }) },
+        dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) },
         standby: () => health({ answering: false, pxePortBound: false }),
       }),
     );
@@ -263,12 +302,21 @@ describe('buildLiveBootReadinessChecks', () => {
     const configs = new Map([['p1', { mode: 'AUTHORITATIVE' as const }]]);
     const checks = buildLiveBootReadinessChecks(
       deps({
-        dhcp: { readAll: async () => ({ ok: true, configs }) },
+        dhcp: { readAll: async () => ({ ok: true, configs, dropped: 0 }) },
         standby: () => health({ answering: true, pxePortBound: false }),
       }),
     );
 
     await expect(runNamed(checks, 'dhcp_answering')).resolves.toEqual([]);
+  });
+
+  it('marks the dhcp answering check unevaluated when records were dropped and none remain', async () => {
+    const checks = buildLiveBootReadinessChecks(
+      deps({ dhcp: { readAll: async () => ({ ok: true, configs: new Map(), dropped: 2 }) } }),
+    );
+
+    const findings = await runNamed(checks, 'dhcp_answering');
+    expect(findings?.map((f) => f.code)).toEqual(['PXE-107']);
   });
 
   it('marks the dhcp answering check unevaluated when the DHCP atoms cannot be read', async () => {
@@ -278,7 +326,7 @@ describe('buildLiveBootReadinessChecks', () => {
   });
 
   it('reads the dhcp atoms once for every check in one evaluation', async () => {
-    const readAll = vi.fn(async () => ({ ok: true, configs: new Map() }));
+    const readAll = vi.fn(async () => ({ ok: true, configs: new Map(), dropped: 0 }));
 
     await evaluateBootReadiness(buildLiveBootReadinessChecks(deps({ dhcp: { readAll } })));
 

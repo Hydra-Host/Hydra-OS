@@ -13,8 +13,14 @@ import {
   scanKeys,
 } from 'src/common/redis';
 import { LoggerService } from 'src/logger/logger.service';
-import { DhcpAtomSchema, DhcpZoneOpsAtomSchema, type DhcpAtom, type DhcpZoneOpsAtom } from './dhcp-atom.schema';
-import { DhcpConfigRedisWriterService } from './dhcp-config-redis-writer.service';
+import {
+  DhcpAtomSchema,
+  DhcpZoneOpsAtomSchema,
+  withoutSeal,
+  type DhcpAtom,
+  type DhcpZoneOpsAtom,
+} from './dhcp-atom.schema';
+import { DhcpConfigRedisWriterService, type DhcpSealer } from './dhcp-config-redis-writer.service';
 import { DhcpDerivationService } from './dhcp-derivation.service';
 
 const DHCP_SCAN_PATTERN = '*:prefix:*:config:dhcp';
@@ -76,13 +82,15 @@ export class DhcpConfigReconcilerService {
       desired.map((entry) => [`${entry.zoneId}:${entry.prefixId}`, entry]),
     );
 
+    const sealers = new Map<string, DhcpSealer | null>();
+
     // Missing or divergent: DB wants an atom that Redis doesn't have or
-    // holds a stale/wrong-zone/wrong-value copy of.
+    // holds a stale/wrong-zone/wrong-value/unsealed copy of.
     for (const entry of desired) {
       const key = `${entry.zoneId}:${entry.prefixId}`;
       const current = publishedByKey.get(key);
-      if (current && atomsMatch(entry.atom, current.atom)) continue;
       try {
+        if (current && (await this.isCurrent(entry, current, sealers))) continue;
         const writeResult = await this.dhcpWriter.set(entry.zoneId, entry.prefixId, entry.atom);
         if (writeResult.written) {
           this.logger.warn(
@@ -107,6 +115,7 @@ export class DhcpConfigReconcilerService {
         this.logger.warn(
           `DHCP config for prefix ${entry.prefixId} (zone ${entry.zoneId}) failed to derive this tick — preserving published atom`,
         );
+        await this.warnIfKeptRecordUnsealed(entry, sealers);
         continue;
       }
       try {
@@ -117,6 +126,44 @@ export class DhcpConfigReconcilerService {
           `Failed to clear orphaned DHCP config for prefix ${entry.prefixId} in zone ${entry.zoneId}: ${getErrorMessage(error)}`,
         );
       }
+    }
+  }
+
+  private async sealerOf(zoneId: string, sealers: Map<string, DhcpSealer | null>): Promise<DhcpSealer | null> {
+    if (!sealers.has(zoneId)) sealers.set(zoneId, await this.dhcpWriter.sealerFor(zoneId));
+    return sealers.get(zoneId) ?? null;
+  }
+
+  // The seal is a pure function of the plain fields and the zone enrollment, so a record is current only when its
+  // seal equals the one the hub would write now: a stale, replaced or altered seal is rewritten.
+  private async isCurrent(
+    desired: DhcpDesiredEntry,
+    published: DhcpPublishedEntry,
+    sealers: Map<string, DhcpSealer | null>,
+  ): Promise<boolean> {
+    if (published.atom === null || !atomsMatch(withoutSeal(desired.atom), withoutSeal(published.atom))) return false;
+    const sealer = await this.sealerOf(desired.zoneId, sealers);
+    if (sealer === null) return true;
+    const expected = sealer.seal(desired.prefixId, withoutSeal(desired.atom));
+    return atomsMatch(expected, published.atom.seal ?? null);
+  }
+
+  private async warnIfKeptRecordUnsealed(
+    entry: DhcpPublishedEntry,
+    sealers: Map<string, DhcpSealer | null>,
+  ): Promise<void> {
+    try {
+      const sealer = await this.sealerOf(entry.zoneId, sealers);
+      if (sealer === null) return;
+      const seal = entry.atom?.seal;
+      if (seal?.zoneKeyId === sealer.zoneKeyId && seal.keyGen === sealer.keyGen) return;
+      this.logger.warn(
+        `Kept DHCP config for prefix ${entry.prefixId} (zone ${entry.zoneId}) carries no seal of the current enrollment — zone controllers that require the seal do not use it`,
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to check the seal of kept DHCP config for prefix ${entry.prefixId}: ${getErrorMessage(error)}`,
+      );
     }
   }
 

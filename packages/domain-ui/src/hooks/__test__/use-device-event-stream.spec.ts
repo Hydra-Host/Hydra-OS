@@ -29,8 +29,28 @@ describe('useDeviceEventStream', () => {
     expect(FakeEventSource.latest().url).toBe('/api/events/devices');
   });
 
+  it('opens a stream only while enabled and closes it when disabled', () => {
+    const { rerender } = renderHook(({ enabled }) => useDeviceEventStream(() => {}, { enabled }), {
+      initialProps: { enabled: false },
+    });
+    expect(FakeEventSource.instances).toHaveLength(0);
+
+    rerender({ enabled: true });
+    expect(FakeEventSource.instances).toHaveLength(1);
+    const first = FakeEventSource.latest();
+    expect(first.url).toBe(DEVICE_EVENTS_URL);
+
+    rerender({ enabled: false });
+    expect(first.closeCount).toBe(1);
+    expect(FakeEventSource.instances).toHaveLength(1);
+
+    rerender({ enabled: true });
+    expect(FakeEventSource.instances).toHaveLength(2);
+    expect(FakeEventSource.latest().closeCount).toBe(0);
+  });
+
   it('opens the url it is given', () => {
-    renderHook(() => useDeviceEventStream(() => {}, '/api/admin/events/devices'));
+    renderHook(() => useDeviceEventStream(() => {}, { url: '/api/admin/events/devices' }));
 
     expect(FakeEventSource.latest().url).toBe('/api/admin/events/devices');
   });

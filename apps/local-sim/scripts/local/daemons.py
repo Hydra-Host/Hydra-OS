@@ -321,7 +321,7 @@ def ipmi_sim_running(node_name: str) -> bool:
 
 def start_ipmi_sim(node: Node, bmc: str, console_port: int | None = None) -> None:
     """Start an ipmi_sim instance for one node, bound to its BMC alias IP:623. Launched as root via
-    ``brokkr-sim-priv ipmi-launch`` (validates the config dir is under $HOME and builds ``-c/-f/-s``
+    ``hydraos-sim-priv ipmi-launch`` (validates the config dir is under $HOME and builds ``-c/-f/-s``
     itself, so a caller can't redirect ``-c``); its ``chassis_control`` hook actuates the VM via
     ``virsh``. ``console_port`` backs SOL onto the VM's qemu console (omit to disable)."""
     s = get_settings()

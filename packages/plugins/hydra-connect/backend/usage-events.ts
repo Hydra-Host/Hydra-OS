@@ -59,6 +59,7 @@ export const USAGE_EVENTS: { [E in UsageEvent]: Picker<E> } = {
     timeSinceLastSeenSeconds: p.timeSinceLastSeenSeconds,
     bridgeVersion: p.bridgeVersion,
   }),
+  'zctrl.maintenance.changed': (p) => ({ zoneId: p.zoneId }),
   'device.failed': (p) => ({
     deviceId: p.deviceId,
     lifecycleJobId: p.lifecycleJobId,

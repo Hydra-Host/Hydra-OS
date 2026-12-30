@@ -3,6 +3,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { OrganizationMembersQuery } from '@repo/api-client';
 import { RbacService, type RolePermissionSource } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
+import { requireSessionAuth } from 'src/auth/require-session-auth';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { EventLogService } from 'src/event-log/event-log.service';
@@ -186,7 +187,13 @@ export class OrganizationMembershipsService {
         userId: this.contextService.userId,
         permissions: this.contextService.permissions,
       },
-      (tx) => this.emitRoleChanged(tx, organizationMembershipId, roleId),
+      (tx, { previousRoleIdByMemberId }) =>
+        this.emitRoleChanged(
+          tx,
+          organizationMembershipId,
+          roleId,
+          previousRoleIdByMemberId.get(organizationMembershipId),
+        ),
     );
     this.supersede(handle);
     const updated = await this.membershipsRepository.findByIdAndOrganizationId(
@@ -213,16 +220,19 @@ export class OrganizationMembershipsService {
   /** fromOrganizationId is the membership that held isDefaultOrg before this call, not the session's
    *  active org — those can differ, so the repository reads it before clearing the flag and hands it back. */
   async setDefaultOrganization(userId: string, organizationId: string) {
+    requireSessionAuth(this.contextService);
     const email = this.contextService.email;
     const membership = await this.prisma.$transaction(async (tx) => {
       const result = await this.membershipsRepository.setDefaultOrganization(userId, organizationId, tx);
       if (!result) return null;
-      await this.recordEvent(tx, {
-        ...DEFAULT_ORGANIZATION_CHANGED,
-        membershipId: result.member.id,
-        email,
-        metadata: { userId, fromOrganizationId: result.previousOrganizationId, toOrganizationId: organizationId },
-      });
+      if (result.changed) {
+        await this.recordEvent(tx, {
+          ...DEFAULT_ORGANIZATION_CHANGED,
+          membershipId: result.member.id,
+          email,
+          metadata: { userId, fromOrganizationId: result.previousOrganizationId, toOrganizationId: organizationId },
+        });
+      }
       return result.member;
     });
     if (!membership) {
@@ -242,11 +252,17 @@ export class OrganizationMembershipsService {
 
   /** Delegates to the shared member-role-changed writer so this endpoint, the roles-service
    *  assignment path, and SSO's re-sync all produce the identical EVIDENCE row shape. */
-  private async emitRoleChanged(tx: Prisma.TransactionClient, membershipId: string, roleId: string): Promise<void> {
+  private async emitRoleChanged(
+    tx: Prisma.TransactionClient,
+    membershipId: string,
+    roleId: string,
+    previousRoleId: string | undefined,
+  ): Promise<void> {
     await recordMemberRoleChanged(this.eventLog, tx, {
       organizationId: this.contextService.organizationId,
       membershipId,
       roleId,
+      previousRoleId,
       actor: this.contextService.actorFields(),
       request: this.contextService.requestFields(),
       requestId: this.contextService.requestId ?? null,

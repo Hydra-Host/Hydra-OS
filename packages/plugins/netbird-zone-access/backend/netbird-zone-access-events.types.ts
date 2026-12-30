@@ -8,6 +8,12 @@ declare module '@hydrahost/plugin-sdk' {
     'zone.deactivated': {
       id: string;
     };
+    'zone.registration-approved': {
+      id: string;
+    };
+    'zctrl.maintenance.changed': {
+      zoneId: string;
+    };
   }
 }
 

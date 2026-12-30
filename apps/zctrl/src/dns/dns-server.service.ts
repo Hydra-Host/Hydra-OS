@@ -1,6 +1,7 @@
 import * as dgram from 'node:dgram';
 import * as net from 'node:net';
 
+import { createDropLogLatch } from '../common/drop-log-latch.js';
 import { getErrorMessage } from '../common/error-utils.js';
 import type { BackgroundService } from '../core/lifecycle.port.js';
 
@@ -66,6 +67,7 @@ export class DnsServerService implements BackgroundService {
   private readonly affinity: UpstreamAffinity = { udp: -1, tcp: -1 };
 
   private resolveDeps: ResolveDeps | null = null;
+  private readonly dropLog = createDropLogLatch();
 
   private reconciling = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -305,6 +307,7 @@ export class DnsServerService implements BackgroundService {
       recordsLookup: this.currentRecordsLookup,
       recordsDomains: this.currentRecordsDomains,
       servedCidrs: this.listServedCidrs,
+      dropLog: this.dropLog,
     };
   }
 }

@@ -1,11 +1,12 @@
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@repo/ui/components/select';
+import { Combobox } from '@repo/ui/components/combobox';
 import type { ActiveFilter, FilterFieldConfig } from '@repo/ui/hooks/use-filters';
 import { useRouterState } from '@tanstack/react-router';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 export interface ZoneOption {
   id: string;
   name: string;
+  uuidSuffix?: string | null;
 }
 
 interface GlobalZone {
@@ -95,10 +96,7 @@ export function useGlobalZone(): GlobalZone {
   return value;
 }
 
-/**
- * Puts the global zone pill on a listing page once, when the page is entered, unless the URL already filters by zone.
- * A later picker change replaces the pill.
- */
+// Applies the global zone pill when a listing page loads unless the URL already scopes by zone.
 export function useGlobalZoneFilter(
   filterFields: FilterFieldConfig[] | undefined,
   activeFilters: ActiveFilter[],
@@ -124,35 +122,58 @@ export function useGlobalZoneFilter(
   }, [zoneName, urlHasZone, replaceFieldFilter]);
 }
 
+function zoneSuffix(zone: ZoneOption): string {
+  // Hub ZoneListItemSchema omits uuidSuffix; mirror the server's id.slice(-5) rule (apps/api/src/zones/zone.record.ts).
+  return zone.uuidSuffix ?? zone.id.slice(-5);
+}
+
+function zonePickerItemLabel(zone: ZoneOption): string {
+  return `[${zoneSuffix(zone)}] ${zone.name}`;
+}
+
+function matchesZone(_value: string, search: string, keywords: string[] = []): number {
+  const text = keywords.join(' ').toLowerCase();
+  const words = search
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+  if (words.length === 0) return 1;
+  return words.every((word) => text.includes(word)) ? 1 : 0;
+}
+
 export function GlobalZonePicker() {
   const { zones, zoneId, resolved, setZone } = useGlobalZone();
-  const items = useMemo(
+  const id = useId();
+  const options = useMemo(
     () => [
       { value: ALL_ZONES, label: 'All zones' },
       ...[...(zones ?? [])]
         .sort((a, b) => a.name.localeCompare(b.name))
-        .map((zone) => ({ value: zone.id, label: zone.name })),
+        .map((zone) => ({ value: zone.id, label: zonePickerItemLabel(zone) })),
     ],
     [zones],
   );
 
   return (
-    <Select
-      value={zoneId ?? ALL_ZONES}
-      onValueChange={(value) => setZone(value === ALL_ZONES ? null : value)}
-      items={items}
-      disabled={!resolved}
-    >
-      <SelectTrigger aria-label="Zone" className="h-9 w-28 shrink-0 sm:w-44">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="end">
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <>
+      <label htmlFor={id} className="sr-only">
+        Zone
+      </label>
+      {/* The ! borders beat the unlayered listbox border color of style-modern.css. */}
+      <Combobox
+        id={id}
+        options={options}
+        value={zoneId ?? ALL_ZONES}
+        setValue={(value) => setZone(value === ALL_ZONES ? null : value)}
+        placeholder="All zones"
+        searchPlaceholder="Search name or suffix"
+        emptyMessage="No zones found."
+        filter={matchesZone}
+        allowDeselect={false}
+        disabled={!resolved}
+        triggerClassName="text-text-dim hover:text-text-primary hover:bg-accent/10 !border-border-dim focus:!border-accent h-9 w-28 shrink-0 rounded-md border bg-transparent px-2.5 text-left font-medium transition-colors sm:w-44 [&>span.absolute]:hidden"
+        contentClassName="w-72"
+      />
+    </>
   );
 }

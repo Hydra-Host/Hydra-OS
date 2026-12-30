@@ -39,7 +39,7 @@ export const HydraConnectConfigSchema = z
       .transform((enabled) => enabled && !isSandbox(process.env))
       .default(envParsed('HYDRA_CONNECT_ENABLED', parseEnabled, true))
       .describe(
-        'Anonymous usage reporting, on by default. HYDRA_CONNECT_ENABLED=false turns it off: no registration, heartbeat or events. BROKKR_SANDBOX=true always turns it off, whatever this setting says.',
+        'Anonymous usage reporting, on by default. HYDRA_CONNECT_ENABLED=false turns it off: no registration, heartbeat or events. HYDRAOS_SANDBOX=true always turns it off, whatever this setting says.',
       ),
   })
   .describe('hydra-connect plugin settings.');

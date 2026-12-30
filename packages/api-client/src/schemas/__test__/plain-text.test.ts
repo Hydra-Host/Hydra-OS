@@ -29,6 +29,32 @@ describe('plain text', () => {
     expect(PLAIN_TEXT_RULES).toContain('HTML entities');
   });
 
+  it.each([
+    ['\u202A', 'U+202A'],
+    ['\u202B', 'U+202B'],
+    ['\u202C', 'U+202C'],
+    ['\u202D', 'U+202D'],
+    ['\u202E', 'U+202E'],
+    ['\u2066', 'U+2066'],
+    ['\u2067', 'U+2067'],
+    ['\u2068', 'U+2068'],
+    ['\u2069', 'U+2069'],
+    ['\u200E', 'U+200E'],
+    ['\u200F', 'U+200F'],
+    ['\u061C', 'U+061C'],
+  ])('rejects the direction control %j and names it %s', (control, token) => {
+    expect(messages(schema, `a${control}b`)).toEqual([`Name contains characters that are not allowed: ${token}`]);
+    expect(messages(plainTextInputSchema('Name'), `${control}`)).toEqual([
+      `Name contains characters that are not allowed: ${token}`,
+    ]);
+  });
+
+  it('lists several different direction controls once each in order of appearance', () => {
+    expect(messages(schema, 'a\u2066b\u2069c\u2066')).toEqual([
+      'Name contains characters that are not allowed: U+2066 U+2069',
+    ]);
+  });
+
   it('keeps an unchanged stored value and still rejects a changed one', () => {
     const stored = field(rejectDisallowedPlainTextUnlessUnchanged('Name', '  rack/key  '));
     expect(stored.parse('rack/key')).toBe('rack/key');

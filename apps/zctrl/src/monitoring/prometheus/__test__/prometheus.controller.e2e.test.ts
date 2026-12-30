@@ -6,10 +6,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { ContextLogger } from '../../../logger/logger.service';
 import { PROMETHEUS_SERVICE_FACTORY, type PrometheusServiceFactory } from '../prometheus.factory';
 import { MonitoringPrometheusModule } from '../prometheus.module';
+import { PrometheusTargetsUnavailableError, type PrometheusTargetPolicy } from '../prometheus-target-policy';
 import { createPrometheusMonitoringService, type PrometheusFetcher } from '../prometheus.service';
 import { LoggerStubModule } from './logger-stub.module';
 
 const METRICS_URL = '/api/monitoring/prometheus/metrics';
+const OWN_ADDRESS = '10.0.0.5';
 const EXPOSITION = '# HELP up x\nup{job="x"} 1\n';
 
 describe('PrometheusController on the real Fastify adapter (e2e)', () => {
@@ -17,13 +19,26 @@ describe('PrometheusController on the real Fastify adapter (e2e)', () => {
   const get = vi.fn<PrometheusFetcher['get']>();
   const post = vi.fn<PrometheusFetcher['post']>();
   const compress = vi.fn((input: Uint8Array) => input);
+  const zoneAddresses = new Set(['10.0.0.1', OWN_ADDRESS]);
+  const targetPolicy: PrometheusTargetPolicy = {
+    isAllowed: async (ip) => {
+      if (ip === '10.0.0.99') throw new PrometheusTargetsUnavailableError();
+      return zoneAddresses.has(ip);
+    },
+  };
 
   beforeAll(async () => {
     const factory: PrometheusServiceFactory = {
       create: (jobId) =>
-        createPrometheusMonitoringService(jobId, new ContextLogger(), { get, post }, { compress }, async () => [
-          { address: '8.8.8.8', family: 4 },
-        ]),
+        createPrometheusMonitoringService(
+          jobId,
+          new ContextLogger(),
+          { get, post },
+          { compress },
+          async () => [{ address: '8.8.8.8', family: 4 }],
+          targetPolicy,
+          () => [OWN_ADDRESS],
+        ),
     };
     const moduleRef = await Test.createTestingModule({ imports: [LoggerStubModule, MonitoringPrometheusModule] })
       .overrideProvider(PROMETHEUS_SERVICE_FACTORY)
@@ -42,6 +57,41 @@ describe('PrometheusController on the real Fastify adapter (e2e)', () => {
     get.mockReset();
     post.mockReset();
     compress.mockImplementation((input: Uint8Array) => input);
+  });
+
+  it('answers a target outside the zone with a 400 json error and makes no request', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: METRICS_URL,
+      payload: { target_ip: '10.0.0.2', port: 3000 },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(res.body)).toEqual({ error: 'target_ip is not a device address of this zone' });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('answers a 503 json error and makes no request while the device address list is unavailable', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: METRICS_URL,
+      payload: { target_ip: '10.0.0.99', port: 3000 },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body)).toEqual({ error: 'device address list unavailable' });
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('answers a refused target of a remote write request with a 400 and pushes nothing', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: METRICS_URL,
+      payload: { target_ip: '10.9.9.9', remote_write_url: 'https://thanos.example.com/api/v1/receive' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body)).toEqual({ error: 'target_ip is not a device address of this zone' });
+    expect(get).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('answers an invalid drop param with a 400 json error instead of crashing into a 500', async () => {
@@ -98,5 +148,21 @@ describe('PrometheusController on the real Fastify adapter (e2e)', () => {
     expect(res.statusCode).toBe(500);
     expect(res.headers['content-type']).toBe('application/json');
     expect(JSON.parse(res.body)).toEqual({ error: 'Internal server error' });
+  });
+
+  it('answers 400 and fetches nothing for a loopback target', async () => {
+    const res = await app.inject({ method: 'POST', url: METRICS_URL, payload: { target_ip: '127.0.0.1' } });
+    expect(res.statusCode).toBe(400);
+    expect(res.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(res.body)).toHaveProperty('error');
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 and fetches nothing for an address of this host', async () => {
+    const res = await app.inject({ method: 'POST', url: METRICS_URL, payload: { target_ip: OWN_ADDRESS } });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body)).toEqual({ error: 'target_ip is not an allowed scrape target' });
+    expect(get).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 });

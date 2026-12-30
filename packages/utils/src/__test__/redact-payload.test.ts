@@ -26,4 +26,24 @@ describe('redactPayload', () => {
     expect(out).toMatchObject({ truncated: true });
     expect(redactPayload(big, { maxBytes: DEFAULT_PAYLOAD_BYTE_CAP + 100 })).toEqual(big);
   });
+
+  it.each(['pw', 'pwd', 'psk', 'community', 'snmp_community', 'snmpCommunity', 'wifi_psk', 'bmc_pwd', 'otp', 'pin', 'PIN'])(
+    'masks the short or vendor key %s',
+    (key) => {
+      expect(redactPayload({ [key]: 'x' })).toEqual({ [key]: REDACTED });
+    },
+  );
+
+  it.each(['passthrough', 'auth_type', 'pinned', 'ping', 'pwr', 'community_id', 'communities', 'otpt', 'spin'])(
+    'keeps the diagnostic key %s readable',
+    (key) => {
+      expect(redactPayload({ [key]: 'x' })).toEqual({ [key]: 'x' });
+    },
+  );
+
+  it('masks a vendor key at depth', () => {
+    expect(redactPayload({ snmp: { v2: [{ community: 'c', host: 'h' }] } })).toEqual({
+      snmp: { v2: [{ community: REDACTED, host: 'h' }] },
+    });
+  });
 });

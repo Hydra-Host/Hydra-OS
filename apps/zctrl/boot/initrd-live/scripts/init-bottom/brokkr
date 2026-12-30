@@ -13,20 +13,27 @@ case "$1" in
         ;;
 esac
 
+rootmnt="${rootmnt:-/root}"
+
 log(){ echo "[brokkr-live] $*" >&2 || true; }
+
+# Dropped before any step that can end the script, so an early failure cannot leave the baked keys in use
+if [ -x "$rootmnt/usr/sbin/sshd" ]; then
+    rm -f "$rootmnt"/etc/ssh/ssh_host_*
+fi
 
 mkdir -p "$(dirname "$LOGFILE")"
 log "Injecting Brokkr overlay contents from /brokkr"
 
 # Copy everything from /brokkr into the new root filesystem
 if [ -d /brokkr ]; then
-    cp -a /brokkr/. /root/
+    cp -a /brokkr/. "$rootmnt/"
     log "All overlay contents copied successfully."
     
     # Update CA certificates if any were added
-    if [ -d /root/usr/local/share/ca-certificates ] && [ "$(ls -A /root/usr/local/share/ca-certificates/ 2>/dev/null)" ]; then
+    if [ -d "$rootmnt/usr/local/share/ca-certificates" ] && [ "$(ls -A "$rootmnt/usr/local/share/ca-certificates/" 2>/dev/null)" ]; then
         log "Updating CA certificate trust store..."
-        if trust_output="$(chroot /root /usr/sbin/update-ca-certificates 2>&1)"; then
+        if trust_output="$(chroot "$rootmnt" /usr/sbin/update-ca-certificates 2>&1)"; then
             log "CA certificates updated successfully"
         else
             log "WARNING: Failed to update CA certificates: $trust_output"
@@ -36,12 +43,12 @@ if [ -d /brokkr ]; then
     fi
 
     # Enable all brokkr-* services found in the overlay
-    for service_file in /root/etc/systemd/system/brokkr-*.service; do
+    for service_file in "$rootmnt"/etc/systemd/system/brokkr-*.service; do
         [ -f "$service_file" ] || continue
         service_name=$(basename "$service_file")
         log "Enabling $service_name..."
-        mkdir -p /root/etc/systemd/system/multi-user.target.wants
-        ln -sf "../$service_name" "/root/etc/systemd/system/multi-user.target.wants/$service_name"
+        mkdir -p "$rootmnt/etc/systemd/system/multi-user.target.wants"
+        ln -sf "../$service_name" "$rootmnt/etc/systemd/system/multi-user.target.wants/$service_name"
         log "$service_name enabled"
     done
 else
@@ -50,25 +57,52 @@ fi
 
 log "Injection complete."
 
+# Created before sshd starts; the baked keys go first so a failed run can never leave them in use
+if [ -x "$rootmnt/usr/sbin/sshd" ]; then
+    log "Creating fresh SSH host keys..."
+    rm -f "$rootmnt"/etc/ssh/ssh_host_*
+    if keygen_output="$(chroot "$rootmnt" /usr/bin/ssh-keygen -A 2>&1)"; then
+        if [ -s "$rootmnt/etc/ssh/ssh_host_ed25519_key" ]; then
+            keygen_failed=""
+        else
+            keygen_failed="no ed25519 host key was created"
+        fi
+    else
+        keygen_failed="ssh-keygen failed"
+    fi
+    if [ -n "$keygen_failed" ]; then
+        log "ERROR: $keygen_failed: $keygen_output"
+        if [ -r /scripts/functions ]; then
+            set +e
+            . /scripts/functions
+            panic "Could not create SSH host keys"
+        fi
+        exit 1
+    fi
+    log "Fresh SSH host keys created"
+else
+    log "No sshd in the live root, skipping SSH host key creation"
+fi
+
 # Fix system directory permissions (converted from ansible task)
 log "Fixing system directory permissions..."
-chmod 0755 /root/etc 2>/dev/null || true
-chmod 0700 /root/root 2>/dev/null || true  
-chmod 0755 /root/opt 2>/dev/null || true
-chmod 0755 /root/usr 2>/dev/null || true
-chmod 1777 /root/tmp 2>/dev/null || true  # Sticky bit for tmp
-chmod 0755 /root/var 2>/dev/null || true
-chmod 0755 /root/home 2>/dev/null || true
-chmod 0755 /root/bin 2>/dev/null || true
-chmod 0755 /root/sbin 2>/dev/null || true
+chmod 0755 "$rootmnt/etc" 2>/dev/null || true
+chmod 0700 "$rootmnt/root" 2>/dev/null || true  
+chmod 0755 "$rootmnt/opt" 2>/dev/null || true
+chmod 0755 "$rootmnt/usr" 2>/dev/null || true
+chmod 1777 "$rootmnt/tmp" 2>/dev/null || true  # Sticky bit for tmp
+chmod 0755 "$rootmnt/var" 2>/dev/null || true
+chmod 0755 "$rootmnt/home" 2>/dev/null || true
+chmod 0755 "$rootmnt/bin" 2>/dev/null || true
+chmod 0755 "$rootmnt/sbin" 2>/dev/null || true
 
 # Fix SSH permissions for secure access
-if [ -d /root/root/.ssh ]; then
-    chmod 0700 /root/root/.ssh 2>/dev/null || true
+if [ -d "$rootmnt/root/.ssh" ]; then
+    chmod 0700 "$rootmnt/root/.ssh" 2>/dev/null || true
     log "Fixed SSH directory permissions"
 fi
-if [ -f /root/root/.ssh/authorized_keys ]; then
-    chmod 0600 /root/root/.ssh/authorized_keys 2>/dev/null || true
+if [ -f "$rootmnt/root/.ssh/authorized_keys" ]; then
+    chmod 0600 "$rootmnt/root/.ssh/authorized_keys" 2>/dev/null || true
     log "Fixed SSH authorized_keys permissions"
 fi
 

@@ -82,7 +82,7 @@ export function EntityPanelCounts({ counts }: { counts: { label: string; value: 
   );
 }
 
-/** Close · actions · "Open full page". */
+/** Close · actions · "Open full page" (omitted while the kind has no full page). */
 export function EntityPanelFooter({
   onClose,
   actions,
@@ -90,7 +90,7 @@ export function EntityPanelFooter({
 }: {
   onClose: () => void;
   actions?: React.ReactNode;
-  fullPage: LinkOptions;
+  fullPage?: LinkOptions;
 }) {
   return (
     <SheetFooter className="mt-6">
@@ -98,10 +98,12 @@ export function EntityPanelFooter({
         Close
       </Button>
       {actions}
-      <ButtonLink {...fullPage}>
-        <ExternalLink className="mr-2 h-4 w-4" />
-        Open full page
-      </ButtonLink>
+      {fullPage && (
+        <ButtonLink {...fullPage}>
+          <ExternalLink className="mr-2 h-4 w-4" />
+          Open full page
+        </ButtonLink>
+      )}
     </SheetFooter>
   );
 }
@@ -132,7 +134,7 @@ export interface PanelConfig<T> {
   sections: (item: T) => React.ReactNode;
   /** Extra footer buttons between Close and "Open full page"; `panel.onClose` closes the panel, e.g. after a delete. */
   actions?: (item: T, panel: { onClose: () => void }) => React.ReactNode;
-  fullPage: (item: T) => LinkOptions;
+  fullPage?: (item: T) => LinkOptions;
 }
 
 export interface PanelContentProps {
@@ -166,7 +168,7 @@ export function definePanel<T>(icon: LucideIcon, config: PanelConfig<T>): PanelC
         <EntityPanelFooter
           onClose={onClose}
           actions={config.actions?.(item, { onClose })}
-          fullPage={config.fullPage(item)}
+          fullPage={config.fullPage?.(item)}
         />
       </>
     );

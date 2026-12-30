@@ -19,6 +19,7 @@
   "include": [
     "manifest.ts",
     "plugin-frontend.ts",
+    "permissions.ts",
     "contract.ts",
     "schemas.ts",
     "frontend/**/*.ts",

@@ -149,6 +149,20 @@ describe('EventLogInterceptor', () => {
     expect(recordBestEffort).toHaveBeenCalledTimes(2);
   });
 
+  it('writes a single row when the same mutating intent is recorded twice in one request', async () => {
+    const { interceptor, executionContext, recordBestEffort } = buildHarness([
+      intent({ id: 'i1', resource: 'zone', action: 'delete' }),
+      intent({ id: 'i2', resource: 'zone', action: 'delete' }),
+    ]);
+
+    await runSuccess(interceptor, executionContext);
+
+    expect(recordBestEffort).toHaveBeenCalledTimes(1);
+    expect(recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({ actionKey: 'zone.delete', outcome: 'SUCCEEDED' }),
+    );
+  });
+
   it('resolves the target from the response body itself, not from a body property', async () => {
     const { interceptor, executionContext, recordBestEffort } = buildHarness([intent()]);
 

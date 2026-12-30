@@ -45,6 +45,7 @@ describe('ZctrlResultsConsumer — secret.revealed audit', () => {
       purpose: DeviceSecretPurpose.BMC,
       kind: DeviceSecretKind.USER,
       version: 4,
+      payload: { zoneId: 'zone-9' },
     });
 
     const module: TestingModule = await Test.createTestingModule({

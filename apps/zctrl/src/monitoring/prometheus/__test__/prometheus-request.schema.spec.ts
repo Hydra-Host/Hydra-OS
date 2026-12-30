@@ -83,3 +83,31 @@ describe('prometheusMetricsRequestSchema drop filters', () => {
     ).toBe(false);
   });
 });
+
+describe('prometheusMetricsRequestSchema target_ip', () => {
+  it.each([
+    '127.0.0.1',
+    '127.255.255.254',
+    '0.0.0.0',
+    '0.1.2.3',
+    '169.254.169.254',
+    '224.0.0.1',
+    '240.0.0.1',
+    '255.255.255.255',
+    '012.0.0.1',
+    '127.000.000.001',
+    '10.0.0.01',
+    '10.0.0.256',
+    'localhost',
+  ])('refuses %s', (target_ip) => {
+    expect(prometheusMetricsRequestSchema.safeParse({ target_ip }).success).toBe(false);
+  });
+
+  it.each(['10.0.0.1', '172.16.32.10', '192.168.1.100', '100.64.0.1', '8.8.8.8'])('accepts %s', (target_ip) => {
+    expect(prometheusMetricsRequestSchema.safeParse({ target_ip }).success).toBe(true);
+  });
+
+  it('answers a special address with the unicast message', () => {
+    expect(issueMessages({ target_ip: '127.0.0.1' })).toEqual(['target_ip must be a unicast device address']);
+  });
+});

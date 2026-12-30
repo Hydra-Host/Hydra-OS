@@ -2,9 +2,9 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Agent, fetch as undiciFetch } from 'undici';
 import { z } from 'zod';
 
-import type { NomadConfig } from '../schemas';
+import { type NomadConfig, NomadIdSchema } from '../schemas';
 import { NOMAD_CONFIG_TOKEN } from './config.token';
-import { isNomadNotFound, NomadHttpError } from './nomad.errors';
+import { isNomadNotFound, NomadHttpError, NomadInvalidIdError } from './nomad.errors';
 import {
   type DeleteVariableParams,
   type DeregisterJobParams,
@@ -43,6 +43,15 @@ import {
 
 type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
+/** Fits both the global and the undici RequestInit, so doFetch forwards it whole to either. */
+interface NomadFetchInit {
+  method: HttpMethod;
+  headers: Record<string, string>;
+  body: string | undefined;
+  redirect: 'manual';
+  signal: AbortSignal;
+}
+
 /** Per-call options for a client request. */
 export interface NomadRequestOptions {
   /** Aborts the request when it fires, on top of the configured per-request timeout. */
@@ -55,6 +64,15 @@ export const DEFAULT_LOG_OFFSET_BYTES = 16_384;
 /** Variable paths contain meaningful slashes; encode each segment, keep the separators. */
 function encodeVariablePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
+}
+
+/** Encodes an ID as one path segment; "." and ".." pass encodeURIComponent unchanged, so they are refused first. */
+function idSegment(id: string): string {
+  const parsed = NomadIdSchema.safeParse(id);
+  if (!parsed.success) {
+    throw new NomadInvalidIdError(`Nomad ID is not valid: ${parsed.error.issues[0]?.message ?? 'invalid value'}`);
+  }
+  return encodeURIComponent(parsed.data);
 }
 
 /** Config-driven Nomad HTTP client (no Vault/Prisma). */
@@ -102,7 +120,7 @@ export class NomadClient {
   async planJob({ jobId, job, namespace = this.config.namespace, diff = true }: PlanJobParams) {
     return this.request({
       method: 'POST',
-      path: `/v1/job/${encodeURIComponent(jobId)}/plan?namespace=${encodeURIComponent(namespace)}`,
+      path: `/v1/job/${idSegment(jobId)}/plan?namespace=${encodeURIComponent(namespace)}`,
       body: { Job: job, Diff: diff },
       schema: NomadPlanJobResponseSchema,
     });
@@ -126,7 +144,7 @@ export class NomadClient {
   async getEvaluation({ evalId, namespace = this.config.namespace }: GetEvaluationParams) {
     return this.request({
       method: 'GET',
-      path: `/v1/evaluation/${encodeURIComponent(evalId)}?namespace=${encodeURIComponent(namespace)}`,
+      path: `/v1/evaluation/${idSegment(evalId)}?namespace=${encodeURIComponent(namespace)}`,
       schema: NomadEvaluationStatusSchema,
     });
   }
@@ -134,7 +152,7 @@ export class NomadClient {
   async getJobAllocations({ jobId, namespace = this.config.namespace }: GetJobAllocationsParams) {
     return this.request({
       method: 'GET',
-      path: `/v1/job/${encodeURIComponent(jobId)}/allocations?namespace=${encodeURIComponent(namespace)}`,
+      path: `/v1/job/${idSegment(jobId)}/allocations?namespace=${encodeURIComponent(namespace)}`,
       schema: NomadJobAllocationsResponseSchema,
     });
   }
@@ -142,7 +160,7 @@ export class NomadClient {
   async getJob({ jobId, namespace = this.config.namespace }: GetJobParams) {
     return this.request({
       method: 'GET',
-      path: `/v1/job/${encodeURIComponent(jobId)}?namespace=${encodeURIComponent(namespace)}`,
+      path: `/v1/job/${idSegment(jobId)}?namespace=${encodeURIComponent(namespace)}`,
       schema: NomadJobSummarySchema,
     });
   }
@@ -151,7 +169,7 @@ export class NomadClient {
   async readJob({ jobId, namespace = this.config.namespace }: GetJobParams) {
     return this.request({
       method: 'GET',
-      path: `/v1/job/${encodeURIComponent(jobId)}?namespace=${encodeURIComponent(namespace)}`,
+      path: `/v1/job/${idSegment(jobId)}?namespace=${encodeURIComponent(namespace)}`,
       schema: NomadJobDetailSchema,
     });
   }
@@ -164,7 +182,7 @@ export class NomadClient {
     });
     return this.request({
       method: 'DELETE',
-      path: `/v1/job/${encodeURIComponent(jobId)}?${params.toString()}`,
+      path: `/v1/job/${idSegment(jobId)}?${params.toString()}`,
       schema: NomadDeregisterJobResponseSchema,
     });
   }
@@ -173,7 +191,7 @@ export class NomadClient {
   async dispatchJob({ jobId, meta, payload, namespace = this.config.namespace }: DispatchJobParams) {
     return this.request({
       method: 'POST',
-      path: `/v1/job/${encodeURIComponent(jobId)}/dispatch?namespace=${encodeURIComponent(namespace)}`,
+      path: `/v1/job/${idSegment(jobId)}/dispatch?namespace=${encodeURIComponent(namespace)}`,
       body: {
         Meta: meta ?? {},
         Payload: payload === undefined ? undefined : Buffer.from(payload, 'utf8').toString('base64'),
@@ -194,7 +212,7 @@ export class NomadClient {
   async getNode({ nodeId }: GetNodeParams) {
     return this.request({
       method: 'GET',
-      path: `/v1/node/${encodeURIComponent(nodeId)}`,
+      path: `/v1/node/${idSegment(nodeId)}`,
       schema: NomadNodeDetailSchema,
     });
   }
@@ -300,7 +318,7 @@ export class NomadClient {
     });
     return this.fetchText({
       method: 'GET',
-      path: `/v1/client/fs/logs/${encodeURIComponent(allocId)}?${params.toString()}`,
+      path: `/v1/client/fs/logs/${idSegment(allocId)}?${params.toString()}`,
     });
   }
 
@@ -345,6 +363,7 @@ export class NomadClient {
         method: args.method,
         headers,
         body: args.body === undefined ? undefined : JSON.stringify(args.body),
+        redirect: 'manual',
         // The caller's signal (a deadline for the whole operation) can only shorten the per-request timeout.
         signal: args.signal
           ? AbortSignal.any([AbortSignal.timeout(this.config.timeoutMs), args.signal])
@@ -359,6 +378,18 @@ export class NomadClient {
         status: 0,
         body: message,
         message: `Nomad ${args.method} ${args.path} network error: ${message}`,
+      });
+    }
+
+    // A redirect is never followed: the token and the body go to the configured address only.
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      throw new NomadHttpError({
+        method: args.method,
+        path: args.path,
+        status: response.status,
+        body: null,
+        message: `Nomad ${args.method} ${args.path} failed: HTTP ${response.status} redirect, which is not followed`,
       });
     }
 
@@ -384,15 +415,9 @@ export class NomadClient {
   }
 
   /** Global fetch unless tlsSkipVerify needs an undici Agent. */
-  private async doFetch(url: string, init: RequestInit): Promise<Response> {
+  private async doFetch(url: string, init: NomadFetchInit): Promise<Response> {
     if (this.dispatcher) {
-      return undiciFetch(url, {
-        method: init.method,
-        headers: init.headers as Record<string, string>,
-        body: init.body as string | undefined,
-        signal: init.signal ?? undefined,
-        dispatcher: this.dispatcher,
-      }) as unknown as Response;
+      return undiciFetch(url, { ...init, dispatcher: this.dispatcher }) as unknown as Response;
     }
     return fetch(url, init);
   }

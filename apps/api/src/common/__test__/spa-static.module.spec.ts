@@ -1,5 +1,6 @@
-import { INestApplication } from '@nestjs/common';
+import { BadRequestException, INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { Prisma } from '@repo/database';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import type { Server } from 'node:http';
 import { tmpdir } from 'os';
@@ -19,6 +20,24 @@ const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 async function createAppWithProductionFilters(dist: string): Promise<INestApplication<Server>> {
   const app = await NestFactory.create<INestApplication<Server>>(SpaStaticModule.forRoot(dist), { logger: false });
+  app.use('/api/v1/probe-plain-error', () => {
+    throw new Error('internal detail');
+  });
+  app.use('/api/v1/probe-bad-request', () => {
+    throw new BadRequestException('probe rejected');
+  });
+  app.use('/api/v1/probe-library-4xx', () => {
+    throw Object.assign(new Error('library rejected'), { statusCode: 422 });
+  });
+  app.use('/api/v1/probe-library-5xx', () => {
+    throw Object.assign(new Error('internal detail'), { statusCode: 503 });
+  });
+  app.use('/api/v1/probe-unmapped-prisma', () => {
+    throw new Prisma.PrismaClientKnownRequestError('internal detail', { code: 'P2028', clientVersion: 'test' });
+  });
+  app.use('/assets/probe-plain-error', () => {
+    throw new Error('internal detail');
+  });
   app.useGlobalFilters(
     new TenantContextRequiredExceptionFilter(),
     new RecordNotFoundExceptionFilter(),
@@ -27,7 +46,7 @@ async function createAppWithProductionFilters(dist: string): Promise<INestApplic
     new GateUnavailableErrorFilter(),
     new HttpExceptionFilter(),
   );
-  await app.init();
+  await app.listen(0, '127.0.0.1');
   return app;
 }
 
@@ -147,6 +166,50 @@ describe('SpaStaticModule over a built SPA', () => {
 
     expect(res.status).toBe(404);
     expect(res.body.message).toBe('Cannot POST /servers/123');
+  });
+
+  it('answers a plain error on an API path as a generic 500', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/probe-plain-error');
+
+    expect(res.status).toBe(500);
+    expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+  });
+
+  it('answers an HttpException on an API path with its own status and message', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/probe-bad-request');
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('probe rejected');
+  });
+
+  it('answers a library error with a 4xx status on an API path with that status', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/probe-library-4xx');
+
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe('library rejected');
+  });
+
+  it('answers a library error with a 5xx status on an API path without its message', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/probe-library-5xx');
+
+    expect(res.status).toBe(500);
+    expect(JSON.stringify(res.body)).not.toContain('internal detail');
+  });
+
+  it('answers an unmapped database error on an API path as a generic JSON 500', async () => {
+    const res = await request(app.getHttpServer()).post('/api/v1/probe-unmapped-prisma');
+
+    expect(res.status).toBe(500);
+    expect(res.headers['content-type']).toMatch(/json/);
+    expect(res.body.message).toBe('Internal server error');
+    expect(JSON.stringify(res.body)).not.toContain('internal detail');
+  });
+
+  it('answers an error on an asset path as a 404', async () => {
+    const res = await request(app.getHttpServer()).get('/assets/probe-plain-error');
+
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Cannot GET /assets/probe-plain-error');
   });
 
   it('refuses a write to an asset path with an uncacheable 405', async () => {

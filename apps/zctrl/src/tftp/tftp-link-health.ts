@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { deviceLookup, dhcpLease, normalizeMacForLookup, pxeTransfer } from '../common/redis/redis-keys.js';
-import { leaseRecordSchema } from '../dhcp/lease-store/lease-record.schema.js';
+import { pxeTransfer } from '../common/redis/redis-keys.js';
 import type { RedisLeaseCache } from '../dhcp/lease-store/redis-lease-store.js';
+import { deviceLookup, dhcpLease, leaseRecordSchema, normalizeMacForLookup } from '../wire/index.js';
 
 import type { TftpSessionOutcome } from './tftp-server.js';
 

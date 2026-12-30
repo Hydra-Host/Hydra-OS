@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { RoleSnapshot } from '@repo/auth/rbac';
+import type { RoleAssignmentContext, RoleSnapshot } from '@repo/auth/rbac';
 import type { Prisma } from '@repo/database';
 import { AuthType, type IdentityContext } from 'src/auth/identity-context';
 import { DesignationOperatorPolicy } from 'src/common/authz/operator-policy';
@@ -14,9 +14,11 @@ import { roleUpdateActionKey } from '../role-update-event';
 
 const ORG = 'org-1';
 const CREATED_ROLE_ID = '3f0f1d6e-0000-4000-8000-00000000r0le'.replace('r0le', '0001');
+const grant = (resource: string, action: string) => ({ permission: { resource, action } });
+const findCreatedRole = vi.fn(async () => ({ id: CREATED_ROLE_ID, rolePermissions: [] as ReturnType<typeof grant>[] }));
 const TX = {
   organizationMemberRole: {
-    findUniqueOrThrow: async () => ({ id: CREATED_ROLE_ID }),
+    findUniqueOrThrow: findCreatedRole,
     findUnique: async () => ({ name: 'Existing Role' }),
   },
   member: {
@@ -25,6 +27,7 @@ const TX = {
 } as unknown as Prisma.TransactionClient;
 
 type Emit = (tx: Prisma.TransactionClient) => Promise<void>;
+type AssignmentEmit = (tx: Prisma.TransactionClient, context: RoleAssignmentContext) => Promise<void>;
 type RoleUpdateEmit = (tx: Prisma.TransactionClient, before: RoleSnapshot) => Promise<void>;
 
 const BEFORE: RoleSnapshot = { name: 'Previous Role', description: 'Previous description' };
@@ -40,7 +43,7 @@ function ownerIdentity(): IdentityContext {
   } as unknown as IdentityContext;
 }
 
-function build() {
+function build(previousRoleIds: Record<string, string> = {}) {
   const writes: EventLogWrite[] = [];
   const eventLog = {
     recordInTransaction: vi.fn(async (tx: Prisma.TransactionClient, write: EventLogWrite) => {
@@ -56,6 +59,11 @@ function build() {
     return { id: 'result' };
   };
 
+  const runAssignmentEmit = async (emit?: AssignmentEmit) => {
+    await emit?.(TX, { previousRoleIdByMemberId: new Map(Object.entries(previousRoleIds)) });
+    return { id: 'result' };
+  };
+
   const rbacService = {
     isOwnerCapable: vi.fn().mockReturnValue(true),
     createCustomRole: vi.fn((_o, _d, _p, emit?: Emit) => runEmit(emit)),
@@ -65,10 +73,10 @@ function build() {
       return { id: 'result' };
     }),
     archiveCustomRole: vi.fn((_r, _o, _p, emit?: Emit) => runEmit(emit)),
-    assignRoleToMember: vi.fn((_o, _m, _r, _a, emit?: Emit) => runEmit(emit)),
-    grantOwnerAccess: vi.fn((_o, _m, _r, _p, emit?: Emit) => runEmit(emit)),
-    revokeOwnerAccess: vi.fn((_o, _m, _r, _p, emit?: Emit) => runEmit(emit)),
-    transferOwnership: vi.fn((_o, _s, _r, _or, _sr, _p, emit?: Emit) => runEmit(emit)),
+    assignRoleToMember: vi.fn((_o, _m, _r, _a, emit?: AssignmentEmit) => runAssignmentEmit(emit)),
+    grantOwnerAccess: vi.fn((_o, _m, _r, _p, emit?: AssignmentEmit) => runAssignmentEmit(emit)),
+    revokeOwnerAccess: vi.fn((_o, _m, _r, _p, emit?: AssignmentEmit) => runAssignmentEmit(emit)),
+    transferOwnership: vi.fn((_o, _s, _r, _or, _sr, _p, emit?: AssignmentEmit) => runAssignmentEmit(emit)),
   };
 
   const contextService = new ContextService(new DesignationOperatorPolicy());
@@ -110,6 +118,19 @@ function build() {
 
   return { service, contextService, rbacService, eventLog, writes, run };
 }
+
+describe('OrganizationRolesService update expected version', () => {
+  it('passes the expected version to the rbac service as a date, and omits it when absent', async () => {
+    const { service, rbacService, run } = build();
+
+    await run(() => service.update('r-1', { name: 'Renamed', expectedUpdatedAt: '2026-01-01T00:00:00.000Z' }));
+    await run(() => service.update('r-1', { name: 'Renamed' }));
+
+    const [first, second] = rbacService.updateRolePermissionsAndMetadata.mock.calls.map((call) => call[2]);
+    expect(first.expectedUpdatedAt).toEqual(new Date('2026-01-01T00:00:00.000Z'));
+    expect(second.expectedUpdatedAt).toBeUndefined();
+  });
+});
 
 describe('OrganizationRolesService event capture', () => {
   it('labels a role permission change as role.permissions-changed, not member.role-changed', async () => {
@@ -224,6 +245,92 @@ describe('OrganizationRolesService event capture', () => {
 
     expect(writes.map((write) => write.actionKey)).toEqual(['role.created', 'role.created']);
     expect(writes.map((write) => write.targetId)).toEqual([CREATED_ROLE_ID, CREATED_ROLE_ID]);
+  });
+
+  it('names the role a member held before an assignment on member.role-changed', async () => {
+    const { service, writes, run } = build({ 'm-1': 'r-before' });
+
+    await run(() => service.assignToMember('m-1', 'r-1'));
+
+    expect(writes[0].metadata).toEqual({ userId: 'u-target', assignedRoleId: 'r-1', previousRoleId: 'r-before' });
+  });
+
+  it('records the sorted permission keys a created role holds', async () => {
+    const { service, writes, run } = build();
+    findCreatedRole.mockResolvedValueOnce({
+      id: CREATED_ROLE_ID,
+      rolePermissions: [grant('device', 'write'), grant('billing', 'read'), grant('device', 'read')],
+    });
+
+    await run(() => service.createCustom({ name: 'A', slug: 'a', permissions: [] }));
+
+    expect(writes[0].metadata).toEqual({ grantedKeys: ['billing:read', 'device:read', 'device:write'] });
+  });
+
+  it('records the permission keys of a template create', async () => {
+    const { service, writes, run } = build();
+    findCreatedRole.mockResolvedValueOnce({ id: CREATED_ROLE_ID, rolePermissions: [grant('device', 'read')] });
+
+    await run(() => service.createCustom({ name: 'A', slug: 'a', permissions: ['device:read'], templateId: 's-1' }));
+
+    expect(writes[0].metadata).toEqual({ grantedKeys: ['device:read'] });
+  });
+
+  it('records the permission keys of a clone and the role it was cloned from', async () => {
+    const { service, writes, run } = build();
+    findCreatedRole.mockResolvedValueOnce({
+      id: CREATED_ROLE_ID,
+      rolePermissions: [grant('member', 'change-role'), grant('device', 'read')],
+    });
+
+    await run(() => service.cloneSystemRole({ systemRoleId: 's-1', name: 'B', slug: 'b' }));
+
+    expect(writes[0].metadata).toEqual({ clonedFromRoleId: 's-1', grantedKeys: ['device:read', 'member:change-role'] });
+  });
+
+  it('records an empty key list for a created role with no permissions', async () => {
+    const { service, writes, run } = build();
+
+    await run(() => service.createCustom({ name: 'A', slug: 'a', permissions: [] }));
+
+    expect(writes[0].metadata).toEqual({ grantedKeys: [] });
+  });
+
+  it('names the role an owner grant replaced', async () => {
+    const { service, writes, run } = build({ 'm-1': 'r-before' });
+
+    await run(() => service.grantOwnerAccess('m-1', 'r-owner'));
+
+    expect(writes[0].metadata).toEqual({ ownerRoleId: 'r-owner', previousRoleId: 'r-before' });
+  });
+
+  it('names the owner role an owner revoke replaced', async () => {
+    const { service, writes, run } = build({ 'm-1': 'r-owner' });
+
+    await run(() => service.revokeOwnerAccess('m-1', 'r-plain'));
+
+    expect(writes[0].metadata).toEqual({ replacementRoleId: 'r-plain', previousRoleId: 'r-owner' });
+  });
+
+  it('names the role each side of an ownership transfer held before', async () => {
+    const { service, writes, run } = build({ 'm-src': 'r-owner', 'm-dst': 'r-before' });
+
+    await run(() =>
+      service.transferOwnership({
+        sourceMemberId: 'm-src',
+        recipientMemberId: 'm-dst',
+        ownerRoleId: 'r-owner',
+        sourceReplacementRoleId: 'r-plain',
+      }),
+    );
+
+    expect(writes[0].metadata).toEqual({
+      sourceMembershipId: 'm-src',
+      sourceReplacementRoleId: 'r-plain',
+      ownerRoleId: 'r-owner',
+      previousRoleId: 'r-before',
+      sourcePreviousRoleId: 'r-owner',
+    });
   });
 
   it('labels archival as role.archived', async () => {

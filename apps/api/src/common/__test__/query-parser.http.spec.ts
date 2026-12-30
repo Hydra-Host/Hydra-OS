@@ -20,7 +20,7 @@ describe('useExtendedQueryParser (HTTP)', () => {
     const moduleRef = await Test.createTestingModule({ controllers: [EchoController] }).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>();
     configure(app);
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     return request(app.getHttpServer());
   }
 

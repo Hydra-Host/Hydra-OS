@@ -64,7 +64,7 @@ def _atoms(zone: str, device_id: str, *, pointers: list[str] | None = None) -> d
 def _fleet(nodes: str, zones: str = "") -> Fleet:
     return Fleet.model_validate(
         yaml.safe_load(
-            "network: {name: brokkr-net, cidr: 192.168.200.0/24, domain: sim.local, bmc_cidr: 192.168.105.0/24}\n"
+            "network: {name: hydraos-net, cidr: 192.168.200.0/24, domain: sim.local, bmc_cidr: 192.168.105.0/24}\n"
             "defaults: {cpus: 2, memory_mb: 4096, disk_gb: 40, arch: x86_64}\n"
             f"{zones}"
             f"nodes:\n{nodes}"

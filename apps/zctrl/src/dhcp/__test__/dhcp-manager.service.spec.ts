@@ -2,6 +2,11 @@ import * as dgram from 'node:dgram';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  acceptDeviceNetworkSource,
+  resetAtomServedIpsForTests,
+  setAtomServedIps,
+} from '../../composition/atom-served-ips-holder.js';
 import { logDebug } from '../../logger/logger.service.js';
 import {
   selfInterfaces,
@@ -15,8 +20,10 @@ import { DhcpServerService } from '../dhcp-manager.service.js';
 import {
   DHCPDISCOVER,
   DHCPREQUEST,
+  encodeIp,
   OPT_END,
   OPT_MESSAGE_TYPE,
+  OPT_REQUESTED_IP,
   OPT_SERVER_ID,
   OPT_VENDOR_CLASS,
 } from '../dhcp-options.js';
@@ -139,6 +146,28 @@ function renewalWire(mac: string, ciaddr: string): Buffer {
   macToBytes(mac).copy(head, 28);
   head.writeUInt32BE(MAGIC_COOKIE, 236);
   return Buffer.concat([head, Buffer.from([OPT_MESSAGE_TYPE, 1, DHCPREQUEST, OPT_END])]);
+}
+
+function leaseWire(messageType: number, mac: string, addr: string): Buffer {
+  const head = Buffer.alloc(OPTIONS_OFFSET);
+  head[0] = 1;
+  head[1] = 1;
+  head[2] = 6;
+  head.writeUInt32BE(0x3903f326, 4);
+  macToBytes(mac).copy(head, 28);
+  head.writeUInt32BE(MAGIC_COOKIE, 236);
+  const server = messageType === DHCPREQUEST ? [Buffer.from([OPT_SERVER_ID, 4, ...encodeIp('10.0.0.1')])] : [];
+  return Buffer.concat([
+    head,
+    Buffer.from([OPT_MESSAGE_TYPE, 1, messageType]),
+    ...server,
+    Buffer.from([OPT_REQUESTED_IP, 4, ...encodeIp(addr)]),
+    Buffer.from([OPT_END]),
+  ]);
+}
+
+function clearSends(sockets: FakeSocket[], replySockets: FakeSocket[]): void {
+  for (const socket of [...sockets, ...replySockets]) socket.send.mockClear();
 }
 
 function serverIdFromOffer(packet: Buffer): string {
@@ -864,6 +893,90 @@ describe('DhcpServerService PXE/proxyDHCP socket lifecycle (atoms-based)', () =>
     await expect(start).resolves.toBeUndefined();
   });
 
+  it('drops a :4011 request from a source outside the device networks before the engine', async () => {
+    vi.useFakeTimers();
+    const handle = vi.spyOn(DhcpEngine.prototype, 'handle');
+    const { service, sockets, logger } = buildProxyService(() => true);
+
+    const start = service.start('job-1');
+    await flush();
+
+    const pxeSocket = sockets.find((s) => s.bind.mock.calls[0]?.[0] === 4011);
+    const rinfo = { address: '203.0.113.7', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
+    pxeSocket!.emitMessage(pxeWire(DHCPDISCOVER), rinfo);
+
+    expect(handle).not.toHaveBeenCalled();
+    expect(pxeSocket!.send).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith('DHCP dropping PXE request from non-device-network source 203.0.113.7', {
+      jobId: 'job-1',
+    });
+
+    service.stop('job-1');
+    await expect(start).resolves.toBeUndefined();
+  });
+
+  it('hands a :4011 request from a private source to the engine', async () => {
+    vi.useFakeTimers();
+    const handle = vi.spyOn(DhcpEngine.prototype, 'handle');
+    const { service, sockets } = buildProxyService(() => true);
+
+    const start = service.start('job-1');
+    await flush();
+
+    const pxeSocket = sockets.find((s) => s.bind.mock.calls[0]?.[0] === 4011);
+    const rinfo = { address: '10.0.0.100', port: 68, family: 'IPv4', size: 0 } as dgram.RemoteInfo;
+    pxeSocket!.emitMessage(pxeWire(DHCPDISCOVER), rinfo);
+
+    expect(handle).toHaveBeenCalledTimes(1);
+
+    service.stop('job-1');
+    await expect(start).resolves.toBeUndefined();
+  });
+
+  it('hands a :4011 request from an injected-accepted source to the engine', async () => {
+    vi.useFakeTimers();
+    const handle = vi.spyOn(DhcpEngine.prototype, 'handle');
+    const sockets: FakeSocket[] = [];
+    const service = new DhcpServerService({
+      config: makeRuntimeConfig(),
+      resolvePrimary: resolverFrom(INTERFACES),
+      resolveInterfaces: () => selfInterfaces({ clientFacingOnly: true }, () => INTERFACES),
+      isLeader: () => true,
+      readAtoms: async () =>
+        new Map([
+          ['prefix-1', proxyAtom()],
+          [
+            'prefix-2',
+            proxyAtom({
+              subnet: '203.0.113.0/24',
+              pools: [{ start: '203.0.113.10', end: '203.0.113.20' }],
+              routers: ['203.0.113.1'],
+              relay: { relayAgentIp: '203.0.113.1' },
+            }),
+          ],
+        ]),
+      acceptSource: (address) => address === '203.0.113.7',
+      createSocket: () => {
+        const s = makeFakeSocket();
+        sockets.push(s);
+        return s as unknown as dgram.Socket;
+      },
+      createReplySocket: () => makeFakeSocket() as unknown as dgram.Socket,
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+
+    const start = service.start('job-1');
+    await flush();
+
+    const pxeSocket = sockets.find((s) => s.bind.mock.calls[0]?.[0] === 4011);
+    pxeSocket!.emitMessage(pxeWire(DHCPDISCOVER), { address: '203.0.113.7', port: 68, family: 'IPv4', size: 0 });
+
+    expect(handle).toHaveBeenCalledTimes(1);
+
+    service.stop('job-1');
+    await expect(start).resolves.toBeUndefined();
+  });
+
   it('tears down :4011 when atoms switch from PROXY to empty (live OFF)', async () => {
     vi.useFakeTimers();
     const proxyAtoms: ReadonlyMap<string, DhcpAtomValue> = new Map([['prefix-1', proxyAtom()]]);
@@ -1097,6 +1210,10 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     expect(replySockets).toHaveLength(2);
 
     const unicast: dgram.RemoteInfo = { address: '10.0.0.10', port: 68, family: 'IPv4', size: 0 };
+    const unbound: dgram.RemoteInfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 };
+    at(sockets, 0).emitMessage(leaseWire(DHCPDISCOVER, '00:0b:82:01:fc:42', '10.0.0.10'), unbound);
+    at(sockets, 0).emitMessage(leaseWire(DHCPREQUEST, '00:0b:82:01:fc:42', '10.0.0.10'), unbound);
+    clearSends(sockets, replySockets);
     at(sockets, 0).emitMessage(renewalWire('00:0b:82:01:fc:42', '10.0.0.10'), unicast);
 
     expect(at(sockets, 0).send).toHaveBeenCalledTimes(1);
@@ -1124,6 +1241,10 @@ describe('DhcpServerService broadcast reply egress (multihomed)', () => {
     expect(replySockets).toHaveLength(2);
 
     const unicast: dgram.RemoteInfo = { address: '10.0.0.10', port: 68, family: 'IPv4', size: 0 };
+    const unbound: dgram.RemoteInfo = { address: '0.0.0.0', port: 68, family: 'IPv4', size: 0 };
+    at(replySockets, 0).emitMessage(leaseWire(DHCPDISCOVER, '00:0b:82:01:fc:42', '10.0.0.10'), unbound);
+    at(replySockets, 0).emitMessage(leaseWire(DHCPREQUEST, '00:0b:82:01:fc:42', '10.0.0.10'), unbound);
+    clearSends(sockets, replySockets);
     at(replySockets, 0).emitMessage(renewalWire('00:0b:82:01:fc:42', '10.0.0.10'), unicast);
 
     expect(at(replySockets, 0).send).toHaveBeenCalledTimes(1);
@@ -1429,6 +1550,7 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.restoreAllMocks();
+    resetAtomServedIpsForTests();
   });
 
   function buildAfpacketService(
@@ -1470,6 +1592,7 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
         return { kind: 'ok' as const, socket: ps };
       },
       resolveIfindex,
+      acceptSource: acceptDeviceNetworkSource,
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
     return { service, packetSockets, createdPacketSockets, sockets, replySockets };
@@ -1521,6 +1644,7 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
   it('answers a relayed dgram DISCOVER when AF_PACKET has full local coverage', async () => {
     vi.useFakeTimers();
     const relayAgentIp = '192.0.2.1';
+    setAtomServedIps([], [`${relayAgentIp}/32`]);
     const atoms = new Map([
       ['prefix-local', makeAtom()],
       [
@@ -1556,6 +1680,7 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
   it('answers a relayed DISCOVER that arrives on a served interface reply socket', async () => {
     vi.useFakeTimers();
     const relayAgentIp = '192.0.2.1';
+    setAtomServedIps([], [`${relayAgentIp}/32`]);
     const atoms = new Map([
       ['prefix-local', makeAtom()],
       [
@@ -1597,6 +1722,15 @@ describe('DhcpServerService AF_PACKET (L2) transport', () => {
     await flush();
 
     const eth0 = packetSockets.get('eth0')!;
+    for (const type of [DHCPDISCOVER, DHCPREQUEST]) {
+      eth0.inject({
+        ifindex: ETH0_IFINDEX,
+        srcMac: macToBytes(CLIENT_MAC),
+        frame: clientFrame(leaseWire(type, CLIENT_MAC, '10.0.0.10')),
+      });
+    }
+    eth0.sent.length = 0;
+    clearSends(sockets, replySockets);
     const rinfo: dgram.RemoteInfo = { address: '10.0.0.10', port: 68, family: 'IPv4', size: 0 };
     at(replySockets, 0).emitMessage(renewalWire(CLIENT_MAC, '10.0.0.10'), rinfo);
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { dhcpLease } from '../../common/redis/redis-keys.js';
+import { dhcpLease } from '../../common/redis/hub-wire-keys.js';
 import {
   describeClientBindingMode,
   enforceClientBinding,
@@ -31,6 +31,26 @@ function deps(overrides: Partial<ClientBindingDeps> = {}): ClientBindingDeps {
     ...overrides,
   };
 }
+
+describe('evaluateClientBinding — own address', () => {
+  it('refuses the address of the zone controller itself even when a lease names the MAC', async () => {
+    const getRaw = vi.fn(async () => lease());
+    const d = deps({ getRaw, isOwnAddress: (ip) => ip === IP });
+
+    const result = await evaluateClientBinding(d, { clientIp: IP, mac: MAC, deviceId: null }, 'job');
+
+    expect(result).toEqual({ bound: false, reason: 'own-address' });
+    expect(getRaw).not.toHaveBeenCalled();
+  });
+
+  it('keeps judging every other address by its lease', async () => {
+    const d = deps({ getRaw: vi.fn(async () => lease()), isOwnAddress: () => false });
+
+    const result = await evaluateClientBinding(d, { clientIp: IP, mac: MAC, deviceId: null }, 'job');
+
+    expect(result).toEqual({ bound: true, reason: 'lease-match' });
+  });
+});
 
 describe('evaluateClientBinding — DHCP lease is the primary evidence', () => {
   it('binds a FIRST-BOOT device that has only a MAC and a lease (no record, no netplan)', async () => {
@@ -140,6 +160,8 @@ describe('observe vs enforce', () => {
 
   it('announces observe mode at boot, and says nothing when enforcing', () => {
     expect(describeClientBindingMode('observe')).toMatch(/LOGGED BUT NOT ENFORCED/);
+    expect(describeClientBindingMode('observe')).toMatch(/iPXE chain/);
+    expect(describeClientBindingMode('observe')).toMatch(/then set BRIDGE_DEVICE_BINDING_MODE to 'enforce'\.$/);
     expect(describeClientBindingMode('enforce')).toBeNull();
   });
 });

@@ -1,11 +1,12 @@
 import { PLUGIN_EVENT_BUS } from '@hydrahost/plugin-sdk';
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JobType, LifecycleJobPhase, RequestSource } from '@repo/database';
 import { LifecycleJobRecord } from '@repo/lifecycle';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ClusterNetworkService } from '../cluster-network.service';
+import { ClusterNetworkService, EAST_WEST_FAILED_CUSTOMER_ERROR } from '../cluster-network.service';
 import { LifecycleService } from '../lifecycle.service';
 import { FabricHoldObserver } from '../observers/fabric-hold.observer';
 
@@ -126,12 +127,26 @@ describe('FabricHoldObserver', () => {
 
     await emit('deployment.fabric_failed', failed);
 
-    expect(lifecycle.abortDeferred).toHaveBeenCalledWith(
-      'job-1',
-      'InfiniBand partition 0x1000 apply failed: guid never showed up',
-    );
+    expect(lifecycle.abortDeferred).toHaveBeenCalledWith('job-1', EAST_WEST_FAILED_CUSTOMER_ERROR);
     expect(clusterNetwork.detach).not.toHaveBeenCalled();
     expect(lifecycle.resumeDeferred).not.toHaveBeenCalled();
+  });
+
+  it('tells the customer nothing of the zone controller error and logs all of it', async () => {
+    vi.spyOn(LifecycleJobRecord, 'findOneUnscoped').mockResolvedValue(heldJob());
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const otherRental = '9b2f7c1e-5d44-4c1a-9f0e-3a6b8d2e7f10';
+    const message =
+      `ufm_unreachable: POST https://10.20.0.5:9443/ufmRest/resources/pkeys answered 502 (UFM_URLS); ` +
+      `GUID a088c20300e10101 is also in partition 0x1001 of deployment ${otherRental}`;
+
+    await emit('deployment.fabric_failed', { ...failed, errorCode: 'ufm_unreachable', message });
+
+    const reason = String(lifecycle.abortDeferred.mock.calls[0]?.[1]);
+    for (const internal of ['https://', '10.20.0.5', 'UFM_', otherRental, '0x1000', '0x1001', 'a088c20300e10101']) {
+      expect(reason).not.toContain(internal);
+    }
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('0x1000 apply failed (ufm_unreachable): ' + message));
   });
 
   it('releases the host when the resume lost its claim because the rental was ended meanwhile', async () => {

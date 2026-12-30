@@ -54,7 +54,7 @@ async function serve(
   applyPathAliases(app, aliases, deps);
   app.use(express.json());
   app.use(lastHandler);
-  await app.init();
+  await app.listen(0, '127.0.0.1');
   return app;
 }
 
@@ -63,7 +63,6 @@ async function rawGet(
   target: string,
 ): Promise<{ status: number; body: string; link: string | string[] | undefined }> {
   const server: Server = app.getHttpServer();
-  if (!server.listening) await new Promise<void>((resolve) => server.listen(0, resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('the test server has no port');
   return new Promise((resolve, reject) => {

@@ -41,9 +41,20 @@ describe('ResolveDeployTargetStep', () => {
 
     const result = await step.execute(ctx);
 
-    expect(result).toEqual({ skipped: true, reason: 'ipxe_url provided', ipxe_url: 'http://boot/ipxe' });
+    expect(result).toEqual({ skipped: true, reason: 'ipxe_url provided' });
     expect(factory.create).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the custom iPXE URL out of the log and the step result', async () => {
+    const { step, logger } = makeStep();
+    const url = 'https://u:UrlMark1@host/boot.ipxe?token=UrlMark2';
+
+    const result = await step.execute(makeCtx({ payload: { lifecycle_data: { ipxe_url: url } } }));
+
+    const seen = JSON.stringify([result, logger.info.mock.calls]);
+    expect(seen).not.toContain('UrlMark1');
+    expect(seen).not.toContain('UrlMark2');
   });
 
   it('resolves through orchestration when no iPXE URL is present', async () => {

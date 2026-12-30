@@ -16,6 +16,7 @@ const catalog: RbacConfig = {
 };
 
 const FULL_CATALOG = new Set(['device:read', 'device:write']);
+const ACTOR = { userId: 'u-actor', permissions: FULL_CATALOG };
 
 const grantsFor = (keys: string[]) =>
   keys.map((key) => {
@@ -106,7 +107,7 @@ describe('RbacService transaction-local emit', () => {
     const { service, tx } = buildHarness();
     const emit = vi.fn().mockResolvedValue(undefined);
 
-    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { permissions: ['device:read'] }, FULL_CATALOG, emit);
+    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { permissions: ['device:read'] }, ACTOR, emit);
 
     expect(emit).toHaveBeenCalledWith(tx, { name: 'role-r-plain', description: null });
   });
@@ -116,7 +117,7 @@ describe('RbacService transaction-local emit', () => {
     const emit = vi.fn().mockRejectedValue(new Error('event write failed'));
 
     await expect(
-      service.updateRolePermissionsAndMetadata('r-plain', ORG, { permissions: ['device:read'] }, FULL_CATALOG, emit),
+      service.updateRolePermissionsAndMetadata('r-plain', ORG, { permissions: ['device:read'] }, ACTOR, emit),
     ).rejects.toThrow('event write failed');
   });
 
@@ -134,7 +135,7 @@ describe('RbacService transaction-local emit', () => {
       order.push('emit');
     });
 
-    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { permissions: ['device:read'] }, FULL_CATALOG, emit);
+    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { permissions: ['device:read'] }, ACTOR, emit);
 
     expect(order).toEqual(['grants', 'role', 'emit']);
   });
@@ -183,7 +184,7 @@ describe('RbacService transaction-local emit', () => {
   it('takes the catalog lock after the owner lock when an update changes the name', async () => {
     const { service, tx } = buildHarness();
 
-    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { name: 'Renamed' }, FULL_CATALOG);
+    await service.updateRolePermissionsAndMetadata('r-plain', ORG, { name: 'Renamed' }, ACTOR);
 
     expect(lockKeys(tx)).toEqual([ownerManagementLockKey(ORG), `custom_role_create:${ORG}`]);
     expect(tx.$executeRaw.mock.invocationCallOrder[1]).toBeLessThan(
@@ -197,7 +198,7 @@ describe('RbacService transaction-local emit', () => {
 
     await service.grantOwnerAccess(ORG, 'm-1', 'r-owner', FULL_CATALOG, emit);
 
-    expect(emit).toHaveBeenCalledWith(tx);
+    expect(emit).toHaveBeenCalledWith(tx, expect.anything());
   });
 
   it('propagates a failing emit so the enclosing transaction rolls back', async () => {
@@ -227,6 +228,80 @@ describe('RbacService transaction-local emit', () => {
     const { service } = buildHarness();
 
     await expect(service.archiveCustomRole('r-plain', ORG, FULL_CATALOG)).resolves.toBeDefined();
+  });
+});
+
+describe('RbacService role assignment emit', () => {
+  const ownerMember = (id: string, assignedRoleId: string) => ({
+    id,
+    userId: `u-${id}`,
+    organizationId: ORG,
+    deletedAt: null,
+    assignedRole: roleFixture('r-owner', ['device:read', 'device:write']),
+    assignedRoleId,
+    user: { banned: false, banExpires: null },
+  });
+
+  it('hands the role an ordinary assignment replaced to emit, read before the update', async () => {
+    const { service, tx } = buildHarness();
+    const held = { ...ownerMember('m-1', 'r-before'), assignedRole: roleFixture('r-before', ['device:read']) };
+    tx.member.findUnique.mockResolvedValue(held);
+    const order: string[] = [];
+    tx.member.update.mockImplementation(async () => {
+      order.push('update');
+      return held;
+    });
+    const emit = vi.fn().mockImplementation(async () => {
+      order.push('emit');
+    });
+
+    await service.assignRoleToMember(ORG, 'm-1', 'r-plain', { userId: 'actor', permissions: FULL_CATALOG }, emit);
+
+    expect(emit).toHaveBeenCalledWith(tx, { previousRoleIdByMemberId: new Map([['m-1', 'r-before']]) });
+    expect(order).toEqual(['update', 'emit']);
+  });
+
+  it('hands the replaced role of the member to emit when owner access is granted', async () => {
+    const { service, tx } = buildHarness();
+    tx.member.findUnique.mockResolvedValue({
+      ...ownerMember('m-1', 'r-plain'),
+      assignedRole: roleFixture('r-plain', ['device:read']),
+    });
+    const emit = vi.fn().mockResolvedValue(undefined);
+
+    await service.grantOwnerAccess(ORG, 'm-1', 'r-owner', FULL_CATALOG, emit);
+
+    expect(emit).toHaveBeenCalledWith(tx, { previousRoleIdByMemberId: new Map([['m-1', 'r-plain']]) });
+  });
+
+  it('hands the owner role the member held to emit when owner access is revoked', async () => {
+    const { service, tx } = buildHarness();
+    tx.member.findUnique.mockResolvedValue(ownerMember('m-1', 'r-owner'));
+    tx.member.findMany.mockResolvedValue([ownerMember('m-1', 'r-owner'), ownerMember('m-2', 'r-owner')]);
+    const emit = vi.fn().mockResolvedValue(undefined);
+
+    await service.revokeOwnerAccess(ORG, 'm-1', 'r-plain', FULL_CATALOG, emit);
+
+    expect(emit).toHaveBeenCalledWith(tx, { previousRoleIdByMemberId: new Map([['m-1', 'r-owner']]) });
+  });
+
+  it('hands both members replaced roles to emit when ownership is transferred', async () => {
+    const { service, tx } = buildHarness();
+    const source = ownerMember('m-src', 'r-owner');
+    const recipient = { ...ownerMember('m-dst', 'r-plain'), assignedRole: roleFixture('r-plain', ['device:read']) };
+    tx.member.findUnique.mockImplementation(async (args: { where: { id: string } }) =>
+      args.where.id === 'm-src' ? source : recipient,
+    );
+    const emit = vi.fn().mockResolvedValue(undefined);
+
+    await service.transferOwnership(ORG, 'm-src', 'm-dst', 'r-owner', 'r-plain', FULL_CATALOG, emit);
+
+    expect(emit).toHaveBeenCalledWith(tx, {
+      previousRoleIdByMemberId: new Map([
+        ['m-src', 'r-owner'],
+        ['m-dst', 'r-plain'],
+      ]),
+    });
   });
 });
 

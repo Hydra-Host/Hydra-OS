@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import type { MonitoringTier } from '@repo/monitoring-common';
+import { targetDeviceSchema, type MonitoringTier } from '@repo/monitoring-common';
 import type { AppliedZoneConfig } from './telegraf-config';
 
 import type { OwnedDevice } from './telegraf-config-renderer.service';
@@ -11,8 +11,9 @@ export class TargetRegistry {
   private primed = false;
   private appliedZoneConfig: AppliedZoneConfig | null = null;
 
+  // the registry feeds the renderer, so it re-checks what it is given even though the controller validates first
   upsert(device: OwnedDevice): void {
-    this.devices.set(device.device_id, device);
+    if (targetDeviceSchema.safeParse(device).success) this.devices.set(device.device_id, device);
   }
 
   remove(deviceId: string): void {
@@ -21,7 +22,7 @@ export class TargetRegistry {
 
   replaceAll(devices: readonly OwnedDevice[]): void {
     this.devices.clear();
-    for (const device of devices) this.devices.set(device.device_id, device);
+    for (const device of devices) this.upsert(device);
     this.primed = true;
   }
 

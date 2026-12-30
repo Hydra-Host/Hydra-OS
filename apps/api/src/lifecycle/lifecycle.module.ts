@@ -90,7 +90,13 @@ import { PowerStatusWatchdogCron } from './power-status-watchdog.cron';
     FabricHoldObserver,
     OperatorDeviceOpsService,
   ],
-  exports: [LifecycleService, LifecycleInboundService, OperatorDeviceOpsService, MaintenanceGateService],
+  exports: [
+    LifecycleService,
+    LifecycleInboundService,
+    OperatorDeviceOpsService,
+    MaintenanceGateService,
+    DeviceLifecycleClaim,
+  ],
 })
 export class LifecycleModule implements OnModuleInit {
   constructor(

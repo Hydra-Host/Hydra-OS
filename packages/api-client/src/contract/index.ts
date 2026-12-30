@@ -8,6 +8,7 @@ import { baremetalRoutes } from './baremetal';
 import { bgpRoutes } from './bgp';
 import { bmcRequestsRoutes } from './bmc-requests';
 import { bootTrailRoutes } from './boot-trail';
+import { bulkUpsertRoutes } from './bulk-upsert';
 import { cduRoutes } from './cdus';
 import { circuitsRoutes } from './circuits';
 import { cloudInitTemplatesRoutes } from './cloud-init-templates';
@@ -145,6 +146,7 @@ const platformContract = c.router(
     ...notificationsRoutes,
     ...discoveryRunsRoutes,
     ...bootTrailRoutes,
+    ...bulkUpsertRoutes,
     ...healthChecksRoutes,
     ...deviceAgentRoutes,
     ...dnsRecordsRoutes,

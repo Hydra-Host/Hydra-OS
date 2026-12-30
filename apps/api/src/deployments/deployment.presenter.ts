@@ -10,6 +10,7 @@ import {
   AdminLifecycleRequestStatus,
   AdminLifecycleRequestType,
   DeploymentLifecycleActionType,
+  isFabricHold,
   JobType,
   LayerKind,
   LifecycleJobPhase,
@@ -23,7 +24,9 @@ import {
   compareCustomizationLayers,
   DeviceStatus,
   isLiveOsSlug,
+  isRescueEligibleStatus,
   mapStatusToDeploymentStatus,
+  RESCUE_ELIGIBLE_STATUSES,
 } from '@repo/utils';
 import { toJsonRecord } from 'src/common/json-utils';
 import { activeMaintenanceNotice } from 'src/lifecycle/maintenance-notice';
@@ -188,16 +191,17 @@ export class DeploymentPresenter {
     return capitalizeFirstLetter(status);
   }
 
-  // Rescue is settled-state only: mid-lifecycle it would clobber the transient brokkr-discovery boot override and derail the saga.
-  static readonly RESCUE_ELIGIBLE_STATUSES = ['provisioned', 'failed', 'offline'] as const;
+  static readonly RESCUE_ELIGIBLE_STATUSES = RESCUE_ELIGIBLE_STATUSES;
 
   static isRescueModeEligible(aggregate: DeploymentAggregate): boolean {
-    const eligible: readonly string[] = DeploymentPresenter.RESCUE_ELIGIBLE_STATUSES;
-    return eligible.includes(this.resolveStatus(aggregate));
+    return isRescueEligibleStatus(this.resolveStatus(aggregate));
   }
 
   private static resolveStatus(aggregate: DeploymentAggregate): string {
-    if (aggregate.lifecycleJobs.some((job) => job.phase === LifecycleJobPhase.DEFERRED)) return 'awaiting_approval';
+    const deferred = aggregate.lifecycleJobs.filter((job) => job.phase === LifecycleJobPhase.DEFERRED);
+    // A fabric hold waits for the zone's InfiniBand partition, not for anyone's approval.
+    if (deferred.some((job) => !isFabricHold(job, aggregate.server.device.zone))) return 'awaiting_approval';
+    if (deferred.length > 0) return 'queued';
 
     const rawStatus = (aggregate.server.lifecycleStatus ?? aggregate.server.device.status ?? '').toString();
     const deviceStatus = rawStatus.toLowerCase();

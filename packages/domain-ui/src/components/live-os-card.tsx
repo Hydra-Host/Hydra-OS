@@ -9,6 +9,9 @@ import { useEffect, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 
+import { isForbiddenError } from '../hooks/api-errors';
+import { QueryError } from './query-error';
+
 const liveOsFormSchema = z.object({ liveOs: z.union([z.literal(''), LiveOsSlugSchema]) });
 type LiveOsFormData = z.infer<typeof liveOsFormSchema>;
 
@@ -25,6 +28,8 @@ export interface LiveOsSetting {
 interface LiveOsCardProps {
   setting: LiveOsSetting | null;
   isPending: boolean;
+  /** The failed read, so a refusal is not shown as a load failure. */
+  error?: unknown;
   label: string;
   /** Names the fallback in the empty select, e.g. "Platform default". */
   fallbackLabel: string;
@@ -38,6 +43,7 @@ interface LiveOsCardProps {
 export function LiveOsCard({
   setting,
   isPending,
+  error,
   label,
   fallbackLabel,
   description,
@@ -55,6 +61,8 @@ export function LiveOsCard({
   }, [setting, reset]);
 
   if (isPending) return <Skeleton className="h-40" />;
+
+  if (isForbiddenError(error)) return <QueryError error={error} resource="the live OS setting" />;
 
   if (!setting) {
     return (

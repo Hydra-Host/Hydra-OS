@@ -3,10 +3,10 @@ import {
   VLAN_VID_MAX,
   VLAN_VID_MIN,
   VLAN_VID_RANGE_MESSAGE,
-  VlanNameSchema,
   VlanStatusSchema,
   isUnchangedPlainText,
   vlanDescriptionInputSchema,
+  vlanNameInputSchema,
   type CreateVlanRequest,
   type UpdateVlanRequest,
   type Vlan,
@@ -20,13 +20,15 @@ import type { Control } from 'react-hook-form';
 import { z } from 'zod';
 import { VlanGroupCombobox, VrfCombobox, ZoneCombobox } from '~/components/fk-comboboxes';
 
-export function vlanFormSchemaFor(storedDescription: string | null = null) {
+export type StoredVlanText = Pick<Vlan, 'name' | 'description'>;
+
+export function vlanFormSchemaFor(stored: StoredVlanText | null = null) {
   return z.object({
-    name: VlanNameSchema,
+    name: vlanNameInputSchema(stored?.name ?? null),
     vid: z.coerce.number().int().min(VLAN_VID_MIN, VLAN_VID_RANGE_MESSAGE).max(VLAN_VID_MAX, VLAN_VID_RANGE_MESSAGE),
     status: VlanStatusSchema,
     role: IpamRoleSchema.or(z.literal('')),
-    description: vlanDescriptionInputSchema(storedDescription),
+    description: vlanDescriptionInputSchema(stored?.description ?? null),
     vrfId: z.string(),
     zoneId: z.string(),
     vlanGroupId: z.string(),
@@ -82,10 +84,12 @@ export function vlanRequestBody(data: VlanFormData) {
   } satisfies CreateVlanRequest;
 }
 
-/** Update body; the description is only sent when it differs from the stored one, so a legacy value is never resent. */
-export function vlanEditRequestBody(data: VlanFormData, storedDescription: string | null): UpdateVlanRequest {
-  const body: UpdateVlanRequest = vlanRequestBody(data);
-  if (!isUnchangedPlainText(storedDescription)(data.description)) body.description = data.description || null;
+/** Update body; name and description are only sent when they differ from the stored ones, so a legacy value is never resent. */
+export function vlanEditRequestBody(data: VlanFormData, stored: StoredVlanText): UpdateVlanRequest {
+  const { name, ...rest } = vlanRequestBody(data);
+  const body: UpdateVlanRequest = rest;
+  if (!isUnchangedPlainText(stored.name)(name)) body.name = name;
+  if (!isUnchangedPlainText(stored.description)(data.description)) body.description = data.description || null;
   return body;
 }
 

@@ -123,7 +123,7 @@ const fleetConfig = (planes: FleetPlanes): FleetConfig => ({
   nodes: [],
   zones: ['local'],
   network: {
-    name: 'brokkr-net',
+    name: 'hydraos-net',
     cidr: '192.168.200.0/24',
     bmcCidr: '192.168.105.0/24',
     domain: 'sim.local',

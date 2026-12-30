@@ -26,7 +26,7 @@ export const usersRoutes = c.router({
     },
     summary: "Update the current user's profile",
     description:
-      "Updates the authenticated user's name. The login email cannot be changed here. Only provided fields are changed. A service user's name cannot be changed, so its API keys get 403.",
+      "Updates the authenticated user's name. The login email cannot be changed here. Only provided fields are changed. A service user's name cannot be changed. Requires a signed-in session: API keys get 403.",
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -37,11 +37,12 @@ export const usersRoutes = c.router({
     responses: {
       ...authedErrorResponses,
       200: SetDefaultOrganizationResponseSchema,
+      403: ErrorResponseSchema,
       404: ErrorResponseSchema,
     },
     summary: 'Set the default organization for the current user',
     description:
-      'Sets which organization is automatically selected when the user logs in. The user must be a member of the specified organization.',
+      'Sets which organization is automatically selected when the user logs in. The user must be a member of the specified organization. Requires a signed-in session: API keys get 403.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

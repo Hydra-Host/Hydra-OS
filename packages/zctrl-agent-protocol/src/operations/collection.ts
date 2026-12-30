@@ -221,6 +221,30 @@ export const bmc = {
       ipv4: z.string().nullable().describe('BMC IPv4 address; null when absent or the probe failed.'),
       mac: z.string().nullable().describe('BMC MAC address; null when absent or the probe failed.'),
       ipv6: z.string().nullable().describe('BMC IPv6 address; null when absent or the probe failed.'),
+      firmwareRevision: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(
+          'BMC firmware revision as `ipmitool mc info` reports it, the IPMI major.minor revision without a patch or build part; null when unavailable.',
+        ),
+      manufacturerId: z
+        .number()
+        .int()
+        .nullable()
+        .optional()
+        .describe('IANA enterprise number of the BMC manufacturer from `ipmitool mc info`; null when unavailable.'),
+      manufacturerName: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('BMC manufacturer name as `ipmitool mc info` reports it; null when unavailable.'),
+      productId: z
+        .number()
+        .int()
+        .nullable()
+        .optional()
+        .describe('BMC product identifier from `ipmitool mc info`; null when unavailable.'),
       status: z
         .enum(['no_device', 'error'])
         .optional()

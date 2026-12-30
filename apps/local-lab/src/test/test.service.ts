@@ -156,7 +156,7 @@ const SCENARIOS: ScenarioDef[] = [
     id: 'redis-acl',
     label: 'Zone Redis ACL (fast)',
     description:
-      'Creates a throwaway zone via the API and verifies the per-zone Redis ACL feature: show-once credential returned, brokkr-spoke-<zoneId> user scoped to its own + results namespaces (denied elsewhere and on admin/dangerous commands), rotate revokes the old password, delete removes the user. Skips when the hub runs with REDIS_ACL_MANAGEMENT_ENABLED off. Non-destructive to the seeded fleet.',
+      'Creates a throwaway zone via the API and verifies the per-zone Redis ACL feature: show-once credential returned, brokkr-spoke-<zoneId> user scoped to its own namespace only (denied on the shared results namespace, other zones and admin/dangerous commands), rotate revokes the old password, delete removes the user. Skips when the hub runs with REDIS_ACL_MANAGEMENT_ENABLED off. Non-destructive to the seeded fleet.',
     pinNode: false,
     destructive: false,
     vitestFile: `${TS_E2E}/test-zone-redis-acl.test.ts`,

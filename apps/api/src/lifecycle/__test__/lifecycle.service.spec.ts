@@ -33,6 +33,7 @@ import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
 import { ZctrlQueueService } from 'src/zctrl/queue/zctrl-queue.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import { ClusterNetworkService } from '../cluster-network.service';
 import { DeviceLifecycleClaim } from '../device-lifecycle-claim';
 import { HostPluginLifecycleRequests } from '../host-plugin-lifecycle-requests';
@@ -73,11 +74,13 @@ function makeMockClient() {
         row = { ...row, ...args.data, updatedAt: new Date() };
         return { count: 1 };
       }),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     interruptibleClaim: {
       create: vi.fn().mockResolvedValue({ id: 'claim-1' }),
       update: vi.fn().mockResolvedValue({ id: 'claim-1' }),
       delete: vi.fn().mockResolvedValue({ id: 'claim-1' }),
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     adminLifecycleRequest: {
       create: vi.fn().mockResolvedValue({ id: 'request-1' }),
@@ -91,13 +94,15 @@ function makeMockClient() {
 function makeDeviceClaim() {
   const held = new Map<string, string>();
   let issued = 0;
+  const take = async (deviceId: string) => {
+    if (held.has(deviceId)) return null;
+    const token = `claim-${++issued}`;
+    held.set(deviceId, token);
+    return token;
+  };
   return {
-    acquire: vi.fn(async (deviceId: string) => {
-      if (held.has(deviceId)) return null;
-      const token = `claim-${++issued}`;
-      held.set(deviceId, token);
-      return token;
-    }),
+    acquire: vi.fn(take),
+    acquireWithin: vi.fn(take),
     release: vi.fn(async (deviceId: string, token: string) => {
       if (held.get(deviceId) === token) held.delete(deviceId);
     }),
@@ -253,12 +258,48 @@ describe('LifecycleService', () => {
       source: RequestSource.API,
     });
 
-    expect(rebootOperation.dispatch).toHaveBeenCalledWith('device-1', 'job-1');
+    expect(rebootOperation.dispatch).toHaveBeenCalledWith('device-1', 'job-1', undefined);
     expect(job.data.phase).toBe(LifecycleJobPhase.DISPATCHED);
     expect(eventBus.emit).toHaveBeenCalledWith(
       'lifecycle.dispatched',
       expect.objectContaining({ jobId: 'job-1', jobType: JobType.Reboot, deviceId: 'device-1', deploymentId: null }),
     );
+  });
+
+  it('a rescue reboot keeps its boot target on the job payload and hands it to dispatch', async () => {
+    const rescue = { deploymentId: 'dep-1', layerId: 'layer-live', priorLayerId: null };
+
+    const job = await service.requestReboot({
+      deviceId: 'device-1',
+      deploymentId: 'dep-1',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      source: RequestSource.UI,
+      rescue,
+    });
+
+    expect(rebootOperation.dispatch).toHaveBeenCalledWith('device-1', 'job-1', rescue);
+    expect(job.data.payload).toMatchObject({ rescue });
+  });
+
+  it('aborts a reboot whose prepare step fails, before anything is dispatched', async () => {
+    await expect(
+      service.requestReboot({
+        deviceId: 'device-1',
+        userId: 'user-1',
+        organizationId: 'org-1',
+        source: RequestSource.UI,
+        prepare: () => Promise.reject(new Error('redis down')),
+      }),
+    ).rejects.toThrow('redis down');
+
+    expect(rebootOperation.dispatch).not.toHaveBeenCalled();
+    expect(client.lifecycleJob.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { phase: LifecycleJobPhase.ABORTED, error: 'redis down' } }),
+    );
+    expect(eventBus.emit.mock.calls).toEqual([
+      ['lifecycle.failed', expect.objectContaining({ jobId: 'job-1', aborted: true, error: 'redis down' })],
+    ]);
   });
 
   it('power control picks PowerOn / PowerOff by operation and passes it to dispatch', async () => {
@@ -1318,6 +1359,21 @@ describe('LifecycleService', () => {
       );
     });
 
+    it.each([
+      ['the fabric refuses the host', () => clusterNetwork.attach.mockRejectedValueOnce(new Error('refused'))],
+      ['the dispatch fails', () => provisionOperation.publish.mockRejectedValueOnce(new Error('refused'))],
+    ])('resumeDeferred releases the takeover claim when %s', async (_case, fail) => {
+      const job = deferredProvisionJob();
+      job.set({ payload: { ...z.record(z.unknown()).parse(job.data.payload), interruptibleClaimId: 'claim-1' } });
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
+      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(null);
+      fail();
+
+      await expect(service.resumeDeferred('job-1')).rejects.toThrow('refused');
+
+      expect(client.interruptibleClaim.delete).toHaveBeenCalledWith({ where: { id: 'claim-1' } });
+    });
+
     it('resumeDeferred replays dispatch (gate NOT re-run) and emits lifecycle.dispatched', async () => {
       const job = deferredProvisionJob();
       vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
@@ -1859,6 +1915,96 @@ describe('LifecycleService', () => {
       expect(gateBus.runGate).not.toHaveBeenCalled();
       expect(clusterNetwork.detach).not.toHaveBeenCalled();
       expect(deprovisionOperation.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a deprovision that names its expected rental', () => {
+    const owned = { deviceId: 'device-1', userId: 'user-1', organizationId: 'org-1', source: RequestSource.API };
+    const { organizationId: _none, ...unowned } = owned;
+    type FindOne = typeof DeploymentRecord.findOneUnscoped;
+    let active: { id: string; customerId: string } | null;
+
+    const end = (expectedDeploymentId?: string) => service.requestDeprovision({ ...owned, expectedDeploymentId });
+    const wipe = (expectedDeploymentId?: null) =>
+      service.requestDeprovisionWithoutDeployment({ ...unowned, expectedDeploymentId });
+    const swapOnClaim = (next: typeof active) =>
+      deviceClaim.acquire.mockImplementationOnce(async () => {
+        active = next;
+        return 'claim-1';
+      });
+    const expectNothingDone = () => {
+      expect(client.lifecycleJob.create).not.toHaveBeenCalled();
+      expect(gateBus.runGate).not.toHaveBeenCalled();
+      expect(clusterNetwork.detach).not.toHaveBeenCalled();
+      expect(deprovisionOperation.dispatch).not.toHaveBeenCalled();
+      expect(deprovisionOperation.dispatchWithoutDeployment).not.toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
+    };
+
+    beforeEach(() => {
+      active = { id: 'dep-1', customerId: 'org-1' };
+      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockImplementation(
+        async () => (active && { data: active }) as unknown as Awaited<ReturnType<FindOne>>,
+      );
+      vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(null);
+    });
+
+    it.each<[string, typeof active, () => Promise<unknown>]>([
+      ['another rental is active', { id: 'dep-2', customerId: 'org-1' }, () => end('dep-1')],
+      ['another customer rents the server', { id: 'dep-2', customerId: 'org-2' }, () => end('dep-1')],
+      ['the expected rental has ended', null, () => end('dep-1')],
+      ['a rental exists where none was expected', { id: 'dep-1', customerId: 'org-1' }, () => wipe(null)],
+    ])('refuses with 409 and does nothing when %s', async (_label, rental, request) => {
+      active = rental;
+
+      await expect(request()).rejects.toBeInstanceOf(ConflictException);
+
+      expectNothingDone();
+      expect(deviceClaim.release).toHaveBeenCalledWith('device-1', 'claim-1');
+    });
+
+    it('reads the rental only once it holds the claim', async () => {
+      swapOnClaim({ id: 'dep-2', customerId: 'org-1' });
+      await expect(end('dep-1')).rejects.toBeInstanceOf(ConflictException);
+
+      active = null;
+      swapOnClaim({ id: 'dep-3', customerId: 'org-1' });
+      await expect(wipe(null)).rejects.toBeInstanceOf(ConflictException);
+
+      expectNothingDone();
+    });
+
+    it('refuses the wrong customer of the expected rental with 404 and does nothing', async () => {
+      active = { id: 'dep-1', customerId: 'org-2' };
+
+      await expect(end('dep-1')).rejects.toBeInstanceOf(NotFoundException);
+
+      expectNothingDone();
+    });
+
+    it('ends the expected rental, and wipes a server that has none as expected', async () => {
+      await end('dep-1');
+      expect(deprovisionOperation.dispatch).toHaveBeenCalledExactlyOnceWith({
+        deviceId: 'device-1',
+        organizationId: 'org-1',
+        deploymentId: 'dep-1',
+        jobId: 'job-1',
+      });
+
+      active = null;
+      await wipe(null);
+      expect(deprovisionOperation.dispatchWithoutDeployment).toHaveBeenCalledOnce();
+    });
+
+    it('does not compare anything when the caller names no expected rental', async () => {
+      active = { id: 'dep-2', customerId: 'org-1' };
+
+      await end();
+      await wipe();
+
+      expect(DeploymentRecord.findOneUnscoped).not.toHaveBeenCalled();
+      expect(deprovisionOperation.dispatch).toHaveBeenCalledOnce();
+      expect(deprovisionOperation.dispatchWithoutDeployment).toHaveBeenCalledOnce();
     });
   });
 
@@ -2471,12 +2617,98 @@ describe('LifecycleService', () => {
 
     it('cedes without provisioning when the job leaves REQUESTED concurrently', async () => {
       vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(parkedJob(LifecycleJobPhase.REQUESTED));
-      vi.spyOn(LifecycleJobRecord, 'claimTransition').mockResolvedValue(false);
+      client.lifecycleJob.updateMany.mockReturnValueOnce({ count: 0 });
 
       await service.startLinkedProvision('incoming-1');
 
       expect(provisionOperation.createDeployment).not.toHaveBeenCalled();
       expect(gateBus.runGate).not.toHaveBeenCalled();
+    });
+
+    it('cedes without provisioning when the job leaves REQUESTED during the gates', async () => {
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(parkedJob(LifecycleJobPhase.REQUESTED));
+      vi.spyOn(LifecycleJobRecord, 'claimTransition').mockResolvedValue(false);
+
+      await service.startLinkedProvision('incoming-1');
+
+      expect(provisionOperation.createReservation).not.toHaveBeenCalled();
+      expect(provisionOperation.publish).not.toHaveBeenCalled();
+      expect(client.interruptibleClaim.delete).not.toHaveBeenCalled();
+      expect(deviceClaim.release).toHaveBeenCalledWith(request.deviceId, 'claim-1');
+    });
+
+    it('leaves the job REQUESTED for the next attempt while another request holds the server', async () => {
+      const job = parkedJob(LifecycleJobPhase.REQUESTED);
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
+      await deviceClaim.acquire(request.deviceId);
+
+      await expect(service.startLinkedProvision('incoming-1')).rejects.toBeInstanceOf(ConflictException);
+
+      expect(job.data.phase).toBe(LifecycleJobPhase.REQUESTED);
+      expect(provisionOperation.createReservation).not.toHaveBeenCalled();
+      expect(client.interruptibleClaim.delete).not.toHaveBeenCalled();
+      expect(deviceClaim.release).not.toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another request still holds the server', async () => void (await deviceClaim.acquire(request.deviceId))],
+      ['a deprovision is still in flight', async () => void vi.spyOn(LifecycleJobRecord, 'findOneUnscoped').mockResolvedValueOnce(parkedJob(LifecycleJobPhase.RUNNING))],
+    ])('aborts and releases the claim on the final attempt when %s', async (_case, occupy) => {
+      const job = parkedJob(LifecycleJobPhase.REQUESTED);
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
+      await occupy();
+
+      await expect(service.startLinkedProvision('incoming-1', { finalAttempt: true })).resolves.toBeUndefined();
+
+      expect(job.data.phase).toBe(LifecycleJobPhase.ABORTED);
+      expect(provisionOperation.createReservation).not.toHaveBeenCalled();
+      expect(client.interruptibleClaim.delete).toHaveBeenCalledWith({ where: { id: 'claim-1' } });
+      expect(eventBus.emit).toHaveBeenCalledWith('lifecycle.failed', expect.objectContaining({ jobId: 'incoming-1' }));
+      expect(eventBus.emit).not.toHaveBeenCalledWith('provision.failed', expect.anything());
+    });
+
+    it('checks the server again under the claim, creates the rental there and releases before it publishes', async () => {
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(parkedJob(LifecycleJobPhase.REQUESTED));
+
+      await service.startLinkedProvision('incoming-1');
+
+      const order = [
+        gateBus.runGate.mock.invocationCallOrder[0],
+        deviceClaim.acquireWithin.mock.invocationCallOrder[0],
+        provisionOperation.assembleContextForReplay.mock.invocationCallOrder[1],
+        client.lifecycleJob.findFirst.mock.invocationCallOrder[0],
+        provisionOperation.createReservation.mock.invocationCallOrder[0],
+        provisionOperation.createDeployment.mock.invocationCallOrder[0],
+        deviceClaim.release.mock.invocationCallOrder[0],
+        provisionOperation.publish.mock.invocationCallOrder[0],
+      ];
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it.each([
+      ['the second check finds the server taken', () => provisionOperation.assembleContextForReplay.mockResolvedValueOnce({ baseLayerId: 'layer-1', pubkeys: ['k'], supplierOrganizationId: null }).mockRejectedValueOnce(new NotFoundException('taken'))],
+      ['the reservation fails', () => provisionOperation.createReservation.mockRejectedValueOnce(new BadRequestException('no price'))],
+      ['the deployment fails', () => provisionOperation.createDeployment.mockRejectedValueOnce(new BadRequestException('name taken'))],
+    ])('releases the device claim and the takeover claim when %s', async (_case, fail) => {
+      const job = parkedJob(LifecycleJobPhase.REQUESTED);
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
+      fail();
+
+      await service.startLinkedProvision('incoming-1');
+
+      expect(job.data.phase).toBe(LifecycleJobPhase.ABORTED);
+      expect(deviceClaim.release).toHaveBeenCalledWith(request.deviceId, 'claim-1');
+      expect(client.interruptibleClaim.delete).toHaveBeenCalledWith({ where: { id: 'claim-1' } });
+    });
+
+    it('releases only a pending takeover claim for a job that ended elsewhere', async () => {
+      await service.releaseTakeoverClaim({ interruptibleClaimId: 'claim-1' });
+      await service.releaseTakeoverClaim({ request });
+
+      expect(client.interruptibleClaim.deleteMany.mock.calls).toEqual([
+        [{ where: { id: 'claim-1', status: 'Pending' } }],
+      ]);
     });
 
     it('aborts the job and releases the claim on a permanent gate veto without creating a reservation or deployment', async () => {

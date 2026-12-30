@@ -31,6 +31,8 @@ export interface ReprovisionContext {
   pubkeys: string[];
 }
 
+export const REPROVISION_ACTIVE_DEPLOYMENT_NOT_FOUND = 'Active deployment not found for reprovision';
+
 @Injectable()
 export class ReprovisionOperation {
   constructor(
@@ -83,13 +85,13 @@ export class ReprovisionOperation {
     const { input, organizationId, baseLayerId, pubkeys, jobId } = params;
 
     if (!organizationId) {
-      throw new NotFoundException('Active deployment not found for reprovision');
+      throw new NotFoundException(REPROVISION_ACTIVE_DEPLOYMENT_NOT_FOUND);
     }
     const record: DeploymentRecord | null = await DeploymentRecord.findOneUnscoped({
       where: { endDate: null, server: { deviceId: input.deviceId }, customerId: organizationId },
     });
     if (!record) {
-      throw new NotFoundException('Active deployment not found for reprovision');
+      throw new NotFoundException(REPROVISION_ACTIVE_DEPLOYMENT_NOT_FOUND);
     }
 
     record

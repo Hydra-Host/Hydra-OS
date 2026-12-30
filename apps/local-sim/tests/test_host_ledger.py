@@ -42,16 +42,16 @@ def test_reject_route_and_bridge_nat_are_recorded_before_their_adds(monkeypatch)
     network_mod.ensure_data_plane_bridge(fleet)
 
     assert seen[0] == [LedgerEntry("bmc-route", "192.168.105.0/24")]
-    assert LedgerEntry("bridge-nat", "192.168.200.0/24", "br-brokkr") in seen[-1]
+    assert LedgerEntry("bridge-nat", "192.168.200.0/24", "br-hydraos") in seen[-1]
 
 
 def test_forget_removes_only_the_exact_entry():
-    host_ledger.record(LedgerEntry("bridge-nat", "192.168.230.0/24", "br-brokkr"))
-    host_ledger.record(LedgerEntry("bridge-nat", "192.168.230.0/24", "br-brokkr-s2"))
+    host_ledger.record(LedgerEntry("bridge-nat", "192.168.230.0/24", "br-hydraos"))
+    host_ledger.record(LedgerEntry("bridge-nat", "192.168.230.0/24", "br-hydraos-s2"))
 
-    host_ledger.forget(LedgerEntry("bridge-nat", "192.168.230.0/24", "br-brokkr-s2"))
+    host_ledger.forget(LedgerEntry("bridge-nat", "192.168.230.0/24", "br-hydraos-s2"))
 
-    assert host_ledger.read() == [LedgerEntry("bridge-nat", "192.168.230.0/24", "br-brokkr")]
+    assert host_ledger.read() == [LedgerEntry("bridge-nat", "192.168.230.0/24", "br-hydraos")]
 
 
 def test_record_is_idempotent():
@@ -105,9 +105,9 @@ def test_a_failed_route_delete_for_a_route_already_gone_still_forgets_it(monkeyp
 
 def test_remove_bridge_nat_runs_nat_del_and_forgets_the_pair(monkeypatch):
     calls: list[tuple] = []
-    host_ledger.record(LedgerEntry("bridge-nat", "172.30.0.0/24", "br-brokkr"))
+    host_ledger.record(LedgerEntry("bridge-nat", "172.30.0.0/24", "br-hydraos"))
     monkeypatch.setattr(network_mod, "sudo_priv", lambda *a, **k: calls.append(a) or _completed(0))
 
-    assert network_mod.remove_bridge_nat("br-brokkr", "172.30.0.0/24") is True
-    assert calls == [("nat-del", "br-brokkr", "172.30.0.0/24")]
+    assert network_mod.remove_bridge_nat("br-hydraos", "172.30.0.0/24") is True
+    assert calls == [("nat-del", "br-hydraos", "172.30.0.0/24")]
     assert host_ledger.read() == []

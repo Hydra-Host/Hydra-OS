@@ -1,5 +1,7 @@
 import { JobStatus, TERMINAL_STATUSES } from './state.types';
 
+// Fail closed on unrecognized statuses so a newer hub-written terminal state
+// (e.g. 'aborted') or malformed Redis value is never resurrected as PENDING.
 export function coerceStatus(raw: unknown): JobStatus {
   if (typeof raw === 'string') {
     for (const value of Object.values(JobStatus)) {
@@ -8,7 +10,7 @@ export function coerceStatus(raw: unknown): JobStatus {
       }
     }
   }
-  return JobStatus.PENDING;
+  return JobStatus.CANCELLED;
 }
 
 export interface TransitionTimestampsResult {

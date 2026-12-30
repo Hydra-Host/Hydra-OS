@@ -21,9 +21,21 @@ export const MEMBER_ROLE_CHANGED_EVENT = {
   actionKey: 'member.role-changed',
 } as const;
 
-export function memberRoleChangedFields(member: { userId: string; user: { email: string | null } }, roleId: string) {
+export function memberRoleChangedFields(
+  member: { userId: string; user: { email: string | null } },
+  roleId: string,
+  previousRoleId?: string | null,
+) {
   return {
     targetLabel: member.user.email,
-    metadata: { userId: member.userId, assignedRoleId: roleId },
+    metadata: {
+      userId: member.userId,
+      assignedRoleId: roleId,
+      ...previousRoleField(previousRoleId),
+    },
   };
+}
+
+export function previousRoleField(previousRoleId: string | null | undefined, key = 'previousRoleId') {
+  return previousRoleId ? { [key]: previousRoleId } : {};
 }

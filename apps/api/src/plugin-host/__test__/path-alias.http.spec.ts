@@ -254,7 +254,7 @@ describe('path aliases in front of the identity guard and the audience guard (HT
 
     app = moduleRef.createNestApplication<NestExpressApplication>({ logger: false });
     applyPathAliases(app, aliases, { now: () => new Date('2026-06-01T00:00:00Z'), recordHit, logger: { log: vi.fn() } });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer();
   });
 

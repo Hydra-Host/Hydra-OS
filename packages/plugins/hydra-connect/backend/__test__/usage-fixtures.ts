@@ -88,6 +88,7 @@ export const USAGE_FIXTURES: { [E in UsageEvent]: HydraOsEventMap[E] } = {
     timeSinceLastSeenSeconds: 300,
     bridgeVersion: '2.3.1',
   },
+  'zctrl.maintenance.changed': { zoneId: 'zone-1' },
   'device.failed': {
     deviceId: 'device-1',
     deviceName: 'gpu-secret-17',

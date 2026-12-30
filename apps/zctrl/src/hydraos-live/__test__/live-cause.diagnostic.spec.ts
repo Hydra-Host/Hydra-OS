@@ -553,7 +553,7 @@ describe('readLiveEvidence', () => {
 });
 
 describe('LiveCauseDiagnosticFactory', () => {
-  it('always reports inconclusive with the current best cause so the wait never fails early', async () => {
+  it('reports a cause before the agent stage as inconclusive so a slow boot never fails the wait early', async () => {
     const store = fakeStore({
       values: {
         [`ipxe:chain:${MAC}`]: JSON.stringify(chain()),
@@ -593,6 +593,138 @@ describe('LiveCauseDiagnosticFactory', () => {
 
     expect(diagnostic?.reason).toMatchObject({ code: 'PXE-117', stage: 'network' });
     expect(diagnostic?.reason?.code).not.toBe('PXE-111');
+  });
+
+  const ISO_AT_MS = SINCE_MS + 120_000;
+  const SILENCE_S = 300;
+
+  function agentStageStore(extra: Record<string, string> = {}) {
+    return fakeStore({
+      values: {
+        [`ipxe:chain:${MAC}`]: JSON.stringify(chain({ kernelNetwork: 'static', kernelIp: '10.20.30.40' })),
+        [`discovery:fetch:${MAC}`]: JSON.stringify({ atMs: SINCE_MS + 70_000, file: 'initrd.img' }),
+        [`discovery:iso:${DEVICE}`]: JSON.stringify({ atMs: ISO_AT_MS }),
+        ...extra,
+      },
+      hashes: {},
+    });
+  }
+
+  function factoryAt(store: BootMarkerStore, nowMs: number, silenceS = SILENCE_S) {
+    return new LiveCauseDiagnosticFactory(
+      store,
+      () => ({ getPlan: async () => plan() }),
+      () => nowMs,
+      () => silenceS,
+    );
+  }
+
+  it('fails the wait with PXE-118 at the agent stage once the live OS stays without an agent for the silence window', async () => {
+    const diagnostic = await factoryAt(agentStageStore(), ISO_AT_MS + SILENCE_S * 1000).create({
+      deviceId: DEVICE,
+      planId: PLAN,
+    })();
+
+    expect(diagnostic).toEqual({ ok: false, reason: expect.objectContaining({ code: 'PXE-118', stage: 'agent' }) });
+  });
+
+  it('keeps PXE-118 inconclusive while the live OS is still inside the silence window', async () => {
+    const diagnostic = await factoryAt(agentStageStore(), ISO_AT_MS + SILENCE_S * 1000 - 1).create({
+      deviceId: DEVICE,
+      planId: PLAN,
+    })();
+
+    expect(diagnostic).toMatchObject({ ok: false, inconclusive: true, reason: { code: 'PXE-118', stage: 'agent' } });
+  });
+
+  it('measures the silence from the latest sign of the live OS, the contact after the iso', async () => {
+    const contactAtMs = ISO_AT_MS + 200_000;
+    const store = agentStageStore({ 'live:contact:10.20.30.40': JSON.stringify({ atMs: contactAtMs }) });
+
+    const early = await factoryAt(store, ISO_AT_MS + SILENCE_S * 1000).create({ deviceId: DEVICE, planId: PLAN })();
+    const late = await factoryAt(store, contactAtMs + SILENCE_S * 1000).create({ deviceId: DEVICE, planId: PLAN })();
+
+    expect(early).toMatchObject({ inconclusive: true });
+    expect(late).toEqual({ ok: false, reason: expect.objectContaining({ code: 'PXE-118', stage: 'agent' }) });
+  });
+
+  it('fails the wait when a light image opened a discovery session and no device agent followed', async () => {
+    const sessionAtMs = SINCE_MS + 150_000;
+    const store = fakeStore({
+      values: {
+        [`ipxe:chain:${MAC}`]: JSON.stringify(chain({ flavor: 'light', kernelNetwork: 'dhcp' })),
+        [`discovery:fetch:${MAC}`]: JSON.stringify({ atMs: SINCE_MS + 70_000, file: 'initrd.img' }),
+        [`live:session:${MAC}`]: JSON.stringify({ atMs: sessionAtMs, peerIp: '10.0.0.44' }),
+      },
+      hashes: {},
+    });
+
+    const diagnostic = await factoryAt(store, sessionAtMs + SILENCE_S * 1000).create({
+      deviceId: DEVICE,
+      planId: PLAN,
+    })();
+
+    expect(diagnostic).toEqual({ ok: false, reason: expect.objectContaining({ code: 'PXE-118', stage: 'agent' }) });
+  });
+
+  it('never fails early on PXE-118 at the network stage, where the live OS never reached the zone controller', async () => {
+    const store = fakeStore({
+      values: {
+        [`ipxe:chain:${MAC}`]: JSON.stringify(chain({ kernelNetwork: 'static', kernelIp: '10.20.30.40' })),
+        [`discovery:fetch:${MAC}`]: JSON.stringify({ atMs: SINCE_MS + 70_000, file: 'initrd.img' }),
+      },
+      hashes: {},
+    });
+
+    const diagnostic = await factoryAt(store, NOW_MS).create({ deviceId: DEVICE, planId: PLAN })();
+
+    expect(diagnostic).toMatchObject({ ok: false, inconclusive: true, reason: { code: 'PXE-118', stage: 'network' } });
+  });
+
+  it('hands the wait the silence start and the live address to probe at the failure', async () => {
+    const onSilence = vi.fn();
+
+    await factoryAt(agentStageStore(), NOW_MS).create({ deviceId: DEVICE, planId: PLAN }, onSilence)();
+
+    expect(onSilence).toHaveBeenCalledExactlyOnceWith({ sinceMs: ISO_AT_MS, liveIp: '10.20.30.40' });
+  });
+
+  it('probes the discovery session peer of a light image, which has no rendered address', async () => {
+    const sessionAtMs = SINCE_MS + 150_000;
+    const store = fakeStore({
+      values: {
+        [`ipxe:chain:${MAC}`]: JSON.stringify(chain({ flavor: 'light', kernelNetwork: 'dhcp' })),
+        [`discovery:fetch:${MAC}`]: JSON.stringify({ atMs: SINCE_MS + 70_000, file: 'initrd.img' }),
+        [`live:session:${MAC}`]: JSON.stringify({ atMs: sessionAtMs, peerIp: '10.0.0.44' }),
+      },
+      hashes: {},
+    });
+    const onSilence = vi.fn();
+
+    await factoryAt(store, NOW_MS).create({ deviceId: DEVICE, planId: PLAN }, onSilence)();
+
+    expect(onSilence).toHaveBeenCalledExactlyOnceWith({ sinceMs: sessionAtMs, liveIp: '10.0.0.44' });
+  });
+
+  it('reports no silence for a cause before the agent stage', async () => {
+    const store = fakeStore({
+      values: {
+        [`ipxe:chain:${MAC}`]: JSON.stringify(chain({ kernelNetwork: 'static', kernelIp: '10.20.30.40' })),
+        [`discovery:fetch:${MAC}`]: JSON.stringify({ atMs: SINCE_MS + 70_000, file: 'initrd.img' }),
+      },
+      hashes: {},
+    });
+    const onSilence = vi.fn();
+
+    await factoryAt(store, NOW_MS).create({ deviceId: DEVICE, planId: PLAN }, onSilence)();
+
+    expect(onSilence).toHaveBeenCalledExactlyOnceWith(null);
+  });
+
+  it('leaves PXE-118 inconclusive when the silence window is turned off', async () => {
+    const diagnostic = await factoryAt(agentStageStore(), NOW_MS, 0).create({ deviceId: DEVICE, planId: PLAN })();
+
+    expect(diagnostic).toMatchObject({ ok: false, inconclusive: true, reason: { code: 'PXE-118', stage: 'agent' } });
   });
 
   it('names PXE-107 when the plan cannot be read', async () => {

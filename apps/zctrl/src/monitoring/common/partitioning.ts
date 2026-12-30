@@ -25,6 +25,7 @@ export interface RegistryEntry {
 
 export interface PartitionerLeaderService {
   readonly instanceId: string;
+  readonly maintenanceIds: ReadonlySet<string>;
   getRegisteredInstances(): Promise<RegistryEntry[]>;
 }
 
@@ -100,6 +101,8 @@ export class ZctrlPartitioner {
     if (this.myId && !ids.includes(this.myId)) {
       ids = [...ids, this.myId].sort();
     }
+    // a zone controller in maintenance owns no devices, and its peers split its share
+    ids = ids.filter((id) => !leader.maintenanceIds.has(id));
 
     this.setPeers(ids, this.myId);
   }

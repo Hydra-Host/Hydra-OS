@@ -13,23 +13,22 @@ import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { AuthClient } from '@repo/auth';
 import { RbacResolverService } from '@repo/auth/rbac';
-import { Request } from 'express';
-import { OperatorAudienceService, sessionAudienceFacts, sessionFactsOf } from 'src/common/authz/operator-audience';
+import { Request, Response } from 'express';
+import { OperatorAudienceService, sessionFactsOf } from 'src/common/authz/operator-audience';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { LoggerService } from 'src/logger/logger.service';
 import { NO_PLUGIN_ROUTES, PLUGIN_ROUTE_TABLE, type PluginRouteLookup } from 'src/plugin-host/plugin-route-table';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { z } from 'zod';
 import { buildApiKeyIdentityContext } from './api-key-identity';
 import { AuthRepository } from './auth.repo';
 import { IS_SESSION_ONLY_KEY } from './decorators/session-only.decorator';
 import { AuthType, IdentityContext } from './identity-context';
-import {
-  assertOrganizationNotDeleted,
-  assertOrganizationNotSuspended,
-  assertStrictSsoSession,
-  assertUserNotBanned,
-} from './identity-guards';
+import { assertUserNotBanned } from './identity-guards';
+import { buildSessionIdentityContext, sessionHostMatches } from './session-identity';
+
+const RATE_LIMIT_ERROR_SCHEMA = z.object({ details: z.object({ tryAgainIn: z.number() }) });
 
 @Injectable()
 export class UnifiedIdentityGuard implements CanActivate {
@@ -94,13 +93,14 @@ export class UnifiedIdentityGuard implements CanActivate {
       req.user = sessionUser;
       this.contextService.sessionUser = sessionUser;
       this.contextService.sessionOnlyFacts = sessionFactsOf(session.session);
+      this.contextService.currentSession = { id: session.session.id, token: session.session.token };
       return true;
     }
 
     const identityContext = await (async () => {
       switch (authType) {
         case AuthType.ApiKey:
-          return this.createApiKeyBasedIdentityContext(req);
+          return this.createApiKeyBasedIdentityContext(req, context);
         case AuthType.Session:
           return this.createSessionBasedIdentityContext(req);
         default:
@@ -137,77 +137,21 @@ export class UnifiedIdentityGuard implements CanActivate {
     }
     this.assertSessionHost(session);
 
-    const activeOrganizationId = (session.session as { activeOrganizationId?: string }).activeOrganizationId;
-    const userId = session.user.id;
-
-    if (!userId) {
-      this.logExpectedSessionError('Session is missing a user ID');
-      throw new UnauthorizedException();
-    }
-
-    const member = await this.findSessionMember(userId, activeOrganizationId);
-    if (!member) {
-      this.logger.error('Unable to find a matching member record for provided user and organization ID');
-      throw new UnauthorizedException();
-    }
-    // the gate of the organization that the request acts as: the staff pin can move it off the active one
-    const strictSsoGate = await this.repo.findStrictSsoGate(member.organizationId);
-
-    assertOrganizationNotDeleted(member.organization);
-    assertOrganizationNotSuspended(member.organization);
-    assertUserNotBanned(member.user);
-    assertStrictSsoSession(strictSsoGate, { userId, ...sessionFactsOf(session.session) });
-
-    const staffRoleQualifies = await this.operatorAudience.staffRoleQualifies(
-      this.rbacResolver,
-      member.organizationId,
-      member.assignedRoleId,
-      this.contextService.onStaffHost,
-    );
-    const operatorAudience = this.operatorAudience.isOperatorAudience(
-      sessionAudienceFacts(member.organization, userId, sessionFactsOf(session.session), {
-        onStaffHost: this.contextService.onStaffHost,
-        staffRoleQualifies,
-      }),
-    );
-    const permissions = await this.rbacResolver.resolveEffectivePermissions(member.assignedRoleId, {
-      operatorAudience,
-    });
-
-    return {
-      authType: AuthType.Session,
-      organizationId: member.organizationId,
-      organization: member.organization,
-      role: member.role,
-      assignedRoleId: member.assignedRoleId,
-      permissions,
-      resolvesOperatorScope: operatorAudience,
+    return buildSessionIdentityContext(
       session,
-      staffRoleQualifies,
-    };
+      {
+        repo: this.repo,
+        rbacResolver: this.rbacResolver,
+        operatorAudience: this.operatorAudience,
+        logger: this.logger,
+        logExpectedError: (message) => this.logExpectedSessionError(message),
+      },
+      { onStaffHost: this.contextService.onStaffHost },
+    );
   }
 
-  // on the staff hostname a member of the staff organization acts as that organization: the role
-  // and the staff decision must not follow the active organization, which each hostname can switch
-  private async findSessionMember(
-    userId: string,
-    activeOrganizationId: string | undefined,
-  ): ReturnType<AuthRepository['findOrganizationMember']> {
-    const staffOrganizationId = this.operatorAudience.pinnedStaffOrganizationId(this.contextService.onStaffHost);
-    if (staffOrganizationId !== null && staffOrganizationId !== activeOrganizationId) {
-      const staffMember = await this.repo.findOrganizationMember(userId, staffOrganizationId);
-      if (staffMember) return staffMember;
-    }
-    if (!activeOrganizationId) {
-      this.logExpectedSessionError('Session is missing an active organization ID');
-      throw new UnauthorizedException();
-    }
-    return this.repo.findOrganizationMember(userId, activeOrganizationId);
-  }
-
-  // a session with no stamp predates the column, so it is a session of the customer hostname
   private assertSessionHost(session: { session: { staffHost?: boolean | null } }): void {
-    if ((session.session.staffHost === true) === (this.contextService.onStaffHost === true)) return;
+    if (sessionHostMatches(session, this.contextService.onStaffHost)) return;
     this.logExpectedSessionError('Session belongs to the other hostname');
     throw new UnauthorizedException();
   }
@@ -227,7 +171,12 @@ export class UnifiedIdentityGuard implements CanActivate {
     this.logger.error(message);
   }
 
-  private async createApiKeyBasedIdentityContext(req: Request): Promise<IdentityContext> {
+  private retryAfterSeconds(error: unknown): number | undefined {
+    const parsed = RATE_LIMIT_ERROR_SCHEMA.safeParse(error);
+    return parsed.success ? Math.max(1, Math.ceil(parsed.data.details.tryAgainIn / 1000)) : undefined;
+  }
+
+  private async createApiKeyBasedIdentityContext(req: Request, context: ExecutionContext): Promise<IdentityContext> {
     const apiKey = req.headers['x-api-key'] as string;
     if (!apiKey) {
       this.logger.error('No API key provided in headers');
@@ -243,11 +192,18 @@ export class UnifiedIdentityGuard implements CanActivate {
     if (!result.valid || result.error) {
       if (result.error?.code === 'RATE_LIMITED') {
         this.logger.warn(`API key rate limited: ${result.error.message}`);
+        const retryAfter = this.retryAfterSeconds(result.error);
+        if (retryAfter !== undefined) {
+          const response = context.switchToHttp().getResponse<Response>();
+          response.setHeader('Retry-After', String(retryAfter));
+          response.setHeader('X-Retry-After', String(retryAfter));
+        }
         throw new HttpException(
           {
             statusCode: HttpStatus.TOO_MANY_REQUESTS,
             message: 'Too many requests, please try again later.',
             error: 'Rate limit exceeded',
+            ...(retryAfter !== undefined && { retryAfter }),
           },
           HttpStatus.TOO_MANY_REQUESTS,
         );

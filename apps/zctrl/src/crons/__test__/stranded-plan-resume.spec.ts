@@ -19,6 +19,7 @@ function planManager(): PlanManagerService {
     {
       get: async () => null,
       set: async () => 'OK',
+      setIfUnchanged: async () => true,
       scan: async () => [],
     },
     { info: () => {}, warn: () => {}, error: () => {} },

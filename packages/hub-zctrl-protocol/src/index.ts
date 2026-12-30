@@ -1,6 +1,7 @@
 export * from './agent-revoke.js';
 export * from './boot-intent.js';
 export * from './job-result.js';
+export * from './live-agent.js';
 export * from './presence.js';
 export * from './result-correlation.js';
 export * from './result-job-names.js';
@@ -8,5 +9,7 @@ export * from './results-queue.js';
 export * from './saga-names.js';
 export * from './saga-payloads.js';
 export * from './step-results.js';
+export * from './zctrl-maintenance.js';
 export * from './zone-crypto.js';
 export * from './zctrl-capabilities.js';
+export * from './capture-session.js';

@@ -35,6 +35,16 @@ describe('persisted device-secret purposes', () => {
     );
   });
 
+  it('rejects BIOS on the hub routes, since no zone controller atom carries it', () => {
+    expect(
+      DeviceSecretWriteRequestSchema.safeParse({ purpose: 'BIOS', kind: 'TOKEN', secret: { token: 'setup-pw' } })
+        .success,
+    ).toBe(false);
+    expect(
+      DeviceSecretVersionParamsSchema.safeParse({ deviceId: DEVICE_ID, purpose: 'BIOS', version: '1' }).success,
+    ).toBe(false);
+  });
+
   it('keeps the material rule on every body the factory builds, extra fields included', () => {
     const Body = deviceSecretWriteBodySchema(StoredDeviceSecretPurposeSchema, {
       actor: z.object({ userId: z.string() }),
@@ -120,6 +130,7 @@ describe('refineDeviceSecretMaterial', () => {
     ],
     ['exact BMC/USER', { purpose: 'BMC', kind: 'USER', secret: { user: 'root', pass: 'calvin' } }],
     ['SNMP v2c', { purpose: 'SNMP', kind: 'SNMP_V2C', secret: { community: 'public' } }],
+    ['a BIOS password as a token', { purpose: 'BIOS', kind: 'TOKEN', secret: { token: 'setup-pw' } }],
     ['SNMP v3 authNoPriv', { purpose: 'SNMP', kind: 'SNMP_V3', secret: V3 }],
     [
       'SNMP v3 authPriv',
@@ -137,6 +148,9 @@ describe('refineDeviceSecretMaterial', () => {
       { purpose: 'BMC', kind: 'USER', secret: { user: 'a', pass: 'b', x: 'c' } },
       'secret',
     ],
+    ['BIOS with kind USER', { purpose: 'BIOS', kind: 'USER', secret: { user: 'a', pass: 'b' } }, 'kind'],
+    ['BIOS with an empty password', { purpose: 'BIOS', kind: 'TOKEN', secret: { token: '' } }, 'secret.token'],
+    ['BIOS with a username beside the password', { purpose: 'BIOS', kind: 'TOKEN', secret: { token: 'p', user: 'a' } }, 'secret'],
     ['BMC/USER with an empty pass', { purpose: 'BMC', kind: 'USER', secret: { user: 'a', pass: '' } }, 'secret.pass'],
     [
       'v2c with a 256-character community',
@@ -156,6 +170,16 @@ describe('refineDeviceSecretMaterial', () => {
     [
       'v3 with a 33-character user',
       { purpose: 'SNMP', kind: 'SNMP_V3', secret: { ...V3, user: 'u'.repeat(33) } },
+      'secret.user',
+    ],
+    [
+      'v2c with a community that carries an expansion marker',
+      { purpose: 'SNMP', kind: 'SNMP_V2C', secret: { community: 'a@{b}' } },
+      'secret.community',
+    ],
+    [
+      'v3 with a user that carries a secret reference marker',
+      { purpose: 'SNMP', kind: 'SNMP_V3', secret: { ...V3, user: 'a@{b:c}' } },
       'secret.user',
     ],
   ])('rejects %s on %s', (_label, body, path) => {
@@ -222,6 +246,8 @@ describe('refineZoneSecretMaterial', () => {
 
   it.each([
     ['SNMP_DEFAULT with no community', { purpose: 'SNMP_DEFAULT', secret: {} }, 'secret.community'],
+    ['SNMP_DEFAULT with a secret-reference community', { purpose: 'SNMP_DEFAULT', secret: { community: 'a@{b}' } }, 'secret.community'],
+    ['SNMP_DEFAULT with a store-marked community', { purpose: 'SNMP_DEFAULT', secret: { community: 'a@{b:c}' } }, 'secret.community'],
     [
       'SNMP_DEFAULT with device-style fields',
       { purpose: 'SNMP_DEFAULT', secret: { user: 'a', pass: 'b' } },

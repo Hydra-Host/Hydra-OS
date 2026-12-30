@@ -658,6 +658,16 @@ describe('result paths', () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('HTTP 400'), expect.anything());
   });
 
+  it('extended info without Message or Resolution is confirmed by the pending readback', async () => {
+    const h = buildHarness();
+    h.queue({ error: { '@Message.ExtendedInfo': [{ MessageId: 'Base.1.18.ResetRequired' }] } });
+    h.queue({ Attributes: { BootMode: 'Uefi' } });
+    const result = await h.handler.setBiosParam('BootMode', 'Uefi');
+    expect(result).toBe(true);
+    expect(h.calls.map((c) => c.method)).toEqual(['PATCH', 'GET']);
+    expect(h.device.biosPendingParams).toEqual({ BootMode: 'Uefi' });
+  });
+
   it('other error message returns null', async () => {
     const h = buildHarness();
     h.queue(errorResponse('Invalid attribute value.'));
@@ -683,6 +693,263 @@ describe('registry-less fallback', () => {
     expect(h.device.biosParams).toEqual({});
     expect(h.device.biosPendingParams).toEqual({});
     expect(h.calls[0]?.payload).toEqual({ Attributes: { SomeRandomKey: 'whatever' } });
+  });
+});
+
+describe('writeBiosParam outcomes', () => {
+  const target = { key: 'BootMode', resolvedKey: 'BootMode', parentKey: null };
+
+  it('refuses notWritable without a PATCH when discovery found no BIOS write target', async () => {
+    const h = buildHarness({ biosPatchEndpoint: '' });
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toEqual({
+      ...target,
+      status: 'refused',
+      reason: 'notWritable',
+      patchIssued: false,
+      messageIds: [],
+    });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('reports a key missing from the registry as absent', async () => {
+    const h = buildHarness();
+    await expect(h.handler.writeBiosParam('NoSuchKey', 'x')).resolves.toMatchObject({
+      status: 'absent',
+      patchIssued: false,
+    });
+  });
+
+  it('reports a key prefix that matches several registry keys as ambiguous', async () => {
+    const h = buildHarness();
+    await expect(h.handler.writeBiosParam('S', 'x')).resolves.toMatchObject({
+      status: 'ambiguous',
+      patchIssued: false,
+    });
+  });
+
+  it('records the resolved key when a unique prefix resolves', async () => {
+    const h = buildHarness();
+    h.queue(successResponse());
+    await expect(h.handler.writeBiosParam('Boot', 'Uefi')).resolves.toMatchObject({
+      key: 'Boot',
+      resolvedKey: 'BootMode',
+      status: 'written',
+    });
+  });
+
+  it.each([['SystemMfgDate'], ['PlatformSerialNumber']])(
+    'refuses the read-only key %s without a PATCH',
+    async (key) => {
+      const h = buildHarness();
+      await expect(h.handler.writeBiosParam(key, 'x')).resolves.toMatchObject({
+        status: 'refused',
+        reason: 'readOnly',
+        patchIssued: false,
+      });
+      expect(h.calls).toEqual([]);
+    },
+  );
+
+  it.each([
+    ['Hyperthreading', 'maybe'],
+    ['MemTestLoops', 11],
+    ['MemTestLoops', 'ten'],
+    ['BootMode', 'Legacy'],
+    ['AssetTag', 'BAD_TAG'],
+    ['AssetTag', 'x'.repeat(33)],
+  ])('refuses %s=%j as valueRejected without a PATCH', async (key, value) => {
+    const h = buildHarness();
+    await expect(h.handler.writeBiosParam(key, value)).resolves.toMatchObject({
+      status: 'refused',
+      reason: 'valueRejected',
+      patchIssued: false,
+    });
+    expect(h.calls).toEqual([]);
+  });
+
+  it('refuses a registry type the writer cannot encode as notWritable', async () => {
+    const h = buildHarness();
+    await expect(h.handler.writeBiosParam('MysteryAttr', 'x')).resolves.toMatchObject({
+      status: 'refused',
+      reason: 'notWritable',
+      patchIssued: false,
+    });
+  });
+
+  it('reports an equal pending value as alreadyPending', async () => {
+    const h = buildHarness({ params: { BootMode: 'Bios' }, pending: { BootMode: 'Uefi' } });
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toEqual({
+      ...target,
+      status: 'alreadyPending',
+      patchIssued: false,
+      current: 'Bios',
+      pending: 'Uefi',
+    });
+  });
+
+  it('reports an equal live value as alreadySet', async () => {
+    const h = buildHarness({ params: { BootMode: 'Uefi' } });
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toEqual({
+      ...target,
+      status: 'alreadySet',
+      patchIssued: false,
+      current: 'Uefi',
+    });
+  });
+
+  it('refuses dependent after a PATCH when the BMC answers READ_ONLY_DEPENDENT, which setBiosParam reads as true', async () => {
+    const dependent = {
+      '@Message.ExtendedInfo': [
+        {
+          MessageId: 'Base.1.12.PropertyNotWritable',
+          Message: 'Unable to modify the attribute because the attribute is read-only and depends on other attributes.',
+          Resolution: 'None.',
+        },
+      ],
+    };
+    const h = buildHarness();
+    h.queue(dependent);
+    h.queue(dependent);
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toEqual({
+      ...target,
+      status: 'refused',
+      reason: 'dependent',
+      patchIssued: true,
+      messageIds: ['Base.1.12.PropertyNotWritable'],
+    });
+    await expect(h.handler.setBiosParam('BootMode', 'Uefi')).resolves.toBe(true);
+    expect(h.device.biosPendingParams).toEqual({});
+  });
+
+  it('reports a write that needs a reset as written pendingReset with the before value and MessageIds', async () => {
+    const h = buildHarness({ params: { BootMode: 'Bios' } });
+    h.queue({
+      '@Message.ExtendedInfo': [{ MessageId: 'Base.1.8.Success', Message: 'Successfully Completed Request' }],
+    });
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toEqual({
+      ...target,
+      status: 'written',
+      patchIssued: true,
+      before: 'Bios',
+      written: 'Uefi',
+      settle: 'pendingReset',
+      messageIds: ['Base.1.8.Success'],
+    });
+  });
+
+  it('reports a write without ResetRequired as written live', async () => {
+    const h = buildHarness();
+    h.queue(successResponse());
+    await expect(h.handler.writeBiosParam('MemTestLoops', 5)).resolves.toMatchObject({
+      status: 'written',
+      settle: 'live',
+      written: 5,
+      before: null,
+    });
+  });
+
+  it('reports a registry-less write as written pendingReset', async () => {
+    const h = buildHarness({ registry: {} });
+    h.queue(successResponse());
+    await expect(h.handler.writeBiosParam('SomeRandomKey', 'whatever')).resolves.toMatchObject({
+      status: 'written',
+      settle: 'pendingReset',
+    });
+  });
+
+  it('reports a bare non-2xx PATCH reply as failed with its status', async () => {
+    const h = buildHarness();
+    h.queue({}, {}, 400);
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toMatchObject({
+      status: 'failed',
+      patchIssued: true,
+      failure: { kind: 'httpStatus', status: 400 },
+    });
+  });
+
+  it('reports a bare 2xx PATCH whose pending object disagrees as failed readbackMismatch', async () => {
+    const h = buildHarness();
+    h.queue({});
+    h.queue({ Attributes: { BootMode: 'Bios' } });
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toMatchObject({
+      status: 'failed',
+      failure: { kind: 'readbackMismatch', readback: 'Bios' },
+    });
+  });
+
+  it('reports a non-success BMC message as failed bmcMessage', async () => {
+    const h = buildHarness();
+    h.queue(errorResponse('Invalid attribute value.'));
+    await expect(h.handler.writeBiosParam('BootMode', 'Uefi')).resolves.toMatchObject({
+      status: 'failed',
+      patchIssued: true,
+      failure: { kind: 'bmcMessage', message: 'Invalid attribute value.' },
+    });
+  });
+
+  it('reports a PATCH the transport could not deliver as failed unreachable with its cause', async () => {
+    const device = new RedfishDevice('job-test', 'dev-1', '10.0.0.1', 'root', 'calvin');
+    device.registry = fullRegistry();
+    device.biosPatchEndpoint = '/redfish/v1/Systems/System.Embedded.1/Bios/Settings';
+    const refused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:443'), { code: 'ECONNREFUSED' });
+    const handler = new RedfishBiosHandler(device, 'job-test', () => Promise.reject(refused));
+    vi.spyOn(logger, 'error').mockImplementation(() => {});
+
+    await expect(handler.writeBiosParam('BootMode', 'Uefi')).resolves.toMatchObject({
+      status: 'failed',
+      patchIssued: true,
+      failure: { kind: 'unreachable', cause: 'refused' },
+    });
+  });
+});
+
+describe('writeBiosStage', () => {
+  it('returns one outcome per key and stops at the first key whose write failed', async () => {
+    const h = buildHarness();
+    h.queue(successResponse());
+    h.queue(errorResponse('Invalid attribute value.'));
+
+    const stage = await h.handler.writeBiosStage({ BootMode: 'Uefi', TpmSecurity: 'On', AssetTag: 'RACK-1' });
+
+    expect(stage.ok).toBe(false);
+    expect(stage.outcomes.map((outcome) => [outcome.key, outcome.status, outcome.patchIssued])).toEqual([
+      ['BootMode', 'written', true],
+      ['TpmSecurity', 'failed', true],
+    ]);
+    expect(h.calls.filter((c) => c.method === 'PATCH')).toHaveLength(2);
+  });
+
+  it('keeps going past refusals that setBiosParam reads as success', async () => {
+    const h = buildHarness();
+    h.queue(successResponse());
+
+    const stage = await h.handler.writeBiosStage({ SystemMfgDate: 'x', BootMode: 'Uefi' });
+
+    expect(stage.ok).toBe(true);
+    expect(stage.outcomes.map((outcome) => outcome.status)).toEqual(['refused', 'written']);
+  });
+
+  it('marks a key whose write retried as one key that sent a PATCH', async () => {
+    vi.useFakeTimers();
+    const h = buildHarness({ biosRetryAttempts: 3 });
+    h.queue(retryResponse());
+    h.queue(successResponse());
+
+    const pending = h.handler.writeBiosStage({ BootMode: 'Uefi' });
+    await vi.runAllTimersAsync();
+    const stage = await pending;
+    vi.useRealTimers();
+
+    expect(stage.outcomes.filter((outcome) => outcome.patchIssued)).toHaveLength(1);
+    expect(h.calls.filter((c) => c.method === 'PATCH')).toHaveLength(2);
+  });
+
+  it('drives applySequentialBiosSettings to the same boolean', async () => {
+    const h = buildHarness();
+    h.queue(successResponse());
+    h.queue(errorResponse('Invalid attribute value.'));
+
+    await expect(h.handler.applySequentialBiosSettings({ BootMode: 'Uefi', TpmSecurity: 'On' })).resolves.toBe(false);
   });
 });
 

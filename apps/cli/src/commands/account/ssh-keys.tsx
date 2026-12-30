@@ -1,4 +1,5 @@
 import * as p from '@clack/prompts';
+import { CreateSshKeyRequestSchema, PLAIN_TEXT_RULES } from '@repo/api-client';
 import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
@@ -9,7 +10,7 @@ import { getAuthenticatedClient } from '../../core/client.js';
 import { DetailContent } from '../../tui/components/detail-view.js';
 import { StaticTable } from '../../tui/components/static-table.js';
 import { renderOnce } from '../../tui/render-once.js';
-import { ok } from '../../ui/format.js';
+import { fail, firstSchemaIssue, ok } from '../../ui/format.js';
 import { prompt } from '../../ui/prompt.js';
 import {
   fetchPage,
@@ -61,6 +62,7 @@ Examples:
       'after',
       `
 Registers a new SSH public key for your account. The key must be in OpenSSH format.
+The name is 1 to 100 characters of plain text. ${PLAIN_TEXT_RULES}
 
 Examples:
   ${cliName()} account ssh-keys add                                         Interactive mode
@@ -76,11 +78,12 @@ Examples:
           await p.text({
             message: 'Key name',
             placeholder: 'My SSH Key',
-            validate: (v) => {
-              if (!v.trim()) return 'Name is required';
-            },
+            validate: (v) => firstSchemaIssue(CreateSshKeyRequestSchema.shape.name, v),
           }),
         );
+      } else {
+        const issue = firstSchemaIssue(CreateSshKeyRequestSchema.shape.name, name);
+        if (issue) fail(issue);
       }
 
       if (keyValue === undefined) {

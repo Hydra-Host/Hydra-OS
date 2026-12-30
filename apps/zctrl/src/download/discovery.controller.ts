@@ -80,7 +80,7 @@ export class DiscoveryController {
     private readonly recordIso?: DiscoveryIsoRecorder,
   ) {}
 
-  // TS-only (no Python parity equivalent). Returns RELATIVE flavor/arch/name only — never the absolute discoveryDir path (unauthenticated surface; see zctrl-status.service.ts no-leak convention).
+  // unauthenticated: return the relative flavor/arch/name only, never the absolute discoveryDir path
   @Get('api/discovery/inventory')
   async inventory(@Req() req: FastifyRequest, @Res() reply: FastifyReply): Promise<void> {
     const jobId = extractJobIdFromRequest(req);

@@ -11,6 +11,7 @@ import { request } from './test-factories.js';
 
 const NOW = 1000;
 const MAC = '00:00:00:00:00:0a';
+const OTHER_MAC = '00:00:00:00:00:0b';
 
 function subnetConfig(prefix: string): SubnetConfig {
   return {
@@ -63,7 +64,10 @@ function fakeStore(opts: { live?: LeaseRecord[]; loadError?: Error; putError?: E
   };
 }
 
-function build(store: FakeStore = fakeStore()): {
+function build(
+  store: FakeStore = fakeStore(),
+  relayAgentIp?: string,
+): {
   ledger: DhcpLeaseLedger;
   subnets: Subnet[];
   store: FakeStore;
@@ -71,7 +75,10 @@ function build(store: FakeStore = fakeStore()): {
 } {
   const now = (): number => NOW;
   const logger = { warn: vi.fn(), error: vi.fn() };
-  const subnets = [new Subnet(subnetConfig('10.0.0'), now, logger), new Subnet(subnetConfig('10.0.1'), now, logger)];
+  const subnets = [
+    new Subnet({ ...subnetConfig('10.0.0'), relayAgentIp }, now),
+    new Subnet(subnetConfig('10.0.1'), now),
+  ];
   return { ledger: new DhcpLeaseLedger(now, store, logger, subnets), subnets, store, logger };
 }
 
@@ -86,6 +93,8 @@ function second(subnets: Subnet[]): Subnet {
   if (subnet === undefined) throw new Error('no second subnet');
   return subnet;
 }
+
+const CLIENT_ORIGIN = { sourceIp: '0.0.0.0', giaddr: '0.0.0.0' };
 
 describe('DhcpLeaseLedger', () => {
   it('deletes the reclaimed record before putting the new lease', () => {
@@ -178,31 +187,96 @@ describe('DhcpLeaseLedger', () => {
     const { ledger, subnets, store, logger } = build();
     ledger.commitLease(first(subnets), request(DHCPDISCOVER), MAC, '10.0.0.10');
 
-    ledger.decline(MAC, '10.0.0.10');
+    ledger.decline(MAC, '10.0.0.10', CLIENT_ORIGIN);
 
     expect(store.calls).toEqual(['put:10.0.0.10:4600', 'delete:10.0.0.10']);
     expect(first(subnets).isBlocked('10.0.0.10')).toBe(true);
     expect(logger.warn).toHaveBeenCalledWith(`DHCP DECLINE from ${MAC} for 10.0.0.10: address marked not available`);
   });
 
-  it('blocks a declined address by IP when the MAC holds no lease', () => {
-    const { ledger, subnets, store } = build();
+  it('ignores a decline of an address that the declining MAC holds no offer or lease of', () => {
+    const { ledger, subnets, store, logger } = build();
+    ledger.commitLease(first(subnets), request(DHCPDISCOVER), OTHER_MAC, '10.0.0.10');
 
-    ledger.decline(MAC, '10.0.1.14');
+    ledger.decline(MAC, '10.0.0.10', CLIENT_ORIGIN);
+    ledger.decline(MAC, '10.0.1.14', CLIENT_ORIGIN);
+
+    expect(store.calls).toEqual(['put:10.0.0.10:4600']);
+    expect(first(subnets).isBlocked('10.0.0.10')).toBe(false);
+    expect(second(subnets).isBlocked('10.0.1.14')).toBe(false);
+    expect(first(subnets).leaseFor(OTHER_MAC)?.ip).toBe('10.0.0.10');
+    expect(logger.warn).toHaveBeenCalledWith(
+      `DHCP DECLINE from ${MAC} for 10.0.0.10 ignored: ${MAC} holds no offer or lease of it`,
+    );
+  });
+
+  it('blocks the address that the declining MAC was offered but never requested', () => {
+    const { ledger, subnets, store } = build();
+    ledger.holdOffer(first(subnets), request(DHCPDISCOVER), MAC, '10.0.0.10');
+
+    ledger.decline(MAC, '10.0.0.10', CLIENT_ORIGIN);
 
     expect(store.calls).toEqual([]);
-    expect(second(subnets).isBlocked('10.0.1.14')).toBe(true);
+    expect(first(subnets).isBlocked('10.0.0.10')).toBe(true);
+    expect(first(subnets).offeredTo(MAC)).toBeNull();
   });
 
   it('expires a released lease in place and ignores a release for another address', () => {
     const { ledger, subnets, store } = build();
     ledger.commitLease(first(subnets), request(DHCPDISCOVER), MAC, '10.0.0.10');
 
-    ledger.release(MAC, '10.0.0.11');
-    ledger.release(MAC, '0.0.0.0');
+    ledger.release(MAC, '10.0.0.11', { sourceIp: '10.0.0.10', giaddr: '0.0.0.0' });
+    ledger.release(MAC, '0.0.0.0', { sourceIp: '10.0.0.10', giaddr: '0.0.0.0' });
 
     expect(store.calls).toEqual(['put:10.0.0.10:4600', 'put:10.0.0.10:0']);
     expect(first(subnets).leaseFor(MAC)).toEqual({ ip: '10.0.0.10', mac: MAC, expiresAt: 0 });
+  });
+
+  it.each([
+    ['another host', '10.0.0.77', '0.0.0.0'],
+    ['an unknown source', null, '0.0.0.0'],
+    ['a relay-less packet claiming a giaddr that is not its source', '10.0.0.77', '10.0.0.1'],
+  ])('keeps the lease when the RELEASE comes from %s', (_label, sourceIp, giaddr) => {
+    const { ledger, subnets, store } = build();
+    ledger.commitLease(first(subnets), request(DHCPDISCOVER), MAC, '10.0.0.10');
+
+    ledger.release(MAC, '10.0.0.10', { sourceIp, giaddr });
+
+    expect(store.calls).toEqual(['put:10.0.0.10:4600']);
+    expect(first(subnets).leaseFor(MAC)?.expiresAt).toBe(NOW + 3600);
+  });
+
+  it('accepts a RELEASE forwarded by a configured relay whose address is the packet source', () => {
+    const { ledger, subnets, store } = build(undefined, '10.0.0.2');
+    ledger.commitLease(first(subnets), request(DHCPDISCOVER), MAC, '10.0.0.10');
+
+    ledger.release(MAC, '10.0.0.10', { sourceIp: '10.0.0.2', giaddr: '10.0.0.2' });
+
+    expect(store.calls).toEqual(['put:10.0.0.10:4600', 'put:10.0.0.10:0']);
+  });
+
+  it('holds an offer in memory without writing the lease store, and re-offers the same address to that MAC only', () => {
+    const { ledger, subnets, store } = build();
+    const subnet = first(subnets);
+
+    ledger.holdOffer(subnet, request(DHCPDISCOVER), MAC, '10.0.0.10');
+
+    expect(store.calls).toEqual([]);
+    expect(subnet.leaseFor(MAC)).toBeUndefined();
+    expect(subnet.selectAddress(MAC, null)).toBe('10.0.0.10');
+    expect(subnet.selectAddress(OTHER_MAC, '10.0.0.10')).not.toBe('10.0.0.10');
+    expect(subnet.selectAddress(OTHER_MAC, null)).not.toBe('10.0.0.10');
+  });
+
+  it('writes the lease and drops the offer when the REQUEST is committed', () => {
+    const { ledger, subnets, store } = build();
+    const subnet = first(subnets);
+    ledger.holdOffer(subnet, request(DHCPDISCOVER), MAC, '10.0.0.10');
+
+    ledger.commitLease(subnet, request(DHCPREQUEST), MAC, '10.0.0.10');
+
+    expect(store.calls).toEqual(['put:10.0.0.10:4600']);
+    expect(subnet.offeredTo(MAC)).toBeNull();
   });
 
   it('clears every subnet lease and backoff on resetLeaseState', () => {
@@ -220,14 +294,13 @@ describe('DhcpLeaseLedger', () => {
 describe('seedDeclines', () => {
   it('copies each backoff into every containing subnet, keeping the furthest expiry', () => {
     const now = (): number => NOW;
-    const logger = { warn: vi.fn() };
-    const previous = [new Subnet(subnetConfig('10.0.0'), now, logger), new Subnet(subnetConfig('10.0.0'), now, logger)];
+    const previous = [new Subnet(subnetConfig('10.0.0'), now), new Subnet(subnetConfig('10.0.0'), now)];
     first(previous).blockedUntil.set('10.0.0.12', 2000);
     second(previous).blockedUntil.set('10.0.0.12', 3000);
     const next = [
-      new Subnet(subnetConfig('10.0.0'), now, logger),
-      new Subnet(subnetConfig('10.0.0'), now, logger),
-      new Subnet(subnetConfig('10.0.1'), now, logger),
+      new Subnet(subnetConfig('10.0.0'), now),
+      new Subnet(subnetConfig('10.0.0'), now),
+      new Subnet(subnetConfig('10.0.1'), now),
     ];
 
     seedDeclines(previous, next);

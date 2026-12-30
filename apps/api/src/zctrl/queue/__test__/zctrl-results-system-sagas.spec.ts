@@ -19,6 +19,7 @@ import { JobLogWriterService } from '../../job-logs/job-log-writer.service';
 import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
+import { type ResultCorrelationMode } from '../result-correlation';
 import { ZctrlResultsConsumer, type ProcessableJob } from '../zctrl-results.consumer';
 import { TestableConsumer, zctrlQueueServiceProvider, stubCorrelationMode } from './zctrl-results-test-helpers';
 
@@ -481,61 +482,35 @@ describe('ZctrlResultsConsumer — system sagas reach the lifecycle engine', () 
     });
 
     describe('exempt results of a zone that does not own the device', () => {
-      it('logs WOULD REFUSE and writes the health row in observe mode', async () => {
-        await buildConsumerIn('observe');
-        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
-        findByIdUnscoped.mockResolvedValue(null);
-
-        await consumer.invoke(deviceHealthJob());
-
-        expect(warn).toHaveBeenCalledWith(
-          expect.stringMatching(/^WOULD REFUSE result for device .*: zone .* does not own it/),
-          expect.anything(),
-        );
-        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
-          reason: 'exempt_zone_mismatch_observed',
-        });
-        expect(healthCreate).toHaveBeenCalledOnce();
-      });
-
-      it('refuses the health result in enforce mode', async () => {
-        await buildConsumerIn('enforce');
+      it.each<ResultCorrelationMode>(['observe', 'enforce'])('refuses the health result in %s mode', async (mode) => {
+        await buildConsumerIn(mode);
         deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
         findByIdUnscoped.mockResolvedValue(null);
 
         await consumer.invoke(deviceHealthJob());
 
         expect(healthCreate).not.toHaveBeenCalled();
+        expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/^WOULD REFUSE/), expect.anything());
         expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
-          reason: 'exempt_zone_mismatch',
+          reason: 'device_zone_mismatch',
         });
       });
 
-      it('logs WOULD REFUSE and settles an inventory_collection completion in observe mode', async () => {
-        await buildConsumerIn('observe');
-        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
-        findByIdUnscoped.mockResolvedValue(null);
+      it.each<ResultCorrelationMode>(['observe', 'enforce'])(
+        'refuses an inventory_collection completion in %s mode',
+        async (mode) => {
+          await buildConsumerIn(mode);
+          deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
+          findByIdUnscoped.mockResolvedValue(null);
 
-        await consumer.invoke(jobCompletedJob('inventory_collection'));
+          await consumer.invoke(jobCompletedJob('inventory_collection'));
 
-        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
-          reason: 'exempt_zone_mismatch_observed',
-        });
-        expect(applyJobCompleted).toHaveBeenCalledOnce();
-      });
-
-      it('refuses an inventory_collection completion in enforce mode', async () => {
-        await buildConsumerIn('enforce');
-        deviceFindUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: 'another-zone' });
-        findByIdUnscoped.mockResolvedValue(null);
-
-        await consumer.invoke(jobCompletedJob('inventory_collection'));
-
-        expect(applyJobCompleted).not.toHaveBeenCalled();
-        expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
-          reason: 'exempt_zone_mismatch',
-        });
-      });
+          expect(applyJobCompleted).not.toHaveBeenCalled();
+          expect(counterAdd).toHaveBeenCalledWith('brokkr.bridge_results.rejected', 1, {
+            reason: 'device_zone_mismatch',
+          });
+        },
+      );
     });
   });
 

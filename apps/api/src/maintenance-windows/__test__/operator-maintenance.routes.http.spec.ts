@@ -93,10 +93,18 @@ const zoneRow = (overrides: Record<string, unknown> = {}) => {
   return { ...rest, zoneId: ZONE_ID };
 };
 
+type MockApiKeyRow = {
+  organizationId: string;
+  permissions: string | null;
+  operatorScopeGranted: boolean;
+  enabled: boolean;
+};
+
 describe('operator maintenance routes (HTTP)', () => {
   let app: INestApplication;
   let server: Server;
   let roleOf: Record<string, string>;
+  let apiKeys: Record<string, MockApiKeyRow>;
 
   beforeAll(async () => {
     const operatorPolicy: OperatorPolicy = { isInstanceOperator: (org) => org.isInstanceOperator === true };
@@ -106,6 +114,9 @@ describe('operator maintenance routes (HTTP)', () => {
       user: {
         findUnique: vi.fn().mockResolvedValue(USER_ROW),
         findMany: vi.fn().mockResolvedValue([{ id: USER_ID, email: 'user@example.com' }]),
+      },
+      apiKey: {
+        findUnique: vi.fn(async ({ where }: { where: { id: string } }) => apiKeys[where.id] ?? null),
       },
     };
     const rbacPrisma = {
@@ -127,6 +138,11 @@ describe('operator maintenance routes (HTTP)', () => {
             session: { activeOrganizationId: organizationId },
             user: { id: USER_ID, email: 'user@example.com' },
           };
+        }),
+        verifyApiKey: vi.fn(async ({ body }: { body: { key: string } }) => {
+          const id = /^key-(.+)$/.exec(body.key)?.[1];
+          if (!id || !apiKeys[id]) return { valid: false, error: { code: 'INVALID_KEY', message: 'Invalid API key' } };
+          return { valid: true, error: null, key: { id, referenceId: USER_ID, name: `Key ${id}` } };
         }),
       },
     };
@@ -163,7 +179,7 @@ describe('operator maintenance routes (HTTP)', () => {
     app.use((_req: unknown, _res: unknown, next: () => void) => {
       contextService.run({ requestId: randomUUID() }, next);
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -173,6 +189,7 @@ describe('operator maintenance routes (HTTP)', () => {
 
   beforeEach(() => {
     roleOf = { [OPERATOR_ORG]: 'owner', [TENANT_ORG]: 'owner' };
+    apiKeys = {};
     vi.spyOn(MaintenanceServerRecord, 'requireLiveUnscoped').mockResolvedValue(
       MaintenanceServerRecord.fromRow({ id: DEVICE_ID, role: DeviceRole.Server, deletedAt: null }),
     );
@@ -208,22 +225,26 @@ describe('operator maintenance routes (HTTP)', () => {
   afterEach(() => vi.restoreAllMocks());
 
   const asOrg = (organizationId: string) => ({ cookie: `session=${organizationId}` });
+  const asApiKey = (id: string) => ({ 'x-api-key': `key-${id}` });
   const serverBase = `/api/v1/operator/servers/${DEVICE_ID}/maintenance`;
   const zoneBase = `/api/v1/operator/zones/${ZONE_ID}/maintenance`;
 
-  async function statuses(organizationId: string | null) {
-    const as = organizationId === null ? {} : asOrg(organizationId);
+  async function statusesWithHeaders(headers: Record<string, string>) {
     const codes = async (base: string, enableBody: object) => ({
-      enable: (await request(server).post(`${base}/enable`).set(as).send(enableBody)).status,
-      update: (await request(server).patch(base).set(as).send({ reason: 'Shipped' })).status,
-      disable: (await request(server).post(`${base}/disable`).set(as).send({})).status,
-      status: (await request(server).get(base).set(as)).status,
-      history: (await request(server).get(`${base}/history`).set(as)).status,
+      enable: (await request(server).post(`${base}/enable`).set(headers).send(enableBody)).status,
+      update: (await request(server).patch(base).set(headers).send({ reason: 'Shipped' })).status,
+      disable: (await request(server).post(`${base}/disable`).set(headers).send({})).status,
+      status: (await request(server).get(base).set(headers)).status,
+      history: (await request(server).get(`${base}/history`).set(headers)).status,
     });
     return {
       server: await codes(serverBase, { reason: 'RMA' }),
       zone: await codes(zoneBase, { reason: 'Power work' }),
     };
+  }
+
+  function statuses(organizationId: string | null) {
+    return statusesWithHeaders(organizationId === null ? {} : asOrg(organizationId));
   }
 
   const allWith = (code: number) => {
@@ -350,5 +371,117 @@ describe('operator maintenance routes (HTTP)', () => {
       .send({ reason: 'x', expectedEndAt: '2026-12-02 10:00' })
       .expect(400);
     expectNoWrites();
+  });
+
+  describe('API key authentication', () => {
+    it('lets an operator-org API key with inherited owner permissions reach every route', async () => {
+      apiKeys['op-owner'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: null,
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('op-owner'))).toEqual(allWith(200));
+    });
+
+    it('lets an operator-org API key scoped to admin.servers read and maintenance reach only server routes', async () => {
+      apiKeys['op-servers-full'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: JSON.stringify({ 'admin.servers': ['read', 'maintenance'] }),
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('op-servers-full'))).toEqual({
+        server: { enable: 200, update: 200, disable: 200, status: 200, history: 200 },
+        zone: { enable: 403, update: 403, disable: 403, status: 403, history: 403 },
+      });
+      expect(ZoneMaintenanceRecord.open).not.toHaveBeenCalled();
+      expect(ZoneMaintenanceRecord.updateActive).not.toHaveBeenCalled();
+      expect(ZoneMaintenanceRecord.closeActive).not.toHaveBeenCalled();
+    });
+
+    it('lets an operator-org API key with only admin.servers:read read servers and denies writes without writing', async () => {
+      apiKeys['op-servers-read'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: JSON.stringify({ 'admin.servers': ['read'] }),
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('op-servers-read'))).toEqual({
+        server: { enable: 403, update: 403, disable: 403, status: 200, history: 200 },
+        zone: { enable: 403, update: 403, disable: 403, status: 403, history: 403 },
+      });
+      expectNoWrites();
+    });
+
+    it('lets an operator-org API key with only admin.servers:maintenance write servers and denies reads', async () => {
+      apiKeys['op-servers-write'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: JSON.stringify({ 'admin.servers': ['maintenance'] }),
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('op-servers-write'))).toEqual({
+        server: { enable: 200, update: 200, disable: 200, status: 403, history: 403 },
+        zone: { enable: 403, update: 403, disable: 403, status: 403, history: 403 },
+      });
+      expect(ZoneMaintenanceRecord.open).not.toHaveBeenCalled();
+      expect(ZoneMaintenanceRecord.updateActive).not.toHaveBeenCalled();
+      expect(ZoneMaintenanceRecord.closeActive).not.toHaveBeenCalled();
+    });
+
+    it('answers 403 to an operator-org API key whose role lacks operator maintenance keys and writes nothing', async () => {
+      roleOf[OPERATOR_ORG] = 'admin';
+      apiKeys['op-admin'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: null,
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('op-admin'))).toEqual(allWith(403));
+      expectNoWrites();
+    });
+
+    it('answers 403 to an operator-org API key scoped only to tenant permissions and writes nothing', async () => {
+      apiKeys['op-tenant-scope'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: JSON.stringify({ device: ['read'] }),
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('op-tenant-scope'))).toEqual(allWith(403));
+      expectNoWrites();
+    });
+
+    it('answers 403 to a tenant-org API key even with owner role and operatorScopeGranted and writes nothing', async () => {
+      apiKeys['tenant-key'] = {
+        organizationId: TENANT_ORG,
+        permissions: JSON.stringify({ 'admin.servers': ['read', 'maintenance'] }),
+        operatorScopeGranted: true,
+        enabled: true,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('tenant-key'))).toEqual(allWith(403));
+      expectNoWrites();
+    });
+
+    it('answers 401 to an invalid or disabled API key and writes nothing', async () => {
+      apiKeys['disabled-key'] = {
+        organizationId: OPERATOR_ORG,
+        permissions: null,
+        operatorScopeGranted: true,
+        enabled: false,
+      };
+
+      expect(await statusesWithHeaders(asApiKey('nonexistent'))).toEqual(allWith(401));
+      expect(await statusesWithHeaders(asApiKey('disabled-key'))).toEqual(allWith(401));
+      expectNoWrites();
+    });
   });
 });

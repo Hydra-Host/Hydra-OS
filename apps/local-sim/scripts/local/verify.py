@@ -45,6 +45,7 @@ from local.daemons import (
 )
 from local.derived import effective_bmc_ip, effective_console_port
 from local.host_ledger import LedgerEntry
+from local.host_names import DATA_BRIDGE, LEGACY_DATA_BRIDGE, canonical_data_bridge, slot_name
 from local.host_os import HostOS, host_os
 from local.logger import log
 from local.network import (
@@ -196,8 +197,13 @@ _MAX_SLOT = 46  # assert_slot's bound in devenv/lib/stack-registry.sh
 
 
 def _registry_dir() -> Path:
-    # devenv/lib/stack-registry.sh's registry_dir: an empty XDG_STATE_HOME falls back like an unset one
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "brokkr-local" / "stacks"
+    """devenv/lib/stack-registry.sh's registry_dir: an empty XDG_STATE_HOME falls back like an unset one.
+
+    Reads the pre-rebrand brokkr-local folder while it is the only one; only devenv/lib/local-state.sh moves it.
+    """
+    parent = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    current, legacy = parent / "hydraos-local", parent / "brokkr-local"
+    return (legacy if legacy.exists() and not current.exists() else current) / "stacks"
 
 
 def _registered_slots() -> list[int] | None:
@@ -231,7 +237,7 @@ def _slot_bindings(slot: int) -> SlotBindings:
         slot=slot,
         bmc_cidr=network.get("bmc_cidr") or f"192.168.{105 + slot}.0/24",
         data_cidr=network.get("cidr") or f"192.168.{200 + slot}.0/24",
-        bridge="br-brokkr" if slot == 0 else f"br-brokkr-s{slot}",
+        bridge=slot_name(DATA_BRIDGE, slot),
         manifest_present=manifest is not None,
         ledger=tuple(host_ledger.read(host_ledger.ledger_path(state))),
     )
@@ -444,7 +450,7 @@ def _parsed_networks(cidrs: list[str]) -> list[ipaddress.IPv4Network | ipaddress
     return nets
 
 
-_SIM_BRIDGE = re.compile(r"br-brokkr(-s\d+)?")
+_SIM_BRIDGE = re.compile(rf"({DATA_BRIDGE}|{LEGACY_DATA_BRIDGE})(-s\d+)?")
 
 
 def _bindings(manifest: AppliedManifest, live: LiveState) -> list[SlotBindings] | None:
@@ -466,7 +472,8 @@ def _network(cidr: str) -> str | None:
 def stale_host_entries(live: LiveState, bindings: list[SlotBindings]) -> StaleEntries:
     """Loopback aliases, reject routes and bridge-nat rules outside every binding. A rule matches by its
     (bridge, cidr) pair, so a sibling's cidr forwarded from this slot's bridge is stale. Only the sim's
-    own br-brokkr(-sN) bridges are judged; an operator's other br-* bridge is never named. A masquerade
+    own bridges are judged, under either name of a slot's bridge, so a stack still on the pre-rebrand name
+    keeps its rules; an operator's other br-* bridge is never named. A masquerade
     carries no bridge, so it is judged only when a sim forward accept or a ledgered bridge-nat shares its
     cidr; a bare one is libvirt's or the operator's."""
     nets = _parsed_networks([c for b in bindings for c in (b.bmc_cidr, b.data_cidr)])
@@ -476,9 +483,9 @@ def stale_host_entries(live: LiveState, bindings: list[SlotBindings]) -> StaleEn
         if not ipaddress.ip_address(ip).is_loopback and not any(ipaddress.ip_address(ip) in n for n in nets)
     ]
     routes = [r for r in live.reject_routes if not any(ipaddress.ip_network(r).subnet_of(n) for n in nets)]
-    pairs = {(b.bridge, _network(b.data_cidr)) for b in bindings}
+    pairs = {(canonical_data_bridge(b.bridge), _network(b.data_cidr)) for b in bindings}
     data_cidrs = {cidr for _, cidr in pairs}
-    bridges = {b.bridge for b in bindings}
+    bridges = {canonical_data_bridge(b.bridge) for b in bindings}
     sim_cidrs = {
         r.cidr
         for r in live.nat_rules or []
@@ -490,8 +497,8 @@ def stale_host_entries(live: LiveState, bindings: list[SlotBindings]) -> StaleEn
         if (r.bridge is None or _SIM_BRIDGE.fullmatch(r.bridge))
         and (
             (r.shape == "masquerade" and r.cidr not in data_cidrs and r.cidr in sim_cidrs)
-            or (r.shape == "forward-accept" and (r.bridge, r.cidr) not in pairs)
-            or (r.shape == "forward-related" and r.bridge not in bridges)
+            or (r.shape == "forward-accept" and (canonical_data_bridge(r.bridge or ""), r.cidr) not in pairs)
+            or (r.shape == "forward-related" and canonical_data_bridge(r.bridge or "") not in bridges)
         )
     ]
     return StaleEntries(aliases=aliases, routes=routes, rules=rules)
@@ -520,7 +527,7 @@ def nat_del_pairs(rules: list[NatRule], ledger: Sequence[LedgerEntry] = ()) -> l
         if ledgered:
             pairs += ledgered
         elif not any(cidr == r.cidr for _, cidr in pairs):
-            pairs.append(("br-brokkr", r.cidr))
+            pairs.append((DATA_BRIDGE, r.cidr))
     return list(dict.fromkeys(pairs))
 
 

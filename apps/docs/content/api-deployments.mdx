@@ -27,14 +27,14 @@ The detail response includes `isLocked`, the `lifecycleActions` audit trail, pen
 
 Each action endpoint returns a `DeploymentActionResponse` with a `success` flag and optional `error_code` and `message` fields.
 
-| Method   | Path                                      | Action                                                      |
-| -------- | ----------------------------------------- | ----------------------------------------------------------- |
-| `PATCH`  | `/deployments/:id/power-control`          | Powers the device on or off via IPMI.                       |
-| `PATCH`  | `/deployments/:id/power-cycle`            | Hard power cycle, equivalent to unplugging and re-plugging. |
-| `PATCH`  | `/deployments/:id/reboot`                 | Deprecated. Use `power-cycle` instead.                      |
-| `POST`   | `/deployments/:id/rescue-mode/activate`   | Boots a temporary rescue OS for diagnostics and recovery.   |
-| `POST`   | `/deployments/:id/rescue-mode/deactivate` | Exits rescue and reboots into the primary OS.               |
-| `DELETE` | `/deployments/:id/deprovision`            | Releases the device back to the supplier. Irreversible.     |
+| Method   | Path                                      | Action                                                                                             |
+| -------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `PATCH`  | `/deployments/:id/power-control`          | Powers the device on or off via IPMI.                                                              |
+| `PATCH`  | `/deployments/:id/power-cycle`            | Graceful ACPI shutdown, forced off only when the host is still on after 90 seconds, then power on. |
+| `PATCH`  | `/deployments/:id/reboot`                 | Deprecated. Use `power-cycle` instead.                                                             |
+| `POST`   | `/deployments/:id/rescue-mode/activate`   | Boots a temporary rescue OS for diagnostics and recovery.                                          |
+| `POST`   | `/deployments/:id/rescue-mode/deactivate` | Exits rescue and reboots into the primary OS.                                                      |
+| `DELETE` | `/deployments/:id/deprovision`            | Releases the device back to the supplier. Irreversible.                                            |
 
 Power control takes one field:
 
@@ -123,9 +123,11 @@ Projects group related deployments within an organization.
 | `POST`   | `/deployments/projects`                        | Creates a project (`{"name": "..."}`).                      |
 | `GET`    | `/deployments/projects`                        | Paginated list of projects with their deployments.          |
 | `GET`    | `/deployments/projects/:projectId`             | One project with all its deployments.                       |
-| `PATCH`  | `/deployments/projects/:projectId`             | Updates `name` and `isDefault`.                             |
+| `PATCH`  | `/deployments/projects/:projectId`             | Updates `isDefault`; an omitted `name` is kept.             |
 | `DELETE` | `/deployments/projects/:projectId`             | Deletes a project.                                          |
 | `PUT`    | `/deployments/projects/:projectId/deployments` | Moves deployments into this project from `sourceProjectId`. |
+
+A project name is plain text. A value that contains `<`, `>`, `"`, `'`, `/`, `\`, an HTML entity or a bidirectional control character is rejected with `400`. A project that already has such a name keeps it. When you update only `isDefault`, leave `name` out of the body.
 
 Setting `isDefault: true` makes a project the target for new deployments. You can delete a project only when it is not the default, its deployments have been moved out, and it is not the organization's last remaining project.
 
@@ -143,4 +145,4 @@ Approving and rejecting require the `lifecycle-request:approve` permission. Each
 
 ## Interruptible claims
 
-If you rent interruptible capacity, `GET /deployments/interruptible-claims` returns the organization's interruption claims. Each claim includes the target deployment, the scheduled `interruptAt` time, and a `Pending` or `Complete` status. Filter by status with `?status=`. The deployment detail also surfaces `scheduledInterruptionTime` when an interruption is scheduled. See [Renting servers](/deployments/renting).
+If you rent interruptible capacity, `GET /deployments/interruptible-claims` returns the organization's interruption claims and requires the `deployment:read` permission. Each claim includes the target deployment, the scheduled `interruptAt` time, and a `Pending` or `Complete` status. Filter by status with `?status=`. The deployment detail also surfaces `scheduledInterruptionTime` when an interruption is scheduled. See [Renting servers](/deployments/renting).

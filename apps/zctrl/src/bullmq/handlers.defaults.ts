@@ -22,4 +22,5 @@ export const DEFAULT_PROCESSOR_CONFIG: BullmqProcessorConfig = {
   lockWaitHardCapSeconds: 0,
   lockLostRedelaySeconds: LOCK_LOST_REDELAY_SECONDS,
   agentWaitHardCapSeconds: 0,
+  agentLossGraceSeconds: 0,
 };

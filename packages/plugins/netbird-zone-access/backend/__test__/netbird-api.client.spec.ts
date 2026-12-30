@@ -14,6 +14,7 @@ const CONFIG: NetbirdZoneAccessConfig = {
   sharedGroupSupport: 'Support Agents',
   mode: 'apply',
   adminOrganizationId: '',
+  routerMasquerade: true,
 };
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -244,6 +245,37 @@ describe('NetbirdApiClient.listGroups', () => {
     );
     expect(sentLines()).toEqual([['PUT', 'https://api.netbird.io/api/networks/net-1/routers/router-1']]);
     expect(sentBody()).toEqual({ peer_groups: ['grp-2'], metric: 9999, masquerade: true, enabled: true });
+  });
+
+  it.each([
+    ['the default', CONFIG, true],
+    ['routerMasquerade false', { ...CONFIG, routerMasquerade: false }, false],
+  ])('sends the masquerade flag of %s in the POST and the PUT router bodies', async (_name, config, flag) => {
+    answerEvery({ id: 'router-1', network_id: 'net-1', peer_groups: ['grp-2'] });
+    const configured = new NetbirdApiClient(config);
+
+    await configured.createRouter('net-1', 'grp-2');
+    await configured.updateRouter('net-1', 'router-1', 'grp-2');
+
+    const expected = { peer_groups: ['grp-2'], metric: 9999, masquerade: flag, enabled: true };
+    expect(sentLines()).toEqual([
+      ['POST', 'https://api.netbird.io/api/networks/net-1/routers'],
+      ['PUT', 'https://api.netbird.io/api/networks/net-1/routers/router-1'],
+    ]);
+    expect(sentBody(0)).toEqual(expected);
+    expect(sentBody(1)).toEqual(expected);
+  });
+
+  it('accepts a router answer with and without a masquerade flag', async () => {
+    answerEvery([
+      { id: 'router-1', peer_groups: ['grp-1'], masquerade: false },
+      { id: 'router-2', peer_groups: ['grp-1'] },
+    ]);
+
+    await expect(client.listRouters('net-1')).resolves.toEqual([
+      expect.objectContaining({ id: 'router-1', masquerade: false }),
+      expect.objectContaining({ id: 'router-2' }),
+    ]);
   });
 
   it('accepts policy rules whose endpoints are group objects', async () => {

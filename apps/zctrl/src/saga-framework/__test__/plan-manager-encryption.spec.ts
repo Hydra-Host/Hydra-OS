@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AtRestEncryptor } from '@repo/crypto';
 
-import { PlanManagerService, type RedisLike, serializeLifecyclePlan } from '../plan-manager.service.js';
+import {
+  PlanManagerService,
+  type RedisLike,
+  deserializeLifecyclePlan,
+  serializeLifecyclePlan,
+} from '../plan-manager.service.js';
 import type { LifecyclePlan, LifecyclePlanStep } from '../plan.types.js';
 import { clearSagaRegistry, registerSagaDef } from '../saga-registry.js';
 import { collectStepResults } from '../saga-runner.service.js';
@@ -22,6 +27,13 @@ class MemoryRedis implements RedisLike {
     this.setCalls += 1;
     this.values.set(key, value);
     return 'OK';
+  }
+
+  async setIfUnchanged(key: string, expected: string | null, value: string): Promise<boolean> {
+    if ((this.values.get(key) ?? null) !== expected) return false;
+    this.setCalls += 1;
+    this.values.set(key, value);
+    return true;
   }
 
   async scan(pattern: string): Promise<string[]> {
@@ -205,6 +217,17 @@ describe('resumable plan scan', () => {
   it('skips terminal plans', async () => {
     const redis = new MemoryRedis();
     seed(redis, plan('terminal', { status: JobStatus.COMPLETED }));
+    await expect(manager(redis).scanResumablePlans({ graceSecs: 60, staleSecs: 1800, batchSize: 10 })).resolves.toEqual(
+      [],
+    );
+  });
+
+  it('fails closed and skips plans carrying an unrecognized hub-written status', async () => {
+    const redis = new MemoryRedis();
+    const raw = { ...serializeLifecyclePlan(plan('aborted-by-hub')), status: 'aborted' };
+    redis.values.set(`${PREFIX}:plan:aborted-by-hub`, JSON.stringify(raw));
+
+    expect(deserializeLifecyclePlan(raw).status).toBe(JobStatus.CANCELLED);
     await expect(manager(redis).scanResumablePlans({ graceSecs: 60, staleSecs: 1800, batchSize: 10 })).resolves.toEqual(
       [],
     );

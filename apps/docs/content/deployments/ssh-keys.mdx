@@ -19,6 +19,8 @@ ssh-keygen -t rsa -b 2048
 
 When prompted, provide a name for the key pair. We recommend the default location for the key. A passphrase is optional. We recommend one for added security.
 
+The name you give a key in {BRAND_NAME} is plain text of 1 to 100 characters. A value that contains `<`, `>`, `"`, `'`, `/`, `\`, an HTML entity or a bidirectional control character is rejected with `400`.
+
 ## SSH notes
 
 {BRAND_NAME} accepts multiple key formats, including RSA, ECDSA, and ED25519.

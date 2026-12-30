@@ -13,6 +13,8 @@ from typing import Annotated, Final, Literal
 from pydantic import AfterValidator, BeforeValidator, Field, computed_field
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from local.host_names import DATA_BRIDGE
+
 
 def _csv_to_tuple(value: object) -> object:
     """Accept a comma-separated string or a sequence. pydantic-settings parses
@@ -215,7 +217,7 @@ class PathsSettings(BaseSettings):
     """Docker base image for the local-sim iPXE + GRUB builds (pxe.py /
     grub_build.py). Single source of truth; override via LOCAL_BUILD_BASE_IMAGE."""
 
-    data_bridge: Annotated[str, Field(default="br-brokkr")]
+    data_bridge: Annotated[str, Field(default=DATA_BRIDGE)]
     """Name of the Linux flat-L2 data-plane kernel bridge (created by fleet.py's
     ensure_data_plane_bridge; baked into each domain's <interface><source bridge=>)."""
 
@@ -237,9 +239,9 @@ class PathsSettings(BaseSettings):
 
     sim_priv_bin: Annotated[
         Path,
-        Field(default=Path("/opt/brokkr-sim-priv/bin/brokkr-sim-priv"), validation_alias="LOCAL_SIM_PRIV_BIN"),
+        Field(default=Path("/opt/hydraos-sim-priv/bin/hydraos-sim-priv"), validation_alias="LOCAL_SIM_PRIV_BIN"),
     ]
-    """The privileged sim helper (brokkr-sim-priv), sudo-run as the single root entry point
+    """The privileged sim helper (hydraos-sim-priv), sudo-run as the single root entry point
     for the fleet's scoped privileged ops (process_utils.sudo_priv). From the sim-priv Nix
     package (devenv.nix sets LOCAL_SIM_PRIV_BIN); the default here is the out-of-devenv fallback."""
 

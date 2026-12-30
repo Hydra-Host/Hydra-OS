@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma, TagObjectType } from '@repo/database';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TagAssignmentRepository, taggedObjectIds, type TagAssignmentPrisma } from '../tag-assignment.repository';
@@ -54,7 +54,7 @@ describe('TagAssignmentRepository', () => {
     });
   });
 
-  it('replaceForObject retries a serialization failure on a fresh snapshot and gives up after three attempts', async () => {
+  it('replaceForObject retries a serialization failure on a fresh snapshot and maps exhausted retries to 409', async () => {
     const serializationFailure = new Prisma.PrismaClientKnownRequestError('could not serialize', {
       code: 'P2034',
       clientVersion: 'test',
@@ -65,7 +65,26 @@ describe('TagAssignmentRepository', () => {
     expect(prisma.$transaction).toHaveBeenCalledTimes(2);
 
     prisma.$transaction.mockRejectedValue(serializationFailure);
-    await expect(repo.replaceForObject('DEVICE', 'dev-1', [TAG_A])).rejects.toBe(serializationFailure);
+    const exhaustedP2034 = await repo.replaceForObject('DEVICE', 'dev-1', [TAG_A]).catch((err: unknown) => err);
+    expect(exhaustedP2034).toBeInstanceOf(ConflictException);
+    expect((exhaustedP2034 as ConflictException).cause).toBe(serializationFailure);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(5);
+  });
+
+  it('replaceForObject retries adapter-pg DriverAdapterError commit conflicts and maps exhausted retries to 409', async () => {
+    const adapterConflict = Object.assign(new Error('TransactionWriteConflict'), {
+      name: 'DriverAdapterError',
+      cause: { kind: 'TransactionWriteConflict', originalCode: '40001' },
+    });
+    prisma.$transaction.mockRejectedValueOnce(adapterConflict);
+
+    await expect(repo.replaceForObject('DEVICE', 'dev-1', [TAG_A])).resolves.toEqual({ added: [TAG_A], removed: [] });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+
+    prisma.$transaction.mockRejectedValue(adapterConflict);
+    const exhaustedAdapter = await repo.replaceForObject('DEVICE', 'dev-1', [TAG_A]).catch((err: unknown) => err);
+    expect(exhaustedAdapter).toBeInstanceOf(ConflictException);
+    expect((exhaustedAdapter as ConflictException).cause).toBe(adapterConflict);
     expect(prisma.$transaction).toHaveBeenCalledTimes(5);
   });
 

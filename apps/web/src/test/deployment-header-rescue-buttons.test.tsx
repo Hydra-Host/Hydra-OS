@@ -17,6 +17,7 @@ vi.mock('~/lib/api', () => ({
 vi.mock('~/hooks/use-permissions', () => ({
   usePermissions: () => ({ permissions: new Set<string>(), can: () => true, gate: vi.fn(), isLoading: false }),
 }));
+vi.mock('~/hooks/use-can-read-device-events', () => ({ useCanReadDeviceEvents: () => true }));
 vi.mock('~/hooks/use-active-organization-id', () => ({ useActiveOrganizationId: () => 'org-1' }));
 vi.mock('~/plugin-host/plugin-registry-provider', () => ({ usePluginRegistry: () => registry }));
 

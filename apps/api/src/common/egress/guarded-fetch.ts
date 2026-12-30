@@ -12,6 +12,8 @@ export interface GuardedFetchRequestRules {
   requireJson: boolean;
   /** Off drops the `Authorization` header of the caller. A cookie never leaves the hub. */
   forwardAuthorization: boolean;
+  /** Hands a 3xx response to the caller, with no body, instead of refusing it. The caller sends the next hop through this fetch again. */
+  returnRedirects?: boolean;
 }
 
 export interface GuardedFetchLimits {
@@ -225,7 +227,12 @@ export function createGuardedFetch(options: GuardedFetchOptions): GuardedFetch {
 
       req.on('response', (res) => {
         const status = res.statusCode ?? 0;
-        if (status >= 300 && status < 400) return fail('redirect', `status ${status}`);
+        if (status >= 300 && status < 400) {
+          if (!rules.returnRedirects) return fail('redirect', `status ${status}`);
+          const redirect = toWebResponse(res, Buffer.alloc(0));
+          settle(() => resolvePromise(redirect));
+          return req.destroy();
+        }
         const contentType = (res.headers['content-type'] ?? '').toLowerCase();
         if (rules.requireJson && !JSON_MEDIA_TYPE.test(contentType)) {
           return fail('content-type', `content type ${contentType || 'missing'}`);
@@ -248,7 +255,9 @@ export function createGuardedFetch(options: GuardedFetchOptions): GuardedFetch {
         res.on('end', () => {
           try {
             const encoding = (res.headers['content-encoding'] ?? '').toLowerCase();
-            const decoded = decodeBody(Buffer.concat(chunks), encoding, limits.maxResponseBytes);
+            const raw = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+            chunks.length = 0;
+            const decoded = decodeBody(raw, encoding, limits.maxResponseBytes);
             const response = toWebResponse(res, decoded);
             settle(() => resolvePromise(response));
           } catch (error) {

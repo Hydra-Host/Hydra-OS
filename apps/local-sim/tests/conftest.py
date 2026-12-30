@@ -4,7 +4,7 @@ import os
 
 import local.config as cfg
 import pytest
-from local import host_ledger
+from local import host_ledger, network
 
 _VALID_ZONE_ID = "00000000-0000-0000-0000-aaaaaaaa0001"
 
@@ -59,3 +59,8 @@ def isolate_host_ledger(monkeypatch, tmp_path):
         "ledger_path",
         lambda state=None: slot_ledger(state) if state else tmp_path / "host-ledger" / "host-state.json",
     )
+
+
+@pytest.fixture(autouse=True)
+def isolate_sys_net(monkeypatch, tmp_path):
+    monkeypatch.setattr(network, "SYS_NET", tmp_path / "sys-class-net")

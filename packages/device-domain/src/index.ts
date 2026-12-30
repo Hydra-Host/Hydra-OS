@@ -21,6 +21,7 @@ export * from './device-test-run.pagination';
 export * from './device-token-summary';
 export * from './dhcp-lease.reader';
 export * from './diagnostic-logs';
+export * from './display-ipv4-order.query';
 export * from './dns-zone';
 export * from './hardware-summary.projection';
 export * from './health-presenter';

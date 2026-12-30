@@ -98,7 +98,6 @@ describe('bridge-presence-v1 golden corpus (zone-controller writer)', () => {
       () => v.inputs.versions,
       new ContextLogger(),
       buildLeaderConfig({ BRIDGE_HOSTNAME: v.inputs.instance_id }),
-      'golden',
     );
 
     await service.heartbeat();

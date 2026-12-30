@@ -85,6 +85,7 @@ function build(
     updateStatus: vi.fn((id: string, status: string, _tx?: Prisma.TransactionClient) =>
       Promise.resolve(invRow({ id, status })),
     ),
+    findInviterMembership: vi.fn().mockResolvedValue(null),
     findLiveMemberByEmail: vi.fn().mockResolvedValue(opts.liveMember ?? null),
     findPendingByEmailAndOrganization: vi.fn().mockResolvedValue(null),
     countPendingByOrganization: vi.fn().mockResolvedValue(opts.pendingCount ?? 0),
@@ -103,6 +104,7 @@ function build(
     }),
     getRoleById: vi.fn().mockResolvedValue(assignedRole),
     assertRoleAssignableBy: vi.fn(),
+    canAssignRoleBy: vi.fn().mockReturnValue(true),
   };
 
   const membershipsRepository = { create: vi.fn().mockResolvedValue({}) };
@@ -125,6 +127,7 @@ function build(
     eventLog as never,
     logger as never,
     { assertInvitable: vi.fn().mockResolvedValue(undefined) } as never,
+    { canStillGrant: vi.fn().mockResolvedValue(true) } as never,
   );
 
   const inContext = <T>(identity: IdentityContext, fn: () => Promise<T>): Promise<T> =>
@@ -280,12 +283,35 @@ describe('OrganizationInvitationsService tier 1 event capture', () => {
     });
   });
 
-  it('omits metadata rather than writing a json null', async () => {
+  it('omits metadata rather than writing a json null on a row that names no role', async () => {
     const { service, writes, inContext } = build();
+
+    await inContext(invitee(), () => service.rejectInvitation('inv-1'));
+
+    expect(writes[0]).not.toHaveProperty('metadata');
+  });
+
+  it('names the granted role on member.invited', async () => {
+    const adminRole = { ...assignedRole, id: 'role-admin', name: 'Admin', slug: 'admin' };
+    const { service, repository, writes, inContext } = build();
+    repository.createInvitation.mockImplementation((data: Partial<InvitationWithAssignedRole>) =>
+      Promise.resolve(invRow({ ...data, id: 'inv-new', assignedRoleId: adminRole.id, assignedRole: adminRole })),
+    );
+
+    await inContext(inviter(), () => create(service));
+
+    expect(writes[0].metadata).toEqual({ assignedRoleId: 'role-admin', assignedRoleName: 'Admin' });
+  });
+
+  it('names the granted role on the member.joined row of a manual accept', async () => {
+    const adminRole = { ...assignedRole, id: 'role-admin', name: 'Admin', slug: 'admin' };
+    const { service, writes, inContext } = build({
+      findById: invRow({ assignedRoleId: adminRole.id, assignedRole: adminRole }),
+    });
 
     await inContext(invitee(), () => service.acceptInvitation('inv-1'));
 
-    expect(writes[0]).not.toHaveProperty('metadata');
+    expect(writes[0].metadata).toEqual({ assignedRoleId: 'role-admin', assignedRoleName: 'Admin' });
   });
 });
 

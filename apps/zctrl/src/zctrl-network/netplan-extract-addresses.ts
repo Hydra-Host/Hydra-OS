@@ -1,8 +1,7 @@
 import { parse as loadYaml, YAMLParseError } from 'yaml';
 
+import { pythonFalsy } from '@repo/agent-channel-server';
 import { intToIpv4, ipv4ToInt, isRecord } from '@repo/utils';
-
-import { pythonFalsy } from '../saga-framework/truthiness';
 
 const IPV4_MAX = 0xffffffff;
 const SECTIONS = ['ethernets', 'bonds', 'vlans'] as const;

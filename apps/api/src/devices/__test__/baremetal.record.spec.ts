@@ -8,7 +8,6 @@ import {
   ipSearchPattern,
   looksLikeIpSearch,
   parseGpuModelSortDirection,
-  parseIpSortDirection,
   type BaremetalAggregate,
 } from '../baremetal.record';
 
@@ -228,6 +227,7 @@ describe('BaremetalRecord.findPaginated', () => {
   it('narrows IP search to ids before listing and reports the unpaginated total', async () => {
     queryRaw.mockResolvedValueOnce([{ id: 'ip-1' }]).mockResolvedValueOnce([{ id: 'ip-1' }]);
     device.findMany.mockResolvedValueOnce([{ id: 'ip-1' }]).mockResolvedValueOnce([aggregateRow({ id: 'ip-1' })]);
+    device.count.mockResolvedValueOnce(1);
     const page = await BaremetalRecord.findPaginated({ page: 1, pageSize: 20, search: '203.0', sort: 'ipv4:asc' });
 
     const searchOr = listedWhere().AND.find((clause: { OR?: unknown[] }) => clause.OR)?.OR;
@@ -236,27 +236,15 @@ describe('BaremetalRecord.findPaginated', () => {
     expect(page.data.map((row: { id: string }) => row.id)).toEqual(['ip-1']);
   });
 
-  it('orders the SQL page by the slot-first COALESCE with NULLS LAST and a name,id tiebreak, asc then desc', async () => {
-    device.findMany
-      .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
-      .mockResolvedValueOnce([aggregateRow({ id: 'a' }), aggregateRow({ id: 'b' })]);
-    await BaremetalRecord.findPaginated({ page: 1, pageSize: 20, sort: 'ipv4:asc' });
+  it.each(['ipv4:asc', 'gpuModel:desc'])('keeps the filter pills on the ids and the total of a %s sort', async (sort) => {
+    await BaremetalRecord.findPaginated({ page: 1, sort, filters: 'gpuModel:eq:H100|zone:eq:Andromeda' });
 
-    const orderSql = (call: unknown[]): string => flattenSqlCall(call);
-    const text = orderSql(queryRaw.mock.calls[0]);
-    expect(text).toContain('LEFT JOIN "IpAddress" slot4 ON slot4.id = d."primaryIp4Id" AND slot4."deletedAt" IS NULL');
-    expect(text).toContain('AND i."mgmtOnly" = false');
-    expect(text).toContain('AND family(COALESCE(nat.address, ip.address)) = 4');
-    expect(text).toContain('ORDER BY COALESCE(slot4.address, ips.sort_ip) ASC NULLS LAST, d.name ASC, d.id ASC');
-    const values = queryRaw.mock.calls[0].slice(1) as unknown[];
-    expect((values[0] as { values: string[][] }).values[0]).toEqual(['a', 'b']);
-    expect(values[2]).toBe(20);
-    expect(values[3]).toBe(0);
-
-    await BaremetalRecord.findPaginated({ page: 1, pageSize: 20, sort: 'ipv4:desc' });
-    expect(orderSql(queryRaw.mock.calls[1])).toContain(
-      'ORDER BY COALESCE(slot4.address, ips.sort_ip) DESC NULLS LAST, d.name ASC, d.id ASC',
-    );
+    const pills = [
+      { gpus: { some: { model: { equals: 'H100', mode: 'insensitive' } } } },
+      { zone: { name: { equals: 'Andromeda', mode: 'insensitive' } } },
+    ];
+    expect(listedWhere().AND).toEqual(expect.arrayContaining(pills));
+    expect(device.count.mock.calls[0][0].where.AND).toEqual(expect.arrayContaining(pills));
   });
 
   it('routes gpuModel sorts to the ordered-ids path by the displayed GPU/CPU model with NULLS LAST and a name,id tiebreak', async () => {
@@ -279,7 +267,6 @@ describe('BaremetalRecord.findPaginated', () => {
 
     await BaremetalRecord.findPaginated({ page: 1, pageSize: 20, sort: 'gpuModel:asc' });
     expect(flattenSqlCall(queryRaw.mock.calls[1])).toContain(') ASC NULLS LAST, d.name ASC, d.id ASC');
-    expect(device.count).not.toHaveBeenCalled();
   });
 
   it('orders the SQL page by the first gpu or cpu model with NULLS LAST and a name,id tiebreak', async () => {
@@ -287,6 +274,7 @@ describe('BaremetalRecord.findPaginated', () => {
       .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }])
       .mockResolvedValueOnce([aggregateRow({ id: 'b' }), aggregateRow({ id: 'a' })]);
     queryRaw.mockResolvedValueOnce([{ id: 'b' }, { id: 'a' }]);
+    device.count.mockResolvedValueOnce(2);
     const page = await BaremetalRecord.findPaginated({ page: 2, pageSize: 20, sort: 'gpuModel:desc' });
 
     const text = flattenSqlCall(queryRaw.mock.calls[0]);
@@ -333,6 +321,7 @@ describe('BaremetalRecord.findPaginated', () => {
 
   it('keeps totalItems when an out-of-range page yields no ordered ids', async () => {
     device.findMany.mockResolvedValueOnce([{ id: 'a' }]).mockResolvedValueOnce([]);
+    device.count.mockResolvedValueOnce(1);
     const page = await BaremetalRecord.findPaginated({ page: 9, pageSize: 20, sort: 'ipv4:asc' });
 
     expect(page.data).toEqual([]);
@@ -345,6 +334,7 @@ describe('BaremetalRecord.findPaginated', () => {
     device.findMany
       .mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
       .mockResolvedValueOnce([aggregateRow({ id: 'a' }), aggregateRow({ id: 'b' })]);
+    device.count.mockResolvedValueOnce(3);
     const page = await BaremetalRecord.findPaginated({ page: 1, pageSize: 20, sort: 'ipv4:asc' });
 
     expect(page.data.map((row: { id: string }) => row.id)).toEqual(['b', 'a']);
@@ -738,29 +728,6 @@ describe('ipSearchPattern', () => {
 
   it('escapes ILIKE wildcards in partials', () => {
     expect(ipSearchPattern('10%_')).toEqual({ exact: false, pattern: '%10\\%\\_%' });
-  });
-});
-
-describe('parseIpSortDirection', () => {
-  it('accepts ipv4 and ip', () => {
-    expect(parseIpSortDirection('ipv4:desc')).toBe('desc');
-    expect(parseIpSortDirection('ip:asc')).toBe('asc');
-  });
-
-  it('defaults a missing direction to asc', () => {
-    expect(parseIpSortDirection('ipv4')).toBe('asc');
-  });
-
-  it('ignores non-ip sort fields', () => {
-    expect(parseIpSortDirection('name:desc')).toBeUndefined();
-    expect(parseIpSortDirection('ipv4Name:asc')).toBeUndefined();
-    expect(parseIpSortDirection(undefined)).toBeUndefined();
-    expect(parseIpSortDirection('')).toBeUndefined();
-  });
-
-  it('reads only the first sort pair', () => {
-    expect(parseIpSortDirection('ipv4:desc,name:asc')).toBe('desc');
-    expect(parseIpSortDirection('name:asc,ipv4:desc')).toBeUndefined();
   });
 });
 

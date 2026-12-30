@@ -1,3 +1,4 @@
+import { SpanStatusCode } from '@opentelemetry/api';
 import { ExportResultCode, type ExportResult } from '@opentelemetry/core';
 import { OTLPTraceExporter as OtlpHttpJsonTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { OTLPTraceExporter as OtlpProtoTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
@@ -19,6 +20,7 @@ import {
 import {
   BasicTracerProvider,
   ConsoleSpanExporter,
+  InMemorySpanExporter,
   SimpleSpanProcessor,
   type ReadableSpan,
   type SpanExporter,
@@ -40,7 +42,7 @@ class FakeExporter implements SpanExporter {
   flushed = 0;
   constructor(
     private readonly result: ExportResult,
-    private readonly withForceFlush = false,
+    withForceFlush = false,
   ) {
     if (withForceFlush) {
       this.forceFlush = () => {
@@ -136,6 +138,54 @@ async function collectResourceMetrics(): Promise<ResourceMetrics> {
   await provider.shutdown();
   return resourceMetrics;
 }
+
+describe('CountingSpanExporter policy', () => {
+  const exportedWith = (keepAttributes?: readonly string[]) => {
+    const inner = new InMemorySpanExporter();
+    const counting = new CountingSpanExporter(inner, keepAttributes);
+    const tracer = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(counting)] }).getTracer('test');
+    const attributes = { 'url.full': 'http://x/?q=1', 'http.request.method': 'GET' };
+    const span = tracer.startSpan('span', { attributes: { ...attributes } });
+    span.addEvent('exception', { 'exception.message': 'secret', 'exception.type': 'Error' });
+    span.addEvent('bare');
+    span.end();
+    const [exported] = inner.getFinishedSpans();
+    return { span: exported?.attributes, events: exported?.events.map((event) => event.attributes) };
+  };
+
+  it('removes every span and event attribute that is not kept', () => {
+    expect(exportedWith(['http.request.method', 'exception.type', 'url'])).toEqual({
+      span: { 'http.request.method': 'GET' },
+      events: [{ 'exception.type': 'Error' }, {}],
+    });
+  });
+
+  it('removes every attribute when the list is empty', () => {
+    expect(exportedWith([])).toEqual({ span: {}, events: [{}, {}] });
+  });
+
+  it('removes nothing without a list', () => {
+    expect(exportedWith()).toEqual({
+      span: { 'url.full': 'http://x/?q=1', 'http.request.method': 'GET' },
+      events: [{ 'exception.message': 'secret', 'exception.type': 'Error' }, {}],
+    });
+  });
+
+  it('keeps a status message unless told to drop it, and then keeps the code', () => {
+    const exportedStatus = (dropStatusMessages: boolean) => {
+      const inner = new InMemorySpanExporter();
+      const counting = new CountingSpanExporter(inner, undefined, dropStatusMessages);
+      const tracer = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(counting)] }).getTracer('test');
+      const span = tracer.startSpan('span');
+      span.setStatus({ code: SpanStatusCode.ERROR, message: 'secret' });
+      span.end();
+      return inner.getFinishedSpans()[0]?.status;
+    };
+
+    expect(exportedStatus(false)).toEqual({ code: SpanStatusCode.ERROR, message: 'secret' });
+    expect(exportedStatus(true)).toEqual({ code: SpanStatusCode.ERROR });
+  });
+});
 
 describe('CountingMetricExporter', () => {
   it('counts successful metric exports in the status', async () => {
@@ -527,6 +577,11 @@ describe('resolveLogsExporter', () => {
 });
 
 describe('ignoreProbeRequests', () => {
+  it('ignores /api/health on the fastify-pg preset', () => {
+    expect(ignoreProbeRequests('fastify-pg')({ url: '/api/health?x=1' })).toBe(true);
+    expect(ignoreProbeRequests('fastify-pg')({ url: '/healthcheck' })).toBe(false);
+  });
+
   it.each(['/healthcheck', '/healthcheck/ready', '/healthcheck?source=lb', '/healthcheck/ready?source=lb'])(
     'ignores the hub probe request %s',
     (url) => {

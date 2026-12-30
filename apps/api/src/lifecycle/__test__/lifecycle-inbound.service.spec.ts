@@ -30,11 +30,12 @@ import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { ReservationRecord } from 'src/reservations/reservation.record';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import type { JobCompletedData } from 'src/zctrl/types/queue.types';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { LifecycleInboundService } from '../inbound/lifecycle-inbound.service';
 import { LifecycleService } from '../lifecycle.service';
-import { JOB_BLOCKED_DETAIL, jobAt, jobBlockedResult, makeMockClient } from './test-helpers';
+import { JOB_BLOCKED_DETAIL, jobAt, jobBlockedResult, makeMockClient, setStoredPhase } from './test-helpers';
 
 const stepResult = (over: Partial<JobResultEnvelope> = {}): JobResultEnvelope => ({
   plan_id: 'job-1',
@@ -60,6 +61,8 @@ const jobCompleted = (over: Partial<JobCompletedData> = {}): JobCompletedData =>
   ...over,
 });
 
+const lifecyclePrep = { revertRescueBootTarget: vi.fn() };
+
 describe('LifecycleInboundService', () => {
   const eventBus = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
   const prismaTx = { tx: true };
@@ -76,6 +79,7 @@ describe('LifecycleInboundService', () => {
   const lifecycleService = {
     enqueueLinkedProvision: vi.fn().mockResolvedValue(undefined),
     abortLinkedProvision: vi.fn().mockResolvedValue(undefined),
+    releaseTakeoverClaim: vi.fn().mockResolvedValue(undefined),
   };
   const deviceTokens = {
     runWithDeploymentTokenRevocation: vi
@@ -107,6 +111,7 @@ describe('LifecycleInboundService', () => {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),
         },
+        { provide: LifecyclePreparationService, useValue: lifecyclePrep },
         LifecycleInboundService,
         { provide: PLUGIN_EVENT_BUS, useValue: eventBus },
         { provide: PrismaClient, useValue: prisma },
@@ -305,6 +310,7 @@ describe('LifecycleInboundService', () => {
     ['a failed reboot (power-only write)', JobType.Reboot, 'job_failed'],
     ['a completed deprovision (INVENTORY write)', JobType.Deprovision, 'completed'],
     ['a completed power_off (power-only write)', JobType.PowerOff, 'completed'],
+    ['a completed power_on (power-only write)', JobType.PowerOn, 'completed'],
   ])('stamps no cause on the server writes for %s', async (_label, jobType, outcome) => {
     const job = jobAt(outcome === 'completed' ? LifecycleJobPhase.RUNNING : LifecycleJobPhase.DISPATCHED, jobType);
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
@@ -335,6 +341,70 @@ describe('LifecycleInboundService', () => {
 
     expect(causes.length).toBeGreaterThan(0);
     expect(causes.every((cause) => cause === null)).toBe(true);
+  });
+
+  describe('rescue reboot jobs', () => {
+    const rescue = { deploymentId: 'dep-1', layerId: null, priorLayerId: 'layer-live' };
+    const rebootJob = (phase: LifecycleJobPhase, payload: Record<string, unknown>) => {
+      setStoredPhase(phase);
+      return LifecycleJobRecord.build({
+        id: 'job-1',
+        jobType: JobType.Reboot,
+        phase,
+        deviceId: 'device-1',
+        deploymentId: 'dep-1',
+        organizationId: 'org-1',
+        performedBy: 'user-1',
+        source: RequestSource.API,
+        payload,
+      });
+    };
+    const rebootFailed = () =>
+      stepResult({
+        action_type: 'reboot',
+        event_type: 'job_failed',
+        status: 'failed',
+        step_name: '__plan__',
+        error: { message: 'BMC rejected the boot override' },
+      });
+
+    it('puts the prior boot target back when the zone controller reports the reboot failed', async () => {
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(
+        rebootJob(LifecycleJobPhase.DISPATCHED, { rescue }),
+      );
+
+      await service.applyStepResult(rebootFailed());
+
+      expect(lifecyclePrep.revertRescueBootTarget).toHaveBeenCalledWith('device-1', 'job-1', rescue);
+    });
+
+    it('puts the prior boot target back when the reboot never reports before the power deadline', async () => {
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(
+        rebootJob(LifecycleJobPhase.DISPATCHED, { rescue }),
+      );
+
+      await service.checkPowerSagaDeadline('job-1');
+
+      expect(lifecyclePrep.revertRescueBootTarget).toHaveBeenCalledWith('device-1', 'job-1', rescue);
+    });
+
+    it('keeps the new boot target when the reboot completes', async () => {
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(
+        rebootJob(LifecycleJobPhase.RUNNING, { rescue }),
+      );
+
+      await service.applyJobCompleted(jobCompleted({ saga_name: 'reboot' }));
+
+      expect(lifecyclePrep.revertRescueBootTarget).not.toHaveBeenCalled();
+    });
+
+    it('touches no boot target when a plain reboot fails', async () => {
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(rebootJob(LifecycleJobPhase.DISPATCHED, {}));
+
+      await service.applyStepResult(rebootFailed());
+
+      expect(lifecyclePrep.revertRescueBootTarget).not.toHaveBeenCalled();
+    });
   });
 
   it('provision job.completed advances RUNNING → AWAITING_PHONE_HOME (no device write, no completion emit)', async () => {
@@ -509,6 +579,7 @@ describe('LifecycleInboundService', () => {
       payload: {},
       scheduledAt: new Date(),
     });
+    setStoredPhase(LifecycleJobPhase.SCHEDULED);
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
 
     await service.applyStepResult(
@@ -549,6 +620,7 @@ describe('LifecycleInboundService', () => {
 
   describe('linked interruptible-provision chaining', () => {
     function linkedDeprovision(phase: LifecycleJobPhase) {
+      setStoredPhase(phase);
       return LifecycleJobRecord.build({
         id: 'deprovision-1',
         jobType: JobType.Deprovision,
@@ -624,14 +696,25 @@ describe('LifecycleInboundService', () => {
     });
   });
 
-  it('power_on job.completed leaves the transitional power state for heartbeat to resolve', async () => {
+  it('power_on job.completed settles the device to On', async () => {
     const job = jobAt(LifecycleJobPhase.RUNNING, JobType.PowerOn);
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
 
     await service.applyJobCompleted(jobCompleted({ saga_name: 'power_on' }));
 
     expect(job.data.phase).toBe(LifecycleJobPhase.COMPLETED);
-    expect(prisma.device.update).not.toHaveBeenCalled();
+    expect(prisma.device.update).toHaveBeenCalledWith({
+      where: { id: 'device-1' },
+      data: {
+        lastJobId: 'job-1',
+        server: {
+          upsert: {
+            create: { powerStatus: ServerPowerStatus.On },
+            update: { powerStatus: ServerPowerStatus.On },
+          },
+        },
+      },
+    });
   });
 
   it('reboot job.completed leaves the transitional power state for phone-home to resolve', async () => {
@@ -657,6 +740,7 @@ describe('LifecycleInboundService', () => {
       payload: {},
       scheduledAt: new Date(),
     });
+    setStoredPhase(LifecycleJobPhase.RUNNING);
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
 
     await service.applyJobCompleted(jobCompleted({ saga_name: 'deprovision' }));
@@ -822,6 +906,7 @@ describe('LifecycleInboundService', () => {
       payload: {},
       scheduledAt: new Date(),
     });
+    setStoredPhase(LifecycleJobPhase.SCHEDULED);
     vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
 
     await service.applyStepResult(
@@ -1012,6 +1097,55 @@ describe('LifecycleInboundService', () => {
 
     expect(prisma.device.update).not.toHaveBeenCalled();
     expect(eventBus.emit).not.toHaveBeenCalled();
+  });
+
+  describe('checkPowerSagaDeadline when a step result moves the job first', () => {
+    const powerWatchdogEvent = expect.objectContaining({ sagaName: 'power_watchdog', status: 'failed' });
+
+    it('reloads once and fails the job from the newer phase', async () => {
+      const stale = jobAt(LifecycleJobPhase.DISPATCHED, JobType.PowerOff);
+      const current = jobAt(LifecycleJobPhase.RUNNING, JobType.PowerOff);
+      const find = vi
+        .spyOn(LifecycleJobRecord, 'findByIdUnscoped')
+        .mockResolvedValueOnce(stale)
+        .mockResolvedValueOnce(current);
+
+      await service.checkPowerSagaDeadline('job-1');
+
+      expect(find).toHaveBeenCalledTimes(2);
+      expect(current.data.phase).toBe(LifecycleJobPhase.FAILED);
+      expect(appendEvent).toHaveBeenCalledWith(powerWatchdogEvent);
+      expect(eventBus.emit).toHaveBeenCalledWith('lifecycle.failed', expect.objectContaining({ jobId: 'job-1' }));
+    });
+
+    it('drops the deadline without a failure event when the newer phase is terminal', async () => {
+      const stale = jobAt(LifecycleJobPhase.DISPATCHED, JobType.PowerOff);
+      const current = jobAt(LifecycleJobPhase.COMPLETED, JobType.PowerOff);
+      vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValueOnce(stale).mockResolvedValueOnce(current);
+
+      await service.checkPowerSagaDeadline('job-1');
+
+      expect(current.data.phase).toBe(LifecycleJobPhase.COMPLETED);
+      expect(appendEvent).not.toHaveBeenCalledWith(powerWatchdogEvent);
+      expect(eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('retries only once, logs the second loss and records no failure event', async () => {
+      const client = makeMockClient();
+      client.$queryRaw.mockResolvedValue([{ phase: LifecycleJobPhase.AWAITING_PHONE_HOME }]);
+      ActiveRecordRegistry.configureForTest(client, null);
+      const find = vi
+        .spyOn(LifecycleJobRecord, 'findByIdUnscoped')
+        .mockResolvedValueOnce(jobAt(LifecycleJobPhase.DISPATCHED, JobType.PowerOff))
+        .mockResolvedValueOnce(jobAt(LifecycleJobPhase.RUNNING, JobType.PowerOff));
+
+      await service.checkPowerSagaDeadline('job-1');
+
+      expect(find).toHaveBeenCalledTimes(2);
+      expect(client.lifecycleJob.update).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('changed phase again'));
+      expect(appendEvent).not.toHaveBeenCalledWith(powerWatchdogEvent);
+    });
   });
 
   it('phone-home completes an AWAITING_PHONE_HOME provision and emits provision.completed', async () => {
@@ -1264,6 +1398,98 @@ describe('LifecycleInboundService', () => {
       expect(job.data.phase).toBe(LifecycleJobPhase.FAILED);
       expect(eventBus.emit).toHaveBeenCalledWith('provision.failed', expect.objectContaining({ jobId: 'job-1' }));
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Failed to republish device_record'), 'job-1');
+    });
+  });
+
+  describe('a save that finds the job in another phase', () => {
+    const findJobs = (...jobs: LifecycleJobRecord[]) => {
+      const find = vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped');
+      for (const job of jobs) find.mockResolvedValueOnce(job);
+      return find;
+    };
+
+    it('writes nothing and runs no side effect when job.completed read a stale phase of a deprovision', async () => {
+      const stale = jobAt(LifecycleJobPhase.RUNNING, JobType.Deprovision);
+      const current = jobAt(LifecycleJobPhase.FAILED, JobType.Deprovision);
+      const find = findJobs(stale, current);
+
+      await service.applyJobCompleted(jobCompleted({ saga_name: 'deprovision' }));
+
+      expect(find).toHaveBeenCalledTimes(2);
+      expect(writeForDevice).not.toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
+      expect(watchdogQueue.add).not.toHaveBeenCalled();
+      expect(lifecycleService.enqueueLinkedProvision).not.toHaveBeenCalled();
+      expect(current.data.phase).toBe(LifecycleJobPhase.FAILED);
+    });
+
+    it('reloads the job once and moves it from the newer phase', async () => {
+      const stale = jobAt(LifecycleJobPhase.DISPATCHED);
+      const current = jobAt(LifecycleJobPhase.RUNNING);
+      const find = findJobs(stale, current);
+
+      await service.applyJobCompleted(jobCompleted());
+
+      expect(find).toHaveBeenCalledTimes(2);
+      expect(current.data.phase).toBe(LifecycleJobPhase.AWAITING_PHONE_HOME);
+      expect(watchdogQueue.add).toHaveBeenCalledTimes(1);
+      expect(redisPubSub.publish).toHaveBeenCalledTimes(1);
+      expect(redisPubSub.publish).toHaveBeenCalledWith(
+        expect.objectContaining({ phase: LifecycleJobPhase.AWAITING_PHONE_HOME }),
+      );
+    });
+
+    it('does not move a job back to RUNNING when a step result read a stale phase', async () => {
+      const stale = jobAt(LifecycleJobPhase.DISPATCHED);
+      const current = jobAt(LifecycleJobPhase.AWAITING_PHONE_HOME);
+      findJobs(stale, current);
+      const client = makeMockClient();
+      ActiveRecordRegistry.configureForTest(client, null);
+      setStoredPhase(LifecycleJobPhase.AWAITING_PHONE_HOME);
+
+      await service.applyStepResult(stepResult());
+
+      expect(current.data.phase).toBe(LifecycleJobPhase.AWAITING_PHONE_HOME);
+      expect(client.lifecycleJob.create).not.toHaveBeenCalled();
+      expect(client.lifecycleJob.update).not.toHaveBeenCalled();
+    });
+
+    it('retries only once, logs the second loss and publishes nothing', async () => {
+      const client = makeMockClient();
+      client.$queryRaw.mockResolvedValue([{ phase: LifecycleJobPhase.AWAITING_PHONE_HOME }]);
+      ActiveRecordRegistry.configureForTest(client, null);
+      const find = findJobs(jobAt(LifecycleJobPhase.DISPATCHED), jobAt(LifecycleJobPhase.DISPATCHED));
+
+      await service.applyStepResult(stepResult());
+
+      expect(find).toHaveBeenCalledTimes(2);
+      expect(client.lifecycleJob.update).not.toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('changed phase again'));
+      expect(redisPubSub.publish).not.toHaveBeenCalled();
+    });
+
+    it('leaves no phone-home row behind when the completing save is refused', async () => {
+      prisma.server.findUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.PROVISIONED });
+      const client = makeMockClient();
+      client.$queryRaw.mockResolvedValue([{ phase: LifecycleJobPhase.FAILED }]);
+      ActiveRecordRegistry.configureForTest(client, null);
+      findJobs(jobAt(LifecycleJobPhase.RUNNING), jobAt(LifecycleJobPhase.RUNNING));
+
+      await service.applyJobCompleted(jobCompleted());
+
+      expect(appendEvent).not.toHaveBeenCalledWith(expect.objectContaining({ eventType: 'phone_home' }));
+      expect(eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    it('ends the deployment of a deprovision that completed in a newer phase of the row', async () => {
+      const stale = jobAt(LifecycleJobPhase.RUNNING, JobType.Deprovision);
+      const current = jobAt(LifecycleJobPhase.COMPLETED, JobType.Deprovision);
+      findJobs(stale, current);
+      const ensure = vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(null);
+
+      await service.applyJobCompleted(jobCompleted({ saga_name: 'deprovision' }));
+
+      expect(ensure).toHaveBeenCalled();
     });
   });
 });

@@ -59,11 +59,11 @@ lib.mkIf (!config.remoteInfra.enable) {
       exec = "bash ${simDir}/scripts/tasks/stack-libvirt-up.sh";
     };
 
-    # Create the flat L2 data-plane bridge br-brokkr BEFORE the spoke starts, so the spoke's
+    # Create the flat L2 data-plane bridge BEFORE the spoke starts, so the spoke's
     # DHCP/DNS (hub atoms target subnets on config.env.LOCAL_DATA_BRIDGE) bind to a real interface.
     # macOS uses socket_vmnet, so this is a no-op there. Idempotent — cmd_up re-ensures it too.
     "data-bridge:up" = {
-      description = "ensure the flat L2 data-plane bridge br-brokkr (Linux; macOS no-op). Runs before the spoke so DHCP/DNS bind to it. Idempotent.";
+      description = "ensure the flat L2 data-plane bridge (Linux; macOS no-op). Runs before the spoke so DHCP/DNS bind to it. Idempotent.";
       exec = ''
         export PYTHONPATH="${pythonPath}''${PYTHONPATH:+:$PYTHONPATH}"
         ${bootstrapFleetYaml}

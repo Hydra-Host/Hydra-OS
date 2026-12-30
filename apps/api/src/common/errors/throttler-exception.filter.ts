@@ -7,6 +7,13 @@ export const RATE_LIMITS = {
   ttl: 60000,
 };
 
+interface RateLimitAnswer {
+  limit: number;
+  timeWindow: string;
+  remainingTime: string;
+  resetAt: string;
+}
+
 interface ResetTimeEntry {
   resetAt: Date;
   expiresAt: number;
@@ -17,10 +24,23 @@ interface ResetTimeEntry {
 export class ThrottlerExceptionFilter implements ExceptionFilter {
   private resetTimes = new Map<string, ResetTimeEntry>();
 
-  catch(_exception: ThrottlerException, host: ArgumentsHost) {
+  catch(exception: ThrottlerException, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
+
+    const { details } = exception;
+    if (details) {
+      const now = new Date();
+      response.setHeader('Retry-After', String(details.retryAfterSeconds));
+      this.sendTooManyRequests(response, request, now, {
+        limit: details.limit,
+        timeWindow: `${details.windowSeconds} seconds`,
+        remainingTime: `${details.retryAfterSeconds} seconds`,
+        resetAt: new Date(now.getTime() + details.retryAfterSeconds * 1000).toISOString(),
+      });
+      return;
+    }
 
     const trackingKey = (request.headers['x-api-key'] as string) || request.ip || 'unknown';
 
@@ -46,16 +66,20 @@ export class ThrottlerExceptionFilter implements ExceptionFilter {
     const resetAt = this.resetTimes.get(trackingKey)!.resetAt;
     const secondsRemaining = Math.max(0, Math.ceil((resetAt.getTime() - currentTime) / 1000));
 
+    this.sendTooManyRequests(response, request, now, {
+      limit: RATE_LIMITS.limit,
+      timeWindow: `${RATE_LIMITS.ttl / 1000} seconds`,
+      remainingTime: `${secondsRemaining} seconds`,
+      resetAt: resetAt.toISOString(),
+    });
+  }
+
+  private sendTooManyRequests(response: Response, request: Request, now: Date, rateLimit: RateLimitAnswer): void {
     response.status(HttpStatus.TOO_MANY_REQUESTS).json({
       statusCode: HttpStatus.TOO_MANY_REQUESTS,
       message: 'Too many requests, please try again later.',
       error: 'Rate limit exceeded',
-      rateLimit: {
-        limit: RATE_LIMITS.limit,
-        timeWindow: `${RATE_LIMITS.ttl / 1000} seconds`,
-        remainingTime: `${secondsRemaining} seconds`,
-        resetAt: resetAt.toISOString(),
-      },
+      rateLimit,
       timestamp: now.toISOString(),
       path: request.url,
     });

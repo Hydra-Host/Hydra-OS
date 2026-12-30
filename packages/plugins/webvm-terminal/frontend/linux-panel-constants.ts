@@ -45,7 +45,7 @@ exit "$(cat "$BROKKR_RESULT_DIR/$ID.rc")"
 `;
 
 export const BROKKR_BASHRC = `export PS1='\\[\\e[32m\\]user\\[\\e[0m\\]@\\[\\e[34m\\]webvm\\[\\e[0m\\]:\\[\\e[33m\\]\\w\\[\\e[0m\\]\\$ '
-export BROKKR_BRIDGE=1
+export HYDRAOS_BRIDGE=1
 
 # DataDevice files aren't executable — wrap as functions; CLI_NAME tells the CLI which name was typed
 ${CLI_NAMES.map((name) => `${name}() {\n  CLI_NAME=${name} bash /brokkr/brokkr "$@"\n}\n`).join('')}export -f ${CLI_NAMES.join(' ')}

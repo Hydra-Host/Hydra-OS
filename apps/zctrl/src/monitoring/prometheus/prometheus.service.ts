@@ -4,7 +4,9 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { getErrorMessage } from '../../common/error-utils';
 
 import { ContextLogger } from '../../logger/logger.service';
+import { discoverIpv4Interfaces } from '../../zctrl-network/self-network';
 
+import { PROMETHEUS_TARGET_POLICY, type PrometheusTargetPolicy } from './prometheus-target-policy';
 import {
   parsePrometheusText,
   type PrometheusParseOptions,
@@ -12,6 +14,7 @@ import {
 } from './prometheus-text-parser';
 import { Label, Sample, TimeSeries, WriteRequest } from './protobuf-utils';
 import { firstBlockedAddress } from './remote-write-ssrf';
+import { isRefusedScrapeTargetIpv4 } from './scrape-target-ranges';
 
 export { parsePrometheusText, type PrometheusParseOptions, type PrometheusParsedSeries };
 
@@ -32,6 +35,7 @@ export const PROMETHEUS_LOGGER = Symbol('PROMETHEUS_LOGGER');
 export const PROMETHEUS_FETCH = Symbol('PROMETHEUS_FETCH');
 export const PROMETHEUS_SNAPPY = Symbol('PROMETHEUS_SNAPPY');
 export const PROMETHEUS_DNS_LOOKUP = Symbol('PROMETHEUS_DNS_LOOKUP');
+export const PROMETHEUS_SELF_ADDRESSES = Symbol('PROMETHEUS_SELF_ADDRESSES');
 
 export interface PrometheusScrapeOptions {
   targetIp: string;
@@ -84,6 +88,10 @@ export interface SnappyCompressor {
 
 export type DnsLookup = (hostname: string) => Promise<Array<{ address: string; family: number }>>;
 
+export type SelfAddressSource = () => Iterable<string>;
+
+const DEFAULT_SELF_ADDRESSES: SelfAddressSource = () => discoverIpv4Interfaces().map((iface) => iface.ip);
+
 const DEFAULT_DNS_LOOKUP: DnsLookup = async (hostname) => {
   return dnsLookup(hostname, { all: true });
 };
@@ -96,30 +104,55 @@ export class PrometheusMonitoringService {
   private readonly fetcher: PrometheusFetcher | null;
   private readonly snappy: SnappyCompressor | null;
   private readonly dnsLookup: DnsLookup;
+  private readonly targetPolicy: PrometheusTargetPolicy | null;
+  private readonly selfAddresses: SelfAddressSource;
 
   constructor(
     logger: ContextLogger,
     @Optional() @Inject(PROMETHEUS_FETCH) fetcher?: PrometheusFetcher,
     @Optional() @Inject(PROMETHEUS_SNAPPY) snappy?: SnappyCompressor,
     @Optional() @Inject(PROMETHEUS_DNS_LOOKUP) dnsLookupOverride?: DnsLookup,
+    @Optional() @Inject(PROMETHEUS_TARGET_POLICY) targetPolicy?: PrometheusTargetPolicy,
+    @Optional() @Inject(PROMETHEUS_SELF_ADDRESSES) selfAddresses?: SelfAddressSource,
   ) {
     this.logger = logger;
     this.fetcher = fetcher ?? null;
     this.snappy = snappy ?? null;
     this.dnsLookup = dnsLookupOverride ?? DEFAULT_DNS_LOOKUP;
+    this.targetPolicy = targetPolicy ?? null;
+    this.selfAddresses = selfAddresses ?? DEFAULT_SELF_ADDRESSES;
+  }
+
+  private isRefusedTarget(targetIp: string): boolean {
+    if (isRefusedScrapeTargetIpv4(targetIp)) return true;
+    try {
+      for (const own of this.selfAddresses()) {
+        if (own === targetIp) return true;
+      }
+      return false;
+    } catch {
+      return true;
+    }
   }
 
   jobId = '';
 
   async scrapeMetrics(opts: PrometheusScrapeOptions): Promise<string> {
+    if (this.isRefusedTarget(opts.targetIp)) {
+      throw new PrometheusMonitoringError('target_ip is not an allowed scrape target');
+    }
     const protocol = opts.protocol ?? 'http';
     const timeout = opts.timeout ?? 15;
     const url = `${protocol}://${opts.targetIp}:${opts.port}${opts.metricsPath}`;
-    await this.logger.info(`Scraping Prometheus metrics from ${url}`, { jobId: this.jobId });
-
     if (!this.fetcher) {
       throw new PrometheusMonitoringError('Prometheus fetcher not configured');
     }
+
+    if (!this.targetPolicy || !(await this.targetPolicy.isAllowed(opts.targetIp, this.jobId))) {
+      throw new PrometheusMonitoringError('target_ip is not a device address of this zone');
+    }
+
+    await this.logger.info(`Scraping Prometheus metrics from ${url}`, { jobId: this.jobId });
 
     let response;
     try {
@@ -133,8 +166,8 @@ export class PrometheusMonitoringService {
     try {
       if (response.status !== 200) {
         const body = await response.text();
-        const message = `Prometheus endpoint returned HTTP ${response.status}: ${body.slice(0, 200)}`;
-        await this.logger.error(message, { jobId: this.jobId });
+        const message = `Prometheus endpoint returned HTTP ${response.status}`;
+        await this.logger.error(`${message}: ${body.slice(0, 200)}`, { jobId: this.jobId });
         throw new PrometheusMonitoringError(message);
       }
 
@@ -269,8 +302,8 @@ export class PrometheusMonitoringService {
           pushed += batch.length;
         } else {
           const body = await resp.text();
-          const errMsg = `Batch ${Math.floor(batchStart / BATCH_SIZE) + 1}: HTTP ${resp.status}: ${body.slice(0, 200)}`;
-          await this.logger.error(errMsg, { jobId: this.jobId });
+          const errMsg = `Batch ${Math.floor(batchStart / BATCH_SIZE) + 1}: HTTP ${resp.status}`;
+          await this.logger.error(`${errMsg}: ${body.slice(0, 200)}`, { jobId: this.jobId });
           errors.push(errMsg);
         }
       } catch (error) {
@@ -318,8 +351,10 @@ export function createPrometheusMonitoringService(
   fetcher?: PrometheusFetcher,
   snappy?: SnappyCompressor,
   dnsLookupOverride?: DnsLookup,
+  targetPolicy?: PrometheusTargetPolicy,
+  selfAddresses?: SelfAddressSource,
 ): PrometheusMonitoringService {
-  const svc = new PrometheusMonitoringService(logger, fetcher, snappy, dnsLookupOverride);
+  const svc = new PrometheusMonitoringService(logger, fetcher, snappy, dnsLookupOverride, targetPolicy, selfAddresses);
   svc.jobId = jobId;
   return svc;
 }

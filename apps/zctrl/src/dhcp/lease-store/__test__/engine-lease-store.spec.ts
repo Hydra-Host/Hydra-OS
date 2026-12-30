@@ -240,6 +240,9 @@ describe('DhcpEngine ↔ LeaseStore integration', () => {
         options: new Map([[OPT_SERVER_ID, encodeIp(SERVER_ID)]]),
       }),
       SERVER_ID,
+      false,
+      null,
+      '10.0.0.10',
     );
     expect(engine.leases()).toHaveLength(1);
     expect(engine.leases()[0]!.expiresAt).toBe(0);

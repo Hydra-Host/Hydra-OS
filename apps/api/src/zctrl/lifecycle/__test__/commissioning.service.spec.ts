@@ -1,9 +1,12 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ActiveRecordRegistry } from '@repo/active-record';
-import { InterfaceType, LayerKind } from '@repo/database';
+import { InterfaceType, JobType, LayerKind, LifecycleJobPhase, ServerLifecycleStatus } from '@repo/database';
+import { LifecycleJobRecord } from '@repo/lifecycle';
 import { DeploymentProjectRecord } from 'src/deployments/deployment-project.record';
+import { jobAt } from 'src/lifecycle/__test__/test-helpers';
+import { DeviceLifecycleClaim } from 'src/lifecycle/device-lifecycle-claim';
 import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { Mock, vi } from 'vitest';
@@ -55,6 +58,8 @@ function makeOwnerMember() {
 describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
   let service: ZctrlCommissioningService;
   let mockLayerFindUnique: Mock;
+  let mockOpenDeprovision: Mock;
+  let mockClaim: { acquireWithin: Mock; release: Mock; runExclusive: DeviceLifecycleClaim['runExclusive'] };
   let mockPrisma: {
     device: { findUnique: Mock };
     job: { create: Mock };
@@ -62,14 +67,21 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
     deployment: { create: Mock };
   };
   let mockProvisionService: { provisionDevice: Mock };
-  let mockLifecyclePrep: { prepareForProvision: Mock };
+  let mockLifecyclePrep: { prepareForProvision: Mock; readServerLifecycle: Mock };
   let mockLogger: { log: Mock; warn: Mock; error: Mock; debug: Mock; verbose: Mock; setContext: Mock };
 
   beforeEach(async () => {
     mockLayerFindUnique = vi.fn();
+    mockOpenDeprovision = vi.fn().mockResolvedValue(null);
+    mockClaim = {
+      acquireWithin: vi.fn().mockResolvedValue('claim-1'),
+      release: vi.fn(),
+      runExclusive: DeviceLifecycleClaim.prototype.runExclusive,
+    };
 
     ActiveRecordRegistry.configureForTest({
       layer: { findUnique: mockLayerFindUnique },
+      lifecycleJob: { findFirst: mockOpenDeprovision },
     });
 
     mockPrisma = {
@@ -85,6 +97,7 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
 
     mockLifecyclePrep = {
       prepareForProvision: vi.fn().mockResolvedValue(undefined),
+      readServerLifecycle: vi.fn().mockResolvedValue(ServerLifecycleStatus.PROVISIONING),
     };
 
     mockLogger = {
@@ -103,6 +116,7 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
         { provide: ZctrlProvisionService, useValue: mockProvisionService },
         { provide: LifecyclePreparationService, useValue: mockLifecyclePrep },
         { provide: DeviceContextService, useValue: { resolve: vi.fn() } },
+        { provide: DeviceLifecycleClaim, useValue: mockClaim },
         { provide: PrismaClient, useValue: mockPrisma },
         { provide: ConfigService, useValue: { get: vi.fn() } },
         { provide: `LoggerService${ZctrlCommissioningService.name}`, useValue: mockLogger },
@@ -303,5 +317,49 @@ describe('ZctrlCommissioningService.enqueueQualifyProvision', () => {
     expect(mockPrisma.deployment.create).not.toHaveBeenCalled();
     expect(mockLifecyclePrep.prepareForProvision).not.toHaveBeenCalled();
     expect(mockProvisionService.provisionDevice).not.toHaveBeenCalled();
+    expect(mockClaim.release).toHaveBeenCalledWith(DEVICE_ID, 'claim-1');
+  });
+
+  it('creates the deployment under the device claim and releases it before it dispatches', async () => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce(makeDevice());
+    mockBaseDeployment();
+
+    await service.enqueueQualifyProvision(DEVICE_ID, JOB_ID);
+
+    const order = [
+      mockClaim.acquireWithin.mock.invocationCallOrder[0],
+      mockLifecyclePrep.readServerLifecycle.mock.invocationCallOrder[0],
+      mockOpenDeprovision.mock.invocationCallOrder[0],
+      mockPrisma.deployment.create.mock.invocationCallOrder[0],
+      mockClaim.release.mock.invocationCallOrder[0],
+      mockLifecyclePrep.prepareForProvision.mock.invocationCallOrder[0],
+    ];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it.each([ServerLifecycleStatus.DEPROVISIONING, ServerLifecycleStatus.INVENTORY])(
+    'creates and dispatches nothing when another request moved the server to %s',
+    async (lifecycleStatus) => {
+      mockPrisma.device.findUnique.mockResolvedValueOnce(makeDevice());
+      mockLifecyclePrep.readServerLifecycle.mockResolvedValueOnce(lifecycleStatus);
+
+      await expect(service.enqueueQualifyProvision(DEVICE_ID, JOB_ID)).resolves.toBeNull();
+
+      expect(mockPrisma.deployment.create).not.toHaveBeenCalled();
+      expect(mockProvisionService.provisionDevice).not.toHaveBeenCalled();
+      expect(mockClaim.release).toHaveBeenCalledWith(DEVICE_ID, 'claim-1');
+    },
+  );
+
+  it.each([
+    ['the claim never frees', () => mockClaim.acquireWithin.mockResolvedValueOnce(null)],
+    ['a deprovision is open on the server', () => vi.spyOn(LifecycleJobRecord, 'findOneUnscoped').mockResolvedValueOnce(jobAt(LifecycleJobPhase.REQUESTED, JobType.Deprovision))],
+  ])('fails without a deployment when %s', async (_case, occupy) => {
+    mockPrisma.device.findUnique.mockResolvedValueOnce(makeDevice());
+    occupy();
+
+    await expect(service.enqueueQualifyProvision(DEVICE_ID, JOB_ID)).rejects.toBeInstanceOf(ConflictException);
+
+    expect(mockPrisma.deployment.create).not.toHaveBeenCalled();
   });
 });

@@ -1,37 +1,41 @@
+import {
+  getJSDocTags,
+  isClassElement,
+  isExportDeclaration,
+  isImportDeclaration,
+  isTypeElement,
+  isVariableDeclaration,
+} from '@typescript/native/ast';
+import { visitEachChild } from '@typescript/native/ast/visitor';
+import { API, EmitFlags, ModuleKind, ModuleResolutionKind, SymbolFlags } from '@typescript/native/sync';
 import { readdirSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { join, relative } from 'node:path';
 
-const ts = createRequire(import.meta.url)('typescript');
+const typescript = new API();
 
-const printer = ts.createPrinter({ removeComments: true });
+function print(node) {
+  const emitContext = typescript.printer.createEmitContext();
+  emitContext.setEmitFlags(node, EmitFlags.NoComments | EmitFlags.NoNestedComments);
+  return typescript.printer.printNode(node, { emitContext });
+}
 
 function tagged(node) {
-  const owner = ts.isVariableDeclaration(node) ? node.parent.parent : node;
-  return ts.getJSDocTags(owner).some((tag) => tag.tagName.text === 'experimental');
+  const owner = isVariableDeclaration(node) ? node.parent.parent : node;
+  return getJSDocTags(owner).some((tag) => tag.tagName.text === 'experimental');
 }
 
 // drops the @experimental members of every interface, class and type literal inside the declaration
 function withoutTaggedMembers(declaration) {
-  const result = ts.transform(declaration, [
-    (context) => {
-      const visit = (node) =>
-        (ts.isTypeElement(node) || ts.isClassElement(node)) && tagged(node)
-          ? undefined
-          : ts.visitEachChild(node, visit, context);
-      return (root) => ts.visitEachChild(root, visit, context);
-    },
-  ]);
-  const [stripped] = result.transformed;
-  result.dispose();
-  return stripped;
+  const visit = (node) =>
+    (isTypeElement(node) || isClassElement(node)) && tagged(node) ? undefined : visitEachChild(node, visit);
+  return visitEachChild(declaration, visit);
 }
 
 function stableDeclarations(sourceFile) {
   return sourceFile.statements
-    .filter((statement) => !ts.isImportDeclaration(statement) && !ts.isExportDeclaration(statement))
+    .filter((statement) => !isImportDeclaration(statement) && !isExportDeclaration(statement))
     .filter((statement) => !tagged(statement))
-    .map((statement) => printer.printNode(ts.EmitHint.Unspecified, withoutTaggedMembers(statement), sourceFile));
+    .map((statement) => print(withoutTaggedMembers(statement)));
 }
 
 function stableExportNames(checker, sourceFile) {
@@ -40,8 +44,8 @@ function stableExportNames(checker, sourceFile) {
   return checker
     .getExportsOfModule(moduleSymbol)
     .filter((symbol) => {
-      const target = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
-      return !(target.declarations ?? []).every(tagged);
+      const target = symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+      return !(target.declarations ?? []).every((declaration) => tagged(declaration.resolve()));
     })
     .map((symbol) => symbol.name)
     .sort();
@@ -55,14 +59,16 @@ export function stableApiReport(packageDir, distDir, entries) {
     .filter((path) => path.endsWith('.d.ts'))
     .map((path) => join(distDir, path))
     .sort();
-  const program = ts.createProgram(files, {
-    module: ts.ModuleKind.CommonJS,
-    moduleResolution: ts.ModuleResolutionKind.Node10,
+  const compilerOptions = {
+    module: ModuleKind.CommonJS,
+    moduleResolution: ModuleResolutionKind.Bundler,
     noLib: true,
     noEmit: true,
     types: [],
-  });
-  const checker = program.getTypeChecker();
+  };
+  const snapshot = typescript.createSnapshot({ createPrograms: [{ rootFiles: files, compilerOptions }] });
+  const [{ id }] = snapshot.operation.createdPrograms;
+  const { program, checker } = snapshot.getProject(id);
   const sections = [];
   for (const [subpath, path] of Object.entries(entries).sort(([a], [b]) => a.localeCompare(b))) {
     const sourceFile = program.getSourceFile(path);

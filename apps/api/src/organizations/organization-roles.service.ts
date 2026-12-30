@@ -1,7 +1,7 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import type { UpdateRolePermissionsRequest } from '@repo/api-client';
-import { RbacService } from '@repo/auth/rbac';
-import { roleUpdateEvent, roleUpdateMetadata } from '@repo/auth/role-evidence';
+import { RbacService, rolePermissionKeys, type RoleAssignmentContext, type RoleAssignmentEmit } from '@repo/auth/rbac';
+import { previousRoleField, roleUpdateEvent, roleUpdateMetadata } from '@repo/auth/role-evidence';
 import { humanUserWhere, type Prisma } from '@repo/database';
 import { AuthType } from 'src/auth/identity-context';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
@@ -35,10 +35,12 @@ export class OrganizationRolesService {
   ) {}
 
   list() {
+    this.contextService.requirePermission('member', 'read');
     return this.rbacService.listOrganizationRoles(this.contextService.organizationId);
   }
 
   getById(roleId: string) {
+    this.contextService.requirePermission('member', 'read');
     return this.rbacService.getRoleById(roleId, this.contextService.organizationId);
   }
 
@@ -79,8 +81,11 @@ export class OrganizationRolesService {
     const result = await this.rbacService.updateRolePermissionsAndMetadata(
       roleId,
       this.contextService.organizationId,
-      data,
-      this.contextService.permissions,
+      {
+        ...data,
+        expectedUpdatedAt: data.expectedUpdatedAt === undefined ? undefined : new Date(data.expectedUpdatedAt),
+      },
+      { userId: this.contextService.userId, permissions: this.contextService.permissions },
       (tx, before) =>
         this.emitForRole(roleId, {
           resource: 'role',
@@ -128,11 +133,12 @@ export class OrganizationRolesService {
       memberId,
       roleId,
       { userId: this.contextService.userId, permissions: this.contextService.permissions },
-      (tx) =>
+      (tx, { previousRoleIdByMemberId }) =>
         recordMemberRoleChanged(this.eventLog, tx, {
           organizationId,
           membershipId: memberId,
           roleId,
+          previousRoleId: previousRoleIdByMemberId.get(memberId),
           actor,
           request,
           requestId,
@@ -149,13 +155,18 @@ export class OrganizationRolesService {
       memberId,
       roleId,
       this.contextService.permissions,
-      this.emitFor({
-        resource: 'organization',
-        action: 'owner-granted',
-        actionKey: 'organization.owner-granted',
-        targetId: memberId,
-        metadata: { ownerRoleId: roleId },
-      }),
+      this.emitForMembers(
+        {
+          resource: 'organization',
+          action: 'owner-granted',
+          actionKey: 'organization.owner-granted',
+          targetId: memberId,
+        },
+        ({ previousRoleIdByMemberId }) => ({
+          ownerRoleId: roleId,
+          ...previousRoleField(previousRoleIdByMemberId.get(memberId)),
+        }),
+      ),
     );
     this.supersede(handle);
     this.logOwnerAudit('grant-owner-access', { memberId, roleId });
@@ -169,13 +180,18 @@ export class OrganizationRolesService {
       memberId,
       replacementRoleId,
       this.contextService.permissions,
-      this.emitFor({
-        resource: 'organization',
-        action: 'owner-revoked',
-        actionKey: 'organization.owner-revoked',
-        targetId: memberId,
-        metadata: { replacementRoleId },
-      }),
+      this.emitForMembers(
+        {
+          resource: 'organization',
+          action: 'owner-revoked',
+          actionKey: 'organization.owner-revoked',
+          targetId: memberId,
+        },
+        ({ previousRoleIdByMemberId }) => ({
+          replacementRoleId,
+          ...previousRoleField(previousRoleIdByMemberId.get(memberId)),
+        }),
+      ),
     );
     this.supersede(handle);
     this.logOwnerAudit('revoke-owner-access', { memberId, replacementRoleId });
@@ -197,17 +213,21 @@ export class OrganizationRolesService {
       data.sourceReplacementRoleId,
       this.contextService.permissions,
       // One row, not two: the recipient is the target and the source goes in metadata.
-      this.emitFor({
-        resource: 'organization',
-        action: 'ownership-transferred',
-        actionKey: 'organization.ownership-transferred',
-        targetId: data.recipientMemberId,
-        metadata: {
+      this.emitForMembers(
+        {
+          resource: 'organization',
+          action: 'ownership-transferred',
+          actionKey: 'organization.ownership-transferred',
+          targetId: data.recipientMemberId,
+        },
+        ({ previousRoleIdByMemberId }) => ({
           sourceMembershipId: data.sourceMemberId,
           sourceReplacementRoleId: data.sourceReplacementRoleId,
           ownerRoleId: data.ownerRoleId,
-        },
-      }),
+          ...previousRoleField(previousRoleIdByMemberId.get(data.recipientMemberId)),
+          ...previousRoleField(previousRoleIdByMemberId.get(data.sourceMemberId), 'sourcePreviousRoleId'),
+        }),
+      ),
     );
     this.supersede(handle);
     this.logOwnerAudit('transfer-ownership', data);
@@ -225,7 +245,7 @@ export class OrganizationRolesService {
     return async (tx) => {
       const created = await tx.organizationMemberRole.findUniqueOrThrow({
         where: { slug_organizationId: { slug, organizationId } },
-        select: { id: true },
+        select: { id: true, rolePermissions: { select: { permission: { select: { resource: true, action: true } } } } },
       });
       await this.emitFor({
         resource: 'role',
@@ -233,9 +253,17 @@ export class OrganizationRolesService {
         actionKey: 'role.created',
         targetId: created.id,
         targetLabel: name,
-        metadata,
+        metadata: { ...metadata, grantedKeys: rolePermissionKeys(created).sort() },
       })(tx);
     };
+  }
+
+  /** For rows whose metadata names the roles an assignment replaced, which RbacService reads before the update. */
+  private emitForMembers(
+    event: Omit<RoleEvent, 'metadata'>,
+    metadata: (context: RoleAssignmentContext) => EventLogMetadata,
+  ): RoleAssignmentEmit {
+    return (tx, context) => this.emitFor({ ...event, metadata: metadata(context) })(tx);
   }
 
   /** Reads the name inside the mutation's own transaction, so the row is labelled as the role stood at the time. */

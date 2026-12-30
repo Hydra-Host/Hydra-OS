@@ -1,0 +1,49 @@
+enum AgentSessionEventKind {
+  OPEN
+  CLOSE
+  REJECTED
+}
+
+// A device agent session a zone controller opened, closed or refused. No device relation, so the trail outlives the device.
+model AgentSessionEvent {
+  id              String                @id @default(uuid())
+  deviceId        String
+  zoneId          String
+  zctrlInstanceId String
+  kind            AgentSessionEventKind
+  peerIp          String?
+  bootId          String?
+  planId          String?
+  reason          String? // why the zone controller refused the handshake
+  occurredAt      DateTime
+  createdAt       DateTime              @default(now())
+
+  @@index([deviceId, occurredAt])
+  @@index([occurredAt])
+}
+
+enum LiveAgentAlertSeverity {
+  SECURITY
+  OPS
+  NONE
+}
+
+// A failed wait on a live agent and how it was graded from the zone controller's failure-time signals.
+model LiveAgentAlert {
+  id        String                 @id @default(uuid())
+  deviceId  String
+  zoneId    String
+  planId    String
+  stepName  String
+  attempt   Int
+  severity  LiveAgentAlertSeverity
+  reason    String
+  escalated Boolean
+  signals   Json
+  createdAt DateTime               @default(now())
+
+  // a replayed result must not alert twice
+  @@unique([planId, stepName, attempt])
+  @@index([deviceId, createdAt])
+  @@index([zoneId, createdAt])
+}

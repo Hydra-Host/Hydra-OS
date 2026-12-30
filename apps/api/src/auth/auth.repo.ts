@@ -25,6 +25,10 @@ export class AuthRepository {
     });
   }
 
+  findSessionWithUser(sessionId: string) {
+    return this.prismaService.session.findUnique({ where: { id: sessionId }, include: { user: true } });
+  }
+
   findStrictSsoGate(organizationId: string): Promise<StrictSsoGate | null> {
     return this.prismaService.ssoProvider.findFirst({
       where: { organizationId, ...strictSsoProviderWhere },

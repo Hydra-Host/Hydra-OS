@@ -24,7 +24,14 @@ function forwardQueryTcp(query: Buffer, opts: ForwardTestOptions): Promise<Buffe
 }
 
 const FAKE_QUERY = Buffer.from('dead0100000100000000000003666f6f0000010001', 'hex');
+const DRAWN_ID = 0x4242;
 const FAKE_RESPONSE = Buffer.from('dead8580000100010000000003666f6f0000010001c00c000100010000000100040a000001', 'hex');
+
+function withId(msg: Buffer, id: number): Buffer {
+  const out = Buffer.from(msg);
+  out.writeUInt16BE(id, 0);
+  return out;
+}
 
 interface MockUpstream {
   socket: dgram.Socket;
@@ -48,7 +55,7 @@ function spawnUpstream(response: Buffer | null, delayMs = 0): Promise<MockUpstre
         return;
       }
       const send = (): void => {
-        socket.send(response, rinfo.port, rinfo.address);
+        socket.send(withId(response, msg.readUInt16BE(0)), rinfo.port, rinfo.address);
       };
       if (delayMs > 0) {
         setTimeout(send, delayMs);
@@ -81,10 +88,11 @@ describe('forwardQuery (real loopback)', () => {
       upstreams: ['127.0.0.1'],
       port: upstream.port,
       timeoutMs: 1000,
+      randomTxnId: () => DRAWN_ID,
     });
     expect(response.equals(FAKE_RESPONSE)).toBe(true);
     expect(upstream.received).toHaveLength(1);
-    expect(upstream.received[0]?.equals(FAKE_QUERY)).toBe(true);
+    expect(upstream.received[0]?.equals(withId(FAKE_QUERY, DRAWN_ID))).toBe(true);
   });
 
   it('falls through to the second upstream when the first times out', async () => {
@@ -94,11 +102,12 @@ describe('forwardQuery (real loopback)', () => {
       upstreams: ['127.0.0.2', '127.0.0.1'],
       port: ok.port,
       timeoutMs: 200,
+      randomTxnId: () => DRAWN_ID,
     });
 
     expect(response.equals(FAKE_RESPONSE)).toBe(true);
     expect(ok.received).toHaveLength(1);
-    expect(ok.received[0]?.equals(FAKE_QUERY)).toBe(true);
+    expect(ok.received[0]?.equals(withId(FAKE_QUERY, DRAWN_ID))).toBe(true);
   });
 
   it('throws ForwardError when all upstreams fail', async () => {
@@ -109,11 +118,12 @@ describe('forwardQuery (real loopback)', () => {
         upstreams: ['127.0.0.1'],
         port: silent.port,
         timeoutMs: 80,
+        randomTxnId: () => DRAWN_ID,
       }),
     ).rejects.toThrow(ForwardError);
 
     expect(silent.received).toHaveLength(1);
-    expect(silent.received[0]?.equals(FAKE_QUERY)).toBe(true);
+    expect(silent.received[0]?.equals(withId(FAKE_QUERY, DRAWN_ID))).toBe(true);
   });
 
   it('worst-case latency is bounded by upstream count × timeout', async () => {
@@ -139,6 +149,7 @@ describe('forwardQuery (real loopback)', () => {
       upstreams: ['127.0.0.1'],
       port: upstream.port,
       timeoutMs: 1000,
+      randomTxnId: () => DRAWN_ID,
     });
     expect(response.equals(FAKE_RESPONSE)).toBe(true);
   });
@@ -160,12 +171,14 @@ describe('forwardQuery (real loopback)', () => {
 
 class FakeSocket extends EventEmitter {
   closed = false;
+  lastSent = Buffer.alloc(0);
 
   constructor(private readonly onSend: (sock: FakeSocket, dest: string) => void) {
     super();
   }
 
-  send(_msg: Buffer, _port: number, address: string, cb?: (err?: Error | null) => void): void {
+  send(msg: Buffer, _port: number, address: string, cb?: (err?: Error | null) => void): void {
+    this.lastSent = Buffer.from(msg);
     cb?.();
     queueMicrotask(() => {
       if (!this.closed) {
@@ -176,6 +189,10 @@ class FakeSocket extends EventEmitter {
 
   close(): void {
     this.closed = true;
+  }
+
+  emitReply(reply: Buffer, address: string, port = 53): void {
+    this.emitMessage(withId(reply, this.lastSent.readUInt16BE(0)), address, port);
   }
 
   emitMessage(msg: Buffer, address: string, port = 53): void {
@@ -224,7 +241,7 @@ describe('forwardQuery (reply validation)', () => {
     const opts: ForwardTestOptions = {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
-      createSocket: () => new FakeSocket((sock, dest) => sock.emitMessage(reply, dest)),
+      createSocket: () => new FakeSocket((sock, dest) => sock.emitReply(reply, dest)),
     };
 
     const out = await forwardQuery(query, opts);
@@ -238,7 +255,7 @@ describe('forwardQuery (reply validation)', () => {
     const out = await forwardQuery(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
-      createSocket: () => new FakeSocket((sock, dest) => sock.emitMessage(reply, dest)),
+      createSocket: () => new FakeSocket((sock, dest) => sock.emitReply(reply, dest)),
     });
     expect(out.equals(reply)).toBe(true);
   });
@@ -254,8 +271,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock) => {
-          sock.emitMessage(spoof, '6.6.6.6');
-          sock.emitMessage(real, '9.9.9.9');
+          sock.emitReply(spoof, '6.6.6.6');
+          sock.emitReply(real, '9.9.9.9');
         }),
     });
 
@@ -273,8 +290,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock) => {
-          sock.emitMessage(spoof, '9.9.9.9', 5353);
-          sock.emitMessage(real, '9.9.9.9', 53);
+          sock.emitReply(spoof, '9.9.9.9', 5353);
+          sock.emitReply(real, '9.9.9.9', 53);
         }),
     });
 
@@ -292,7 +309,7 @@ describe('forwardQuery (reply validation)', () => {
       createSocket: () =>
         new FakeSocket((sock, dest) => {
           sock.emitMessage(spoof, dest);
-          sock.emitMessage(real, dest);
+          sock.emitReply(real, dest);
         }),
     });
 
@@ -310,8 +327,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock, dest) => {
-          sock.emitMessage(spoof, dest);
-          sock.emitMessage(real, dest);
+          sock.emitReply(spoof, dest);
+          sock.emitReply(real, dest);
         }),
     });
 
@@ -331,8 +348,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock, dest) => {
-          sock.emitMessage(spoof, dest);
-          sock.emitMessage(real, dest);
+          sock.emitReply(spoof, dest);
+          sock.emitReply(real, dest);
         }),
     });
     expect(out.equals(real)).toBe(true);
@@ -345,7 +362,7 @@ describe('forwardQuery (reply validation)', () => {
     const out = await forwardQuery(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
-      createSocket: () => new FakeSocket((sock, dest) => sock.emitMessage(reply, dest)),
+      createSocket: () => new FakeSocket((sock, dest) => sock.emitReply(reply, dest)),
     });
     expect(out.equals(reply)).toBe(true);
   });
@@ -360,8 +377,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock, dest) => {
-          sock.emitMessage(notAResponse, dest);
-          sock.emitMessage(real, dest);
+          sock.emitReply(notAResponse, dest);
+          sock.emitReply(real, dest);
         }),
     });
     expect(out.equals(real)).toBe(true);
@@ -379,8 +396,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock, dest) => {
-          sock.emitMessage(spoof, dest);
-          sock.emitMessage(real, dest);
+          sock.emitReply(spoof, dest);
+          sock.emitReply(real, dest);
         }),
     });
     expect(out.equals(real)).toBe(true);
@@ -395,8 +412,8 @@ describe('forwardQuery (reply validation)', () => {
       timeoutMs: 200,
       createSocket: () =>
         new FakeSocket((sock, dest) => {
-          sock.emitMessage(Buffer.alloc(4), dest);
-          sock.emitMessage(real, dest);
+          sock.emitReply(Buffer.alloc(4), dest);
+          sock.emitReply(real, dest);
         }),
     });
     expect(out.equals(real)).toBe(true);
@@ -437,7 +454,7 @@ describe('forwardQuery (reply validation)', () => {
       createSocket: () =>
         new FakeSocket((sock, dest) => {
           dialed.push(dest);
-          sock.emitMessage(reply, dest);
+          sock.emitReply(reply, dest);
         }),
     });
     expect(out.equals(reply)).toBe(true);
@@ -458,7 +475,7 @@ describe('forwardQuery (last-good upstream)', () => {
       return new FakeSocket((sock, dest) => {
         attempt.push(dest);
         if (dest === '3.3.3.3') {
-          sock.emitMessage(reply, dest);
+          sock.emitReply(reply, dest);
         }
       });
     };
@@ -487,7 +504,7 @@ describe('forwardQuery (last-good upstream)', () => {
       return new FakeSocket((sock, dest) => {
         attempt.push(dest);
         if (dest === '2.2.2.2') {
-          sock.emitMessage(reply, dest);
+          sock.emitReply(reply, dest);
         }
       });
     };
@@ -512,7 +529,7 @@ describe('forwardQuery (last-good upstream)', () => {
       affinity: a,
       createSocket: () =>
         new FakeSocket((sock, dest) => {
-          if (dest === '9.9.9.9') sock.emitMessage(reply, dest);
+          if (dest === '9.9.9.9') sock.emitReply(reply, dest);
         }),
     });
     expect(a.udp).not.toBe(-1);
@@ -525,10 +542,96 @@ describe('forwardQuery (last-good upstream)', () => {
       createSocket: () =>
         new FakeSocket((sock, dest) => {
           otherDialed.push(dest);
-          sock.emitMessage(reply, dest);
+          sock.emitReply(reply, dest);
         }),
     });
     expect(otherDialed[0]).toBe('1.1.1.1');
+  });
+});
+
+describe('forwardQuery (per-attempt transaction id)', () => {
+  it('sends each upstream attempt with its own transaction id and returns the client id', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const original = Buffer.from(query);
+    const reply = replyFor(query);
+    const draws = [0x1111, 0x2222];
+    const sent: { dest: string; msg: Buffer }[] = [];
+
+    const out = await forwardQuery(query, {
+      upstreams: ['1.1.1.1', '2.2.2.2'],
+      timeoutMs: 30,
+      randomTxnId: () => draws.shift() ?? 0,
+      createSocket: () =>
+        new FakeSocket((sock, dest) => {
+          sent.push({ dest, msg: sock.lastSent });
+          if (dest === '2.2.2.2') sock.emitReply(reply, dest);
+        }),
+    });
+
+    expect(sent.map((s) => s.dest)).toEqual(['1.1.1.1', '2.2.2.2']);
+    expect(sent.map((s) => s.msg.readUInt16BE(0))).toEqual([0x1111, 0x2222]);
+    for (const { msg } of sent) {
+      expect(msg.subarray(2).equals(query.subarray(2))).toBe(true);
+    }
+    expect(query.equals(original)).toBe(true);
+    expect(out.readUInt16BE(0)).toBe(0x1234);
+    expect(out.equals(reply)).toBe(true);
+  });
+
+  it('draws the upstream transaction id at random for each query', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const reply = replyFor(query);
+    const ids = new Set<number>();
+
+    for (let i = 0; i < 20; i++) {
+      await forwardQuery(query, {
+        upstreams: ['9.9.9.9'],
+        timeoutMs: 30,
+        createSocket: () =>
+          new FakeSocket((sock, dest) => {
+            ids.add(sock.lastSent.readUInt16BE(0));
+            sock.emitReply(reply, dest);
+          }),
+      });
+    }
+
+    expect(ids.size).toBeGreaterThan(1);
+    expect([...ids].every((id) => id >= 0 && id <= 0xffff)).toBe(true);
+  });
+
+  it('ignores a reply that carries the client id instead of the id sent, then returns the real reply', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const clientIdReply = replyFor(query);
+    const real = replyFor(query);
+    real.writeUInt16BE(1, 6);
+
+    const out = await forwardQuery(query, {
+      upstreams: ['9.9.9.9'],
+      timeoutMs: 200,
+      randomTxnId: () => 0x7777,
+      createSocket: () =>
+        new FakeSocket((sock, dest) => {
+          sock.emitMessage(clientIdReply, dest);
+          sock.emitReply(real, dest);
+        }),
+    });
+
+    expect(out.equals(real)).toBe(true);
+    expect(out.readUInt16BE(0)).toBe(0x1234);
+  });
+
+  it('ends in ForwardError when the only reply carries the client id instead of the id sent', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const clientIdReply = replyFor(query);
+
+    await expect(
+      forwardQuery(query, {
+        upstreams: ['9.9.9.9'],
+        timeoutMs: 50,
+        randomTxnId: () => 0x7777,
+        createSocket: () => new FakeSocket((sock, dest) => sock.emitMessage(clientIdReply, dest)),
+      }),
+    ).rejects.toThrow(ForwardError);
   });
 });
 
@@ -577,6 +680,11 @@ class FakeTcpSocket implements ForwardTcpSocket {
     return this;
   }
 
+  echoed(reply: Buffer): Buffer {
+    const sentId = this.writes[0]?.readUInt16BE(2) ?? 0;
+    return frameMessage(withId(reply, sentId));
+  }
+
   emitData(chunk: Buffer): void {
     if (!this.destroyed) this.dataHandler?.(chunk);
   }
@@ -600,29 +708,30 @@ describe('forwardQueryTcp', () => {
     const out = await forwardQueryTcp(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
+      randomTxnId: () => DRAWN_ID,
       createTcpSocket: () =>
         new FakeTcpSocket((sock) => {
           captured = sock;
-          sock.emitData(frameMessage(reply));
+          sock.emitData(sock.echoed(reply));
         }),
     });
 
     expect(out.equals(reply)).toBe(true);
     expect(captured!.connectedTo).toBe('9.9.9.9');
     expect(captured!.writes).toHaveLength(1);
-    expect(captured!.writes[0]?.equals(frameMessage(query))).toBe(true);
+    expect(captured!.writes[0]?.equals(frameMessage(withId(query, DRAWN_ID)))).toBe(true);
   });
 
   it('38: reassembles a reply delivered across two chunks', async () => {
     const query = buildQuery('example.com', 0x1234);
     const reply = replyFor(query);
-    const framed = frameMessage(reply);
 
     const out = await forwardQueryTcp(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
       createTcpSocket: () =>
         new FakeTcpSocket((sock) => {
+          const framed = sock.echoed(reply);
           sock.emitData(framed.subarray(0, 3));
           sock.emitData(framed.subarray(3));
         }),
@@ -638,7 +747,7 @@ describe('forwardQueryTcp', () => {
     const out = await forwardQueryTcp(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
-      createTcpSocket: () => new FakeTcpSocket((sock) => sock.emitData(frameMessage(reply))),
+      createTcpSocket: () => new FakeTcpSocket((sock) => sock.emitData(sock.echoed(reply))),
     });
 
     expect(out.equals(reply)).toBe(true);
@@ -652,7 +761,7 @@ describe('forwardQueryTcp', () => {
       forwardQueryTcp(query, {
         upstreams: ['9.9.9.9'],
         timeoutMs: 50,
-        createTcpSocket: () => new FakeTcpSocket((sock) => sock.emitData(frameMessage(wrong))),
+        createTcpSocket: () => new FakeTcpSocket((sock) => sock.emitData(sock.echoed(wrong))),
       }),
     ).rejects.toThrow(ForwardError);
   });
@@ -671,7 +780,7 @@ describe('forwardQueryTcp', () => {
           if (host === '1.1.1.1') {
             sock.emitError(new Error('ECONNREFUSED'));
           } else {
-            sock.emitData(frameMessage(reply));
+            sock.emitData(sock.echoed(reply));
           }
         }),
     });
@@ -703,7 +812,7 @@ describe('forwardQueryTcp', () => {
       return new FakeTcpSocket((sock, host) => {
         dialed.push(host);
         if (host === '3.3.3.3') {
-          sock.emitData(frameMessage(reply));
+          sock.emitData(sock.echoed(reply));
         } else {
           sock.emitError(new Error('down'));
         }
@@ -737,7 +846,7 @@ describe('forwardQueryTcp', () => {
       affinity,
       createTcpSocket: () =>
         new FakeTcpSocket((sock, host) => {
-          if (host === '3.3.3.3') sock.emitData(frameMessage(reply));
+          if (host === '3.3.3.3') sock.emitData(sock.echoed(reply));
           else sock.emitError(new Error('down'));
         }),
     });
@@ -754,7 +863,7 @@ describe('forwardQueryTcp', () => {
         udpOrders.push(attempt);
         return new FakeSocket((sock, dest) => {
           attempt.push(dest);
-          sock.emitMessage(reply, dest);
+          sock.emitReply(reply, dest);
         });
       },
     });
@@ -782,13 +891,13 @@ describe('forwardQueryTcp', () => {
   it('45: reassembles a reply dribbled byte-by-byte (gated single concat, no quadratic growth)', async () => {
     const query = buildQuery('example.com', 0x1234);
     const reply = replyFor(query);
-    const framed = frameMessage(reply);
 
     const out = await forwardQueryTcp(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
       createTcpSocket: () =>
         new FakeTcpSocket((sock) => {
+          const framed = sock.echoed(reply);
           for (const byte of framed) {
             sock.emitData(Buffer.from([byte]));
           }
@@ -839,6 +948,92 @@ describe('forwardQueryTcp', () => {
   });
 });
 
+describe('forwardQueryTcp (per-attempt transaction id)', () => {
+  it('writes each attempt with its own transaction id and returns the client id', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const original = Buffer.from(query);
+    const reply = replyFor(query);
+    const draws = [0x1111, 0x2222];
+    const writes: Buffer[] = [];
+
+    const out = await forwardQueryTcp(query, {
+      upstreams: ['1.1.1.1', '2.2.2.2'],
+      timeoutMs: 100,
+      randomTxnId: () => draws.shift() ?? 0,
+      createTcpSocket: () =>
+        new FakeTcpSocket((sock, host) => {
+          writes.push(...sock.writes);
+          if (host === '1.1.1.1') sock.emitError(new Error('down'));
+          else sock.emitData(sock.echoed(reply));
+        }),
+    });
+
+    expect(writes.map((w) => w.readUInt16BE(2))).toEqual([0x1111, 0x2222]);
+    expect(writes[1]?.equals(frameMessage(withId(query, 0x2222)))).toBe(true);
+    expect(query.equals(original)).toBe(true);
+    expect(out.readUInt16BE(0)).toBe(0x1234);
+    expect(out.equals(reply)).toBe(true);
+  });
+
+  it('draws the transaction id at random for each query', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const reply = replyFor(query);
+    const ids = new Set<number>();
+
+    for (let i = 0; i < 20; i++) {
+      await forwardQueryTcp(query, {
+        upstreams: ['9.9.9.9'],
+        timeoutMs: 100,
+        createTcpSocket: () =>
+          new FakeTcpSocket((sock) => {
+            ids.add(sock.writes[0]?.readUInt16BE(2) ?? -1);
+            sock.emitData(sock.echoed(reply));
+          }),
+      });
+    }
+
+    expect(ids.size).toBeGreaterThan(1);
+    expect(ids.has(-1)).toBe(false);
+  });
+
+  it('a reply with the client id instead of the id sent falls through to the next upstream', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const clientIdReply = replyFor(query);
+    const real = replyFor(query);
+    real.writeUInt16BE(1, 6);
+    const dialed: string[] = [];
+
+    const out = await forwardQueryTcp(query, {
+      upstreams: ['1.1.1.1', '2.2.2.2'],
+      timeoutMs: 100,
+      randomTxnId: () => 0x7777,
+      createTcpSocket: () =>
+        new FakeTcpSocket((sock, host) => {
+          dialed.push(host);
+          if (host === '1.1.1.1') sock.emitData(frameMessage(clientIdReply));
+          else sock.emitData(sock.echoed(real));
+        }),
+    });
+
+    expect(dialed).toEqual(['1.1.1.1', '2.2.2.2']);
+    expect(out.equals(real)).toBe(true);
+  });
+
+  it('a sole reply with the client id instead of the id sent → ForwardError', async () => {
+    const query = buildQuery('example.com', 0x1234);
+    const clientIdReply = replyFor(query);
+
+    await expect(
+      forwardQueryTcp(query, {
+        upstreams: ['9.9.9.9'],
+        timeoutMs: 50,
+        randomTxnId: () => 0x7777,
+        createTcpSocket: () => new FakeTcpSocket((sock) => sock.emitData(frameMessage(clientIdReply))),
+      }),
+    ).rejects.toThrow(ForwardError);
+  });
+});
+
 describe('forwarder upstream selection and reply framing guards', () => {
   it('skips an affinity index that names no upstream and dials only declared upstreams (udp)', async () => {
     const query = buildQuery('example.com', 0x1234);
@@ -853,7 +1048,7 @@ describe('forwarder upstream selection and reply framing guards', () => {
       createSocket: () =>
         new FakeSocket((sock, dest) => {
           dialed.push(dest);
-          if (dest === '2.2.2.2') sock.emitMessage(reply, dest);
+          if (dest === '2.2.2.2') sock.emitReply(reply, dest);
         }),
     });
 
@@ -893,7 +1088,7 @@ describe('forwarder upstream selection and reply framing guards', () => {
       createTcpSocket: () =>
         new FakeTcpSocket((sock, host) => {
           dialed.push(host);
-          if (host === '2.2.2.2') sock.emitData(frameMessage(reply));
+          if (host === '2.2.2.2') sock.emitData(sock.echoed(reply));
           else sock.emitError(new Error('down'));
         }),
     });
@@ -906,13 +1101,13 @@ describe('forwarder upstream selection and reply framing guards', () => {
   it('buffers an empty chunk and a split length prefix before resolving the reply (tcp)', async () => {
     const query = buildQuery('example.com', 0x1234);
     const reply = replyFor(query);
-    const framed = frameMessage(reply);
 
     const out = await forwardQueryTcp(query, {
       upstreams: ['9.9.9.9'],
       timeoutMs: 100,
       createTcpSocket: () =>
         new FakeTcpSocket((sock) => {
+          const framed = sock.echoed(reply);
           sock.emitData(Buffer.alloc(0));
           sock.emitData(framed.subarray(0, 1));
           sock.emitData(framed.subarray(1));

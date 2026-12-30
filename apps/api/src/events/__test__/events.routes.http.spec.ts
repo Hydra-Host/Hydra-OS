@@ -20,7 +20,7 @@ import { STAFF_POLICY, type StaffPolicy } from 'src/common/authz/staff-policy';
 import { ContextService } from 'src/common/context/context.service';
 import { HUB_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventsController } from '../events.controller';
 import {
   DEVICE_HEALTH_RECORDED,
@@ -29,13 +29,14 @@ import {
   type DeviceEvent,
 } from '../events.types';
 import { RedisPubSubService } from '../redis-pubsub.service';
+import { STREAM_RECHECK_INTERVAL_MS, StreamCredentialCheck } from '../stream-credential-check';
 
 const USER_ID = 'user-1';
 const OPERATOR_ORG = 'org-operator';
 const TENANT_ORG = 'org-tenant';
 const SUPPLIER_ORG = 'org-supplier';
 const OTHER_ORG = 'org-other';
-const USER_ROW = { banned: false, banExpires: null };
+const userRow: { banned: boolean; banExpires: Date | null } = { banned: false, banExpires: null };
 const STAFF_SSO_PROVIDER_ID = organizationSsoProviderId(OPERATOR_ORG);
 const SESSION_CREATED_AT = new Date('2026-12-21T10:00:00.000Z');
 
@@ -48,6 +49,11 @@ const ROLE_KEYS: Record<string, string[]> = {
   member: systemRoleKeys('member'),
   'staff-server-reader': ['admin.servers:read'],
   'staff-org-reader': ['admin.organizations:read'],
+  'staff-org-and-job-reader': ['admin.organizations:read', 'job:read'],
+  'staff-org-device-and-job-reader': ['admin.organizations:read', 'device:read', 'job:read'],
+  'staff-member': [...systemRoleKeys('member'), 'admin.servers:read'],
+  'job-reader': ['job:read'],
+  billing: systemRoleKeys('billing'),
   'tenant-with-spoofed-server-read': [...systemRoleKeys('member'), 'admin.servers:read'],
 };
 
@@ -57,6 +63,18 @@ interface ApiKeyFixture {
   permissions: string | null;
   operatorScopeGranted: boolean;
   enabled: boolean;
+  expiresAt?: Date | null;
+}
+
+interface SessionRow {
+  id: string;
+  userId: string;
+  expiresAt: Date;
+  createdAt: Date;
+  staffHost: boolean;
+  activeOrganizationId: string;
+  ssoProviderId: string | null;
+  user: { id: string; email: string };
 }
 
 interface SessionFixture {
@@ -80,6 +98,13 @@ const API_KEYS: Record<string, ApiKeyFixture> = {
     operatorScopeGranted: true,
     enabled: true,
   },
+  'key-op-granted-servers-and-jobs': {
+    id: 'ak-op-granted-servers-and-jobs',
+    organizationId: OPERATOR_ORG,
+    permissions: JSON.stringify({ 'admin.servers': ['read'], device: ['read'], job: ['read'] }),
+    operatorScopeGranted: true,
+    enabled: true,
+  },
   'key-op-granted-orgs-only': {
     id: 'ak-op-granted-orgs-only',
     organizationId: OPERATOR_ORG,
@@ -99,6 +124,20 @@ const API_KEYS: Record<string, ApiKeyFixture> = {
     organizationId: TENANT_ORG,
     permissions: null,
     operatorScopeGranted: true,
+    enabled: true,
+  },
+  'key-tenant-unrelated-scope': {
+    id: 'ak-tenant-unrelated-scope',
+    organizationId: TENANT_ORG,
+    permissions: JSON.stringify({ zone: ['read'] }),
+    operatorScopeGranted: false,
+    enabled: true,
+  },
+  'key-tenant-device-read': {
+    id: 'ak-tenant-device-read',
+    organizationId: TENANT_ORG,
+    permissions: JSON.stringify({ device: ['read'] }),
+    operatorScopeGranted: false,
     enabled: true,
   },
   'key-supplier': {
@@ -158,7 +197,7 @@ function memberRow(organizationId: string, roleId: string) {
     assignedRoleId: roleId,
     createdAt: now,
     updatedAt: now,
-    user: { id: USER_ID, email: 'user@example.com', ...USER_ROW },
+    user: { id: USER_ID, email: 'user@example.com', ...userRow },
     organization: {
       id: organizationId,
       name: `Org ${organizationId}`,
@@ -267,6 +306,8 @@ describe('GET /api/events/devices (HTTP)', () => {
   let roleOf: Record<string, string>;
   let eventSource: Subject<DeviceEvent>;
   let onSubscribe: (() => void) | null;
+  let apiKeyById: Map<string, ApiKeyFixture>;
+  let sessionRows: Map<string, SessionRow>;
 
   beforeAll(async () => {
     const managedStaffPolicy = ssoStaffRuleFor(OPERATOR_ORG);
@@ -278,10 +319,8 @@ describe('GET /api/events/devices (HTTP)', () => {
       isStaff: (candidate) => managed && managedStaffPolicy.isStaff(candidate),
     };
 
-    const apiKeyById = new Map(Object.values(API_KEYS).map((entry) => [entry.id, entry]));
-
     const prisma = {
-      user: { findUnique: vi.fn().mockResolvedValue(USER_ROW) },
+      user: { findUnique: vi.fn().mockImplementation(async () => userRow) },
       apiKey: {
         findUnique: vi.fn(async ({ where }: { where: { id: string } }) => apiKeyById.get(where.id) ?? null),
       },
@@ -305,6 +344,7 @@ describe('GET /api/events/devices (HTTP)', () => {
           if (!fixture) return null;
           return {
             session: {
+              id: `sid-${token}`,
               activeOrganizationId: fixture.activeOrganizationId,
               staffHost: fixture.staffHost,
               ssoProviderId: fixture.ssoProviderId,
@@ -356,11 +396,14 @@ describe('GET /api/events/devices (HTTP)', () => {
               return memberRow(org, roleId);
             }),
             findStrictSsoGate: vi.fn().mockResolvedValue(null),
+            findSessionWithUser: vi.fn(async (id: string) => sessionRows.get(id) ?? null),
           },
         },
+        StreamCredentialCheck,
         { provide: PrismaClient, useValue: prisma },
         { provide: ConfigService, useValue: { get: vi.fn(() => 'true') } },
         { provide: 'LoggerServiceUnifiedIdentityGuard', useValue: { warn: vi.fn(), error: vi.fn(), log: vi.fn() } },
+        { provide: 'LoggerServiceStreamCredentialCheck', useValue: { warn: vi.fn(), error: vi.fn(), log: vi.fn() } },
         { provide: 'LoggerServiceEventsController', useValue: { warn: vi.fn(), error: vi.fn(), log: vi.fn() } },
       ],
     }).compile();
@@ -390,11 +433,31 @@ describe('GET /api/events/devices (HTTP)', () => {
       [TENANT_ORG]: 'member',
       [SUPPLIER_ORG]: 'member',
     };
+    userRow.banned = false;
+    userRow.banExpires = null;
+    apiKeyById = new Map(Object.values(API_KEYS).map((entry) => [entry.id, { ...entry }]));
+    sessionRows = new Map(
+      Object.entries(SESSIONS).map(([token, fixture]) => [
+        `sid-${token}`,
+        {
+          id: `sid-${token}`,
+          userId: USER_ID,
+          expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+          createdAt: SESSION_CREATED_AT,
+          staffHost: fixture.staffHost,
+          activeOrganizationId: fixture.activeOrganizationId,
+          ssoProviderId: fixture.ssoProviderId,
+          user: { id: USER_ID, email: 'user@example.com' },
+        },
+      ]),
+    );
     eventSource = new Subject<DeviceEvent>();
     onSubscribe = null;
   });
 
-  async function collectStream(headers: Record<string, string>): Promise<{ status: number; frames: DeviceEventFrame[] }> {
+  async function collectStream(
+    headers: Record<string, string>,
+  ): Promise<{ status: number; contentType: string; frames: DeviceEventFrame[] }> {
     eventSource = new Subject<DeviceEvent>();
     return new Promise((resolve, reject) => {
       onSubscribe = () => {
@@ -420,7 +483,8 @@ describe('GET /api/events/devices (HTTP)', () => {
             const body = Buffer.concat(chunks).toString('utf8');
             resolve({
               status,
-              frames: status === 200 ? parseSseFrames(body) : [],
+              contentType: String(res.headers['content-type'] ?? ''),
+              frames: parseSseFrames(body),
             });
           });
         },
@@ -435,6 +499,43 @@ describe('GET /api/events/devices (HTTP)', () => {
 
     expect(status).toBe(401);
     expect(frames).toEqual([]);
+  });
+
+  describe('device read gate', () => {
+    it('refuses a Billing-role session with a JSON 403 before any stream header', async () => {
+      roleOf[TENANT_ORG] = 'billing';
+
+      const { status, contentType, frames } = await collectStream({ cookie: 'session=tenant' });
+
+      expect(status).toBe(403);
+      expect(contentType).toContain('application/json');
+      expect(frames).toEqual([]);
+    });
+
+    it('refuses an API key scoped to an unrelated permission', async () => {
+      const { status, contentType, frames } = await collectStream({ 'x-api-key': 'key-tenant-unrelated-scope' });
+
+      expect(status).toBe(403);
+      expect(contentType).toContain('application/json');
+      expect(frames).toEqual([]);
+    });
+
+    it('delivers its own metadata frames to a Member session', async () => {
+      roleOf[TENANT_ORG] = 'member';
+
+      const { status, contentType, frames } = await collectStream({ cookie: 'session=tenant' });
+
+      expect(status).toBe(200);
+      expect(contentType).toContain('text/event-stream');
+      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-tenant-rented-from-supplier', 'dev-tenant-job']);
+    });
+
+    it('delivers its own metadata frames to an API key scoped to device:read', async () => {
+      const { status, frames } = await collectStream({ 'x-api-key': 'key-tenant-device-read' });
+
+      expect(status).toBe(200);
+      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-tenant-rented-from-supplier', 'dev-tenant-job']);
+    });
   });
 
   describe('managed edition', () => {
@@ -455,30 +556,83 @@ describe('GET /api/events/devices (HTTP)', () => {
       expect(frames.every((frame) => frame.type !== JOB_EVENT_RECORDED)).toBe(true);
     });
 
-    it('delivers device events of all organizations to an owner staff session and withholds cross-org job frames', async () => {
+    it.each(['owner', 'staff-member'])(
+      'delivers device and job events of all organizations to a staff session with the %s role, which holds job:read',
+      async (role) => {
+        onStaffHost = true;
+        roleOf[OPERATOR_ORG] = role;
+
+        const { status, frames } = await collectStream({ cookie: 'session=staff-sso' });
+
+        expect(status).toBe(200);
+        expect(frames.map((frame) => frame.deviceId)).toEqual(SAMPLE_EVENTS.map((event) => event.deviceId));
+      },
+    );
+
+    it('delivers job events of all organizations but only own device events to staff holding device:read and job:read without admin.servers:read', async () => {
       onStaffHost = true;
-      roleOf[OPERATOR_ORG] = 'owner';
+      roleOf[OPERATOR_ORG] = 'staff-org-device-and-job-reader';
 
       const { status, frames } = await collectStream({ cookie: 'session=staff-sso' });
 
       expect(status).toBe(200);
       expect(frames.map((frame) => frame.deviceId)).toEqual([
-        'dev-pool',
         'dev-operator',
-        'dev-tenant-rented-from-supplier',
-        'dev-other-health',
-        'dev-supplier-health',
+        'dev-other-job',
+        'dev-tenant-job',
+        'dev-system-job',
       ]);
     });
 
-    it('keeps org-filtered delivery for a staff role without admin.servers:read', async () => {
+    it('withholds job events of other organizations from a tenant session holding job:read', async () => {
+      delete roleOf[OPERATOR_ORG];
+      expect(ROLE_KEYS.member).toContain('job:read');
+
+      const { status, frames } = await collectStream({ cookie: 'session=tenant' });
+
+      expect(status).toBe(200);
+      expect(frames.filter((frame) => frame.type === JOB_EVENT_RECORDED).map((frame) => frame.deviceId)).toEqual([
+        'dev-tenant-job',
+      ]);
+    });
+
+    it('withholds job events of other organizations from a staff-org API key holding job:read', async () => {
+      onStaffHost = true;
+
+      const { status, frames } = await collectStream({ 'x-api-key': 'key-op-granted-servers-and-jobs' });
+
+      expect(status).toBe(200);
+      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-operator']);
+    });
+
+    it('refuses a staff-org role holding job:read and no operator-scope key, which is not staff', async () => {
+      onStaffHost = true;
+      roleOf[OPERATOR_ORG] = 'job-reader';
+
+      const { status, frames } = await collectStream({ cookie: 'session=staff-sso' });
+
+      expect(status).toBe(403);
+      expect(frames).toEqual([]);
+    });
+
+    it('delivers job events of all organizations and no device events to staff holding job:read without a device read', async () => {
+      onStaffHost = true;
+      roleOf[OPERATOR_ORG] = 'staff-org-and-job-reader';
+
+      const { status, frames } = await collectStream({ cookie: 'session=staff-sso' });
+
+      expect(status).toBe(200);
+      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-other-job', 'dev-tenant-job', 'dev-system-job']);
+    });
+
+    it('refuses a staff role holding neither admin.servers:read, device:read nor job:read', async () => {
       onStaffHost = true;
       roleOf[OPERATOR_ORG] = 'staff-org-reader';
 
       const { status, frames } = await collectStream({ cookie: 'session=staff-sso' });
 
-      expect(status).toBe(200);
-      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-operator']);
+      expect(status).toBe(403);
+      expect(frames).toEqual([]);
     });
 
     it('keeps org-filtered delivery for a staff-org member with a non-qualifying role on the staff hostname', async () => {
@@ -551,8 +705,8 @@ describe('GET /api/events/devices (HTTP)', () => {
       const grantedAll = await collectStream({ 'x-api-key': 'key-op-granted-all' });
       const ungranted = await collectStream({ 'x-api-key': 'key-op-ungranted' });
 
-      expect(granted.status).toBe(200);
-      expect(granted.frames.map((frame) => frame.deviceId)).toEqual(['dev-operator']);
+      expect(granted.status).toBe(403);
+      expect(granted.frames).toEqual([]);
       expect(grantedAll.status).toBe(200);
       expect(grantedAll.frames.map((frame) => frame.deviceId)).toEqual(['dev-operator']);
       expect(ungranted.status).toBe(200);
@@ -581,7 +735,7 @@ describe('GET /api/events/devices (HTTP)', () => {
       onStaffHost = false;
     });
 
-    it('delivers all device events to an instance-operator session holding admin.servers:read', async () => {
+    it('delivers all device events but no job events to an instance-operator session holding admin.servers:read without job:read', async () => {
       roleOf[OPERATOR_ORG] = 'staff-server-reader';
 
       const { status, frames } = await collectStream({ cookie: 'session=open-operator' });
@@ -596,13 +750,23 @@ describe('GET /api/events/devices (HTTP)', () => {
       ]);
     });
 
-    it('keeps org-filtered delivery for an instance-operator session lacking admin.servers:read', async () => {
+    it('refuses an instance-operator session holding neither admin.servers:read, device:read nor job:read', async () => {
       roleOf[OPERATOR_ORG] = 'staff-org-reader';
 
       const { status, frames } = await collectStream({ cookie: 'session=open-operator' });
 
+      expect(status).toBe(403);
+      expect(frames).toEqual([]);
+    });
+
+    it('delivers job frames and no device frames to an instance-operator session holding only job:read', async () => {
+      roleOf[OPERATOR_ORG] = 'job-reader';
+
+      const { status, frames } = await collectStream({ cookie: 'session=open-operator' });
+
       expect(status).toBe(200);
-      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-operator']);
+      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-other-job', 'dev-tenant-job', 'dev-system-job']);
+      expect(frames.every((frame) => frame.type === JOB_EVENT_RECORDED)).toBe(true);
     });
 
     it('delivers all device events to an instance-operator API key holding admin.servers:read', async () => {
@@ -620,13 +784,13 @@ describe('GET /api/events/devices (HTTP)', () => {
       ]);
     });
 
-    it('keeps org-filtered delivery for an instance-operator API key without admin.servers:read', async () => {
+    it('refuses an instance-operator API key scoped to neither admin.servers:read, device:read nor job:read', async () => {
       roleOf[OPERATOR_ORG] = 'owner';
 
       const { status, frames } = await collectStream({ 'x-api-key': 'key-op-granted-orgs-only' });
 
-      expect(status).toBe(200);
-      expect(frames.map((frame) => frame.deviceId)).toEqual(['dev-operator']);
+      expect(status).toBe(403);
+      expect(frames).toEqual([]);
     });
 
     it('delivers all device and job events to an instance-operator owner holding both admin.servers:read and job:read', async () => {
@@ -636,6 +800,253 @@ describe('GET /api/events/devices (HTTP)', () => {
 
       expect(status).toBe(200);
       expect(frames.map((frame) => frame.deviceId)).toEqual(SAMPLE_EVENTS.map((event) => event.deviceId));
+    });
+
+    it('delivers all device and job events to an instance-operator API key holding both admin.servers:read and job:read', async () => {
+      const { status, frames } = await collectStream({ 'x-api-key': 'key-op-granted-servers-and-jobs' });
+
+      expect(status).toBe(200);
+      expect(frames.map((frame) => frame.deviceId)).toEqual(SAMPLE_EVENTS.map((event) => event.deviceId));
+    });
+
+    it('withholds job events of other organizations from a tenant session holding job:read', async () => {
+      delete roleOf[OPERATOR_ORG];
+
+      const { status, frames } = await collectStream({ cookie: 'session=tenant' });
+
+      expect(status).toBe(200);
+      expect(frames.filter((frame) => frame.type === JOB_EVENT_RECORDED).map((frame) => frame.deviceId)).toEqual([
+        'dev-tenant-job',
+      ]);
+    });
+  });
+
+  describe('credential recheck of an open stream', () => {
+    interface OpenStream {
+      status: number;
+      frames: DeviceEventFrame[];
+      ended: Promise<boolean>;
+      close(): void;
+    }
+
+    const livePool: DeviceEvent = SAMPLE_EVENTS[1];
+    const liveJob: DeviceEvent = SAMPLE_EVENTS[6];
+    const openStreams: OpenStream[] = [];
+
+    beforeEach(() => {
+      managed = false;
+      onStaffHost = false;
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    });
+
+    afterEach(() => {
+      for (const stream of openStreams.splice(0)) stream.close();
+      vi.useRealTimers();
+    });
+
+    function openStream(headers: Record<string, string>): Promise<OpenStream> {
+      return new Promise((resolve, reject) => {
+        const req = httpRequest(
+          { hostname: '127.0.0.1', port, path: '/api/events/devices', method: 'GET', headers },
+          (res) => {
+            const frames: DeviceEventFrame[] = [];
+            let buffered = '';
+            const ended = new Promise<boolean>((done) => {
+              res.on('end', () => done(true));
+              res.on('close', () => done(true));
+            });
+            res.on('data', (chunk: Buffer) => {
+              buffered += chunk.toString('utf8');
+              const complete = buffered.lastIndexOf('\n\n');
+              if (complete === -1) return;
+              frames.push(...parseSseFrames(buffered.slice(0, complete)));
+              buffered = buffered.slice(complete + 2);
+            });
+            const stream: OpenStream = { status: res.statusCode ?? 0, frames, ended, close: () => req.destroy() };
+            openStreams.push(stream);
+            resolve(stream);
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    }
+
+    const settled = async (stream: OpenStream): Promise<boolean> =>
+      Promise.race([stream.ended, new Promise<boolean>((done) => setTimeout(() => done(false), 1500))]);
+
+    const framesAfter = async (stream: OpenStream, count: number): Promise<void> => {
+      await vi.waitFor(() => expect(stream.frames.length).toBeGreaterThanOrEqual(count), { timeout: 1500 });
+    };
+
+    async function pastTheInterval(): Promise<void> {
+      await vi.advanceTimersByTimeAsync(STREAM_RECHECK_INTERVAL_MS);
+    }
+
+    async function expectClosedAfterChange(
+      headers: Record<string, string>,
+      change: () => void,
+      event: DeviceEvent = livePool,
+    ): Promise<void> {
+      const stream = await openStream(headers);
+      expect(stream.status).toBe(200);
+      eventSource.next(event);
+      await framesAfter(stream, 1);
+
+      change();
+      await pastTheInterval();
+
+      expect(await settled(stream)).toBe(true);
+      const seen = stream.frames.length;
+      eventSource.next(event);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(stream.frames).toHaveLength(seen);
+    }
+
+    describe('API key', () => {
+      const keyHeaders = { 'x-api-key': 'key-tenant' };
+      const tenantEvent = SAMPLE_EVENTS[2];
+
+      it('keeps a valid key open across several intervals and keeps delivering events', async () => {
+        const stream = await openStream(keyHeaders);
+
+        for (let round = 0; round < 3; round += 1) {
+          await pastTheInterval();
+          eventSource.next(tenantEvent);
+          await framesAfter(stream, round + 1);
+        }
+
+        expect(await settled(stream)).toBe(false);
+        expect(stream.frames.map((frame) => frame.deviceId)).toEqual(Array(3).fill('dev-tenant-rented-from-supplier'));
+      });
+
+      it('ends the stream once the key is deleted', async () => {
+        await expectClosedAfterChange(keyHeaders, () => apiKeyById.delete('ak-tenant'), tenantEvent);
+      });
+
+      it('ends the stream once the key is disabled', async () => {
+        await expectClosedAfterChange(
+          keyHeaders,
+          () => {
+            const key = apiKeyById.get('ak-tenant');
+            if (key) key.enabled = false;
+          },
+          tenantEvent,
+        );
+      });
+
+      it('ends the stream once the key expires', async () => {
+        await expectClosedAfterChange(
+          keyHeaders,
+          () => {
+            const key = apiKeyById.get('ak-tenant');
+            if (key) key.expiresAt = new Date(Date.now() - 1000);
+          },
+          tenantEvent,
+        );
+      });
+
+      it('ends the stream once the owner leaves the organization', async () => {
+        await expectClosedAfterChange(keyHeaders, () => delete roleOf[TENANT_ORG], tenantEvent);
+      });
+
+      it('ends the stream once the owner is banned', async () => {
+        await expectClosedAfterChange(
+          keyHeaders,
+          () => {
+            userRow.banned = true;
+          },
+          tenantEvent,
+        );
+      });
+
+      it('ends the stream once the role loses the all-organizations device scope', async () => {
+        roleOf[OPERATOR_ORG] = 'staff-server-reader';
+        await expectClosedAfterChange({ 'x-api-key': 'key-op-granted-servers' }, () => {
+          roleOf[OPERATOR_ORG] = 'staff-org-reader';
+        });
+      });
+
+      it('ends the stream once the role loses job:read', async () => {
+        roleOf[OPERATOR_ORG] = 'owner';
+        await expectClosedAfterChange(
+          { 'x-api-key': 'key-op-granted-all' },
+          () => {
+            roleOf[OPERATOR_ORG] = 'staff-server-reader';
+          },
+          liveJob,
+        );
+      });
+
+      it('keeps the stream open when the role changes without changing what the caller can read', async () => {
+        const stream = await openStream(keyHeaders);
+
+        roleOf[TENANT_ORG] = 'admin';
+        await pastTheInterval();
+        eventSource.next(tenantEvent);
+        await framesAfter(stream, 1);
+
+        expect(await settled(stream)).toBe(false);
+      });
+    });
+
+    describe('session', () => {
+      const sessionHeaders = { cookie: 'session=tenant' };
+      const tenantEvent = SAMPLE_EVENTS[2];
+
+      it('keeps a valid session open across several intervals and keeps delivering events', async () => {
+        const stream = await openStream(sessionHeaders);
+
+        for (let round = 0; round < 3; round += 1) {
+          await pastTheInterval();
+          eventSource.next(tenantEvent);
+          await framesAfter(stream, round + 1);
+        }
+
+        expect(await settled(stream)).toBe(false);
+      });
+
+      it('ends the stream of managed staff once the role loses job:read', async () => {
+        managed = true;
+        onStaffHost = true;
+        roleOf[OPERATOR_ORG] = 'owner';
+        await expectClosedAfterChange(
+          { cookie: 'session=staff-sso' },
+          () => {
+            roleOf[OPERATOR_ORG] = 'staff-server-reader';
+          },
+          liveJob,
+        );
+      });
+
+      it('ends the stream once the session is deleted', async () => {
+        await expectClosedAfterChange(sessionHeaders, () => sessionRows.delete('sid-tenant'), tenantEvent);
+      });
+
+      it('ends the stream once the session expires', async () => {
+        await expectClosedAfterChange(
+          sessionHeaders,
+          () => {
+            const row = sessionRows.get('sid-tenant');
+            if (row) row.expiresAt = new Date(Date.now() - 1000);
+          },
+          tenantEvent,
+        );
+      });
+
+      it('ends the stream once the member is removed from the organization', async () => {
+        await expectClosedAfterChange(sessionHeaders, () => delete roleOf[TENANT_ORG], tenantEvent);
+      });
+
+      it('ends the stream once the user is banned', async () => {
+        await expectClosedAfterChange(
+          sessionHeaders,
+          () => {
+            userRow.banned = true;
+          },
+          tenantEvent,
+        );
+      });
     });
   });
 });

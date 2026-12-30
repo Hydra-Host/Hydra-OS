@@ -369,3 +369,31 @@ describe('WipeDisksStep boot guard', () => {
     await expect(step.execute(makeCtx())).rejects.toBeInstanceOf(NonRetryableSagaError);
   });
 });
+
+describe('WipeDisksStep payload logging', () => {
+  const marker = 'LayoutMarker77';
+  const layouts = [{ mountpoint: '/', note: `fetch https://u:${marker}@h/x?token=${marker}` }];
+
+  it('keeps a secret in a disk layout string out of the debug line', async () => {
+    const { step, logger } = makeStep();
+    await step.execute(makeCtx({ payload: { disk_layouts: layouts } }));
+    const lines = logger.debug.mock.calls.map((call) => String(call[0]));
+    expect(lines.some((line) => line.includes('storage.wipeDisks payload:'))).toBe(true);
+    expect(lines.join('\n')).not.toContain(marker);
+  });
+
+  it('keeps a secret in a disk layout string out of the agent error text', async () => {
+    const original = new DispatchFailed('INTERNAL', 'agent blew up', 'details');
+    const { step, logger } = makeStep({ dispatch: vi.fn().mockRejectedValue(original) });
+    await step.execute(makeCtx({ payload: { disk_layouts: layouts } })).catch(() => undefined);
+    const errors = logger.error.mock.calls.map((call) => String(call[0]));
+    expect(errors.some((line) => line.includes('payload sent='))).toBe(true);
+    expect(errors.join('\n')).not.toContain(marker);
+  });
+
+  it('still sends the layout unchanged to the agent', async () => {
+    const { step, dispatch } = makeStep();
+    await step.execute(makeCtx({ payload: { disk_layouts: layouts } }));
+    expect(dispatch.mock.calls[0][2]).toMatchObject({ disk_layouts: layouts });
+  });
+});

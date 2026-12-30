@@ -4,9 +4,9 @@ import {
   rejectSsoOrganizationSlugRequest,
   rejectSsoSignUpRequest,
   rejectUnavailableSharedSsoCallback,
-  rejectUnavailableSsoCallback,
   rejectUnavailableSsoSignIn,
 } from '@repo/sso';
+import { getAuthStateVerificationIdentifier } from '@better-auth/core/utils/state';
 import { APIError } from 'better-auth/api';
 import { describe, expect, it, vi } from 'vitest';
 import { runBeforeHook } from '../before-hooks';
@@ -14,6 +14,8 @@ import { createAuthClient } from '../index';
 import { buildDatabase, PEPPER, providerRow, type Tables } from './sso-fake-database';
 
 const verificationValue = (data: Record<string, unknown>) => ({ value: JSON.stringify(data) });
+
+const stateFor = (providerId: string) => ({ serverContext: { ssoProviderReference: { providerId } } });
 
 const idleContext = () => ({ internalAdapter: { findVerificationValue: vi.fn() } });
 
@@ -204,18 +206,18 @@ describe('rejectUnavailableSharedSsoCallback', () => {
   it('rejects when the state-resolved provider is disabled', async () => {
     const findUnique = vi.fn().mockResolvedValue(providerFixture({ enabled: false }));
     const prismaClient = buildPrisma({ findUnique });
-    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ ssoProviderId: 'org-1' }));
+    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue(stateFor('org-1')));
     await expect(
       rejectUnavailableSharedSsoCallback(prismaClient, { state: 'state-token' }, findVerificationValue),
     ).rejects.toMatchObject({ status: 'FORBIDDEN' });
-    expect(findVerificationValue).toHaveBeenCalledWith('state-token');
+    expect(findVerificationValue).toHaveBeenCalledWith(getAuthStateVerificationIdentifier('state-token'));
     expect(findUnique).toHaveBeenCalledWith({ where: { providerId: 'org-1' } });
   });
 
   it('rejects when the state-resolved provider has an unverified domain', async () => {
     const findUnique = vi.fn().mockResolvedValue(providerFixture({ domainVerifiedAt: null }));
     const prismaClient = buildPrisma({ findUnique });
-    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ ssoProviderId: 'org-1' }));
+    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue(stateFor('org-1')));
     await expect(
       rejectUnavailableSharedSsoCallback(prismaClient, { state: 'state-token' }, findVerificationValue),
     ).rejects.toMatchObject({ status: 'FORBIDDEN' });
@@ -224,7 +226,7 @@ describe('rejectUnavailableSharedSsoCallback', () => {
   it('allows a callback for an enabled, verified provider resolved through state, and returns the resolved providerId', async () => {
     const findUnique = vi.fn().mockResolvedValue(providerFixture());
     const prismaClient = buildPrisma({ findUnique });
-    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ ssoProviderId: 'org-1' }));
+    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue(stateFor('org-1')));
     await expect(
       rejectUnavailableSharedSsoCallback(prismaClient, { state: 'state-token' }, findVerificationValue),
     ).resolves.toBe('org-1');
@@ -252,55 +254,23 @@ describe('rejectUnavailableSharedSsoCallback', () => {
     expect(findUnique).not.toHaveBeenCalled();
   });
 
-  it('allows the callback when the stored state carries no ssoProviderId (redirectURI was unset at sign-in)', async () => {
+  it('refuses the callback when the stored state names no provider', async () => {
     const findUnique = vi.fn();
     const prismaClient = buildPrisma({ findUnique });
     const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ callbackURL: '/' }));
     await expect(
       rejectUnavailableSharedSsoCallback(prismaClient, { state: 'state-token' }, findVerificationValue),
-    ).resolves.toBeNull();
+    ).rejects.toMatchObject({ status: 'BAD_REQUEST' });
     expect(findUnique).not.toHaveBeenCalled();
   });
 
-  it('allows the callback when the stored verification value is not valid JSON', async () => {
+  it('refuses the callback when the stored verification value is not valid JSON', async () => {
     const findUnique = vi.fn();
     const prismaClient = buildPrisma({ findUnique });
     const findVerificationValue = vi.fn().mockResolvedValue({ value: 'not-json' });
     await expect(
       rejectUnavailableSharedSsoCallback(prismaClient, { state: 'state-token' }, findVerificationValue),
-    ).resolves.toBeNull();
-    expect(findUnique).not.toHaveBeenCalled();
-  });
-});
-
-describe('rejectUnavailableSsoCallback', () => {
-  it('rejects a callback for a disabled provider', async () => {
-    const findUnique = vi.fn().mockResolvedValue(providerFixture({ enabled: false }));
-    const prismaClient = buildPrisma({ findUnique });
-    await expect(rejectUnavailableSsoCallback(prismaClient, { providerId: 'org-1' })).rejects.toMatchObject({
-      status: 'FORBIDDEN',
-    });
-    expect(findUnique).toHaveBeenCalledWith({ where: { providerId: 'org-1' } });
-  });
-
-  it('rejects a callback for a provider whose domain is not verified', async () => {
-    const findUnique = vi.fn().mockResolvedValue(providerFixture({ domainVerifiedAt: null }));
-    const prismaClient = buildPrisma({ findUnique });
-    await expect(rejectUnavailableSsoCallback(prismaClient, { providerId: 'org-1' })).rejects.toMatchObject({
-      status: 'FORBIDDEN',
-    });
-  });
-
-  it('allows a callback for an enabled verified provider', async () => {
-    const findUnique = vi.fn().mockResolvedValue(providerFixture());
-    const prismaClient = buildPrisma({ findUnique });
-    await expect(rejectUnavailableSsoCallback(prismaClient, { providerId: 'org-1' })).resolves.toBeUndefined();
-  });
-
-  it('allows a callback without querying when params are malformed', async () => {
-    const findUnique = vi.fn();
-    const prismaClient = buildPrisma({ findUnique });
-    await expect(rejectUnavailableSsoCallback(prismaClient, undefined)).resolves.toBeUndefined();
+    ).rejects.toMatchObject({ status: 'BAD_REQUEST' });
     expect(findUnique).not.toHaveBeenCalled();
   });
 });
@@ -321,22 +291,6 @@ describe('createAuthClient sso gate wiring', () => {
         {
           path: '/sign-in/sso',
           body: { providerId: 'org-1' },
-          context: idleContext(),
-        },
-      ),
-    ).rejects.toMatchObject({ status: 'FORBIDDEN' });
-    expect(findUnique).toHaveBeenCalledWith({ where: { providerId: 'org-1' } });
-  });
-
-  it('rejects a disabled provider in the callback before hook body', async () => {
-    const findUnique = vi.fn().mockResolvedValue(providerFixture({ enabled: false }));
-    const prismaClient = buildPrisma({ findUnique });
-    await expect(
-      runBeforeHook(
-        { prismaClient, verificationOptional: false },
-        {
-          path: '/sso/callback/:providerId',
-          params: { providerId: 'org-1' },
           context: idleContext(),
         },
       ),
@@ -365,7 +319,7 @@ describe('createAuthClient sso gate wiring', () => {
   it('rejects the shared sso callback in the before hook body when the state-resolved provider is disabled', async () => {
     const findUnique = vi.fn().mockResolvedValue(providerFixture({ enabled: false }));
     const prismaClient = buildPrisma({ findUnique });
-    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ ssoProviderId: 'org-1' }));
+    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue(stateFor('org-1')));
     await expect(
       runBeforeHook(
         { prismaClient, verificationOptional: false },
@@ -376,7 +330,7 @@ describe('createAuthClient sso gate wiring', () => {
         },
       ),
     ).rejects.toMatchObject({ status: 'FORBIDDEN' });
-    expect(findVerificationValue).toHaveBeenCalledWith('state-token');
+    expect(findVerificationValue).toHaveBeenCalledWith(getAuthStateVerificationIdentifier('state-token'));
   });
 
   it('allows the shared sso callback in the before hook body with no state parameter to resolve', async () => {
@@ -452,14 +406,6 @@ describe('createAuthClient sso gate wiring', () => {
     expect(suffix.tables['verification']).toHaveLength(1);
   });
 
-  it('rejects the sso callback through the http handler when the provider is disabled', async () => {
-    const findUnique = vi.fn().mockResolvedValue(providerFixture({ enabled: false }));
-    const auth = createAuthClient({ prismaClient: buildPrisma({ findUnique }), relaxRateLimit: true });
-    const response = await auth.handler(new Request('http://localhost:3000/api/v1/auth/sso/callback/org-1'));
-    expect(response.status).toBe(403);
-    expect(findUnique).toHaveBeenCalledWith({ where: { providerId: 'org-1' } });
-  });
-
   it('rejects /sign-in/sso through the http handler when the body carries organizationSlug', async () => {
     const findUnique = vi.fn();
     const findMany = vi.fn();
@@ -495,9 +441,9 @@ describe('createAuthClient sso gate wiring', () => {
       verification: [
         {
           id: 'verification-1',
-          identifier: 'shared-state-token',
+          identifier: getAuthStateVerificationIdentifier('shared-state-token'),
           value: JSON.stringify({
-            ssoProviderId: 'org-1',
+            ...stateFor('org-1'),
             callbackURL: 'http://localhost:3000/',
             codeVerifier: 'verifier',
             expiresAt: Date.now() + 600_000,
@@ -517,7 +463,7 @@ describe('createAuthClient sso gate wiring', () => {
 });
 
 describe('a provider whose claim the host refuses', () => {
-  const REFUSED = { status: 'FORBIDDEN', body: { message: 'SSO sign-in is not available for this provider' } };
+  const REFUSED = { status: 'FORBIDDEN', body: { code: 'SSO_CLAIM_REFUSED', message: 'SSO sign-in is not available for this provider' } };
   const claim = { providerId: 'org-1', organizationId: 'org-1', domain: 'example.com', issuer: 'https://idp.example.com' };
 
   it('refuses a sign-in routed by providerId and names the claim to the host', async () => {
@@ -543,16 +489,9 @@ describe('a provider whose claim the host refuses', () => {
     ).resolves.toBeNull();
   });
 
-  it('refuses the callback of the provider route', async () => {
-    const prismaClient = buildPrisma({ findUnique: vi.fn().mockResolvedValue(providerFixture()) });
-    await expect(
-      rejectUnavailableSsoCallback(prismaClient, { providerId: 'org-1' }, vi.fn().mockResolvedValue(true)),
-    ).rejects.toMatchObject(REFUSED);
-  });
-
   it('refuses the shared callback for the provider of the state', async () => {
     const prismaClient = buildPrisma({ findUnique: vi.fn().mockResolvedValue(providerFixture()) });
-    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ ssoProviderId: 'org-1' }));
+    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue(stateFor('org-1')));
     await expect(
       rejectUnavailableSharedSsoCallback(
         prismaClient,
@@ -582,19 +521,9 @@ describe('a provider whose claim the host refuses', () => {
     ).rejects.toMatchObject(REFUSED);
   });
 
-  it('refuses the provider callback route through the before hook of the auth client', async () => {
-    const prismaClient = buildPrisma({ findUnique: vi.fn().mockResolvedValue(providerFixture()) });
-    await expect(
-      runBeforeHook(
-        { prismaClient, verificationOptional: false, isSsoClaimRefused: vi.fn().mockResolvedValue(true) },
-        { path: '/sso/callback/:providerId', params: { providerId: 'org-1' }, context: idleContext() },
-      ),
-    ).rejects.toMatchObject(REFUSED);
-  });
-
   it('refuses the shared callback route through the before hook of the auth client', async () => {
     const prismaClient = buildPrisma({ findUnique: vi.fn().mockResolvedValue(providerFixture()) });
-    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue({ ssoProviderId: 'org-1' }));
+    const findVerificationValue = vi.fn().mockResolvedValue(verificationValue(stateFor('org-1')));
     await expect(
       runBeforeHook(
         { prismaClient, verificationOptional: false, isSsoClaimRefused: vi.fn().mockResolvedValue(true) },

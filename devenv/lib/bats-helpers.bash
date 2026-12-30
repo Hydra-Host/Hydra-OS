@@ -44,8 +44,8 @@ mock_bin() { # <name> <body>
 # Point the stack registry at a private state root. bats removes BATS_TEST_TMPDIR after each case,
 # so no teardown is needed — and nothing here can reach the developer's real registry.
 isolated_state() {
-  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state"
-  mkdir -p "$XDG_STATE_HOME"
+  export XDG_STATE_HOME="$BATS_TEST_TMPDIR/state" XDG_DATA_HOME="$BATS_TEST_TMPDIR/data"
+  mkdir -p "$XDG_STATE_HOME" "$XDG_DATA_HOME"
 }
 
 # Poll a predicate to a deadline. For the artifacts a helper writes through a `tee` in a process

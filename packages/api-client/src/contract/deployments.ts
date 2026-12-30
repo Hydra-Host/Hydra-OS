@@ -122,7 +122,7 @@ export const deploymentsRoutes = c.router({
     },
     summary: 'Power cycle deployment',
     description:
-      'Performs a hard power cycle on the device. This is equivalent to physically unplugging and re-plugging the machine.',
+      'Restarts the device with a graceful ACPI shutdown and forces the power off only when the host is still on after 90 seconds. The device is then powered back on.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -265,13 +265,13 @@ export const deploymentsRoutes = c.router({
     path: '/deployments/interruptible-claims',
     query: PaginationQuerySchema.extend({ status: InterruptibleClaimStatusSchema.optional() }),
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       200: createPaginatedResponseSchema(InterruptibleClaimSchema),
       404: ErrorResponseSchema,
     },
     summary: 'Get interruptible claims for organization',
     description:
-      'Returns a paginated list of interruptible claims for the organization. Optionally filter by claim status.',
+      'Returns a paginated list of interruptible claims for the organization. Optionally filter by claim status. Requires deployment:read.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

@@ -36,6 +36,7 @@
     "plugins:uninstall": "tsx scripts/plugins-uninstall.ts",
     "plugins:root": "node packages/plugins-config/scripts/plugins-root.mjs",
     "licenses:third-party": "node scripts/generate-third-party-licenses.mjs",
+    "lint:compilers": "node scripts/check-compiler-rules.mjs",
     "lint:coverage": "node scripts/check-lint-coverage.mjs",
     "lint:hub-closure": "node scripts/check-hub-closure.mjs",
     "lint:plugin-schemas": "node scripts/check-plugin-schema-ownership.mjs",
@@ -48,25 +49,24 @@
   },
   "devDependencies": {
     "@bufbuild/buf": "^1.68.4",
-    "@bufbuild/protoc-gen-es": "^2.11.0",
+    "@bufbuild/protoc-gen-es": "^2.16.0",
     "@commitlint/cli": "^20.4.1",
     "@commitlint/config-conventional": "^20.4.1",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "dependency-cruiser": "^18.7.0",
-    "eslint": "^9.39.5",
     "knip": "^6.39.0",
-    "node-gyp": "^11.0.0",
+    "node-gyp": "^13.2.0",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",
-    "pg": "^8.21.0",
+    "pg": "^8.23.1",
     "tsrs": "7.1.0-rc.4",
     "tsx": "^4.21.0",
-    "turbo": "2.7.5",
-    "typescript": "npm:@typescript/typescript6@^6.0.2"
+    "turbo": "2.9.14"
   },
   "packageManager": "pnpm@11.21.0",
   "engines": {
-    "node": ">=24.13.1 <25"
+    "node": ">=24.15.0 <25"
   }
 }

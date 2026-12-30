@@ -840,17 +840,17 @@ let
       description = "Gate to run local hub compute against REMOTE infra (skip local datastores, spoke, fleet, control center, local migrate/seed). Always false now — the dev/stg profiles that set it true were removed; kept because other modules branch on it.";
     };
 
-    # Gate the spoke's dev hot-reload: `node --watch` + the sibling `spoke-watch` (`nest build --watch`)
+    # Gate the spoke's dev hot-reload: `node --watch` + the sibling `spoke-watch` (`swc --watch`)
     # compiler. When false, the spoke runs the already-built dist ONCE (spoke:init builds it) with no
     # watcher. Set false for automated / CI / CONCURRENT sim: the decoupled build:watch -> dist-rewrite
     # -> `node --watch` restart races fleet:apply and flakes bring-up. (The hub avoids this: its dev
-    # runner, apps/api/dev.mjs, compiles and restarts in one process — see hub.nix.)
+    # runner, packages/typescript-config/swc-dev.mjs, compiles and restarts in one process — see hub.nix.)
     spoke.watch = knob {
       type = lib.types.bool;
       default = true;
       label = "Spoke hot reload";
       group = "Behavior";
-      description = "Run the spoke under dev hot-reload (node --watch plus the spoke-watch nest-build watcher). Set it false for automated, CI or concurrent sim: the decoupled build-watch, dist-rewrite and restart sequence races fleet:apply and flakes bring-up.";
+      description = "Run the spoke under dev hot-reload (node --watch plus the spoke-watch swc watcher). Set it false for automated, CI or concurrent sim: the decoupled build-watch, dist-rewrite and restart sequence races fleet:apply and flakes bring-up.";
     };
 
     # Service identity (the single source for who, not where — modules/ports.nix owns host:port).

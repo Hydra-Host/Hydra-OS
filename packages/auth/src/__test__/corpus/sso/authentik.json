@@ -1,0 +1,168 @@
+{
+  "discovery": {
+    "issuer": "https://authentik.example.com/application/o/example-client/",
+    "authorization_endpoint": "https://authentik.example.com/application/o/authorize/",
+    "token_endpoint": "https://authentik.example.com/application/o/token/",
+    "userinfo_endpoint": "https://authentik.example.com/application/o/userinfo/",
+    "end_session_endpoint": "https://authentik.example.com/application/o/example-client/end-session/",
+    "introspection_endpoint": "https://authentik.example.com/application/o/introspect/",
+    "revocation_endpoint": "https://authentik.example.com/application/o/revoke/",
+    "device_authorization_endpoint": "https://authentik.example.com/application/o/device/",
+    "backchannel_logout_supported": true,
+    "backchannel_logout_session_supported": true,
+    "frontchannel_logout_supported": true,
+    "frontchannel_logout_session_supported": true,
+    "response_types_supported": [
+      "code",
+      "id_token",
+      "id_token token",
+      "code token",
+      "code id_token",
+      "code id_token token"
+    ],
+    "response_modes_supported": [
+      "query",
+      "fragment",
+      "form_post"
+    ],
+    "jwks_uri": "https://authentik.example.com/application/o/example-client/jwks/",
+    "grant_types_supported": [
+      "authorization_code",
+      "refresh_token",
+      "implicit",
+      "client_credentials",
+      "password",
+      "urn:ietf:params:oauth:grant-type:device_code"
+    ],
+    "id_token_signing_alg_values_supported": [
+      "RS256"
+    ],
+    "subject_types_supported": [
+      "public"
+    ],
+    "token_endpoint_auth_methods_supported": [
+      "client_secret_post",
+      "client_secret_basic"
+    ],
+    "acr_values_supported": [
+      "goauthentik.io/providers/oauth2/default"
+    ],
+    "scopes_supported": [
+      "email",
+      "profile",
+      "openid"
+    ],
+    "request_parameter_supported": false,
+    "claims_supported": [
+      "sub",
+      "iss",
+      "aud",
+      "exp",
+      "iat",
+      "auth_time",
+      "acr",
+      "amr",
+      "nonce",
+      "email",
+      "email_verified",
+      "name",
+      "given_name",
+      "preferred_username",
+      "nickname",
+      "groups"
+    ],
+    "claims_parameter_supported": false,
+    "code_challenge_methods_supported": [
+      "plain",
+      "S256"
+    ],
+    "dpop_signing_alg_values_supported": [
+      "ES256",
+      "ES384",
+      "ES512",
+      "PS256",
+      "PS384",
+      "PS512",
+      "RS256",
+      "RS384",
+      "RS512"
+    ]
+  },
+  "jwks": {
+    "keys": [
+      {
+        "kid": "example-key-1",
+        "kty": "RSA",
+        "use": "sig",
+        "alg": "RS256"
+      }
+    ]
+  },
+  "callback": {
+    "code": "<code>",
+    "state": "<state>"
+  },
+  "errorCallback": {
+    "error": "login_required",
+    "error_description": "The Authorization Server requires End-User authentication",
+    "state": "<state>"
+  },
+  "token": {
+    "access_token": "<access_token>",
+    "token_type": "Bearer",
+    "scope": "openid profile email",
+    "expires_in": 3600,
+    "id_token": "<id_token>"
+  },
+  "idToken": {
+    "header": {
+      "alg": "RS256",
+      "kid": "example-key-1",
+      "typ": "JWT"
+    },
+    "claims": {
+      "iss": "https://authentik.example.com/application/o/example-client/",
+      "sub": "0000000000000000000000000000000000000000000000000000000000000001",
+      "aud": "example-client",
+      "exp": 3600,
+      "iat": 0,
+      "auth_time": -1,
+      "acr": "goauthentik.io/providers/oauth2/default",
+      "amr": [
+        "pwd"
+      ],
+      "nonce": "<nonce>",
+      "sid": "example-sid",
+      "jti": "example-jti",
+      "email": "ada@acme.test",
+      "email_verified": false,
+      "name": "Ada Example",
+      "given_name": "Ada Example",
+      "preferred_username": "ada",
+      "nickname": "ada",
+      "groups": []
+    }
+  },
+  "userinfo": {
+    "status": 200,
+    "body": {
+      "sub": "0000000000000000000000000000000000000000000000000000000000000001",
+      "email": "ada@acme.test",
+      "email_verified": false,
+      "name": "Ada Example",
+      "given_name": "Ada Example",
+      "preferred_username": "ada",
+      "nickname": "ada",
+      "groups": [],
+      "nonce": "<nonce>"
+    }
+  },
+  "reusedCode": {
+    "status": 400,
+    "body": {
+      "error": "invalid_grant",
+      "error_description": "The provided authorization grant or refresh token is invalid, expired, revoked, does not match the redirection URI used in the authorization request, or was issued to another client",
+      "request_id": "example-request-id"
+    }
+  }
+}

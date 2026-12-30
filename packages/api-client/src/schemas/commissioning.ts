@@ -215,8 +215,9 @@ export const CommissioningEnrichStatusResponseSchema = z.object({
   status: z
     .enum(['pending', 'complete', 'failed', 'expired', 'unknown'])
     .describe(
-      'Enrich saga status from the zone controller plan, or from the lifecycle job when the plan is gone: pending (in flight), complete, failed, expired ' +
-        '(the plan is gone past its grace window or was cancelled — the device never booted `brokkr-live`), or unknown ' +
+      'Enrich saga status from the zone controller plan, or from the lifecycle job when the plan is gone: pending (in flight), complete, ' +
+        'failed (a step or the plan failed, also when the plan was cancelled afterwards; error holds the detail), expired ' +
+        '(the plan is gone past its grace window — the device never booted `brokkr-live` — or was cancelled with no failed step), or unknown ' +
         '(a plan exists that this hub could not read; poll again rather than treat it as pending).',
     ),
   error: z.string().nullable().describe('Failure detail (e.g. the failed step error) when status is failed'),

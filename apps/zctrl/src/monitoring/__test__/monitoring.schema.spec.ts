@@ -49,6 +49,9 @@ describe('prometheusMetricsRequestSchema remote_write_url SSRF guard', () => {
     'http://[::ffff:169.254.169.254]/w',
     'http://[::ffff:7f00:1]/w',
     'http://[::127.0.0.1]/w',
+    'http://100.64.0.1/w',
+    'http://100.127.255.254/w',
+    'http://[::ffff:100.64.0.1]/w',
   ])('rejects %s as an internal address', (url) => {
     expect(remoteWriteIssues(url)).toEqual([BLOCKED]);
   });
@@ -62,6 +65,8 @@ describe('prometheusMetricsRequestSchema remote_write_url SSRF guard', () => {
     'http://[2001:1::1]/w',
     'http://[::ffff:8.8.8.8]/w',
     'http://[::ffff:192.0.0.9]/w',
+    'http://100.128.0.1/w',
+    'http://100.63.255.255/w',
   ])('accepts %s', (url) => {
     expect(remoteWriteIssues(url)).toEqual([]);
   });

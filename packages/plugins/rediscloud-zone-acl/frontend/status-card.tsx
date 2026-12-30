@@ -1,3 +1,4 @@
+import type { PluginActionGate } from '@hydrahost/plugin-sdk/react';
 import { Badge } from '@repo/ui/components/badge';
 import { Button } from '@repo/ui/components/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo/ui/components/card';
@@ -20,10 +21,10 @@ const PHASE_LABELS: Record<RunPhase, string> = {
 };
 
 export function summarizeReconcile(result: LastRun['result']): string {
-  const counts = `${result.createdZoneIds.length} created, ${result.adoptedZoneIds.length} adopted, ${result.deactivatedZoneIds.length} torn down, ${result.errors.length} errors, ${result.drift.length} drift findings`;
+  const counts = `${result.createdZoneIds.length} created, ${result.adoptedZoneIds.length} adopted, ${result.deactivatedZoneIds.length} torn down, ${result.ruleUpdatedZoneIds.length} rules updated, ${result.errors.length} errors, ${result.drift.length} drift findings`;
   return result.mode === 'plan'
     ? `Plan mode, nothing sent to RedisCloud: would have made ${counts}.`
-    : `Created ${result.createdZoneIds.length}, adopted ${result.adoptedZoneIds.length}, torn down ${result.deactivatedZoneIds.length}, errors ${result.errors.length}, drift ${result.drift.length}.`;
+    : `Created ${result.createdZoneIds.length}, adopted ${result.adoptedZoneIds.length}, torn down ${result.deactivatedZoneIds.length}, rules updated ${result.ruleUpdatedZoneIds.length}, errors ${result.errors.length}, drift ${result.drift.length}.`;
 }
 
 function RunProgress({
@@ -31,12 +32,14 @@ function RunProgress({
   zoneNames,
   cancelRequestedBy,
   cancelling,
+  cancelGate,
   onCancel,
 }: {
   run: Run;
   zoneNames: Map<string, string>;
   cancelRequestedBy: string | null;
   cancelling: boolean;
+  cancelGate: PluginActionGate;
   onCancel: () => void;
 }) {
   const percent = run.total > 0 ? Math.round((run.done / run.total) * 100) : 0;
@@ -44,16 +47,18 @@ function RunProgress({
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium">Run in progress</p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={onCancel}
-          disabled={cancelRequestedBy !== null || cancelling}
-        >
-          <Square className="mr-2 h-4 w-4" />
-          {cancelRequestedBy !== null ? 'Cancelling…' : 'Cancel run'}
-        </Button>
+        {cancelGate.visible ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onCancel}
+            disabled={cancelGate.disabled || cancelRequestedBy !== null || cancelling}
+          >
+            <Square className="mr-2 h-4 w-4" />
+            {cancelRequestedBy !== null ? 'Cancelling…' : 'Cancel run'}
+          </Button>
+        ) : null}
       </div>
       {cancelRequestedBy !== null ? (
         <p className="text-muted-foreground text-sm">
@@ -127,15 +132,21 @@ function LastRunSummary({ lastRun, zoneNames }: { lastRun: LastRun; zoneNames: M
 export function StatusCard({
   status,
   statusPending,
+  statusError,
   zoneNames,
   busy,
   reconcile,
+  reconcileGate,
+  cancelGate,
 }: {
   status: Status | null;
   statusPending: boolean;
+  statusError: string | null;
   zoneNames: Map<string, string>;
   busy: boolean;
   reconcile: ReconcileMutation;
+  reconcileGate: PluginActionGate;
+  cancelGate: PluginActionGate;
 }) {
   const queryClient = useQueryClient();
   const running = status?.running ?? null;
@@ -158,22 +169,24 @@ export function StatusCard({
             Reconciling every zone here runs synchronously and can take a while — leave the page open until it returns.
           </CardDescription>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => reconcile.mutate({ body: {} })}
-          disabled={busy}
-        >
-          <RefreshCw className="mr-2 h-4 w-4" />
-          {reconcile.isPending ? 'Reconciling…' : 'Reconcile all zones'}
-        </Button>
+        {reconcileGate.visible ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => reconcile.mutate({ body: {} })}
+            disabled={reconcileGate.disabled || busy}
+          >
+            <RefreshCw className="mr-2 h-4 w-4" />
+            {reconcile.isPending ? 'Reconciling…' : 'Reconcile all zones'}
+          </Button>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-4">
         {statusPending ? (
           <p className="text-muted-foreground text-sm">Loading status…</p>
         ) : !status ? (
-          <p className="text-destructive text-sm">Could not load the RedisCloud status.</p>
+          <p className="text-destructive text-sm">{statusError ?? 'Could not load the RedisCloud status.'}</p>
         ) : (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -197,6 +210,7 @@ export function StatusCard({
                 zoneNames={zoneNames}
                 cancelRequestedBy={status.cancelRequestedBy}
                 cancelling={cancel.isPending}
+                cancelGate={cancelGate}
                 onCancel={() => cancel.mutate({ body: {} })}
               />
             ) : null}

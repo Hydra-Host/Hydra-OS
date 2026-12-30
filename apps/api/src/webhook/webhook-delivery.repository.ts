@@ -154,17 +154,6 @@ export class WebhookDeliveryRepository {
     });
   }
 
-  public async releaseLock(deliveryId: string) {
-    await this.prisma.webhookDelivery.update({
-      where: { id: deliveryId },
-      data: {
-        processingLockedBy: null,
-        processingLockedAt: null,
-        processingLockExpires: null,
-      },
-    });
-  }
-
   public async releaseLockBatch(deliveryIds: string[]) {
     if (deliveryIds.length === 0) return;
 

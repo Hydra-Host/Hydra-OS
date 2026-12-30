@@ -64,7 +64,7 @@ export function frontendBarrel(keys: readonly PackageKey[], rootShim?: string): 
       ? []
       : [`import { ${rootBindings.map((entry) => entry.binding).join(', ')} } from '${rootShim}';`]),
     "import type { HydraosFrontendSlots, PluginFrontendManifest } from '@hydrahost/plugin-sdk';",
-    "import { rootFrontendManifest } from './root-frontend.js';",
+    ...(rootBindings.length === 0 ? [] : ["import { rootFrontendManifest } from './root-frontend.js';"]),
     '',
     `export const frontendManifests: PluginFrontendManifest[] = [${bindings.map(manifestExpression).join(', ')}];`,
     `export const frontendSlotKeys: Readonly<Record<string, HydraosFrontendSlots>> = ${JSON.stringify(slotKeys(bindings))};`,

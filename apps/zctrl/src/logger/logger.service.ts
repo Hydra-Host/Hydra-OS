@@ -1,4 +1,3 @@
-import { Inject, Injectable, Optional } from '@nestjs/common';
 import { emitTelemetryLog } from '@repo/telemetry';
 
 import { JobIdPrefixFilter, type JobIdPrefixFilterInput } from './context/job-id-prefix-filter';
@@ -247,8 +246,6 @@ export interface MonitoringLogGate {
   shouldSkip(): boolean;
 }
 
-export const MONITORING_LOG_GATE = Symbol('MONITORING_LOG_GATE');
-
 const MONITORING_PATH_PREFIXES = ['/api/ping', '/api/monitoring/'];
 
 export function isMonitoringPath(path: string): boolean {
@@ -258,18 +255,15 @@ export function isMonitoringPath(path: string): boolean {
   return false;
 }
 
-@Injectable()
 export class ContextLogger {
   private readonly handler: ZctrlAsyncHandler;
-  private readonly env: NodeJS.ProcessEnv;
   private readonly level: LogLevel;
   private readonly jobIdFilter: JobIdPrefixFilter;
 
   constructor(
-    @Optional() @Inject(MONITORING_LOG_GATE) private readonly monitoringGate: MonitoringLogGate | null = null,
+    private readonly monitoringGate: MonitoringLogGate | null = null,
     env: NodeJS.ProcessEnv = process.env,
   ) {
-    this.env = env;
     this.level = resolveLogLevel(env);
     this.jobIdFilter = new JobIdPrefixFilter(getSuppressedJobIdPrefixes(env));
     this.handler = new ZctrlAsyncHandler(process.stdout, resolveFormatter(env));

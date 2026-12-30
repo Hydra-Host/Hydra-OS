@@ -255,11 +255,20 @@ describe('hostStackCandidates', () => {
 describe('defaultRegistryDir', () => {
   it('honours XDG_STATE_HOME', () => {
     vi.stubEnv('XDG_STATE_HOME', '/xdg/state');
-    expect(defaultRegistryDir()).toBe('/xdg/state/brokkr-local/stacks');
+    expect(defaultRegistryDir()).toBe('/xdg/state/hydraos-local/stacks');
   });
 
   it('falls back to the home-relative state directory', () => {
+    const home = mkdtempSync(join(tmpdir(), 'lab-mcp-home-'));
+    vi.stubEnv('HOME', home);
     vi.stubEnv('XDG_STATE_HOME', undefined);
-    expect(defaultRegistryDir().endsWith('/.local/state/brokkr-local/stacks')).toBe(true);
+    expect(defaultRegistryDir()).toBe(join(home, '.local', 'state', 'hydraos-local', 'stacks'));
+  });
+
+  it('reads the pre-rebrand folder while it is the only one', () => {
+    const state = mkdtempSync(join(tmpdir(), 'lab-mcp-state-'));
+    mkdirSync(join(state, 'brokkr-local'));
+    vi.stubEnv('XDG_STATE_HOME', state);
+    expect(defaultRegistryDir()).toBe(join(state, 'brokkr-local', 'stacks'));
   });
 });

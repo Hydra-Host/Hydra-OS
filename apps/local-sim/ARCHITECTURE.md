@@ -15,7 +15,7 @@ flowchart LR
     libvirt["libvirt / virtqemud"]
     ipmisim["ipmi_sim<br/>(root, one per node, port 623)"]
     sushy["sushy-emulator<br/>(user, :8000 per node BMC IP)"]
-    net["data-plane bridge<br/>macOS: socket_vmnet (+ Apple bootpd)<br/>Linux: flat L2 kernel bridge 'br-brokkr'"]
+    net["data-plane bridge<br/>macOS: socket_vmnet (+ Apple bootpd)<br/>Linux: flat L2 kernel bridge 'br-hydraos'"]
     subgraph VMs["qemu VMs (HVF on macOS / KVM on Linux)<br/>static netplan: eth0 = 192.168.200.10–13"]
       c1["cpu-1"]
       c2["cpu-2"]
@@ -36,10 +36,10 @@ flowchart LR
 
 Two planes, both host-routable:
 
-| Plane         | CIDR (default)     | Where it lives                                                                                                                                                                  | Who binds                                                                                              |
-| ------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **BMC** (OOB) | `192.168.105.0/24` | loopback IPv4 aliases (lo0 on macOS, lo on Linux)                                                                                                                               | `ipmi_sim` (IPMI 623, one per node), `sushy-emulator` (Redfish 8000)                                   |
-| **Data**      | `192.168.200.0/24` | macOS: Apple vmnet bridge fronted by a `socket_vmnet` UNIX socket. Linux: flat L2 kernel bridge `br-brokkr` (no libvirt network, no dnsmasq, no DHCP; NAT out the host uplink). | VMs' `virtio-net-pci` on `pcie.0:0x2` (iPXE needs PCI, not MMIO); static netplan from `device.netplan` |
+| Plane         | CIDR (default)     | Where it lives                                                                                                                                                                   | Who binds                                                                                              |
+| ------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **BMC** (OOB) | `192.168.105.0/24` | loopback IPv4 aliases (lo0 on macOS, lo on Linux)                                                                                                                                | `ipmi_sim` (IPMI 623, one per node), `sushy-emulator` (Redfish 8000)                                   |
+| **Data**      | `192.168.200.0/24` | macOS: Apple vmnet bridge fronted by a `socket_vmnet` UNIX socket. Linux: flat L2 kernel bridge `br-hydraos` (no libvirt network, no dnsmasq, no DHCP; NAT out the host uplink). | VMs' `virtio-net-pci` on `pcie.0:0x2` (iPXE needs PCI, not MMIO); static netplan from `device.netplan` |
 
 The BMC plane is pure loopback (no real interface). The data plane is a real bridge interface the host can route to.
 
@@ -234,7 +234,7 @@ flowchart LR
 - **`vmnet.framework`** is Apple's kernel-side virtual network. In `shared` mode it creates a `bridge100`-style interface on the Mac and NATs out to the host's primary uplink. The Mac sees it as a real interface; you can `ifconfig bridge100` and see the gateway IP.
 - **Apple `bootpd`** is the DHCP server vmnet auto-spawns. It's a separate system daemon (`launchd`-managed) — Apple's framework exposes no knob to disable it, so it sits listening on `bridge100` whether we want it to or not. In normal sim operation it stays idle because no VM ever broadcasts `DHCPDISCOVER`.
 
-On **Linux** this whole layer is replaced by a flat L2 kernel bridge `br-brokkr` (`fleet.ensure_data_plane_bridge`, via the sim-priv `bridge-ensure` + `bridge-nat` verbs): a plain `ip link ... type bridge` carrying the gateway IP, plus MASQUERADE out the host uplink. No libvirt network, no dnsmasq, no DHCP — VMs get their IP from the static netplan.
+On **Linux** this whole layer is replaced by a flat L2 kernel bridge `br-hydraos` (`fleet.ensure_data_plane_bridge`, via the sim-priv `bridge-ensure` + `bridge-nat` verbs): a plain `ip link ... type bridge` carrying the gateway IP, plus MASQUERADE out the host uplink. No libvirt network, no dnsmasq, no DHCP — VMs get their IP from the static netplan.
 
 ### 5.2 Why static netplan instead of DHCP
 
@@ -248,7 +248,7 @@ Result: `cpu-1` always has eth0 = `192.168.200.10` across both phases, regardles
 
 ### 5.3 `/etc/bootptab` (macOS fallback only)
 
-`fleet.py:write_bootptab` still emits one `data_mac → IP` entry per node before the daemons come up. If anything ever DOES broadcast DHCP (a recovery shell, a manual `dhclient`), bootpd matches on `chaddr` (the `data_mac`, not the BMC NIC) and hands out the same IP the netplan would have. It's dormant in normal operation. (Linux: no DHCP at all — `br-brokkr` is a plain L2 bridge with no dnsmasq; VMs get their IP from the static netplan and no `/etc/bootptab` is written.)
+`fleet.py:write_bootptab` still emits one `data_mac → IP` entry per node before the daemons come up. If anything ever DOES broadcast DHCP (a recovery shell, a manual `dhclient`), bootpd matches on `chaddr` (the `data_mac`, not the BMC NIC) and hands out the same IP the netplan would have. It's dormant in normal operation. (Linux: no DHCP at all — `br-hydraos` is a plain L2 bridge with no dnsmasq; VMs get their IP from the static netplan and no `/etc/bootptab` is written.)
 
 ### 5.4 Why `--vmnet-gateway` is passed (macOS)
 
@@ -293,25 +293,25 @@ sequenceDiagram
 
 ## 7. Where each piece lives
 
-| Concern                                                                 | File                                                                                                                   | Production equivalent                       |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| Per-VM iPXE EFI binary build                                            | `pxe.py:build_ipxe_for_node` (docker buildx of ipxe.org + embed script)                                                | iPXE in firmware ROM / chainloaded via DHCP |
-| iPXE embed script (static IP + `chain /api/chain##params`)              | `pxe.py:_embed_script`                                                                                                 | iPXE script fetched via DHCP option         |
-| Boot decision + kernel/initrd selection                                 | spoke `/api/chain` (renders discovery chain or grub-from-disk)                                                         | iPXE conditional script + BIOS boot order   |
-| Bridge-URL rewrite for VM perspective (127.0.0.1 → gateway[:zone-port]) | `pxe.py:_vm_reachable_bridge_url`                                                                                      | (production uses real DNS)                  |
-| grub boot-from-disk binaries (served at `/api/grub`)                    | `grub_build.py:build_grub_binaries`                                                                                    | grub baked on disk by the installer         |
-| brokkr-live.img / bridge-agent.img build                                | `live_initrd.py` (native cpio against `$SPOKE_REPO_PATH`)                                                              | CI build + artifact pull                    |
-| Spoke cache warm-up (per-VM `brokkr-discovery-{UUID}.img`)              | `prefetch.py` (spoke builds on-miss from Hub state)                                                                    | n/a — production iPXE pulls direct          |
-| Multi-zone derivation (UUID/name/ports per spoke)                       | `zones.py` (`zone_count` = N spokes; default 1)                                                                        | distinct Hub zones (one Bridge per zone)    |
-| Bridge Redis device record (drives discovery render)                    | spoke synthesizes from Hub Postgres on-miss; seed writes Hub only                                                      | Hub Postgres (source of truth)              |
-| `Server.storageLayouts` + `StorageDrive`                                | `sql-seed/50-devices.py` + `seed/storage.py`                                                                           | ops-populated storageLayouts                |
-| Hydra Host org + FeatureFlags + Owner                                   | Hub `main.admin.ts` bootstrap (`hydraos@hydraos.local`, no Azure AD)                                                   | better-auth + Azure AD sign-in              |
-| SSH keys on the owner                                                   | `sql-seed/30-ssh-keys.py` (`~/.ssh/*.pub`; `userId` via `User.email` subquery)                                         | user-uploaded keys in Hub UI                |
-| OS catalog                                                              | hub `seed-from-manifest` run by `scripts/tasks/sql-seed-run.sh`, pinned as the default build                           | `pnpm seed-from-manifest`                   |
-| bootdev → which OS boots                                                | spoke `/api/chain` (`Hub.Device.status` + GPT on disk); ipmi_sim's hook just persists the IPMI request                 | iPXE conditional + BIOS order               |
-| BMC IP allocation (loopback aliases)                                    | `fleet.py` (lo0 alias / `ip addr add`)                                                                                 | real BMC NIC                                |
-| BMC ↔ domain binding                                                    | per-node `lan.conf` `chassis_control` hook (`daemons.start_ipmi_sim` → `ipmi-sim-chassisctl.py`)                       | BMC firmware (immutable)                    |
-| Data-plane L2                                                           | macOS: `socket_vmnet` + qemu `-netdev stream`; Linux: flat L2 kernel bridge `br-brokkr` (`bridge-ensure`/`bridge-nat`) | top-of-rack switch                          |
-| Data-plane IP (persistent)                                              | `seed/netplan.py` → `Server.netplanOverride` (`50-devices`) → `device.netplan` (discovery initrd + cloud-init)         | DHCP reservation / Hub IPAM                 |
+| Concern                                                                 | File                                                                                                                    | Production equivalent                       |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Per-VM iPXE EFI binary build                                            | `pxe.py:build_ipxe_for_node` (docker buildx of ipxe.org + embed script)                                                 | iPXE in firmware ROM / chainloaded via DHCP |
+| iPXE embed script (static IP + `chain /api/chain##params`)              | `pxe.py:_embed_script`                                                                                                  | iPXE script fetched via DHCP option         |
+| Boot decision + kernel/initrd selection                                 | spoke `/api/chain` (renders discovery chain or grub-from-disk)                                                          | iPXE conditional script + BIOS boot order   |
+| Bridge-URL rewrite for VM perspective (127.0.0.1 → gateway[:zone-port]) | `pxe.py:_vm_reachable_bridge_url`                                                                                       | (production uses real DNS)                  |
+| grub boot-from-disk binaries (served at `/api/grub`)                    | `grub_build.py:build_grub_binaries`                                                                                     | grub baked on disk by the installer         |
+| brokkr-live.img / bridge-agent.img build                                | `live_initrd.py` (native cpio against `$SPOKE_REPO_PATH`)                                                               | CI build + artifact pull                    |
+| Spoke cache warm-up (per-VM `brokkr-discovery-{UUID}.img`)              | `prefetch.py` (spoke builds on-miss from Hub state)                                                                     | n/a — production iPXE pulls direct          |
+| Multi-zone derivation (UUID/name/ports per spoke)                       | `zones.py` (`zone_count` = N spokes; default 1)                                                                         | distinct Hub zones (one Bridge per zone)    |
+| Bridge Redis device record (drives discovery render)                    | spoke synthesizes from Hub Postgres on-miss; seed writes Hub only                                                       | Hub Postgres (source of truth)              |
+| `Server.storageLayouts` + `StorageDrive`                                | `sql-seed/50-devices.py` + `seed/storage.py`                                                                            | ops-populated storageLayouts                |
+| Hydra Host org + FeatureFlags + Owner                                   | Hub `main.admin.ts` bootstrap (`hydraos@hydraos.local`, no Azure AD)                                                    | better-auth + Azure AD sign-in              |
+| SSH keys on the owner                                                   | `sql-seed/30-ssh-keys.py` (`~/.ssh/*.pub`; `userId` via `User.email` subquery)                                          | user-uploaded keys in Hub UI                |
+| OS catalog                                                              | hub `seed-from-manifest` run by `scripts/tasks/sql-seed-run.sh`, pinned as the default build                            | `pnpm seed-from-manifest`                   |
+| bootdev → which OS boots                                                | spoke `/api/chain` (`Hub.Device.status` + GPT on disk); ipmi_sim's hook just persists the IPMI request                  | iPXE conditional + BIOS order               |
+| BMC IP allocation (loopback aliases)                                    | `fleet.py` (lo0 alias / `ip addr add`)                                                                                  | real BMC NIC                                |
+| BMC ↔ domain binding                                                    | per-node `lan.conf` `chassis_control` hook (`daemons.start_ipmi_sim` → `ipmi-sim-chassisctl.py`)                        | BMC firmware (immutable)                    |
+| Data-plane L2                                                           | macOS: `socket_vmnet` + qemu `-netdev stream`; Linux: flat L2 kernel bridge `br-hydraos` (`bridge-ensure`/`bridge-nat`) | top-of-rack switch                          |
+| Data-plane IP (persistent)                                              | `seed/netplan.py` → `Server.netplanOverride` (`50-devices`) → `device.netplan` (discovery initrd + cloud-init)          | DHCP reservation / Hub IPAM                 |
 
 The whole thing is: read what production iPXE does, build a per-VM iPXE binary, direct-load it via qemu's `<kernel>` (which is never stripped), and let it chain to the spoke's `/api/chain` — the spoke alone decides discovery-vs-installed-OS from `Hub.Device.status` + the GPT on disk. ipmi_sim only actuates power (via its virsh chassis hook) and persists `bootdev` for the round-trip.

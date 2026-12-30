@@ -18,6 +18,7 @@ import { CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import type { MonitorableDevice } from '../schemas';
 
 import { tsr } from './client';
+import { devicesEmptyMessage } from './devices-empty-message';
 import { buildPanelData, DASHBOARD_METRIC_NAMES, DASHBOARD_PANELS, type DashboardPanel } from './prometheus-chart';
 
 const TIME_RANGES = [
@@ -95,7 +96,7 @@ export function MetricsTab({ enabled }: { enabled: boolean }) {
             searchPlaceholder="Search devices..."
             searchLabel="Search devices"
             searchableFields={['Device', 'Hostname']}
-            emptyMessage="No devices are available for monitoring."
+            emptyMessage={devicesEmptyMessage(devicesQuery.error)}
             onRowClick={selectDevice}
           />
         </CardContent>

@@ -1,7 +1,5 @@
-// redfish reads for metrics ipmi also supplies: power state and intrusion, the dell/lenovo Sensors collection,
-// and fru identity, under the same measurement names and label keys as ipmi (ipmi-sensors.ts). The collect merge
-// drops ipmi's copy per measurement, so a sensor label takes the redfish name of the reading (PS1 Current 1, not
-// the ipmi PS1 Current).
+// redfish reads for metrics ipmi also supplies (power state, intrusion, dell/lenovo Sensors, fru) under ipmi's
+// measurement names (ipmi-sensors.ts); the collect merge drops ipmi's copy, so sensor labels are redfish's.
 
 import { applyValueMap } from '@repo/monitoring-common';
 import { isRecord } from '@repo/utils';
@@ -21,6 +19,9 @@ const SENSORS_COLLECTION_VENDORS: ReadonlySet<string> = new Set(['dell', 'lenovo
 
 // ipmi `chassis status` reports intrusion as active/inactive; redfish names the cause
 const INTRUSION_VALUES: Readonly<Record<string, number>> = { normal: 0, hardwareintrusion: 1, tamperingdetected: 1 };
+
+// cubic-feet-per-minute spellings: idrac9 'CFM', xcc 'ft3/min', idrac10 the UCUM code '[ft_i]3/min'
+const AIRFLOW_CFM_UNITS: ReadonlySet<string> = new Set(['cfm', 'ft3/min', '[ft_i]3/min']);
 
 // the main fru `fru print` reports first; redfish identity lands on it so the series keep their labels
 const BUILTIN_FRU = { device: 'Builtin FRU Device', fru_id: '0' } as const;
@@ -66,7 +67,7 @@ function sensorsByTypePoints(body: Record<string, unknown>): MeasurementPoints {
     if (typeof reading === 'number') {
       if (type === 'Current' && units === 'a')
         pushPoint(points, 'bmc_current_amps', { component: 'bmc', metric_type: 'current', sensor, value: reading });
-      if (type === 'AirFlow' && (units === 'cfm' || units === 'ft3/min'))
+      if (type === 'AirFlow' && units !== undefined && AIRFLOW_CFM_UNITS.has(units))
         pushPoint(points, 'bmc_airflow_cfm', { component: 'bmc', metric_type: 'airflow', sensor, value: reading });
       if (type === 'Percent' && units === '%') {
         const value = Math.min(Math.max(reading, 0), 100);

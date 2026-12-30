@@ -21,9 +21,10 @@ FILE_LICENCE ( GPL2_OR_LATER );
 FILE_SECBOOT ( PERMITTED );
 
 /* UPSTREAM-SYNC: Brokkr overlay of ipxe/ipxe@5921e6b45 (interface/efi/efi_path.c).
- * All but ~28 lines are a verbatim copy of upstream; the ONLY local change is the
+ * All but ~40 lines are a verbatim copy of upstream; the ONLY local changes are the
  * `#ifdef NET_PROTO_IPV6` guard around the weak-undef IPv6 device-path settings
- * (search "Brokkr overlay fix:").  Re-diff against upstream on every IPXE_COMMIT
+ * (search "Brokkr overlay fix:") and the device path length checks backported from
+ * upstream 5de611be4 and 45af75d2a.  Re-diff against upstream on every IPXE_COMMIT
  * bump.  Pre-existing bugs elsewhere in this file are upstream's, not this
  * overlay's -- fix them upstream, not here, to avoid silent divergence. */
 
@@ -125,6 +126,7 @@ struct efi_path_setting {
  * @v next		Next element in device path, or NULL if at end
  */
 EFI_DEVICE_PATH_PROTOCOL * efi_path_next ( EFI_DEVICE_PATH_PROTOCOL *path ) {
+	size_t len;
 
 	/* Check for non-existent device path */
 	if ( ! path )
@@ -134,11 +136,14 @@ EFI_DEVICE_PATH_PROTOCOL * efi_path_next ( EFI_DEVICE_PATH_PROTOCOL *path ) {
 	if ( path->Type == END_DEVICE_PATH_TYPE )
 		return NULL;
 
+	/* There's this amazing new-fangled thing known as
+	 * a UINT16, but who wants to use one of those? */
+	len = ( ( path->Length[1] << 8 ) | path->Length[0] );
+	if ( len < sizeof ( *path ) )
+		return NULL;
+
 	/* Move to next component of the device path */
-	path = ( ( ( void * ) path ) +
-		 /* There's this amazing new-fangled thing known as
-		  * a UINT16, but who wants to use one of those? */
-		 ( ( path->Length[1] << 8 ) | path->Length[0] ) );
+	path = ( ( ( void * ) path ) + len );
 
 	return path;
 }
@@ -207,6 +212,7 @@ int efi_path_check ( EFI_DEVICE_PATH_PROTOCOL *path, size_t max ) {
 		len = ( ( ( void * ) next ) - ( ( void * ) path ) );
 		if ( remaining < len )
 			return -EINVAL;
+		remaining -= len;
 	}
 
 	return 0;

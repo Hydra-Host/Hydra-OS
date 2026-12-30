@@ -42,7 +42,7 @@ marker_get() {
 }
 
 registry_restart() {
-  python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]))' "$XDG_STATE_HOME/brokkr-local/stacks/restarts.json" "$PWD"
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2]))' "$XDG_STATE_HOME/hydraos-local/stacks/restarts.json" "$PWD"
 }
 
 @test "a plain recreate walks down, up and reconcile in order and records a clean exit" {
@@ -171,7 +171,7 @@ fi"
 
 @test "the runner holds the checkout's restart claim while it runs and releases it after" {
   slot=$(bash devenv/lib/stack-registry.sh claim auto "$PWD" /tmp/devenv-runner)
-  mock_bin stack-up 'python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][\"pid\"])" "$XDG_STATE_HOME/brokkr-local/stacks/restarts.json" "$PWD" >>"$ORDER"'
+  mock_bin stack-up 'python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]][\"pid\"])" "$XDG_STATE_HOME/hydraos-local/stacks/restarts.json" "$PWD" >>"$ORDER"'
   write_job '' "$slot"
   run bash devenv/scripts/stack-restart-runner.sh "$JOB" fork
   [ "$status" -eq 0 ]
@@ -192,7 +192,7 @@ done'
   write_job stack-reslot "$slot"
   run bash devenv/scripts/stack-restart-runner.sh "$JOB" fork
   [ "$status" -eq 0 ]
-  [ -e "$XDG_STATE_HOME/brokkr-local/stacks/stack-4.json" ]
+  [ -e "$XDG_STATE_HOME/hydraos-local/stacks/stack-4.json" ]
   [[ "$(cat "$WAITER")" == *"in flight"* ]]
   await 10 eval '! kill -0 "$(cat "$WAITER.pid")" 2>/dev/null'
 }

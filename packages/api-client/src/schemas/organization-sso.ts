@@ -9,6 +9,10 @@ export const SSO_CALLBACK_PATH = '/sso/callback';
 /** The `error` value of the 403 that the hub returns when a session cannot act in a strict organization. */
 export const SSO_SESSION_REQUIRED_ERROR = 'SSO_SESSION_REQUIRED';
 
+export const SSO_LINK_REFUSED_CODE = 'SSO_LINK_REFUSED';
+export const SSO_SIGN_UP_REFUSED_CODE = 'SSO_SIGN_UP_REFUSED';
+export const SSO_CLAIM_REFUSED_CODE = 'SSO_CLAIM_REFUSED';
+
 export const SsoDomainVerificationBlockSchema = z.object({
   status: z
     .enum(['pending', 'verified', 'superseded'])

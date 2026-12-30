@@ -1,3 +1,4 @@
+import { isHostSystemPath, selectHostSystemPath } from '@repo/redfish-identity';
 import { isRecord } from '@repo/utils';
 import {
   asArray,
@@ -11,7 +12,6 @@ import {
   RecordKeyError,
   RedfishBaseHandler,
 } from './base.js';
-import { isHostSystemPath } from './host-system.js';
 import { resolveVendorProfileForDiscovery } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';
@@ -144,21 +144,21 @@ export class RedfishDiscoveryHandler extends RedfishBaseHandler {
     }
   }
 
-  // HGX BMCs list the GPU baseboard ahead of the host; returns null when Members[0] should be used.
+  // HGX BMCs list the GPU baseboard ahead of the host
   private selectHostSystem(members: unknown[]): string | null {
-    if (members.length <= 1) return null;
-    const memberIds = members
-      .map((member) => (isRecord(member) ? member['@odata.id'] : undefined))
-      .filter((id): id is string => typeof id === 'string');
-    const host = memberIds.find(isHostSystemPath);
-    if (host === undefined) {
-      logger.warning(`no host system among /Systems members, using the first: ${memberIds.join(', ')}`, {
+    const paths = members.map((member) => {
+      const id = isRecord(member) ? member['@odata.id'] : null;
+      return typeof id === 'string' ? id : null;
+    });
+    const selected = selectHostSystemPath(paths);
+    if (paths.length > 1 && (selected === null || !isHostSystemPath(selected))) {
+      const listed = paths.filter((path) => path !== null).join(', ');
+      logger.warning(`no host system among /Systems members, using the first: ${listed}`, {
         jobId: this.jobId,
         appClassName: APP_CLASS,
       });
-      return null;
     }
-    return host;
+    return selected;
   }
 
   /** @internal Public so the aivres discovery profile can reuse the Manager-OEM model fallback. */

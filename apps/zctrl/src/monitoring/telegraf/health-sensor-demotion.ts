@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { deviceHealth } from '../../common/redis/redis-keys';
+import { deviceHealth } from '../../wire';
 
 import type { SensorDemotionPort } from './telegraf-config-writer.types';
 

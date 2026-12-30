@@ -1,4 +1,5 @@
 import { cliName } from '@repo/cli-core/cli-name';
+import { HubRedirectError } from '@repo/cli-core/hub-redirect';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getApiUrl, getConnectionMode, initConfigIfNeeded } from '../../config/env.js';
@@ -15,7 +16,11 @@ async function resolveCurrentOrg(): Promise<StoredOrg | null> {
   if (!credential || !('apiKey' in credential)) return getActiveOrg();
 
   const org = await withSpinner('Checking API key...', () => verifyApiKey(getApiUrl(), credential.apiKey), {
-    onError: () => fail(`API key invalid or expired. Run: ${chalk.bold(`${cliName()} login --api-key`)}`),
+    onError: (err) => {
+      // A refused redirect checked no key: the spinner line already says what happened.
+      if (err instanceof HubRedirectError) return;
+      fail(`API key invalid or expired. Run: ${chalk.bold(`${cliName()} login --api-key`)}`);
+    },
   });
   return { id: org.organizationId, name: org.organizationName, tenantType: org.tenantType };
 }

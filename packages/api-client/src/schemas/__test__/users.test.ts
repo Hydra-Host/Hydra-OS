@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PERSON_NAME_RULES } from '../person-name';
 import { UpdateUserRequestSchema, UserProfileSchema } from '../users';
 
 describe('UserProfileSchema', () => {
@@ -73,5 +74,34 @@ describe('UpdateUserRequestSchema', () => {
 
   it('leaves out a name that is not sent', () => {
     expect(UpdateUserRequestSchema.parse({ lastName: 'Lovelace' })).toEqual({ lastName: 'Lovelace' });
+  });
+
+  it.each([
+    ['a line break', 'Ada\nLovelace', 'U+000A'],
+    ['a direction control', 'Ada\u202ELovelace', 'U+202E'],
+    ['an angle bracket', 'Ada<b>', '< >'],
+  ])('rejects %s in a first or last name', (_label, name, shown) => {
+    expect(UpdateUserRequestSchema.safeParse({ firstName: name }).error?.issues[0]?.message).toBe(
+      `First name contains characters that are not allowed: ${shown}`,
+    );
+    expect(UpdateUserRequestSchema.safeParse({ lastName: name }).error?.issues[0]?.message).toBe(
+      `Last name contains characters that are not allowed: ${shown}`,
+    );
+  });
+
+  it("accepts an apostrophe, a hyphen and a non-Latin name", () => {
+    expect(UpdateUserRequestSchema.parse({ firstName: "D'Arcy", lastName: 'Smith-Jones' })).toEqual({
+      firstName: "D'Arcy",
+      lastName: 'Smith-Jones',
+    });
+    expect(UpdateUserRequestSchema.parse({ firstName: '太郎', lastName: 'محمد' })).toEqual({
+      firstName: '太郎',
+      lastName: 'محمد',
+    });
+  });
+
+  it('states the character rule in the published description of each name field', () => {
+    expect(UpdateUserRequestSchema.shape.firstName.description).toContain(PERSON_NAME_RULES);
+    expect(UpdateUserRequestSchema.shape.lastName.description).toContain(PERSON_NAME_RULES);
   });
 });

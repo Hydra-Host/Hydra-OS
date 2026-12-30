@@ -99,6 +99,7 @@ function sessionOptionsFrom(opts: GrpcTransportOptions): Http2SessionOptions {
     pingTimeoutMs: opts.pingTimeoutMs,
     pingIdleConnection: opts.pingIdleConnection,
     idleConnectionTimeoutMs: opts.idleConnectionTimeoutMs,
+    connectTimeoutMs: opts.connectTimeoutMs,
   };
   return Object.fromEntries(Object.entries(picked).filter(([, value]) => value !== undefined)) as Http2SessionOptions;
 }

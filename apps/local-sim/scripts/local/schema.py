@@ -80,7 +80,7 @@ class BmcConfig(BaseModel):
 
 
 class NicSpec(BaseModel):
-    """An extra data-plane NIC beyond the primary (``data_mac``) — a plain L2 port on ``br-brokkr``.
+    """An extra data-plane NIC beyond the primary (``data_mac``) — a plain L2 port on the data-plane bridge.
 
     Model is free to vary (the primary stays virtio so iPXE can PXE-boot) and it carries no static IP. Linux-only.
     """

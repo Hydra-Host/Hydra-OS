@@ -27,7 +27,7 @@ describe('loadFleet', () => {
   it('parses a valid minimal fleet and strips unknown node keys', () => {
     writeFleet(
       JSON.stringify({
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
         nodes: [{ name: 'cpu-1', ipmi_mac: 'aa', data_mac: 'bb', bogus: 'x', disks: [{ size_gb: 1 }] }],
       }),
     );
@@ -47,7 +47,7 @@ describe('loadFleet', () => {
   it("loadFleet keeps each node's seed mode, defaulting to server", () => {
     writeFleet(
       JSON.stringify({
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
         nodes: [
           { name: 'cpu-1', ipmi_mac: 'aa', data_mac: 'bb' },
           { name: 'commission-1', ipmi_mac: 'cc', data_mac: 'dd', seed: 'commissioning' },
@@ -61,7 +61,7 @@ describe('loadFleet', () => {
   it('hubSeededNodes skips seed:none nodes and keeps their roster index', () => {
     writeFleet(
       JSON.stringify({
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
         nodes: [
           { name: 'cpu-1', ipmi_mac: 'aa', data_mac: 'bb', seed: 'server' },
           { name: 'scan-1', ipmi_mac: 'cc', data_mac: 'dd', seed: 'none' },
@@ -79,7 +79,7 @@ describe('loadFleet', () => {
   it('derives a vm-only plane set and a null baremetal block when the key is absent', () => {
     writeFleet(
       JSON.stringify({
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
         nodes: [{ name: 'cpu-1', ipmi_mac: 'aa', data_mac: 'bb' }],
       }),
     );
@@ -91,7 +91,7 @@ describe('loadFleet', () => {
   it('derives both planes off when both rosters are empty', () => {
     writeFleet(
       JSON.stringify({
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
         nodes: [],
         baremetal: { arch: 'amd64', iface: 'enp35s0', iface_ip: '192.168.88.31', nodes: [] },
       }),
@@ -103,7 +103,7 @@ describe('loadFleet', () => {
     writeFleet(
       JSON.stringify({
         mode: 'baremetal',
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
         nodes: [{ name: 'cpu-1', ipmi_mac: 'aa', data_mac: 'bb' }],
         baremetal: {
           arch: 'amd64',
@@ -123,7 +123,7 @@ describe('loadFleet', () => {
   it('parses a bare-metal-only fleet with an empty vm roster and a populated baremetal block', () => {
     writeFleet(
       JSON.stringify({
-        network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim.local', bmc_cidr: '192.168.105.0/24' },
+        network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim.local', bmc_cidr: '192.168.105.0/24' },
         nodes: [],
         baremetal: {
           arch: 'amd64',

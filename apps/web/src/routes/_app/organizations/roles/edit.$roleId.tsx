@@ -34,6 +34,7 @@ import { unwrapErrorMessage } from '@repo/utils';
 import { BootScreen } from '~/components/boot-screen';
 import { usePermissions } from '~/hooks/use-permissions';
 import { tsr } from '~/lib/api';
+import { isRoleVersionConflict, loadedRoleVersion, ROLE_CONFLICT_TEXT } from './-edit/role-conflict';
 
 const searchSchema = z.object({
   action: z.enum(['archive']).optional(),
@@ -61,6 +62,7 @@ function EditRoleDialog() {
   const canManageRoles = can('member', 'change-role');
 
   const [initialized, setInitialized] = useState(false);
+  const [loadedUpdatedAt, setLoadedUpdatedAt] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
   const form = useForm<EditRoleFormValues>({
     resolver: zodResolver(editRoleFormSchema),
@@ -101,6 +103,7 @@ function EditRoleDialog() {
           .map((rp) => `${rp.permission.resource}:${rp.permission.action}`)
           .filter((permission) => canManageOwners || permission !== 'organization:manage-owners'),
       });
+      setLoadedUpdatedAt(loadedRoleVersion(role.updatedAt));
       setInitialized(true);
     }
   }, [canManageOwners, form, initialized, isPermissionCatalogAuthoritative, role]);
@@ -196,6 +199,7 @@ function EditRoleDialog() {
           name: values.name,
           description: values.description.trim() || null,
           permissions: values.permissions,
+          expectedUpdatedAt: loadedUpdatedAt,
         },
       });
 
@@ -208,6 +212,14 @@ function EditRoleDialog() {
         setError(unwrapErrorMessage(res, 'Failed to update role'));
       }
     } catch (err) {
+      if (isRoleVersionConflict(err)) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['organization-roles'] }),
+          queryClient.invalidateQueries({ queryKey: ['organization-role', roleId] }),
+        ]);
+        setError(ROLE_CONFLICT_TEXT);
+        return;
+      }
       const message = unwrapErrorMessage(err, 'Failed to update role');
       setError(message);
     }

@@ -231,7 +231,8 @@ export function formatMacInput(raw: string): string {
 export function identityKey(mac: string | null | undefined, ip: string | null | undefined): string {
   const normMac = normalizeMac(mac);
   if (normMac) return `mac:${normMac}`;
-  const host = (ip ?? '').split('/')[0].trim().toLowerCase();
+  const [address = ''] = (ip ?? '').split('/');
+  const host = address.trim().toLowerCase();
   return host ? `ip:${host}` : '';
 }
 type BmcAddress = { bmcMac: string | null; bmcIp: string | null };

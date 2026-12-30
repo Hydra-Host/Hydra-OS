@@ -19,7 +19,7 @@ def _write_fleet(tmp_path, two=True, extra_nodes=""):
     nodes += extra_nodes
     p = tmp_path / "fleet.yml"
     p.write_text(
-        "network: {name: brokkr-net, cidr: 192.168.200.0/24, domain: sim.local, "
+        "network: {name: hydraos-net, cidr: 192.168.200.0/24, domain: sim.local, "
         "bmc_cidr: 192.168.105.0/24}\n"
         "defaults: {cpus: 2, memory_mb: 4096, disk_gb: 40, arch: x86_64}\n"
         f"nodes:\n{nodes}"
@@ -440,7 +440,7 @@ def test_redefine_mixed_fields_still_cold_cycles(tmp_path, monkeypatch):
     monkeypatch.setattr(apply_exec, "start_ipmi_sim", lambda *a, **k: daemons.append("ipmi"))
     monkeypatch.setattr(apply_exec, "start_sushy_emulator", lambda *a, **k: daemons.append("sushy"))
     monkeypatch.setattr(fleetmod, "_reclaim_stale_uuid", lambda n: verbs.append("reclaim"))
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
 
     fleet = fleetmod.load_fleet()
     apply_exec._redefine_and_restart(fleet, fleet.nodes[0], 0, fields={"bmc", "disk_gb"})
@@ -462,7 +462,7 @@ def test_redefine_and_restart_refuses_a_cross_slot_reclaim(tmp_path, monkeypatch
         (
             "metadata",
             "onb-1",
-        ): "<brokkr:managed xmlns:brokkr='https://brokkr.local/sim/v1'>brokkr-local-s1</brokkr:managed>",
+        ): "<hydraos:managed xmlns:hydraos='https://hydraos.local/sim/v1'>hydraos-local-s1</hydraos:managed>",
     }
 
     def reply(verb, *a, **k):
@@ -474,12 +474,12 @@ def test_redefine_and_restart_refuses_a_cross_slot_reclaim(tmp_path, monkeypatch
     monkeypatch.setattr(apply_exec, "virsh", lambda *a, **k: verbs.append(a[0]) or _Running())
 
     fleet = fleetmod.load_fleet()
-    with pytest.raises(process_utils.SlotConflictError, match="brokkr-local-s1"):
+    with pytest.raises(process_utils.SlotConflictError, match="hydraos-local-s1"):
         apply_exec._redefine_and_restart(fleet, fleet.nodes[0], 0, fields={"memory_mb"})
     assert "define" not in verbs
 
 
-@pytest.mark.parametrize(("owner", "named"), [("brokkr-local-s1", "brokkr-local-s1"), ("", "untagged")])
+@pytest.mark.parametrize(("owner", "named"), [("hydraos-local-s1", "hydraos-local-s1"), ("", "untagged")])
 def test_redefine_never_destroys_a_running_domain_this_slot_does_not_own(tmp_path, monkeypatch, owner, named):
     monkeypatch.setenv("LOCAL_STATE", str(tmp_path))
     monkeypatch.setenv("LOCAL_FLEET_PATH", str(_write_fleet(tmp_path)))
@@ -501,7 +501,7 @@ class _ShutOff:
 def _write_seed_none_fleet(tmp_path):
     p = tmp_path / "fleet.yml"
     p.write_text(
-        "network: {name: brokkr-net, cidr: 192.168.200.0/24, domain: sim.local, "
+        "network: {name: hydraos-net, cidr: 192.168.200.0/24, domain: sim.local, "
         "bmc_cidr: 192.168.105.0/24}\n"
         "defaults: {cpus: 2, memory_mb: 4096, disk_gb: 40, arch: x86_64}\n"
         "nodes:\n"
@@ -516,7 +516,7 @@ def test_redefine_keeps_a_powered_off_seed_none_node_off(tmp_path, monkeypatch):
     verbs: list[str] = []
     monkeypatch.setattr(apply_exec, "virsh", lambda *a, **k: verbs.append(a[0]) or _ShutOff())
     monkeypatch.setattr(fleetmod, "_reclaim_stale_uuid", lambda n: None)
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
 
     fleet = fleetmod.load_fleet()
     apply_exec._redefine_and_restart(fleet, fleet.nodes[0], 0, fields={"memory_mb"})
@@ -530,7 +530,7 @@ def test_redefine_cold_cycles_a_running_seed_none_node(tmp_path, monkeypatch):
     verbs: list[str] = []
     monkeypatch.setattr(apply_exec, "virsh", lambda *a, **k: verbs.append(a[0]) or _Running())
     monkeypatch.setattr(fleetmod, "_reclaim_stale_uuid", lambda n: None)
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
 
     fleet = fleetmod.load_fleet()
     apply_exec._redefine_and_restart(fleet, fleet.nodes[0], 0, fields={"memory_mb"})

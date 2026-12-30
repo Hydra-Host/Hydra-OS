@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { SSO_LINK_REFUSED_CODE, SSO_SIGN_UP_REFUSED_CODE } from '@repo/api-client';
 import { signIn, useSession } from '@repo/auth/client';
 import { Button } from '@repo/ui/components/button';
 import { TypewriterText } from '@repo/ui/components/typewriter-text';
@@ -80,10 +81,10 @@ export function ssoCallbackErrorMessage(error: string): string {
   }
   // better-auth collapses a benign race and a deliberate gate rejection into this one fixed
   // value, so don't assert a password exists either way — just point back at retrying SSO.
-  if (error === 'unable to link account') {
+  if (error === 'unable to link account' || error === SSO_LINK_REFUSED_CODE) {
     return SSO_LINK_RETRY_MESSAGE;
   }
-  if (error === SSO_SIGNUP_REJECTION_MESSAGE) {
+  if (error === SSO_SIGN_UP_REFUSED_CODE || error === SSO_SIGNUP_REJECTION_MESSAGE) {
     return SSO_SIGNUP_REJECTION_MESSAGE;
   }
   return SSO_GENERIC_ERROR_MESSAGE;

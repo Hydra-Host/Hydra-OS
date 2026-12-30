@@ -1,8 +1,10 @@
 import type * as dgram from 'node:dgram';
 
+import { createDropLogLatch } from '../common/drop-log-latch.js';
 import { getErrorMessage } from '../common/error-utils.js';
 
 import { sendReply } from './broadcast-socket.js';
+import { countSourceDrop, type SourceDrop } from './dhcp-engine-helpers.js';
 import { DEDUP_MAP_CAP, DUP_WINDOW_MS, WILDCARD_ADDRESS, ZERO_IP } from './dhcp-manager-helpers.js';
 import { DhcpReplyDispatcher } from './dhcp-manager-reply-dispatch.js';
 import type { DhcpLogger } from './dhcp-manager-types.js';
@@ -12,18 +14,20 @@ import { type DhcpEngine, type DhcpReply, countDroppedStandby } from './dhcp-ser
 import { macToBuffer } from './l2/frame.js';
 import { chooseNakRoute, chooseReplyRoute } from './l2/reply-routing.js';
 import { type DhcpMessage, parsePacket } from './protocol.js';
+import { RateLimitedLog } from './rate-limited-log.js';
 import type { ReplySocketSet } from './reply-sockets.js';
 
 // Live views of DhcpServerService state, read per packet so a hot-swap or leadership change is seen.
 export interface DhcpRequestPipelineHost {
   readonly logger: DhcpLogger;
   readonly packetSockets: PacketSocketView;
-  engine(): Pick<DhcpEngine, 'handle'> | null;
+  engine(): Pick<DhcpEngine, 'handle' | 'screenSource'> | null;
   isLeader(): boolean;
   hydrated(): boolean;
   serverId(): string;
   servedNames(): ReadonlySet<string>;
   nowMs(): number;
+  acceptSource(address: string): boolean;
   listenSocket(): dgram.Socket | null;
   replySockets(): ReplySocketSet | null;
 }
@@ -33,6 +37,8 @@ export class DhcpRequestPipeline {
   // dgram paths (see processRequest).
   private readonly recentRequestExpiry = new Map<string, number>();
   private readonly replyDispatcher: DhcpReplyDispatcher;
+  private readonly sourceDropLogs = new Map<SourceDrop, RateLimitedLog>();
+  private readonly dropLog = createDropLogLatch();
 
   constructor(private readonly host: DhcpRequestPipelineHost) {
     this.replyDispatcher = new DhcpReplyDispatcher({
@@ -53,6 +59,11 @@ export class DhcpRequestPipeline {
       return;
     }
 
+    if (onPxePort && !this.host.acceptSource(rinfo.address)) {
+      this.logDrop(`DHCP dropping PXE request from non-device-network source ${rinfo.address}`, rinfo.address, jobId);
+      return;
+    }
+
     let request: DhcpMessage;
     try {
       request = parsePacket(msg);
@@ -65,11 +76,21 @@ export class DhcpRequestPipeline {
       return;
     }
 
+    // Unicast and relayed requests on :67 follow the :4011 source rule. giaddr is judged by screenSource.
+    if (!onPxePort && rinfo.address !== WILDCARD_ADDRESS && !this.host.acceptSource(rinfo.address)) {
+      this.logDrop(`DHCP dropping request from non-device-network source ${rinfo.address}`, rinfo.address, jobId);
+      return;
+    }
+
     // No IP_PKTINFO on the dgram path — ingress unknown, pass null.
-    this.processRequest(request, socket, rinfo, jobId, onPxePort, null);
+    this.processRequest(request, socket, rinfo, jobId, onPxePort, null, rinfo.address);
   }
 
-  handleAfpacketFrame(ifindex: number, ifname: string, payload: Buffer, jobId: string): void {
+  private logDrop(message: string, address: string, jobId: string): void {
+    if (this.dropLog.shouldLog(address, this.host.nowMs())) this.host.logger.warn(message, { jobId });
+  }
+
+  handleAfpacketFrame(ifindex: number, ifname: string, payload: Buffer, jobId: string, sourceIp: string): void {
     let request: DhcpMessage;
     try {
       request = parsePacket(payload);
@@ -82,7 +103,27 @@ export class DhcpRequestPipeline {
       return;
     }
 
-    this.processRequest(request, null, null, jobId, false, { ifindex, ifname });
+    this.processRequest(request, null, null, jobId, false, { ifindex, ifname }, sourceIp);
+  }
+
+  private logSourceDrop(reason: SourceDrop, request: DhcpMessage, sourceIp: string | null): void {
+    const source = sourceIp ?? 'unknown';
+    const detail = {
+      'relay-not-configured': `giaddr ${request.giaddr} from source ${source} is not a configured relay agent address`,
+      'relay-source-mismatch': `source ${source} is not the relay agent giaddr ${request.giaddr}`,
+      'source-outside-served': `source ${source} is outside every served subnet`,
+      'unexpected-ciaddr': `ciaddr ${request.ciaddr} is set on a request for a new address`,
+    }[reason];
+    countSourceDrop(reason);
+    let log = this.sourceDropLogs.get(reason);
+    if (log === undefined) {
+      log = new RateLimitedLog(
+        (message) => this.host.logger.warn(message, { jobId: '' }),
+        () => this.host.nowMs(),
+      );
+      this.sourceDropLogs.set(reason, log);
+    }
+    log.log(source, `DHCP packet from ${request.chaddr} dropped: ${detail}`);
   }
 
   private hasFullAfpacketCoverage(): boolean {
@@ -96,6 +137,7 @@ export class DhcpRequestPipeline {
     jobId: string,
     onPxePort: boolean,
     ingressInfo: { ifindex: number; ifname: string } | null,
+    sourceIp: string | null,
   ): void {
     const engine = this.host.engine();
     if (engine === null) return;
@@ -118,6 +160,12 @@ export class DhcpRequestPipeline {
     )
       return;
 
+    const dropped = engine.screenSource(request, sourceIp, onPxePort);
+    if (dropped !== null) {
+      this.logSourceDrop(dropped, request, sourceIp);
+      return;
+    }
+
     // A REBINDING REQUEST broadcasts with a non-zero ciaddr source, slipping handleMessage's
     // 0.0.0.0 guard and dual-delivering under AF_PACKET — dedup by identity, first copy wins.
     if (this.host.packetSockets.size > 0 && !onPxePort) {
@@ -133,7 +181,7 @@ export class DhcpRequestPipeline {
 
     let result: DhcpReply | null;
     try {
-      result = engine.handle(request, this.host.serverId(), onPxePort, ingressInfo);
+      result = engine.handle(request, this.host.serverId(), onPxePort, ingressInfo, sourceIp);
     } catch (error) {
       this.host.logger.warn(`DHCP engine error for ${request.chaddr}: ${getErrorMessage(error)}`, { jobId });
       return;

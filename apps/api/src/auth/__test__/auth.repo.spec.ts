@@ -41,3 +41,15 @@ describe('AuthRepository.findStrictSsoGate', () => {
     });
   });
 });
+
+describe('AuthRepository.findSessionWithUser', () => {
+  it('reads the session by id with its user', async () => {
+    const findUnique = vi.fn().mockResolvedValue(null);
+    const prisma = { session: { findUnique } } as unknown as PrismaClient;
+    const repo = new AuthRepository(prisma);
+
+    await expect(repo.findSessionWithUser('session-1')).resolves.toBeNull();
+
+    expect(findUnique).toHaveBeenCalledExactlyOnceWith({ where: { id: 'session-1' }, include: { user: true } });
+  });
+});

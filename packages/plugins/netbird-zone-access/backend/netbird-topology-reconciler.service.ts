@@ -12,6 +12,7 @@ import {
   type NetbirdNetworkResource,
   type NetbirdPeer,
   type NetbirdPolicyDetail,
+  type NetbirdRouter,
   type NetbirdZoneAccessConfig,
   type PlanEntry,
   type PlanResult,
@@ -110,6 +111,11 @@ function firstPerCidr(prefixes: ZonePrefix[]): ZonePrefix[] {
   return [...byCidr.values()];
 }
 
+// Must match ACTIVE_ZONE_SQL of the state reader.
+function isActiveZone(zone: ZoneRow): boolean {
+  return zone.deletedAt === null && zone.approvalState === 'APPROVED';
+}
+
 function markUpdated(kinds: ZoneKinds, kind: ReconcileKind): void {
   if (kinds.createdKinds.includes(kind) || kinds.updatedKinds.includes(kind)) return;
   kinds.updatedKinds.push(kind);
@@ -151,7 +157,8 @@ interface HeldZctrlPeer {
 }
 
 interface ZctrlPeerMatch {
-  peerIds: string[];
+  inServicePeerIds: string[];
+  maintenancePeerIds: string[];
   held: HeldZctrlPeer[];
   unmatched: BridgeIdentity[];
 }
@@ -161,18 +168,29 @@ function matchZctrlPeers(identities: BridgeIdentity[], ctx: ReconcileContext, zo
   const holders = ctx.groups
     .filter((g) => holdsZctrlPeers(g, ctx, zoneGroupId))
     .map((group) => ({ group, members: new Set(refIds(group.peers)) }));
-  const peerIds = new Set<string>();
+  const maintenanceIps = new Set(
+    identities.flatMap((identity) =>
+      identity.inMaintenance && identity.netbirdIp !== null ? [identity.netbirdIp] : [],
+    ),
+  );
+  const inServicePeerIds = new Set<string>();
+  const maintenancePeerIds = new Set<string>();
   const matchedIps = new Set<string>();
   const held: HeldZctrlPeer[] = [];
   for (const peer of ctx.peers) {
     if (peer.ip === undefined || !ips.has(peer.ip)) continue;
     matchedIps.add(peer.ip);
     const holding = holders.filter(({ members }) => members.has(peer.id)).map(({ group }) => group);
-    if (holding.length === 0) peerIds.add(peer.id);
+    if (holding.length === 0) (maintenanceIps.has(peer.ip) ? maintenancePeerIds : inServicePeerIds).add(peer.id);
     else held.push({ id: peer.id, ip: peer.ip, holders: holding });
   }
   const unmatched = identities.filter((identity) => identity.netbirdIp !== null && !matchedIps.has(identity.netbirdIp));
-  return { peerIds: [...peerIds].sort(), held, unmatched };
+  return {
+    inServicePeerIds: [...inServicePeerIds].sort(),
+    maintenancePeerIds: [...maintenancePeerIds].sort(),
+    held,
+    unmatched,
+  };
 }
 
 function describePlanEntry({ op, target, name, id }: PlanEntry): string {
@@ -207,7 +225,7 @@ export class TopologyReconcilerService {
     description: 'NetBird zone reconcile passes, labelled by outcome',
   });
   private readonly zonesTornDown = this.meter.createCounter('brokkr.netbird.teardown_deleted_zone', {
-    description: 'NetBird teardowns of soft-deleted zones by the reconcile of every zone, labelled by outcome',
+    description: 'NetBird teardowns of zones that are not active by the reconcile of every zone, labelled by outcome',
   });
 
   constructor(
@@ -260,7 +278,7 @@ export class TopologyReconcilerService {
     return this.locks.withZone(zoneId, async () => {
       const zone = await this.requireZone(zoneId);
       return this.inMode((deps) =>
-        zone.deletedAt === null ? this.converge(zone, deps) : this.teardownDeletedZone(zone.id, deps),
+        isActiveZone(zone) ? this.converge(zone, deps) : this.teardownInactiveZone(zone.id, deps),
       );
     });
   }
@@ -269,7 +287,7 @@ export class TopologyReconcilerService {
     const zone = await this.requireZone(zoneId);
     const plan: PlanEntry[] = [];
     const deps = planDeps(this.live, plan);
-    const result = zone.deletedAt === null ? await this.converge(zone, deps) : await this.teardownWith(zone.id, deps);
+    const result = isActiveZone(zone) ? await this.converge(zone, deps) : await this.teardownWith(zone.id, deps);
     return { ...result, plan };
   }
 
@@ -295,7 +313,10 @@ export class TopologyReconcilerService {
         `Matched no peer for the zone controllers of zone ${zoneId} that have no wt0 address on record: ${unaddressed.join(', ')}`,
       );
     }
-    const { peerIds: zctrlPeerIds, held, unmatched } = matchZctrlPeers(identities, ctx, zoneGroupId);
+    const { inServicePeerIds, maintenancePeerIds, held, unmatched } = matchZctrlPeers(identities, ctx, zoneGroupId);
+    // The zone group routes, so it must keep a peer: with none in service, the ones in maintenance stay.
+    const routingPeerIds = inServicePeerIds.length > 0 ? inServicePeerIds : maintenancePeerIds;
+    const drainedPeerIds = inServicePeerIds.length > 0 ? maintenancePeerIds : [];
     if (unmatched.length > 0) {
       this.logger.warn(
         `Matched no NetBird peer for the wt0 address of the zone controllers of zone ${zoneId}: ` +
@@ -308,10 +329,16 @@ export class TopologyReconcilerService {
           held.map(describeHeldPeer).join('; '),
       );
     }
-    if (await this.convergeGroup(zoneGroupId, zctrlPeerIds, ctx, deps, names.zoneGroup)) {
+    if (drainedPeerIds.length > 0) {
+      this.logger.warn(
+        `Zone ${zoneId}: zone controller peers in maintenance are kept out of the zone group: ${drainedPeerIds.join(', ')}`,
+      );
+    }
+    if (await this.convergeGroup(zoneGroupId, routingPeerIds, ctx, deps, names.zoneGroup, drainedPeerIds)) {
       markUpdated(kinds, 'zoneGroup');
     }
-    if (await this.convergeGroup(ctx.sharedGroups.bridges, zctrlPeerIds, ctx, deps)) {
+    const bridgePeerIds = [...inServicePeerIds, ...maintenancePeerIds];
+    if (await this.convergeGroup(ctx.sharedGroups.bridges, bridgePeerIds, ctx, deps)) {
       markUpdated(kinds, 'bridgeGroup');
     }
     const legacyGroups = await this.ledgeredLegacyGroups(zoneId, deps);
@@ -433,9 +460,12 @@ export class TopologyReconcilerService {
     ctx: ReconcileContext,
     deps: ReconcileDeps,
     name?: string,
+    removePeerIds: string[] = [],
   ): Promise<boolean> {
     const converged = (group: NetbirdGroup) =>
-      (name === undefined || group.name === name) && holdsPeers(group, peerIds);
+      (name === undefined || group.name === name) &&
+      holdsPeers(group, peerIds) &&
+      !refIds(group.peers).some((id) => removePeerIds.includes(id));
     const listed = ctx.groups.find((g) => g.id === groupId);
     if (!listed || converged(listed)) return false;
     return this.locks.withGroup(groupId, async () => {
@@ -447,7 +477,7 @@ export class TopologyReconcilerService {
       const target = {
         ...fresh,
         name: name ?? fresh.name,
-        peers: [...new Set([...refIds(fresh.peers), ...peerIds])].sort(),
+        peers: [...new Set([...refIds(fresh.peers), ...peerIds])].filter((id) => !removePeerIds.includes(id)).sort(),
       };
       await deps.netbird.updateGroup(fresh, target.name, target.peers);
       rememberGroup(ctx, target);
@@ -493,10 +523,18 @@ export class TopologyReconcilerService {
   ): Promise<void> {
     const existing = await deps.ledger.get(zoneId, 'router');
     const routers = await deps.netbird.listRouters(networkId);
+    const masqueradeDiffers = (router: NetbirdRouter): boolean =>
+      (router.masquerade ?? true) !== this.config.routerMasquerade;
+    const updateRouter = async (router: NetbirdRouter): Promise<void> => {
+      await deps.netbird.updateRouter(networkId, router.id, zoneGroupId);
+      if (deps.netbird === this.netbird && masqueradeDiffers(router)) {
+        this.logger.log(`Set masquerade of router ${router.id} of zone ${zoneId} to ${this.config.routerMasquerade}`);
+      }
+    };
     if (existing) {
       const live = routers.find((r) => r.id === existing.externalId);
-      if (live && !sameIds(live.peer_groups, [zoneGroupId])) {
-        await deps.netbird.updateRouter(networkId, live.id, zoneGroupId);
+      if (live && (!sameIds(live.peer_groups, [zoneGroupId]) || masqueradeDiffers(live))) {
+        await updateRouter(live);
         kinds.updatedKinds.push('router');
       }
       return;
@@ -508,9 +546,10 @@ export class TopologyReconcilerService {
         : routers.find((r) => sameIds(r.peer_groups, [retiredZctrlGroupId]));
     if (onZoneGroup) {
       await deps.ledger.upsert(zoneId, 'router', onZoneGroup.id);
+      if (masqueradeDiffers(onZoneGroup)) await updateRouter(onZoneGroup);
       kinds.updatedKinds.push('router');
     } else if (onLegacyGroup) {
-      await deps.netbird.updateRouter(networkId, onLegacyGroup.id, zoneGroupId);
+      await updateRouter(onLegacyGroup);
       await deps.ledger.upsert(zoneId, 'router', onLegacyGroup.id);
       kinds.updatedKinds.push('router');
     } else {
@@ -698,22 +737,27 @@ export class TopologyReconcilerService {
       }
     }
 
-    const { deleted, unknownZoneIds } = await this.ledgeredZonesToSweep();
+    const { inactive, unknownZoneIds } = await this.ledgeredZonesToSweep();
     for (const zoneId of unknownZoneIds) {
       this.logger.warn(`Skipped the NetBird teardown of zone ${zoneId}: the ledger holds rows for it and no Zone row`);
     }
     const deferredZoneIds: string[] = [];
     const stuckZoneIds: string[] = [];
     let slotsTaken = 0;
-    for (const zone of deleted) {
+    for (const zone of inactive) {
       if (slotsTaken >= MAX_TEARDOWNS_PER_RUN) {
         deferredZoneIds.push(zone.id);
         continue;
       }
       try {
-        const result = await this.locks.withZone(zone.id, () =>
-          this.inMode((deps) => this.teardownDeletedZone(zone.id, deps), ids),
-        );
+        const result = await this.locks.withZone(zone.id, async () => {
+          if (await this.state.getZoneById(zone.id)) return null;
+          return this.inMode((deps) => this.teardownInactiveZone(zone.id, deps), ids);
+        });
+        if (!result) {
+          this.logger.log(`Skipped the NetBird teardown of zone ${zone.id}: it became active during the pass`);
+          continue;
+        }
         results.push(result);
         if (result.deletedKinds.length === 0) {
           stuckZoneIds.push(zone.id);
@@ -731,13 +775,13 @@ export class TopologyReconcilerService {
     }
     if (stuckZoneIds.length > 0) {
       this.logger.warn(
-        `The NetBird teardown removed no ledger row of ${stuckZoneIds.length} soft-deleted zones, ` +
+        `The NetBird teardown removed no ledger row of ${stuckZoneIds.length} zones that are not active, ` +
           `which take no slot of the cap: ${stuckZoneIds.join(', ')}`,
       );
     }
     if (deferredZoneIds.length > 0) {
       this.logger.warn(
-        `Stopped the NetBird teardown at ${MAX_TEARDOWNS_PER_RUN} soft-deleted zones; ` +
+        `Stopped the NetBird teardown at ${MAX_TEARDOWNS_PER_RUN} zones that are not active; ` +
           `the next run takes the other ${deferredZoneIds.length}: ${deferredZoneIds.join(', ')}`,
       );
     }
@@ -745,7 +789,7 @@ export class TopologyReconcilerService {
     return { mode: this.config.mode, results, errors, deferredZoneIds, stuckZoneIds, unknownZoneIds };
   }
 
-  private async ledgeredZonesToSweep(): Promise<{ deleted: ZoneRow[]; unknownZoneIds: string[] }> {
+  private async ledgeredZonesToSweep(): Promise<{ inactive: ZoneRow[]; unknownZoneIds: string[] }> {
     const [ledgered, keyed] = await Promise.all([
       this.ledger.listZoneIds(TEARDOWN_ORDER),
       this.zctrlSetupKeys.listZoneIds(),
@@ -754,14 +798,14 @@ export class TopologyReconcilerService {
     const zones = await this.state.getZonesByIdWithDeleted(zoneIds);
     const known = new Set(zones.map((zone) => zone.id));
     return {
-      deleted: zones.filter((zone) => zone.deletedAt !== null),
+      inactive: zones.filter((zone) => !isActiveZone(zone)),
       unknownZoneIds: zoneIds.filter((zoneId) => !known.has(zoneId)),
     };
   }
 
-  private async teardownDeletedZone(zoneId: string, deps: ReconcileDeps): Promise<ReconcileResult> {
+  private async teardownInactiveZone(zoneId: string, deps: ReconcileDeps): Promise<ReconcileResult> {
     if (this.planning) {
-      this.logger.log(`Plan mode: kept the active grants of soft-deleted zone ${zoneId}`);
+      this.logger.log(`Plan mode: kept the active grants of zone ${zoneId}, which is not active`);
     } else {
       try {
         await this.grants.revokeActiveForZone(zoneId);

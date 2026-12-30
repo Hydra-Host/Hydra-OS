@@ -11,6 +11,7 @@ export default defineFrontendModule({
         to: '/plugins/device-monitoring',
         icon: Activity,
         section: 'Operations',
+        requiredPermission: { resource: 'device', action: 'read' },
       },
     ],
   },

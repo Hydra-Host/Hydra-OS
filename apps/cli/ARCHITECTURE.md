@@ -47,7 +47,7 @@ All three share the **same commands, same ts-rest contract, same auth rules**. O
                 │                              │
                 ▼                              ▼
        HTTP transport                  Bridge transport
-       (tsRestFetchApi)                (core/bridge-transport*.ts)
+       (hubApiFetcher)                 (core/bridge-transport*.ts)
                 │                              │
                 │ fetch()                      │ stdin/stdout markers
                 │                              │  OR browser fetch()
@@ -163,7 +163,10 @@ This is where **auth** and **bridge transport** plug in. Commands/TUI/MCP never 
           ┌────────────────────────────────────────────────────────────────┐
           │           Transport layer  (the `api` function in ts-rest)     │
           │                                                                │
-          │  HTTP mode:   tsRestFetchApi  →  fetch(baseUrl + path, {...})  │
+          │  HTTP mode:   hubApiFetcher = withHubRedirects(tsRestFetchApi) │
+          │       → fetch(baseUrl + path, {...}). Follows redirects itself │
+          │       while they stay on the hub. One that leaves the hub is   │
+          │       not requested: the call throws a HubRedirectError.       │
           │                                                                │
           │  Bridge mode: bridgeApiFetcher (two implementations)           │
           │     Browser bundle (the primary path): calls fetch(path,       │
@@ -185,17 +188,19 @@ This is where **auth** and **bridge transport** plug in. Commands/TUI/MCP never 
 
 ### Two auth paths, clearly separated
 
-1. **Login (pre-client).** `core/auth.ts` — `login`, `verifyTotp`, `getSession`, `verifyApiKey`. These use **raw `fetch()`** because they must run _before_ an authenticated client can exist (you're obtaining the cookie/key the client would need). They hit `/api/v1/auth/*` and `/api/v1/organizations/active` directly, then hand the resulting session to `config/store.ts` for persistence.
+1. **Login (pre-client).** `core/auth.ts` — `login`, `verifyTotp`, `getSession`, `verifyApiKey`. These use `fetch()` or `hubFetch()` directly, not the ts-rest client, because they must run _before_ an authenticated client can exist (you're obtaining the cookie/key the client would need). They hit `/api/v1/auth/*` and `/api/v1/organizations/active` directly, then hand the resulting session to `config/store.ts` for persistence.
 
 2. **Everything else (post-client).** Every non-auth API call goes through the ts-rest client produced by `getAuthenticatedClient()`. Domain fetchers in `core/<domain>/*.ts` only know about the client — they have no idea whether the underlying transport is HTTP or the browser bridge, and they don't need to.
 
+`hubFetch()`, which `getSession`, `verifyApiKey` and `logout` call, and the ts-rest client follow a redirect only while it stays on the hub: the same origin, or `http` to `https` on the same host when neither address names a port. A redirect to any other address is not requested, so no header and no body goes there. `login` and `verifyTotp` call `fetch()` with `redirect: 'manual'` and follow no redirect. `hubFetch()` and the ts-rest client throw a `HubRedirectError` that names the hub and the scheme, host and port of the other address. A one-shot command prints it as one line and exits with status 1, a TUI screen shows it as its error, and an MCP tool returns it as an error result. A hub behind a gateway that sends unauthenticated requests to a sign-in host gives this error.
+
 ### Three clients, same shape
 
-| Factory              | Transport               | Used by                      |
-| -------------------- | ----------------------- | ---------------------------- |
-| `createCliClient`    | `tsRestFetchApi` (HTTP) | Local Node CLI, local TUI    |
-| `createMcpClient`    | `tsRestFetchApi` (HTTP) | MCP server (throws on 401)   |
-| `createBridgeClient` | `bridgeApiFetcher`      | Browser bundle (bridge mode) |
+| Factory              | Transport              | Used by                      |
+| -------------------- | ---------------------- | ---------------------------- |
+| `createCliClient`    | `hubApiFetcher` (HTTP) | Local Node CLI, local TUI    |
+| `createMcpClient`    | `hubApiFetcher` (HTTP) | MCP server (throws on 401)   |
+| `createBridgeClient` | `bridgeApiFetcher`     | Browser bundle (bridge mode) |
 
 All three produce a `CliApiClient` with the **same type and method surface**. Swapping transports is invisible to every caller above `core/client.ts`.
 
@@ -211,7 +216,7 @@ Both implement the same `bridgeApiFetcher(args)` signature. The Node source file
 
 `getConnectionMode()` picks the transport:
 
-1. **`BROKKR_BRIDGE=1` environment variable wins** — set by `shims/globals.ts` in the browser bundle and by `.bashrc` inside the CheerpX VM, so bridge mode is auto-selected there regardless of config.
+1. **`HYDRAOS_BRIDGE=1` environment variable wins** (the old name `BROKKR_BRIDGE=1` still works) — set by `shims/globals.ts` in the browser bundle and by `.bashrc` inside the CheerpX VM, so bridge mode is auto-selected there regardless of config.
 2. Otherwise, read `config.json → environments[activeEnv].connectionMode`. The default `vm` environment has `connectionMode: 'bridge'`; `local` and `brokkr` default to HTTP.
 
 Switch with `hydraos env use <name>` — every subsequent `getAuthenticatedClient()` call picks up the new transport automatically.
@@ -254,7 +259,7 @@ Flow:
 
 1. **VM → browser (BROKKR_CMD).** The VM has a bash wrapper at `/brokkr/brokkr` that, when invoked, writes a null-delimited `BROKKR_CMD` marker to `/dev/tty` (never to stdout) holding a result id, the argv and whether its stdout and stderr are terminals. `useLinuxVM` in `packages/plugins/webvm-terminal/frontend/` intercepts it and calls `runHydraOsCommand(args, io, opts)` — which executes the ESM-bundled CLI directly in the web app's JS context.
 2. **Browser → VM (output).** A stream that is a terminal goes straight to the VM terminal as the CLI writes it; a redirected or piped stream is captured. When the command ends, the browser writes `<id>.out`, `<id>.err` and then `<id>.rc` to the `/brokkr` DataDevice; the wrapper, which waits for `<id>.rc`, copies them to its own stdout and stderr and exits with that status. So `hydraos docs > file`, `| grep` and `$?` behave as for any other command.
-3. **CLI → API.** Because `BROKKR_BRIDGE=1` is baked into the bundle, `getConnectionMode()` returns `'bridge'`, and `createBridgeClient()` is used. The esbuild swap resolves `bridgeApiFetcher` to `bridge-transport.browser.ts`, which calls `fetch()` with `credentials: 'include'` — the browser's existing Better Auth session cookie authenticates the request.
+3. **CLI → API.** Because `HYDRAOS_BRIDGE=1` is baked into the bundle, `getConnectionMode()` returns `'bridge'`, and `createBridgeClient()` is used. The esbuild swap resolves `bridgeApiFetcher` to `bridge-transport.browser.ts`, which calls `fetch()` with `credentials: 'include'` — the browser's existing Better Auth session cookie authenticates the request.
 
 ### The browser bundle
 
@@ -263,7 +268,7 @@ Flow:
 - `platform: 'browser'`, ESM output → `dist/brokkr-browser.mjs`
 - Node builtins (`fs`, `os`, `tty`, `readline`, `child_process`, …) aliased to shims in `src/shims/`
 - `bridgeSwapPlugin` rewrites imports of `bridge-transport.js` to `bridge-transport.browser.ts`
-- `process.env.BROKKR_BRIDGE = '1'` and `BROWSER_DOCS_CONTENT` (inlined markdown for `hydraos docs`) defined at build time
+- `process.env.HYDRAOS_BRIDGE = '1'` and `BROWSER_DOCS_CONTENT` (inlined markdown for `hydraos docs`) defined at build time
 - `src/shims/globals.ts` injected to stub `globalThis.process`, `setImmediate`, `console.Console`, etc.
 
 Output is exported as `@repo/cli/browser` (`package.json` exports map → `dist/brokkr-browser.mjs`).

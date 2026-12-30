@@ -84,10 +84,10 @@ REDISTRIBUTED RUNTIME
 
 4. Node.js, MIT
 
-   The admin-api image serves its own Node.js binary (/usr/local/bin/node from
-   the official node:24.22-slim image) to bridge hosts. Each host installs it
-   as /opt/brokkr/agent/node to run the bridge agent. The binary is
-   redistributed unmodified. Upstream: https://nodejs.org/
+   The admin-api image serves a copy of the Node.js binary
+   (/usr/local/bin/node from the official node:24.22-slim image) to bridge
+   hosts. Each host installs it as /opt/brokkr/agent/node to run the bridge
+   agent. The binary is redistributed unmodified. Upstream: https://nodejs.org/
 
    Node.js is MIT. The binary includes components under their own permissive
    licenses, among them V8 (BSD-3-Clause), libuv (MIT), OpenSSL (Apache-2.0),

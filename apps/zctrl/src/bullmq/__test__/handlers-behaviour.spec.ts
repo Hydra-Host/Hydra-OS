@@ -3,11 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentNotConnected } from '@repo/agent-channel-server';
+import type { LiveAgentSignals } from '@repo/hub-zctrl-protocol';
+import type { LiveAgentSignalCollectorLike } from '../../hydraos-live/live-agent-signals.js';
 import { LockLost } from '../../saga-framework/saga-runner.service.js';
 import { SealedEnvelopeService } from '../../zone-crypto/sealed-envelope.service.js';
 import { resetZoneCryptoConfigForTests } from '../../zone-crypto/zone-crypto.config.js';
 import { ZoneCryptoService } from '../../zone-crypto/zone-crypto.service.js';
-import { AgentWaitExceeded, DeviceLockWaitExceeded, UnknownSagaWorkflow } from '../bullmq.types.js';
+import { AgentLost, AgentWaitExceeded, DeviceLockWaitExceeded, UnknownSagaWorkflow } from '../bullmq.types.js';
 import {
   BullmqProcessorService,
   CrossZctrlHandoff,
@@ -16,6 +18,7 @@ import {
   type BullmqProcessorConfig,
   type InboundEnvelopeOpener,
   type JobHandler,
+  type AgentLossReader,
   type LifecycleNotifications,
   type LifecyclePlanFailure,
   type LockWaitCache,
@@ -84,6 +87,9 @@ function processor(
   config: Partial<BullmqProcessorConfig> = {},
   zoneCrypto?: ZoneCryptoService,
   opener: InboundEnvelopeOpener = PASSTHROUGH,
+  agentLoss: AgentLossReader | null = null,
+  planManager: LifecyclePlanFailure = { failPlan: rec.failPlan },
+  signals: LiveAgentSignalCollectorLike | null = null,
 ): BullmqProcessorService {
   const cache: LockWaitCache = {
     get: async (key) => rec.store.get(key) ?? null,
@@ -112,9 +118,11 @@ function processor(
       ...config,
     },
     cache,
-    { failPlan: rec.failPlan },
+    planManager,
     { notifyStepTransition: rec.notify },
     zoneCrypto,
+    agentLoss,
+    () => signals,
   );
 }
 
@@ -340,6 +348,7 @@ describe('lock contention', () => {
           status: 'failed',
           deviceId: 'dev-1',
           error: hardCapError,
+          result: { error_code: 'lock_wait_exceeded', retryable: true },
           metadata: { origin: 'hub', saga_name: 'provision' },
         },
       ],
@@ -421,6 +430,204 @@ describe('handoffs', () => {
         metadata: { origin: 'hub', saga_name: 'provision' },
       },
     ]);
+  });
+
+  describe('the saga device agent lost mid-plan', () => {
+    const PLAN_START_S = NOW_S - 1_800;
+    const GRACE_S = 120;
+
+    function withPlan(rec: Recorder, steps: Array<{ result: unknown }> = []): LifecyclePlanFailure {
+      return {
+        failPlan: rec.failPlan,
+        getPlan: async () => ({ created_at: PLAN_START_S - 5, started_at: PLAN_START_S, steps }),
+      };
+    }
+
+    function lostAt(lostAtMs: number | null): AgentLossReader {
+      return async () => ({ lost: lostAtMs !== null, lostAtMs, peerIp: '10.9.0.7' });
+    }
+
+    const agentGone: JobHandler = async () => {
+      throw new AgentNotConnected('dev-1');
+    };
+
+    function run(
+      rec: Recorder,
+      loss: AgentLossReader,
+      config: Partial<BullmqProcessorConfig> = {},
+      steps: Array<{ result: unknown }> = [],
+    ) {
+      return rejection(
+        processor(
+          rec,
+          { 'saga.run': agentGone },
+          { agentWaitHardCapSeconds: 3_600, agentLossGraceSeconds: GRACE_S, ...config },
+          undefined,
+          PASSTHROUGH,
+          loss,
+          withPlan(rec, steps),
+        ).process(job(rec, { ...PLAN }), 'tok'),
+      );
+    }
+
+    it('fails the plan once the grace period after the close has run out, long before the hard cap', async () => {
+      const rec = recorder();
+      const lostAtMs = NOW_MS - (GRACE_S + 1) * 1_000;
+
+      const error = await run(rec, lostAt(lostAtMs));
+
+      expect(error).toBeInstanceOf(AgentLost);
+      expect(error).toMatchObject({ deviceId: 'dev-1', lostAtMs, graceSeconds: GRACE_S });
+      expect(rec.moves).toEqual([]);
+      expect(rec.failPlan).toHaveBeenCalledExactlyOnceWith('plan-1', expect.stringContaining('did not reopen within 120s'));
+      expect(rec.notify.mock.calls.map(([event]) => event)).toEqual([
+        expect.objectContaining({
+          stepName: 'agent_wait',
+          status: 'failed',
+          result: {
+            agent_wait: { first_deferred_at: NOW_S, attempts: 1 },
+            agent_lost: { lost_at_ms: lostAtMs, grace_seconds: GRACE_S },
+          },
+        }),
+        expect.objectContaining({ stepName: '__plan__', status: 'failed' }),
+      ]);
+    });
+
+    it('sends the failure-time signals of the lost agent with the agent_wait failure', async () => {
+      const rec = recorder();
+      const lostAtMs = NOW_MS - (GRACE_S + 1) * 1_000;
+      const signals: LiveAgentSignals = {
+        trigger: 'lost',
+        since_ms: lostAtMs,
+        live_ip: '10.9.0.7',
+        reachable: true,
+        session_attempts: 0,
+        rejected_attempts: 0,
+        bmc_power: 'on',
+        rebooted: false,
+      };
+      const collect = vi.fn(async () => signals);
+
+      await rejection(
+        processor(
+          rec,
+          { 'saga.run': agentGone },
+          { agentWaitHardCapSeconds: 3_600, agentLossGraceSeconds: GRACE_S },
+          undefined,
+          PASSTHROUGH,
+          lostAt(lostAtMs),
+          withPlan(rec),
+          { collect },
+        ).process(job(rec, { ...PLAN }), 'tok'),
+      );
+
+      expect(collect).toHaveBeenCalledExactlyOnceWith({
+        jobId: 'plan-1',
+        deviceId: 'dev-1',
+        trigger: 'lost',
+        sinceMs: lostAtMs,
+        liveIp: '10.9.0.7',
+        payload: PLAN.payload,
+      });
+      expect(rec.notify.mock.calls[0]?.[0]).toMatchObject({
+        stepName: 'agent_wait',
+        result: { live_agent_signals: signals },
+      });
+    });
+
+    it('keeps redelaying inside the grace period, no later than the moment it runs out', async () => {
+      const rec = recorder();
+      rec.store.set('handoff-defer:job-1', JSON.stringify({ first_deferred_at: NOW_S - 90, attempts: 9 }));
+
+      const error = await run(rec, lostAt(NOW_MS - 100_000));
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+      expect(rec.moves[0]?.slice(0, 3)).toEqual(['job-1', NOW_MS, 21_000]);
+    });
+
+    it('waits to the hard cap when the agent closed before this plan started', async () => {
+      const rec = recorder();
+
+      const error = await run(rec, lostAt(PLAN_START_S * 1_000 - 1));
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['powered the device off just before the close', { verified: true, powered_off_at_ms: NOW_MS - 640_000 }],
+      ['powered the device on after the close', { power_state: 'on', powered_on_at_ms: NOW_MS - 300_000 }],
+    ])('waits to the hard cap when the plan itself %s, since the boot can outlast the grace', async (_label, result) => {
+      const rec = recorder();
+
+      const error = await run(rec, lostAt(NOW_MS - 600_000), {}, [{ result }]);
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+    });
+
+    it('still fails a loss that came well after the plan last powered the device on', async () => {
+      const rec = recorder();
+
+      const error = await run(rec, lostAt(NOW_MS - 600_000), {}, [
+        { result: { verified: true, powered_on_at_ms: NOW_MS - 1_200_000 } },
+      ]);
+
+      expect(error).toBeInstanceOf(AgentLost);
+    });
+
+    it('waits to the hard cap while another zone controller still holds the agent session', async () => {
+      const rec = recorder();
+
+      const error = await run(rec, lostAt(null));
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+    });
+
+    it('waits to the hard cap when the missing agent is not the saga device', async () => {
+      const rec = recorder();
+      const otherAgent: JobHandler = async () => {
+        throw new AgentNotConnected('dev-2');
+      };
+
+      const error = await rejection(
+        processor(
+          rec,
+          { 'saga.run': otherAgent },
+          { agentWaitHardCapSeconds: 3_600, agentLossGraceSeconds: GRACE_S },
+          undefined,
+          PASSTHROUGH,
+          lostAt(NOW_MS - 600_000),
+          withPlan(rec),
+        ).process(job(rec, { ...PLAN }), 'tok'),
+      );
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+    });
+
+    it('waits to the hard cap when the grace period is turned off', async () => {
+      const rec = recorder();
+
+      const error = await run(rec, lostAt(NOW_MS - 600_000), { agentLossGraceSeconds: 0 });
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+    });
+
+    it('waits to the hard cap and warns when the session record cannot be read', async () => {
+      const rec = recorder();
+
+      const error = await run(rec, async () => {
+        throw new Error('redis away');
+      });
+
+      expect(error).toBeInstanceOf(CrossZctrlHandoff);
+      expect(rec.failPlan).not.toHaveBeenCalled();
+      expect(rec.logs).toContainEqual(['warning', expect.stringContaining('redis away'), { jobId: 'plan-1' }]);
+    });
   });
 
   it('redelays a lost lock after the configured delay with a warning', async () => {

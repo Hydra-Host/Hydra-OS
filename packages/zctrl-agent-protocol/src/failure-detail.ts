@@ -1,3 +1,4 @@
+import { MIN_EXACT_SECRET_CHARS, maskKnownSecrets } from '@repo/utils';
 import { z } from 'zod';
 
 // Failure detail for setup.* jobs: how much host text a failed job returns to the hub, the shape
@@ -73,9 +74,8 @@ export function setupSecretValues(operation: string, input: unknown): string[] {
 export const REDACTED = '[redacted]';
 export const REDACTED_PEM = '[redacted PEM block]';
 
-// Shorter values would turn exact-match redaction into noise; generated secrets are far longer.
-// Exported so agent-side floors can be tied to this value at compile time (no silent drift).
-export const MIN_EXACT_SECRET_CHARS = 4;
+// Re-exported so agent-side floors can be tied to this value at compile time (no silent drift).
+export { MIN_EXACT_SECRET_CHARS };
 const MIN_SECRET_LINE_CHARS = 8;
 
 // A PEM armor line is public text, shared by every key. As a search string it would split a different key's block.
@@ -96,10 +96,6 @@ const NETBIRD_PAT = /\bnbp_[A-Za-z0-9]{20,}/g;
 const HEX_BLOB = /\b[0-9a-fA-F]{40,}\b/g;
 const BASE64_CANDIDATE = /[A-Za-z0-9+/_-]{40,}={0,2}/g;
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 // Credential-shaped = mixed case plus digits; long all-lowercase runs are paths and package names.
 function looksLikeCredential(candidate: string): boolean {
   return /[a-z]/.test(candidate) && /[A-Z]/.test(candidate) && /[0-9]/.test(candidate);
@@ -115,11 +111,7 @@ function redactSecretValues(text: string, secrets: readonly string[]): string {
       if (trimmed.length >= MIN_SECRET_LINE_CHARS && !PEM_ARMOR_LINE.test(trimmed)) needles.add(trimmed);
     }
   }
-  let out = text;
-  for (const needle of [...needles].sort((a, b) => b.length - a.length)) {
-    out = out.replace(new RegExp(escapeRegExp(needle), 'g'), REDACTED);
-  }
-  return out;
+  return maskKnownSecrets(text, needles, REDACTED);
 }
 
 function scrubLine(line: string): string {

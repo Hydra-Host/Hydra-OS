@@ -5,7 +5,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../app.module.js';
-import { netplanConfig } from '../common/redis/redis-keys.js';
+import { netplanConfig } from '../common/redis/hub-wire-keys.js';
 import { RedisService } from '../common/redis/redis.service.js';
 import { BULLMQ_RENDER_REQUEST_ENQUEUER } from '../composition/composition-tokens.js';
 import type { GetAtomOptions } from '../device-record/atom/atom-fetcher.js';

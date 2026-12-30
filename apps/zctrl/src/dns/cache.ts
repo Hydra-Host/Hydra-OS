@@ -1,4 +1,4 @@
-import { clampTtl, FLAG_QR_RESPONSE, skipName, skipQuestion } from './protocol.js';
+import { clampTtl, FLAG_QR_RESPONSE, skipName, skipQuestion, withTxnId } from './protocol.js';
 
 const HEADER_LEN = 12;
 const RR_FIXED_LEN = 10;
@@ -31,12 +31,6 @@ export interface DnsCacheOptions {
 
 function cacheKey(qname: string, qtype: number): string {
   return `${qname} ${qtype}`;
-}
-
-function withTxnId(bytes: Buffer, txnId: number): Buffer {
-  const out = Buffer.from(bytes);
-  out.writeUInt16BE(txnId & 0xffff, 0);
-  return out;
 }
 
 function withDecrementedTtls(bytes: Buffer, remainingSeconds: number): Buffer {

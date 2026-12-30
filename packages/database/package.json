@@ -44,9 +44,9 @@
     }
   },
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json && echo '{\"type\":\"commonjs\"}' > dist/package.json",
+    "build": "tsc -p tsconfig.build.json && echo '{\"type\":\"commonjs\"}' > dist/package.json",
     "db:init": "./scripts/init_db.sh",
-    "db:generate": "prisma generate && tsc6 -p tsconfig.generated.json && echo '{\"type\":\"commonjs\"}' > generated/js/package.json",
+    "db:generate": "prisma generate && tsc -p tsconfig.generated.json && echo '{\"type\":\"commonjs\"}' > generated/js/package.json",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
@@ -55,7 +55,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json --ignore-pattern 'generated/**' ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.3.0",
@@ -66,10 +66,8 @@
   "devDependencies": {
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "prisma": "^7.3.0",
-    "tsx": "^4.21.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   },
   "prisma": {

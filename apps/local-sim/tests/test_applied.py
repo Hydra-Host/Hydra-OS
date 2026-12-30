@@ -1,10 +1,11 @@
 import pytest
 from local import applied
+from local.host_names import LEGACY_NETWORK_NAME
 from local.schema import Fleet
 
 VALID_FLEET = {
     "network": {
-        "name": "brokkr-net",
+        "name": "hydraos-net",
         "cidr": "192.168.200.0/24",
         "domain": "sim.local",
         "bmc_cidr": "192.168.105.0/24",
@@ -196,12 +197,27 @@ def test_diff_network_identity_change_needs_full_rebuild(field, value):
     assert applied.fleet_digest(changed) != applied.fleet_digest(_fleet())
 
 
+def test_diff_a_fleet_applied_under_the_pre_rebrand_network_name_is_in_sync():
+    m = applied.manifest(_fleet())
+    m.network["name"] = LEGACY_NETWORK_NAME
+    d = applied.diff(_fleet(), m)
+    assert d.in_sync is True
+    assert d.network.fields == []
+
+
+def test_diff_the_pre_rebrand_network_name_still_flags_a_real_rename():
+    m = applied.manifest(_fleet())
+    m.network["name"] = LEGACY_NETWORK_NAME
+    d = applied.diff(_fleet({**VALID_FLEET, "network": {**VALID_FLEET["network"], "name": "other-net"}}), m)
+    assert d.network.fields == ["name"]
+
+
 def test_manifest_records_the_network_identity():
     assert applied.manifest(_fleet()).network == {
         "cidr": "192.168.200.0/24",
         "bmc_cidr": "192.168.105.0/24",
         "dhcp": False,
-        "name": "brokkr-net",
+        "name": "hydraos-net",
         "domain": "sim.local",
         "rendered_netplan": False,
     }

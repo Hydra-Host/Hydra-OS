@@ -18,11 +18,11 @@
     "src/"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json $TSC_BUILD_FLAGS",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist *.tsbuildinfo",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@repo/utils": "workspace:*",
@@ -33,8 +33,7 @@
     "@repo/typescript-config": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.9.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   }
 }

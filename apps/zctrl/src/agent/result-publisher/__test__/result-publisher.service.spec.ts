@@ -421,7 +421,7 @@ describe('ResultPublisherService', () => {
     const key = `${PARTIAL_KEY_SUFFIX}wid-part`;
     const list = redis.lists.get(key);
     expect(list?.length).toBe(2);
-    expect(Buffer.isBuffer(list?.[0]) && (list?.[0] as Buffer).toString()).toBe('partial-1');
+    expect(Buffer.isBuffer(list?.[0]) && (list![0] as Buffer).toString()).toBe('partial-1');
   });
 
   it('zone prefix is applied to keys and channels', async () => {

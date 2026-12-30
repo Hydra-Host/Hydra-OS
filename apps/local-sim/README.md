@@ -5,7 +5,7 @@ The Python engine that simulates bare-metal servers (libvirt + qemu VMs, each wi
 **Cross-platform**, auto-detected per host:
 
 - **macOS** (Apple Silicon) — qemu with HVF acceleration, data plane over `socket_vmnet`.
-- **Linux** (x86_64 / arm64) — qemu with KVM, data plane over a flat L2 kernel bridge (`br-brokkr`; no libvirt network / dnsmasq / DHCP). The host bootstrap installs the OS-level virt stack on Debian/Ubuntu (apt), Fedora/RHEL (dnf), and Arch (pacman).
+- **Linux** (x86_64 / arm64) — qemu with KVM, data plane over a flat L2 kernel bridge (`br-hydraos`; no libvirt network / dnsmasq / DHCP). The host bootstrap installs the OS-level virt stack on Debian/Ubuntu (apt), Fedora/RHEL (dnf), and Arch (pacman).
 
 Cross-arch (forcing a non-host `arch` in `fleet.yml`) falls back to TCG emulation — functional but ~10–30× slower.
 
@@ -96,7 +96,7 @@ Dev host (macOS Apple Silicon, or Linux x86_64/arm64)
 ├── libvirt + qemu               ← one <domain> per node — HVF on macOS, KVM on Linux
 ├── ipmi_sim (root)              ← one process per node, IPMI on 192.168.105.10+:623 (lo0/lo alias)
 ├── sushy-emulator (user)        ← one Redfish endpoint per node on 192.168.105.10+:8443
-└── data plane                   ← macOS: socket_vmnet + Apple bootpd; Linux: flat L2 kernel bridge 'br-brokkr'
+└── data plane                   ← macOS: socket_vmnet + Apple bootpd; Linux: flat L2 kernel bridge 'br-hydraos'
 ```
 
 Two planes, both host-routable:

@@ -3,7 +3,7 @@
 # writeShellApplication (which supplies `#!/usr/bin/env bash` + set -euo pipefail); the directive
 # above just tells shellcheck the dialect.
 #
-# brokkr-sim-priv — the sole privileged helper for the local-sim fleet.
+# hydraos-sim-priv — the sole privileged helper for the local-sim fleet.
 #
 # Invoked as root through a bare-path NOPASSWD sudoers rule (modules/sudo.nix), so the
 # sudoers layer does ZERO argument filtering — every guard below IS the security boundary.
@@ -33,7 +33,7 @@ set -euo pipefail
 set -f # noglob: an unquoted '*' in any value can't undergo pathname expansion as root
 IFS=$' \t\n'
 
-PROG=brokkr-sim-priv
+PROG=hydraos-sim-priv
 IPMI_SIM="${IPMI_SIM:-}" # pinned /nix/store ipmi_sim path; injected by sim-priv.nix, used only by ipmi-launch
 FLOCK="${FLOCK:-}"       # pinned /nix/store flock path (linux); injected by sim-priv.nix, used only by _bootptab_lock
 
@@ -178,6 +178,7 @@ verb="${1:-}"
 # lockf's fd mode takes the fd as its ONLY operand — any trailing word makes the fd a filename
 # and the word a command, so it silently locks the wrong thing.
 _bootptab_lock() {
+  # the pre-rebrand name on purpose: an older checkout's helper serializes on this same file
   local lk=/var/run/brokkr-bootptab.lk
   exec 9>"$lk"
   if is_macos; then
@@ -349,7 +350,7 @@ bootptab-section-remove)
   "$RM" -f "$work"
   "$SED" "/# >>> $marker\$/,/# <<< $marker\$/d" "$cur" >"$work"
   GREP=$(_abs /usr/bin/grep /bin/grep)
-  if ! "$GREP" -q '^# >>> brokkr-slot-' "$work"; then
+  if ! "$GREP" -Eq '^# >>> (hydraos|brokkr)-slot-' "$work"; then
     "$RM" -f "$cur" # last section removed — file goes away
     "$RM" -f "$work"
   else
@@ -619,12 +620,13 @@ dropin-current)
   # The caller cannot stat /etc/sudoers.d where it is 0750 (Fedora, Arch), so answer as root.
   # Exit 3, never 1: sudo also returns 1 refusing -n, and the caller must tell those apart.
   [ $# -eq 2 ] || die "usage: dropin-current <name> <candidate>" 64
-  case "$1" in brokkr-sim*) ;; *) die "bad drop-in name: $1" 64 ;; esac
+  case "$1" in hydraos-sim*) ;; *) die "bad drop-in name: $1" 64 ;; esac
   case "$1" in *[!A-Za-z0-9_-]* | "") die "bad drop-in name: $1" 64 ;; esac
   cand=$(_resolve_file "$2")
   # a legacy unhashed drop-in shadows every hashed one, and the caller's own check for it is
   # blind wherever /etc/sudoers.d denies search
-  if [ -e /etc/sudoers.d/brokkr-sim ] && [ "$1" != brokkr-sim ]; then exit 3; fi
+  legacy_dropin=/etc/sudoers.d/brokkr-sim
+  if [ -e "$legacy_dropin" ]; then exit 3; fi
   if [ ! -f "/etc/sudoers.d/$1" ]; then exit 3; fi
   # $(<) is a bash builtin: diffutils is absent from a minimal Fedora, and this verb may not
   # trust PATH. It strips trailing newlines on both sides, which one generator renders alike.

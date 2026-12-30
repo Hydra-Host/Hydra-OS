@@ -1133,6 +1133,44 @@ describe('BullmqProcessorService.process', () => {
     });
   });
 
+  it('names the lock wait as the cause when the envelope goes stale while a job waits for its lock', async () => {
+    const moveToDelayed = vi.fn<MoveToDelayedFn>(async () => {});
+    const failPlan = vi.fn<LifecyclePlanFailure['failPlan']>(async () => undefined);
+    const notifyStepTransition = vi.fn<LifecycleNotifications['notifyStepTransition']>(async () => undefined);
+    const payload = {
+      plan_id: 'plan-stale',
+      saga_name: 'plugin:ufm:ib_partition_apply',
+      payload: { device_id: 'device-1' },
+    };
+    const service = makeProcessor(
+      {
+        'saga.run': async () => {
+          throw new DeviceLockUnavailable('plugin:ufm:partition:0x100');
+        },
+      },
+      {
+        opener: { open: async () => ({ payload, createdAtMs: Date.now() - 299_000, isZctrlLocal: false }) },
+        planManager: { failPlan },
+        notifications: { notifyStepTransition },
+        zoneCrypto: setupInactive().zoneCrypto,
+      },
+    );
+    const job = makeJob({ name: 'saga.run', data: {}, id: 'bull-stale', moveToDelayed });
+
+    await expect(service.process(job, 'lock-token')).rejects.toBeInstanceOf(EnvelopeDeferralBudgetExceeded);
+    const error = 'Envelope freshness budget exhausted before lock contention: plugin:ufm:partition:0x100';
+    expect(moveToDelayed).not.toHaveBeenCalled();
+    expect(notifyStepTransition.mock.calls.map(([event]) => event)).toEqual([
+      expect.objectContaining({ stepName: LOCK_WAIT_STEP_NAME, status: JobStatus.FAILED, error }),
+      expect.objectContaining({
+        stepName: '__plan__',
+        status: JobStatus.FAILED,
+        error,
+        result: { error_code: 'lock_wait_exceeded', retryable: true },
+      }),
+    ]);
+  });
+
   it('fails the lifecycle plan naming the lock holder and raises DeviceLockWaitExceeded beyond the hard cap', async () => {
     const now = Date.now() / 1_000;
     const moveToDelayed = vi.fn<MoveToDelayedFn>(async () => {});

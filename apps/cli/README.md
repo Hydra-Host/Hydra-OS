@@ -83,7 +83,7 @@ npm pack
 npm install -g ./hydrahost-brokkr-cli-*.tgz
 ```
 
-This flow mirrors a real npm install — it runs `postinstall.mjs`, drops both `brokkr` and `brokkr-mcp` on your PATH, and sets `BROKKR_DEFAULT_ENV=brokkr` (baked in by `build-node.mjs`), so the default environment points at production. Shell tab-completion is installed automatically unless `BROKKR_SKIP_POSTINSTALL` is set to any non-empty value or `CI` is set.
+This flow mirrors a real npm install — it runs `postinstall.mjs`, drops both `brokkr` and `brokkr-mcp` on your PATH, and sets `HYDRAOS_DEFAULT_ENV=brokkr` (baked in by `build-node.mjs`), so the default environment points at production. Shell tab-completion is installed automatically unless `HYDRAOS_SKIP_POSTINSTALL` is set to any non-empty value or `CI` is set.
 
 ### Publishing
 
@@ -133,11 +133,11 @@ When making API requests, the CLI resolves credentials in this order:
 
 ## Environments
 
-| Name     | API URL                             | Notes                                                                                                                                                                                                 |
-| -------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `local`  | `http://localhost:3000`             | Default when running the CLI from the monorepo.                                                                                                                                                       |
-| `brokkr` | `https://brokkr.hydrahost.com`      | Default when installed from npm (`BROKKR_DEFAULT_ENV=brokkr`).                                                                                                                                        |
-| `vm`     | _(bridge mode — no direct API URL)_ | Auto-selected inside the browser bundle. Auth flows through the browser's Hydra OS session cookie rather than disk files. Toggled by `BROKKR_BRIDGE=1`, which `build-browser.mjs` sets at build time. |
+| Name     | API URL                             | Notes                                                                                                                                                                                                  |
+| -------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `local`  | `http://localhost:3000`             | Default when running the CLI from the monorepo.                                                                                                                                                        |
+| `brokkr` | `https://brokkr.hydrahost.com`      | Default when installed from npm (`HYDRAOS_DEFAULT_ENV=brokkr`).                                                                                                                                        |
+| `vm`     | _(bridge mode — no direct API URL)_ | Auto-selected inside the browser bundle. Auth flows through the browser's Hydra OS session cookie rather than disk files. Toggled by `HYDRAOS_BRIDGE=1`, which `build-browser.mjs` sets at build time. |
 
 ## Configuration files
 
@@ -176,12 +176,14 @@ Session and org files are scoped per-environment and cleared by `hydraos logout`
 
 ### Relevant environment variables
 
-| Variable                  | Effect                                                                                 |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| `HYDRAOS_API_KEY`         | Use this key for all requests; bypasses session and config files.                      |
-| `BROKKR_DEFAULT_ENV`      | Sets the default active environment on first run (baked to `brokkr` for npm installs). |
-| `BROKKR_BRIDGE`           | `1` puts the CLI in bridge mode (browser bundle).                                      |
-| `BROKKR_SKIP_POSTINSTALL` | Any non-empty value disables the npm-install auto-completion step (so does `CI`).      |
+| Variable                   | Effect                                                                                 |
+| -------------------------- | -------------------------------------------------------------------------------------- |
+| `HYDRAOS_API_KEY`          | Use this key for all requests; bypasses session and config files.                      |
+| `HYDRAOS_DEFAULT_ENV`      | Sets the default active environment on first run (baked to `brokkr` for npm installs). |
+| `HYDRAOS_BRIDGE`           | `1` puts the CLI in bridge mode (browser bundle).                                      |
+| `HYDRAOS_SKIP_POSTINSTALL` | Any non-empty value disables the npm-install auto-completion step (so does `CI`).      |
+
+The old `BROKKR_DEFAULT_ENV`, `BROKKR_BRIDGE` and `BROKKR_SKIP_POSTINSTALL` names still work; reading one prints a one-time notice, and the `HYDRAOS_` name wins when both are set.
 
 ## MCP server
 
@@ -213,7 +215,7 @@ Tool registrations live in `src/mcp/tools/` (`deployments.ts`, `dcim.ts`, `org.t
 
 `build:browser` produces `dist/brokkr-browser.mjs`, a single ESM bundle with every Node.js builtin replaced by browser shims (`src/shims/`). The web app loads it via the `@repo/cli/browser` subpath export and drives it through `runHydraOsCommand` in `src/browser-entry.ts`, which proxies stdout/stderr/stdin to an xterm terminal.
 
-The browser bundle hard-sets `BROKKR_BRIDGE=1`, so it always runs in bridge mode: auth comes from the browser's Better Auth session cookie, and the browser transport forwards API calls as `fetch()` requests instead of going through the Node-only child-process transport.
+The browser bundle hard-sets `HYDRAOS_BRIDGE=1`, so it always runs in bridge mode: auth comes from the browser's Better Auth session cookie, and the browser transport forwards API calls as `fetch()` requests instead of going through the Node-only child-process transport.
 
 The in-browser terminal is gated in production by a per-org feature flag — end users need the flag enabled on their org before the web terminal surfaces in the UI.
 

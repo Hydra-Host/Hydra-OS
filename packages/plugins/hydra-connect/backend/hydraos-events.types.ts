@@ -69,6 +69,7 @@ declare module '@hydrahost/plugin-sdk' {
       timeSinceLastSeenSeconds: number;
       bridgeVersion: string | null;
     };
+    'zctrl.maintenance.changed': { zoneId: string };
     'device.failed': {
       deviceId: string;
       deviceName: string;

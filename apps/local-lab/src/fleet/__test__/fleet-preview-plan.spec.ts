@@ -16,7 +16,7 @@ import type { FleetNode } from '@repo/local-lab-contract';
 import { FleetTopologyService } from '../fleet-topology.service';
 
 const FLEET_YAML = [
-  'network: {name: brokkr-net, cidr: 192.168.200.0/24, domain: sim.local, bmc_cidr: 192.168.105.0/24}',
+  'network: {name: hydraos-net, cidr: 192.168.200.0/24, domain: sim.local, bmc_cidr: 192.168.105.0/24}',
   'defaults: {cpus: 2, memory_mb: 4096, disk_gb: 40, arch: x86_64}',
   'nodes:',
   "  - {name: cpu-1, ipmi_mac: '52:54:00:bc:00:01', data_mac: '52:54:00:da:00:01'}",

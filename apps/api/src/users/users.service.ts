@@ -3,6 +3,8 @@ import type { Invitation, InvitationWithOrganization, PaginationMeta, User } fro
 import { type SecondaryStorage } from '@repo/auth';
 import { Prisma, UserKind } from '@repo/database';
 import { paginateArray } from '@repo/database/pagination';
+import { requireSessionAuth } from 'src/auth/require-session-auth';
+import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { LoggerService } from 'src/logger/logger.service';
@@ -26,6 +28,7 @@ const USER_PROFILE_SELECT = {
 export class UsersService {
   constructor(
     private readonly prisma: PrismaClient,
+    private readonly contextService: ContextService,
     private readonly invitationsService: OrganizationInvitationsService,
     @Inject('AUTH_SESSION_CACHE') private readonly sessionCache: SecondaryStorage | null,
     @Logger(UsersService.name) private readonly logger: LoggerService,
@@ -63,6 +66,7 @@ export class UsersService {
 
   // Email deliberately not updatable — it's the account identifier/password-reset target and there is no verified change-email flow.
   async updateUser(id: string, data: { firstName?: string; lastName?: string }) {
+    requireSessionAuth(this.contextService);
     const current = await this.prisma.user.findUnique({ where: { id }, select: { kind: true } });
     if (!current) {
       throw new NotFoundException('User not found');

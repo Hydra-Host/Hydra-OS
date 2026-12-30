@@ -197,7 +197,7 @@ describe('zone controller route aliases (HTTP)', () => {
     app.use((_req: unknown, _res: unknown, next: () => void) => {
       contextService.run({ requestId: randomUUID() }, next);
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
 
     service = moduleRef.get(ZctrlsService);

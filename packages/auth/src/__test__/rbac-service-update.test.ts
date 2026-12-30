@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import type { PrismaClient } from '@repo/database';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -41,10 +41,14 @@ const writeGrant = grant('p-write', 'device', 'write');
 const extGrant = grant('p-ext', 'ext.servers', 'read');
 const ownerGrant = grant('p-owner', 'organization', 'manage-owners');
 
+const asActor = (keys: string[]) => ({ userId: 'u-actor', permissions: new Set(keys) });
+
 const visibleToOrg = {
   archivedAt: null,
   OR: [{ organizationId: ORG }, { isSystem: true, organizationId: null }],
 };
+
+const LOADED_AT = new Date('2026-01-01T00:00:00.000Z');
 
 const build = (
   config: RbacConfig,
@@ -62,11 +66,13 @@ const build = (
     archivedAt: null,
     isSystem,
     organizationId: roleOrganizationId,
+    updatedAt: LOADED_AT,
     rolePermissions,
     _count: { members: 0, invitations: 0 },
   };
   const update = vi.fn().mockResolvedValue(role);
   const findFirst = vi.fn().mockResolvedValue(null);
+  const memberFindFirst = vi.fn().mockResolvedValue(null);
   const txFindUnique = vi.fn().mockResolvedValue(role);
   const tx = {
     $executeRaw: vi.fn(),
@@ -75,6 +81,7 @@ const build = (
       findFirst,
       update,
     },
+    member: { findFirst: memberFindFirst },
     rolePermission: {
       deleteMany,
       createMany,
@@ -94,6 +101,7 @@ const build = (
     tx,
     listRoles,
     findFirst,
+    memberFindFirst,
     deleteMany,
     createMany,
     update,
@@ -103,7 +111,7 @@ const build = (
 };
 
 describe('RbacService.updateRolePermissionsAndMetadata permission replacement', () => {
-  const actor = new Set(['device:read', 'device:write']);
+  const actor = asActor(['device:read', 'device:write']);
 
   it('replaces the existing grants with the incoming set', async () => {
     const { service, deleteMany, createMany } = build(baseCatalog, undefined, [readGrant]);
@@ -130,7 +138,7 @@ describe('RbacService.updateRolePermissionsAndMetadata permission replacement', 
       'r',
       ORG,
       { permissions: ['device:write'] },
-      new Set([...actor, 'ext.servers:read']),
+      asActor([...actor.permissions, 'ext.servers:read']),
     );
     expect(deleteMany).toHaveBeenCalledWith({ where: { roleId: 'r', permissionId: { in: ['p-read', 'p-ext'] } } });
     expect(createMany).toHaveBeenCalledWith({
@@ -165,7 +173,7 @@ describe('RbacService.updateRolePermissionsAndMetadata permission replacement', 
     );
 
     await expect(
-      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:read'] }, new Set(['device:read'])),
+      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:read'] }, asActor(['device:read'])),
     ).rejects.toThrow(ForbiddenException);
     expect(deleteMany).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
@@ -187,7 +195,7 @@ describe('RbacService.updateRolePermissionsAndMetadata permission replacement', 
         'r',
         ORG,
         { permissions: ['device:read', 'device:write', 'organization:manage-owners'] },
-        new Set(['device:read', 'device:write', 'organization:manage-owners']),
+        asActor(['device:read', 'device:write', 'organization:manage-owners']),
       ),
     ).rejects.toThrow('Role owner capability can only change through dedicated owner-management flows');
     expect(deleteMany).not.toHaveBeenCalled();
@@ -208,7 +216,7 @@ describe('RbacService.updateRolePermissionsAndMetadata permission replacement', 
         'r',
         ORG,
         { permissions: ['device:read', 'device:write'] },
-        new Set(['device:read', 'device:write', 'organization:manage-owners']),
+        asActor(['device:read', 'device:write', 'organization:manage-owners']),
       ),
     ).rejects.toThrow('Role owner capability can only change through dedicated owner-management flows');
     expect(deleteMany).not.toHaveBeenCalled();
@@ -216,7 +224,7 @@ describe('RbacService.updateRolePermissionsAndMetadata permission replacement', 
 });
 
 describe('RbacService.updateRolePermissionsAndMetadata atomicity', () => {
-  const actor = new Set(['device:read', 'device:write']);
+  const actor = asActor(['device:read', 'device:write']);
 
   it('replaces permissions and updates metadata inside a single transaction', async () => {
     const { service, deleteMany, createMany, update, $transaction } = build(baseCatalog, undefined, [readGrant]);
@@ -229,7 +237,7 @@ describe('RbacService.updateRolePermissionsAndMetadata atomicity', () => {
       data: [{ roleId: 'r', permissionId: 'p-write' }],
       skipDuplicates: true,
     });
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'r' }, data: { name: 'Renamed' } }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 'r' }, data: { name: 'Renamed', updatedAt: expect.any(Date) } }));
   });
 
   it('skips the permission replace entirely when only metadata changes', async () => {
@@ -253,7 +261,7 @@ describe('RbacService.updateRolePermissionsAndMetadata atomicity', () => {
         'r',
         ORG,
         { permissions: ['device:read'], name: 'Renamed' },
-        new Set(['device:read']),
+        asActor(['device:read']),
       ),
     ).rejects.toThrow(ForbiddenException);
     expect($transaction).toHaveBeenCalledTimes(1);
@@ -265,7 +273,7 @@ describe('RbacService.updateRolePermissionsAndMetadata atomicity', () => {
     const { service, update } = build(baseCatalog, [], [writeGrant]);
 
     await expect(
-      service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Downgraded' }, new Set(['device:read'])),
+      service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Downgraded' }, asActor(['device:read'])),
     ).rejects.toThrow(ForbiddenException);
     expect(update).not.toHaveBeenCalled();
   });
@@ -277,12 +285,12 @@ describe('RbacService.updateRolePermissionsAndMetadata atomicity', () => {
       'r',
       ORG,
       { name: 'Renamed', description: 'Updated' },
-      new Set(['device:read']),
+      asActor(['device:read']),
     );
 
     expect(update).toHaveBeenCalledWith({
       where: { id: 'r' },
-      data: { name: 'Renamed', description: 'Updated' },
+      data: { name: 'Renamed', description: 'Updated', updatedAt: expect.any(Date) },
       include: {
         rolePermissions: { include: { permission: true } },
         _count: {
@@ -301,32 +309,32 @@ describe('RbacService.updateRolePermissionsAndMetadata atomicity', () => {
 });
 
 describe('RbacService.updateRolePermissionsAndMetadata partial updates', () => {
-  const actor = new Set(['device:read', 'device:write']);
+  const actor = asActor(['device:read', 'device:write']);
 
   it('renames without touching permissions or description', async () => {
     const { service, update, deleteMany } = build(baseCatalog, undefined, [readGrant]);
     await service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Renamed' }, actor);
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Renamed' } }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Renamed', updatedAt: expect.any(Date) } }));
     expect(deleteMany).not.toHaveBeenCalled();
   });
 
   it('updates the description only', async () => {
     const { service, update } = build(baseCatalog, undefined, [readGrant]);
     await service.updateRolePermissionsAndMetadata('r', ORG, { description: 'New' }, actor);
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { description: 'New' } }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { description: 'New', updatedAt: expect.any(Date) } }));
   });
 
   it('clears the description with null', async () => {
     const { service, update } = build(baseCatalog, undefined, [readGrant]);
     await service.updateRolePermissionsAndMetadata('r', ORG, { description: null }, actor);
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { description: null } }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { description: null, updatedAt: expect.any(Date) } }));
   });
 
   it('replaces permissions only', async () => {
     const { service, createMany, update } = build(baseCatalog, undefined, [readGrant]);
     await service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'] }, actor);
     expect(createMany).toHaveBeenCalled();
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: {} }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { updatedAt: expect.any(Date) } }));
   });
 
   it('rejects system roles before writing', async () => {
@@ -365,7 +373,7 @@ describe('RbacService.updateRolePermissionsAndMetadata partial updates', () => {
     const { service, findFirst, update } = build(baseCatalog, undefined, [readGrant]);
     await service.updateRolePermissionsAndMetadata('r', ORG, { name: 'ROLE' }, actor);
     expect(findFirst).toHaveBeenCalledOnce();
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'ROLE' } }));
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'ROLE', updatedAt: expect.any(Date) } }));
   });
 
   it('skips the name check when the name is unchanged', async () => {
@@ -380,5 +388,225 @@ describe('RbacService.updateRolePermissionsAndMetadata partial updates', () => {
     const emit = vi.fn().mockResolvedValue(undefined);
     await service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Renamed' }, actor, emit);
     expect(emit).toHaveBeenCalledWith(tx, { name: 'Role', description: 'Before' });
+  });
+});
+
+describe('RbacService.updateRolePermissionsAndMetadata holder dominance', () => {
+  const equalActor = asActor(['device:read', 'device:write']);
+  const forbidden =
+    'Cannot remove permissions from a role that other members hold unless you strictly dominate the role';
+  const holderCatalog: RbacConfig = {
+    permissions: [
+      ...baseCatalog.permissions,
+      { resource: 'device', action: 'delete', description: '', audit: 'mutating' },
+    ],
+    systemRoles: [],
+  };
+  const readRecord = [{ id: 'p-read', resource: 'device', action: 'read' }];
+
+  it('refuses to remove permissions the actor only equals while another member holds the role', async () => {
+    const { service, memberFindFirst, deleteMany, createMany, update } = build(holderCatalog, readRecord, [
+      readGrant,
+      writeGrant,
+    ]);
+    memberFindFirst.mockResolvedValueOnce({ id: 'm-peer' });
+    const emit = vi.fn();
+
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:read'] }, equalActor, emit),
+    ).rejects.toThrow(new ForbiddenException(forbidden));
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('applies the removal when the actor strictly dominates the role', async () => {
+    const { service, memberFindFirst, deleteMany, createMany, update } = build(holderCatalog, [], [readGrant]);
+    memberFindFirst.mockResolvedValue({ id: 'm-peer' });
+
+    await service.updateRolePermissionsAndMetadata('r', ORG, { permissions: [] }, equalActor);
+
+    expect(memberFindFirst).not.toHaveBeenCalled();
+    expect(deleteMany).toHaveBeenCalledOnce();
+    expect(createMany).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('applies the removal when no member other than the actor holds the role', async () => {
+    const { service, memberFindFirst, deleteMany, createMany, update } = build(holderCatalog, readRecord, [
+      readGrant,
+      writeGrant,
+    ]);
+
+    await service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:read'] }, equalActor);
+
+    expect(memberFindFirst).toHaveBeenCalledOnce();
+    expect(deleteMany).toHaveBeenCalledOnce();
+    expect(createMany).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('looks for another active holder of this role in this organization, excluding the actor', async () => {
+    const { service, memberFindFirst } = build(holderCatalog, readRecord, [readGrant, writeGrant]);
+
+    await service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:read'] }, equalActor);
+
+    expect(memberFindFirst).toHaveBeenCalledWith({
+      where: { assignedRoleId: 'r', organizationId: ORG, deletedAt: null, userId: { not: 'u-actor' } },
+      select: { id: true },
+    });
+  });
+
+  it('does not look up holders when the edit removes no permission', async () => {
+    const { service, memberFindFirst, createMany } = build(
+      baseCatalog,
+      [
+        { id: 'p-read', resource: 'device', action: 'read' },
+        { id: 'p-write', resource: 'device', action: 'write' },
+      ],
+      [readGrant, writeGrant],
+    );
+    memberFindFirst.mockResolvedValue({ id: 'm-peer' });
+
+    await service.updateRolePermissionsAndMetadata(
+      'r',
+      ORG,
+      { permissions: ['device:read', 'device:write'] },
+      equalActor,
+    );
+
+    expect(memberFindFirst).not.toHaveBeenCalled();
+    expect(createMany).toHaveBeenCalledOnce();
+  });
+
+  it('does not look up holders when only the name or description changes', async () => {
+    const { service, memberFindFirst, update } = build(holderCatalog, undefined, [readGrant, writeGrant]);
+    memberFindFirst.mockResolvedValue({ id: 'm-peer' });
+
+    await service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Renamed', description: 'New' }, equalActor);
+
+    expect(memberFindFirst).not.toHaveBeenCalled();
+    expect(update).toHaveBeenCalledOnce();
+  });
+});
+
+describe('RbacService.updateRolePermissionsAndMetadata expected version', () => {
+  const actor = asActor(['device:read', 'device:write']);
+  const stale = new Date(LOADED_AT.getTime() - 1000);
+
+  it('refuses a stale version with a conflict and writes nothing', async () => {
+    const { service, deleteMany, createMany, update } = build(baseCatalog, undefined, [readGrant]);
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'], expectedUpdatedAt: stale }, actor),
+    ).rejects.toThrow(ConflictException);
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 for a system role before the version is compared', async () => {
+    const { service, deleteMany, createMany, update } = build(baseCatalog, undefined, [readGrant], true);
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'], expectedUpdatedAt: stale }, actor),
+    ).rejects.toThrow(ForbiddenException);
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 for a role the actor does not dominate before the version is compared', async () => {
+    const { service, deleteMany, createMany, update } = build(baseCatalog, [], [writeGrant]);
+    await expect(
+      service.updateRolePermissionsAndMetadata(
+        'r',
+        ORG,
+        { name: 'Renamed', expectedUpdatedAt: stale },
+        asActor(['device:read']),
+      ),
+    ).rejects.toThrow(ForbiddenException);
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a role of another organization before the version is compared', async () => {
+    const { service, deleteMany, createMany, update } = build(baseCatalog, undefined, [readGrant], false, 'org-2');
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'], expectedUpdatedAt: stale }, actor),
+    ).rejects.toThrow(NotFoundException);
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for an archived role before the version is compared', async () => {
+    const { service, txFindUnique, deleteMany, createMany, update } = build(baseCatalog, undefined, [readGrant]);
+    const role = await txFindUnique();
+    txFindUnique.mockResolvedValueOnce({ ...role, archivedAt: new Date() });
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'], expectedUpdatedAt: stale }, actor),
+    ).rejects.toThrow(NotFoundException);
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(createMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a stale version on a metadata-only edit', async () => {
+    const { service, update } = build(baseCatalog, undefined, [readGrant]);
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Renamed', expectedUpdatedAt: stale }, actor),
+    ).rejects.toThrow(ConflictException);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('does not emit an event for a refused edit', async () => {
+    const { service } = build(baseCatalog, undefined, [readGrant]);
+    const emit = vi.fn();
+    await expect(
+      service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Renamed', expectedUpdatedAt: stale }, actor, emit),
+    ).rejects.toThrow(ConflictException);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('applies the edit when the version matches, comparing instants rather than objects', async () => {
+    const { service, deleteMany, createMany, update } = build(baseCatalog, undefined, [readGrant]);
+    await service.updateRolePermissionsAndMetadata(
+      'r',
+      ORG,
+      { permissions: ['device:write'], expectedUpdatedAt: new Date(LOADED_AT.getTime()) },
+      actor,
+    );
+    expect(deleteMany).toHaveBeenCalledOnce();
+    expect(createMany).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('keeps last-write-wins when no version is sent', async () => {
+    const { service, update } = build(baseCatalog, undefined, [readGrant]);
+    await service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'] }, actor);
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('does not send the expected version to the role update', async () => {
+    const { service, update } = build(baseCatalog, undefined, [readGrant]);
+    await service.updateRolePermissionsAndMetadata('r', ORG, { name: 'Renamed', expectedUpdatedAt: LOADED_AT }, actor);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { name: 'Renamed', updatedAt: expect.any(Date) } }),
+    );
+  });
+
+  it('moves updatedAt to the time of a permission-only edit', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-02-01T00:00:00.000Z'));
+    try {
+      const { service, update } = build(baseCatalog, undefined, [readGrant]);
+      await service.updateRolePermissionsAndMetadata('r', ORG, { permissions: ['device:write'] }, actor);
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { updatedAt: new Date('2026-02-01T00:00:00.000Z') } }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

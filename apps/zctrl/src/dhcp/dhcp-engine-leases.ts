@@ -1,9 +1,9 @@
 import { getErrorMessage } from '../common/error-utils.js';
+import type { LeaseRecord } from '../wire/index.js';
 import { ZERO_IP } from './dhcp-engine-helpers.js';
-import { findSubnetByIp } from './dhcp-engine-subnets.js';
+import { findSubnetByIp, isRelayOf, isSentFromClientOrRelay } from './dhcp-engine-subnets.js';
 import type { DhcpEngineLogger } from './dhcp-engine.types.js';
-import { DHCPREQUEST, OPT_LEASE_TIME } from './dhcp-options.js';
-import type { LeaseRecord } from './lease-store/lease-record.js';
+import { DHCPREQUEST } from './dhcp-options.js';
 import type { LeaseStore } from './lease-store/lease-store.js';
 import type { DhcpMessage } from './protocol.js';
 import type { Subnet } from './subnet.js';
@@ -22,6 +22,29 @@ export function seedDeclines(previous: readonly Subnet[], next: readonly Subnet[
         const existing = newSubnet.blockedUntil.get(ip);
         if (existing === undefined || until > existing) newSubnet.blockedUntil.set(ip, until);
       }
+    }
+  }
+}
+
+// A lease the old engine committed while the new engine was hydrating is in no snapshot of the store.
+export function seedLeases(previous: readonly Subnet[], next: readonly Subnet[]): void {
+  for (const oldSubnet of previous) {
+    for (const lease of oldSubnet.liveLeases()) {
+      const target = findSubnetByIp(next, lease.ip);
+      if (target === null || target.heldByOther(lease.ip, lease.mac)) continue;
+      const existing = target.leaseFor(lease.mac);
+      if (existing !== undefined && existing.ip === lease.ip && existing.expiresAt >= lease.expiresAt) continue;
+      target.reclaimPriorIp(lease.mac, lease.ip);
+      target.commitLease(lease.mac, lease.ip, lease.expiresAt);
+    }
+  }
+}
+
+// A hot-swap would otherwise drop every offer in flight and offer its address to a second MAC.
+export function seedOffers(previous: readonly Subnet[], next: readonly Subnet[]): void {
+  for (const oldSubnet of previous) {
+    for (const { mac, ip, expiresAt } of oldSubnet.liveOffers()) {
+      findSubnetByIp(next, ip)?.adoptOffer(mac, ip, expiresAt);
     }
   }
 }
@@ -106,6 +129,14 @@ export class DhcpLeaseLedger {
     return wire;
   }
 
+  /** Reserve the offered address in memory. Nothing reaches the lease store until the client's REQUEST is ACKed. */
+  holdOffer(subnet: Subnet, request: DhcpMessage, mac: string, ip: string): number {
+    const { wire } = this.leaseTimes(request, mac, ip, subnet);
+    if (subnet.heldByOther(ip, mac)) return wire;
+    if (!subnet.holdsActiveBinding(mac, ip)) subnet.offer(mac, ip);
+    return wire;
+  }
+
   revokeLease(ip: string): boolean {
     for (const subnet of this.allSubnets) {
       const mac = subnet.ipOwner(ip);
@@ -116,26 +147,43 @@ export class DhcpLeaseLedger {
     return false;
   }
 
-  decline(mac: string, declined: string | null): void {
-    const subnet = this.findSubnetForMac(mac) ?? (declined !== null ? findSubnetByIp(this.allSubnets, declined) : null);
-    if (subnet === null) return;
-
-    const lease = subnet.leaseFor(mac);
-    const target = declined ?? lease?.ip ?? null;
-    this.forget(subnet, mac, declined);
-    if (target !== null) {
-      subnet.block(target);
-      this.logger.warn(`DHCP DECLINE from ${mac} for ${target}: address marked not available`);
+  // Only the MAC that holds the offer or the lease of an address may decline it, and only from
+  // 0.0.0.0, from that address, or through a configured relay (the `relayAgentIp` of any served subnet).
+  decline(mac: string, declined: string | null, origin: { sourceIp: string | null; giaddr: string }): void {
+    const leaseSubnet = this.findSubnetForMac(mac);
+    const target = declined ?? leaseSubnet?.leaseFor(mac)?.ip ?? null;
+    if (target === null) return;
+    // A DISCOVER does not move the lease, so the offer of a MAC can sit in another subnet than its lease.
+    const subnet = this.allSubnets.find((s) => s.leaseFor(mac)?.ip === target || s.offeredTo(mac) === target);
+    if (subnet === undefined) {
+      if (leaseSubnet === null && findSubnetByIp(this.allSubnets, target) === null) return;
+      this.logger.warn(`DHCP DECLINE from ${mac} for ${target} ignored: ${mac} holds no offer or lease of it`);
+      return;
     }
+    const { sourceIp, giaddr } = origin;
+    if (!isSentFromClientOrRelay(this.allSubnets, giaddr, sourceIp, target)) {
+      this.logger.warn(`DHCP DECLINE from ${mac} for ${target} ignored: sent from ${sourceIp}`);
+      return;
+    }
+    this.forget(subnet, mac, declined);
+    subnet.clearOffer(mac);
+    subnet.block(target);
+    this.logger.warn(`DHCP DECLINE from ${mac} for ${target}: address marked not available`);
   }
 
-  release(mac: string, ciaddr: string): void {
+  // Accepts the RELEASE only from the lease address itself, or from a configured relay.
+  release(mac: string, ciaddr: string, origin: { sourceIp: string | null; giaddr: string }): void {
     const subnet = this.findSubnetForMac(mac);
     if (subnet === null) return;
 
     const lease = subnet.leaseFor(mac);
     if (!lease) return;
     if (ciaddr !== ZERO_IP && lease.ip !== ciaddr) {
+      return;
+    }
+    const { sourceIp, giaddr } = origin;
+    if (sourceIp === null || !(sourceIp === lease.ip || isRelayOf(this.allSubnets, giaddr, sourceIp))) {
+      this.logger.warn(`DHCP RELEASE of ${lease.ip} for ${mac} ignored: sent from ${sourceIp ?? 'unknown source'}`);
       return;
     }
     // RFC 2131 §4.3.4: retain the binding for address-stability on re-DISCOVER.
@@ -151,11 +199,6 @@ export class DhcpLeaseLedger {
   ): { wire: number; expiresAt: number } {
     const max = subnet.config.leaseTtlSeconds;
     const now = this.now();
-    const opt = request.options.get(OPT_LEASE_TIME);
-    if (opt && opt.length >= 4) {
-      const wire = Math.min(Math.max(opt.readUInt32BE(0), 120), max);
-      return { wire, expiresAt: Math.floor(now + wire) };
-    }
     const prior = subnet.leaseFor(mac);
     // a REQUEST renews in full while the subnet would still assign this address, as Kea does; a
     // re-DISCOVER (RFC 2131 §4.3.1) or a binding the subnet no longer backs keeps its expiry

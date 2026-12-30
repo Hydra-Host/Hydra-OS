@@ -1,6 +1,19 @@
 import { z } from 'zod';
 
-const BIDI_CONTROLS: readonly string[] = ['\u202E', '\u202D', '\u200E', '\u200F'];
+export const BIDI_CONTROLS: readonly string[] = [
+  '\u202E',
+  '\u202D',
+  '\u200E',
+  '\u200F',
+  '\u202A',
+  '\u202B',
+  '\u202C',
+  '\u2066',
+  '\u2067',
+  '\u2068',
+  '\u2069',
+  '\u061C',
+];
 
 // Removed in this order by the hub's anti-spoofing sanitizer; the order is load-bearing (`&am/p;` strips to '').
 export const PLAIN_TEXT_DISALLOWED_PATTERNS = [
@@ -11,8 +24,13 @@ export const PLAIN_TEXT_DISALLOWED_PATTERNS = [
 
 export const PLAIN_TEXT_RULES = '< > " \' / \\, HTML entities and bidi control characters are rejected.';
 
+export const codePointToken = (codePoint: number) => `U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}`;
+
+export const disallowedCharactersMessage = (fieldLabel: string, tokens: readonly string[]) =>
+  `${fieldLabel} contains characters that are not allowed: ${[...new Set(tokens)].join(' ')}`;
+
 const visibleDisallowedToken = (match: string) =>
-  BIDI_CONTROLS.includes(match) ? `U+${match.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}` : match;
+  BIDI_CONTROLS.includes(match) ? codePointToken(match.charCodeAt(0)) : match;
 
 export const rejectDisallowedPlainText =
   (fieldLabel: string) =>
@@ -23,7 +41,7 @@ export const rejectDisallowedPlainText =
     if (found.length > 0) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: `${fieldLabel} contains characters that are not allowed: ${[...new Set(found)].join(' ')}`,
+        message: disallowedCharactersMessage(fieldLabel, found),
       });
     }
   };
@@ -34,17 +52,25 @@ export const isUnchangedPlainText =
   (value: string): boolean =>
     value.trim() === (storedValue ?? '').trim();
 
-export const rejectDisallowedPlainTextUnlessUnchanged =
-  (fieldLabel: string, storedValue: string | null) =>
+export const unlessUnchanged =
+  (storedValue: string | null | undefined, refine: (value: string, ctx: z.RefinementCtx) => void) =>
   (value: string, ctx: z.RefinementCtx): void => {
     if (isUnchangedPlainText(storedValue)(value)) return;
-    rejectDisallowedPlainText(fieldLabel)(value, ctx);
+    refine(value, ctx);
   };
+
+export const rejectDisallowedPlainTextUnlessUnchanged = (fieldLabel: string, storedValue: string | null) =>
+  unlessUnchanged(storedValue, rejectDisallowedPlainText(fieldLabel));
 
 export function plainTextInputSchema(
   fieldLabel: string,
   storedValue: string | null = null,
-  bounds?: { min: number; max: number; minMessage?: string; maxMessage?: string },
+  bounds?: {
+    min: number;
+    max: number;
+    minMessage?: string;
+    maxMessage?: string;
+  },
 ) {
   const refine = rejectDisallowedPlainTextUnlessUnchanged(fieldLabel, storedValue);
   const trimmed = z.string().trim();

@@ -16,7 +16,7 @@ export function SearchTriggerButton({
       variant="outline"
       size="sm"
       className={cn(
-        'text-muted-foreground hover:text-text-primary w-full justify-start gap-2 font-mono text-xs',
+        'border-border-dim text-text-dim hover:text-text-primary hover:bg-accent/10 justify-start rounded-md px-2.5 text-sm font-medium transition-colors',
         className,
       )}
       onClick={onClick}

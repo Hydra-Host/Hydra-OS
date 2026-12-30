@@ -23,7 +23,7 @@ describe('organization webhook routes (HTTP)', () => {
       providers: [{ provide: OrganizationWebhooksService, useValue: { createWebhook, updateWebhook } }],
     }).compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 

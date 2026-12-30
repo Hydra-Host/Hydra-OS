@@ -19,6 +19,8 @@ export interface DeviceEventInvalidationOptions {
   deviceId?: string | ReadonlySet<string>;
   deploymentId?: string;
   onMetadata?: (frame: DeviceMetadataUpdatedFrame) => void;
+  /** While false no stream is opened. */
+  enabled?: boolean;
 }
 
 const [LIFECYCLE_JOBS_KEY] = diagnosticsKeys.jobs({}, undefined);
@@ -71,6 +73,7 @@ export function useDeviceEventInvalidation({
   deviceId,
   deploymentId,
   onMetadata,
+  enabled = true,
 }: DeviceEventInvalidationOptions): void {
   const queryClient = useQueryClient();
   const debounceByJob = useDebouncedByKey(JOB_INVALIDATION_DEBOUNCE_MS);
@@ -109,5 +112,6 @@ export function useDeviceEventInvalidation({
       },
       [debounceByJob, deploymentId, deviceId, onMetadata, queryClient],
     ),
+    { enabled },
   );
 }

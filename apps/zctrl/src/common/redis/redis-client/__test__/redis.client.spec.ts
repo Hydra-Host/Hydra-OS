@@ -90,6 +90,37 @@ describe('RedisClient — owner-gated CAS', () => {
     expect(await client.get('k')).toBeNull();
   });
 
+  it('setIfUnchanged applies only against the expected value and sets the TTL', async () => {
+    const { client, backend } = makeClient();
+    await client.setNx('plan', 'v1', 600);
+
+    expect(await client.setIfUnchanged('plan', 'stale', 'v2', 30)).toBe(false);
+    expect(await client.get('plan')).toBe('v1');
+
+    expect(await client.setIfUnchanged('plan', 'v1', 'v2', 30)).toBe(true);
+    expect(await client.get('plan')).toBe('v2');
+    backend.advance(31);
+    expect(await client.get('plan')).toBeNull();
+  });
+
+  it('setIfUnchanged with a TTL that is not positive stores the value with no expiry', async () => {
+    const { client, backend } = makeClient();
+    await client.setNx('plan', 'v1', 600);
+
+    expect(await client.setIfUnchanged('plan', 'v1', 'v2', 0)).toBe(true);
+    backend.advance(100_000);
+    expect(await client.get('plan')).toBe('v2');
+  });
+
+  it('setIfUnchanged with a null expectation applies only to an absent key', async () => {
+    const { client } = makeClient();
+
+    expect(await client.setIfUnchanged('fresh', null, 'v1', 30)).toBe(true);
+    expect(await client.setIfUnchanged('fresh', null, 'v2', 30)).toBe(false);
+    expect(await client.setIfUnchanged('fresh', 'missing', 'v3', 30)).toBe(false);
+    expect(await client.get('fresh')).toBe('v1');
+  });
+
   it('setNx honors NX and TTL expiry', async () => {
     const { client, backend } = makeClient();
     expect(await client.setNx('s', 'v1', 30)).toBe(true);

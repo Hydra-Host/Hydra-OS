@@ -6,10 +6,11 @@ import { getErrorMessage } from '../common/error-utils';
 
 import type { RenewableKind } from '../auth/agent-token.service.js';
 import { loadRedisConfig, ttlOrNone } from '../common/redis/redis-client/index.js';
-import { discoveryPending, NIL_DEVICE_ID, rescueSshPubKeys } from '../common/redis/redis-keys.js';
+import { NIL_DEVICE_ID } from '../common/redis/redis-keys.js';
 import type { DeviceRecord } from '../device-record/device-record.schema.js';
 import { isPlaceholder } from '../device-record/device-record.schema.js';
 import { getSyncConfig } from '../sync/sync.config.js';
+import { discoveryPending, rescueSshPubKeys } from '../wire/index.js';
 import { getInitrdConfig } from './initrd.config.js';
 
 import { getLogger } from '../logger/logger.service';
@@ -28,6 +29,10 @@ const BUILD_LOCK_WAIT_POLL_S = 3;
 function initrdTtl(): number | undefined {
   const cfg = loadRedisConfig();
   return ttlOrNone(cfg.ttls.deviceInitrd);
+}
+
+function shortDigest(value: string): string {
+  return createHash('sha256').update(value).digest('hex').slice(0, 16);
 }
 
 export interface ParsedBuildName {
@@ -228,6 +233,12 @@ export class InitrdServingService {
       }
     }
 
+    // the image embeds the live netplan, which the hub can change at any time
+    const netplan = deviceRecord?.['netplan'];
+    if (typeof netplan === 'string' && netplan !== '') {
+      cacheKey = `${cacheKey}:netplan-${shortDigest(netplan)}`;
+    }
+
     // the deployment's rescue keys ride the device's own live OS; their digest keeps that image apart in the cache
     let rescueKeys: string | null = null;
     // lifecycle boots share this image and the hub's deletes are best-effort under a 24 h TTL, so gate on a live-os rescue
@@ -242,7 +253,7 @@ export class InitrdServingService {
       }
     }
     if (rescueKeys !== null) {
-      cacheKey = `${cacheKey}:rescue-${createHash('sha256').update(rescueKeys).digest('hex').slice(0, 16)}`;
+      cacheKey = `${cacheKey}:rescue-${shortDigest(rescueKeys)}`;
     }
 
     let grant: AgentBootstrapGrant | null = null;

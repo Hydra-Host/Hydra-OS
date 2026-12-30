@@ -67,6 +67,19 @@ export class LifecycleJobRecord extends createActiveRecord(LifecycleJobPersisten
     return parsed.success ? parsed.data.zoneId : null;
   }
 
+  /** Saves only while the row is still in `from`, under a row lock; false leaves the row and this record's pending changes untouched. */
+  async saveFromPhase(from: LifecycleJobPhase): Promise<boolean> {
+    const { id } = this.data;
+    return ActiveRecordRegistry.transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ phase: LifecycleJobPhase }[]>`
+        SELECT phase FROM "LifecycleJob" WHERE id = ${id} FOR UPDATE
+      `;
+      if (rows[0]?.phase !== from) return false;
+      await this.save({ tx });
+      return true;
+    });
+  }
+
   static async claimTransition(
     jobId: string,
     from: LifecycleJobPhase,

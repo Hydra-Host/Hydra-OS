@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withEnv } from '../../__test__/env-guard.js';
 import { RedisClient } from '../../common/redis/redis-client/redis.client.js';
 import { resetLeaderConfigForTests } from '../../leader-election/leader-election.config.js';
-import { setAtomServedIps } from '../atom-served-ips-holder.js';
+import { acceptDeviceNetworkSource, resetAtomServedIpsForTests, setAtomServedIps } from '../atom-served-ips-holder.js';
 import * as holder from '../dhcp-lease-cache-holder.js';
 import * as registryHolder from '../dhcp-registry-redis-holder.js';
 import { buildDhcpServerDeps } from '../dhcp-server-factory.js';
@@ -156,6 +156,24 @@ describe('buildDhcpServerDeps — readAtoms and publishAtomServedIps wiring', ()
     const deps = capturedDeps.at(-1);
     expect(typeof deps?.readAtoms).toBe('function');
     expect(deps?.publishAtomServedIps).toBe(setAtomServedIps);
+  });
+
+  it('admits sources through the atom-served CIDR holder', () => {
+    capturedDeps.length = 0;
+    buildDhcpServerDeps(process.env).createService();
+    const accept = capturedDeps.at(-1)?.acceptSource;
+    expect(accept).toBe(acceptDeviceNetworkSource);
+    const before = accept?.('192.0.2.9');
+    setAtomServedIps([], ['192.0.2.0/24']);
+    try {
+      expect({ before, served: accept?.('192.0.2.9'), unserved: accept?.('203.0.113.7') }).toStrictEqual({
+        before: false,
+        served: true,
+        unserved: false,
+      });
+    } finally {
+      resetAtomServedIpsForTests();
+    }
   });
 });
 

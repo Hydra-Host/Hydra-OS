@@ -2,6 +2,7 @@ import {
   E164PhoneSchema,
   ZoneContactInputSchema,
   ZoneContactTypeSchema,
+  personNameViolationMessage,
   type CreateZoneContact,
   type OrganizationContactOption,
 } from '@repo/api-client';
@@ -109,12 +110,12 @@ export function refineZoneCreateContacts(
     }
     if (!selected) return;
 
-    if (!selected.title?.trim() && contact.title.trim() === '') {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Title is required',
-        path: ['contacts', index, 'title'],
-      });
+    if (!selected.title?.trim()) {
+      const title = contact.title.trim();
+      const message = title === '' ? 'Title is required' : personNameViolationMessage('Title', title);
+      if (message) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ['contacts', index, 'title'] });
+      }
     }
     if (!selected.phone?.trim() && !E164PhoneSchema.safeParse(contact.phone).success) {
       ctx.addIssue({

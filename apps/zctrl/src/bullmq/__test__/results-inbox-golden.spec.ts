@@ -26,6 +26,7 @@ type ResultCall =
   | { call: 'enqueueDiscoveryComplete'; args: Parameters<ResultsService['enqueueDiscoveryComplete']>[0] }
   | { call: 'enqueuePhoneHome'; args: Parameters<ResultsService['enqueuePhoneHome']>[0] }
   | { call: 'enqueueSecretRevealed'; args: Parameters<ResultsService['enqueueSecretRevealed']>[0] }
+  | { call: 'enqueueAgentSession'; args: Parameters<ResultsService['enqueueAgentSession']>[0] }
   | { call: 'checkDeviceHealth'; args: CheckDeviceHealthArgs; service_job_id: string; probes: DeviceHealthProbes }
   | { call: 'buildRenderRequestPayload'; args: BuildRenderRequestPayloadArgs };
 
@@ -45,8 +46,8 @@ interface Added {
 
 const corpus = loadCorpus<ResultsCorpus>({
   name: 'results-inbox-payloads-v1',
-  sha256: '5a84e5d45ca17db7351288d8bec35e6d04e0b080de77dd2e753924aae630810e',
-  minVectors: { vectors: 13 },
+  sha256: '0471d48fb93ff1d8ac807a4d96cc70b4561845b9c70272b6ce5cc35e5b4eaf8f',
+  minVectors: { vectors: 14 },
 });
 
 const SILENT: ResultsLogger = { info: async () => {}, warning: async () => {} };
@@ -148,6 +149,9 @@ async function emit(vector: ResultCall, added: Added[]): Promise<string | undefi
       return undefined;
     case 'enqueueSecretRevealed':
       await service.enqueueSecretRevealed(vector.args);
+      return undefined;
+    case 'enqueueAgentSession':
+      await service.enqueueAgentSession(vector.args);
       return undefined;
     case 'checkDeviceHealth':
       await checkDeviceHealth(vector, added);

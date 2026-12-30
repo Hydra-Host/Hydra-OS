@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ActiveRecordRegistry, DEPLOYMENT_NICKNAME_CONFLICT_MESSAGE } from '@repo/active-record';
 import { type OperatingSystemSlug, type ReprovisionDiskLayout } from '@repo/api-client';
@@ -31,10 +31,7 @@ import { ProvisionValidatorService } from 'src/provision/processors';
 import { WebhookDeliveryService } from 'src/webhook/webhook-delivery.service';
 import { WebhookRepository } from 'src/webhook/webhook.repository';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
-import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
 import { LiveOsReader } from 'src/zctrl/device-record/live-os.reader';
-import { ZctrlPowerControlService } from 'src/zctrl/lifecycle/power-control.service';
-import { ServerTokenService } from 'src/zctrl/server-token/server-token.service';
 import { SolLogService } from 'src/zctrl/sol-logs/sol-log.service';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { DeploymentProjectRecord } from '../deployment-project.record';
@@ -84,14 +81,9 @@ function createMockRecord(data: Record<string, unknown> = {}) {
 describe('DeploymentsService', () => {
   let service: DeploymentsService;
   let mockContextService: ContextService;
-  let mockServerTokenWrite: Mock;
-  let mockRebootDevice: Mock;
-  let mockDeviceRecordWrite: Mock;
   let mockResolveZoneContext: Mock;
   let mockConfigAtomSetString: Mock;
   let mockConfigAtomDelKey: Mock;
-  let mockLoggerWarn: Mock;
-  let mockLoggerLog: Mock;
   let mockLoggerError: Mock;
   let deploymentsLoggerWarn: Mock;
   let rescueModeService: RescueModeService;
@@ -173,13 +165,15 @@ describe('DeploymentsService', () => {
   beforeEach(async () => {
     ActiveRecordRegistry.configureForTest({ deployment: {}, deploymentLifecycleAction: {}, deploymentProject: {} });
 
-    mockServerTokenWrite = vi.fn().mockResolvedValue({ cipher: 'c', signature: 's' });
-    mockRebootDevice = vi.fn().mockResolvedValue(undefined);
-    mockDeviceRecordWrite = vi.fn().mockResolvedValue({ written: true });
+    mockLifecycleService.requestReboot
+      .mockReset()
+      .mockImplementation(async (input: { prepare?: () => Promise<void> }) => {
+        await input.prepare?.();
+        return { data: { id: 'rescue-job-1' } };
+      });
     mockResolveZoneContext = vi.fn().mockResolvedValue({ zoneId: 'zone-1' });
     mockConfigAtomSetString = vi.fn().mockResolvedValue(undefined);
     mockConfigAtomDelKey = vi.fn().mockResolvedValue(undefined);
-    vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: randomUUID() } as never);
     mockPrismaClient.device.findUnique.mockReset().mockResolvedValue({ zoneId: 'zone-1' });
     mockPrismaClient.deviceMaintenance.findFirst.mockReset().mockResolvedValue(null);
     mockPrismaClient.zoneMaintenance.findFirst.mockReset().mockResolvedValue(null);
@@ -211,9 +205,6 @@ describe('DeploymentsService', () => {
         { provide: SolLogService, useValue: mockSolLogService },
         { provide: WebhookDeliveryService, useValue: mockWebhookDeliveryService },
         { provide: WebhookRepository, useValue: mockWebhookRepository },
-        { provide: ZctrlPowerControlService, useValue: { rebootDevice: mockRebootDevice } },
-        { provide: ServerTokenService, useValue: { writeForDeviceBestEffort: mockServerTokenWrite } },
-        { provide: DeviceRecordPublisher, useValue: { writeForDevice: mockDeviceRecordWrite } },
         {
           provide: LiveOsReader,
           useValue: { forDevice: vi.fn().mockResolvedValue({ slug: 'brokkr-live', source: 'default' }) },
@@ -243,9 +234,6 @@ describe('DeploymentsService', () => {
     rescueModeService = module.get(RescueModeService);
 
     const deploymentsLogger = module.get<{ warn: Mock; log: Mock; error: Mock }>('LoggerServiceDeploymentsService');
-    const rescueLogger = module.get<{ warn: Mock; log: Mock; error: Mock }>('LoggerServiceRescueModeService');
-    mockLoggerWarn = rescueLogger.warn;
-    mockLoggerLog = rescueLogger.log;
     mockLoggerError = deploymentsLogger.error;
     deploymentsLoggerWarn = deploymentsLogger.warn;
   });
@@ -1228,50 +1216,37 @@ describe('DeploymentsService', () => {
       const aggregate = buildRescueAggregate();
       aggregate.server.lifecycleStatus = 'PROVISIONING';
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
 
       await expect(service.activateRescueMode(mockDeployment.id)).rejects.toThrow(BadRequestException);
 
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      expect(mockLifecycleService.requestReboot).not.toHaveBeenCalled();
     });
 
-    it('writes the server-token atom before rebooting the device', async () => {
+    it('requests a Reboot lifecycle job as the requesting user and returns its id', async () => {
       const aggregate = buildRescueAggregate();
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      const record = createMockRecord();
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
-
-      const callOrder: string[] = [];
-      mockServerTokenWrite.mockImplementationOnce(async () => {
-        callOrder.push('writeForDeviceBestEffort');
-      });
-      mockRebootDevice.mockImplementationOnce(async () => {
-        callOrder.push('rebootDevice');
-      });
 
       const jobId = await service.activateRescueMode(mockDeployment.id);
 
-      expect(mockServerTokenWrite).toHaveBeenCalledOnce();
-      expect(mockServerTokenWrite).toHaveBeenCalledWith(aggregate.server.device.id, {
-        requestId: jobId,
-        opLabel: 'rescue activate',
-      });
-      expect(mockDeviceRecordWrite).toHaveBeenCalledWith(aggregate.server.device.id, {
-        requestId: jobId,
-      });
-      expect(mockRebootDevice).toHaveBeenCalledWith(aggregate.server.device.id, jobId, { bootDevice: 'pxe' });
-      expect(callOrder).toEqual(['writeForDeviceBestEffort', 'rebootDevice']);
-
-      expect(record.setRescueLayer).toHaveBeenCalledWith(mockRescueLiveOs.id);
-      expect(record.save).toHaveBeenCalled();
+      expect(jobId).toBe('rescue-job-1');
+      expect(mockLifecycleService.requestReboot).toHaveBeenCalledWith(
+        {
+          userId: mockUser.id,
+          organizationId: contextOrganizationId,
+          source: RequestSource.UI,
+          deviceId: aggregate.server.device.id,
+          deploymentId: mockDeployment.id,
+          rescue: { deploymentId: mockDeployment.id, layerId: mockRescueLiveOs.id, priorLayerId: null },
+          prepare: expect.any(Function),
+        },
+        undefined,
+      );
     });
 
     it('writes the rescue ssh_pub_keys to the zone-prefixed plain Redis key', async () => {
       const aggregate = buildRescueAggregate();
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      const record = createMockRecord();
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
 
       const expectedSshKeysStr = mockSshKeys.map((key) => key.key).join('\n');
@@ -1289,66 +1264,19 @@ describe('DeploymentsService', () => {
         expectedSshKeysStr,
         24 * 60 * 60,
       );
-
-      expect(record.setRescueLayer).toHaveBeenCalledWith(mockRescueLiveOs.id);
-      expect(record.save).toHaveBeenCalled();
     });
 
-    it('aborts before any side effects when the rescue ssh-keys write rejects (fail-fast)', async () => {
-      const aggregate = buildRescueAggregate();
-      const record = createMockRecord();
-      vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
-      vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
-      mockConfigAtomSetString.mockRejectedValueOnce(new Error('redis down'));
-
-      await expect(service.activateRescueMode(mockDeployment.id)).rejects.toThrow('redis down');
-
-      expect(mockRebootDevice).not.toHaveBeenCalled();
-      expect(record.setRescueLayer).not.toHaveBeenCalled();
-      expect(record.save).not.toHaveBeenCalled();
-    });
-
-    it('still reboots the device when the best-effort atom write resolves silently', async () => {
+    it('writes no rescue ssh keys when the reboot request is refused, so the running OS keeps its keys', async () => {
       const aggregate = buildRescueAggregate();
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
-      mockServerTokenWrite.mockResolvedValueOnce(undefined);
+      mockLifecycleService.requestReboot.mockRejectedValueOnce(new Error('another lifecycle request is in flight'));
 
-      await expect(service.activateRescueMode(mockDeployment.id)).resolves.toEqual(expect.any(String));
-
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
-    });
-
-    it('warns and still reboots when the device_record publish is skipped by the staleness race', async () => {
-      const aggregate = buildRescueAggregate();
-      vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
-      vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
-      mockDeviceRecordWrite.mockResolvedValueOnce({ written: false, reason: 'stale' });
-
-      await expect(service.activateRescueMode(mockDeployment.id)).resolves.toEqual(expect.any(String));
-
-      expect(mockLoggerWarn).toHaveBeenCalledWith(
-        expect.stringContaining('Skipped device_record publish for rescue activate'),
-        undefined,
+      await expect(service.activateRescueMode(mockDeployment.id)).rejects.toThrow(
+        'another lifecycle request is in flight',
       );
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
-    });
 
-    it('logs an expected skip (no warn) when the role is not published, and still reboots', async () => {
-      const aggregate = buildRescueAggregate();
-      vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
-      vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
-      mockDeviceRecordWrite.mockResolvedValueOnce({ written: false, reason: 'role-not-published' });
-
-      await expect(service.activateRescueMode(mockDeployment.id)).resolves.toEqual(expect.any(String));
-
-      expect(mockLoggerWarn).not.toHaveBeenCalled();
-      expect(mockLoggerLog).toHaveBeenCalledWith(expect.stringContaining('not in the publish allow-list'), undefined);
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockConfigAtomSetString).not.toHaveBeenCalled();
     });
   });
 
@@ -1374,65 +1302,57 @@ describe('DeploymentsService', () => {
       const aggregate = buildDeactivateAggregate();
       aggregate.server.lifecycleStatus = 'REBOOTING';
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      const record = createMockRecord();
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
 
       await expect(service.deactivateRescueMode(mockDeployment.id)).resolves.toEqual(expect.any(String));
-
-      expect(record.setRescueLayer).toHaveBeenCalledWith(null);
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockLifecycleService.requestReboot).toHaveBeenCalledOnce();
     });
 
     it('deletes the rescue ssh_pub_keys key under the device zone prefix', async () => {
       const aggregate = buildDeactivateAggregate();
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      const record = createMockRecord();
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
 
-      const jobId = await service.deactivateRescueMode(mockDeployment.id);
-      expect(mockRebootDevice).toHaveBeenCalledWith(aggregate.server.device.id, jobId, { bootDevice: 'pxe' });
+      await service.deactivateRescueMode(mockDeployment.id);
+      expect(mockLifecycleService.requestReboot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deviceId: aggregate.server.device.id,
+          rescue: { deploymentId: mockDeployment.id, layerId: null, priorLayerId: mockRescueLiveOs.id },
+        }),
+        undefined,
+      );
 
       expect(mockResolveZoneContext).toHaveBeenCalledWith(aggregate.server.device.id);
       expect(mockConfigAtomDelKey).toHaveBeenCalledWith(
         'zone-1',
         `device:${aggregate.server.device.id}:rescue:ssh_pub_keys`,
       );
-
-      expect(record.setRescueLayer).toHaveBeenCalledWith(null);
-      expect(record.save).toHaveBeenCalled();
     });
 
     it('still reboots the device when the rescue ssh-keys delete rejects (best-effort)', async () => {
       const aggregate = buildDeactivateAggregate();
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
       mockConfigAtomDelKey.mockRejectedValueOnce(new Error('redis down'));
 
       await expect(service.deactivateRescueMode(mockDeployment.id)).resolves.toEqual(expect.any(String));
 
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockLifecycleService.requestReboot).toHaveBeenCalledOnce();
     });
 
     it('exits rescue mode for a non-default rescue layer slug', async () => {
       const aggregate = buildDeactivateAggregate();
       aggregate.rescueLayer = { ...mockRescueLiveOs, slug: 'custom-rescue', name: 'Custom Rescue' };
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      const record = createMockRecord();
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
 
       await expect(service.deactivateRescueMode(mockDeployment.id)).resolves.toEqual(expect.any(String));
-      expect(record.setRescueLayer).toHaveBeenCalledWith(null);
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockLifecycleService.requestReboot).toHaveBeenCalledOnce();
     });
 
     it('rejects when the deployment is not in rescue mode', async () => {
       const aggregate = buildDeactivateAggregate();
       aggregate.rescueLayer = null;
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
 
       await expect(service.deactivateRescueMode(mockDeployment.id)).rejects.toThrow(BadRequestException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      expect(mockLifecycleService.requestReboot).not.toHaveBeenCalled();
     });
   });
 
@@ -1486,8 +1406,6 @@ describe('DeploymentsService', () => {
         mockPrismaClient.zoneMaintenance.findFirst.mockResolvedValue(zoneWindow);
         const aggregate = buildAggregate(orgId, rescueLayer);
         vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(aggregate);
-        const record = createMockRecord();
-        vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(record as any);
         const activate = vi.spyOn(rescueModeService, 'activate');
         const deactivate = vi.spyOn(rescueModeService, 'deactivate');
 
@@ -1500,10 +1418,9 @@ describe('DeploymentsService', () => {
         );
         expect(activate).not.toHaveBeenCalled();
         expect(deactivate).not.toHaveBeenCalled();
-        expect(record.save).not.toHaveBeenCalled();
         expect(mockConfigAtomSetString).not.toHaveBeenCalled();
         expect(mockConfigAtomDelKey).not.toHaveBeenCalled();
-        expect(mockRebootDevice).not.toHaveBeenCalled();
+        expect(mockLifecycleService.requestReboot).not.toHaveBeenCalled();
       },
     );
 
@@ -1511,14 +1428,13 @@ describe('DeploymentsService', () => {
       vi.spyOn(DeploymentRecord, 'findActiveAggregateById').mockResolvedValue(
         buildAggregate(mockDemandOrganization.id, rescueLayer),
       );
-      vi.spyOn(DeploymentRecord, 'findActiveById').mockResolvedValue(createMockRecord() as any);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as any);
       const reached = vi.spyOn(rescueModeService, action === 'activate' ? 'activate' : 'deactivate');
 
       await expect(call(service)).resolves.toEqual(expect.any(String));
 
       expect(reached).toHaveBeenCalledOnce();
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockLifecycleService.requestReboot).toHaveBeenCalledOnce();
     });
 
     it.each(actions)('%s answers 404 for an unknown deployment before reading any window', async (_a, _r, call) => {
@@ -1532,6 +1448,18 @@ describe('DeploymentsService', () => {
   });
 
   describe('getInterruptibleClaims', () => {
+    it('requires deployment:read and reads no claim when it is denied', async () => {
+      vi.mocked(mockContextService.requirePermission).mockImplementationOnce(() => {
+        throw new ForbiddenException();
+      });
+      mockPrismaClient.interruptibleClaim.findMany.mockClear();
+
+      await expect(service.getInterruptibleClaims(undefined, {})).rejects.toThrow(ForbiddenException);
+
+      expect(mockContextService.requirePermission).toHaveBeenCalledWith('deployment', 'read');
+      expect(mockPrismaClient.interruptibleClaim.findMany).not.toHaveBeenCalled();
+    });
+
     it('returns the real Device.id (server.deviceId), not the Server PK', async () => {
       mockPrismaClient.interruptibleClaim.findMany.mockResolvedValue([
         {

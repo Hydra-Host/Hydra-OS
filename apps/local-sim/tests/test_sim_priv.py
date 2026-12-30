@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from local.host_names import bootptab_markers
 
 HELPER = Path(__file__).resolve().parents[3] / "devenv" / "pkgs" / "sim-priv.sh"
 
@@ -44,7 +45,7 @@ def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedP
 
 @pytest.fixture
 def home_work() -> Iterator[Path]:
-    base = Path.home() / ".cache" / f"brokkr-sim-priv-test-{os.getpid()}"
+    base = Path.home() / ".cache" / f"hydraos-sim-priv-test-{os.getpid()}"
     base.mkdir(parents=True, exist_ok=True)
     try:
         yield base
@@ -85,9 +86,9 @@ def test_noop_verb_rejects_arguments():
         ("lo-add",),
         ("bmc-route-add",),
         ("bmc-route-del", "192.168.105.0/24", "extra"),
-        ("bootptab-section-install", "brokkr-slot-0"),
+        ("bootptab-section-install", "hydraos-slot-0"),
         ("dropin-current",),
-        ("dropin-current", "brokkr-sim-aaaaaaaaaaaa"),
+        ("dropin-current", "hydraos-sim-aaaaaaaaaaaa"),
     ],
 )
 def test_wrong_arity_rejected(args):
@@ -301,14 +302,14 @@ _IS_LINUX = sys.platform.startswith("linux")
 @pytest.mark.skipif(not _IS_LINUX, reason="bridge-del is linux-only")
 @pytest.mark.parametrize("cidr", ["bogus", "10.0.0.0/33", "999.1.1.1/24", "10.0.0.0"])
 def test_bridge_del_refuses_any_invalid_cidr_among_many(cidr):
-    p = _run("bridge-del", "br-brokkr", "192.168.200.0/24", cidr)
+    p = _run("bridge-del", "br-hydraos", "192.168.200.0/24", cidr)
     assert p.returncode != 0
     assert "invalid IPv4 CIDR" in p.stderr
 
 
 @pytest.mark.skipif(not _IS_LINUX, reason="bridge-attach is linux-only")
 @pytest.mark.parametrize(
-    ("bridge", "tap", "pattern"), [("br-brokkr", "eth0", "vnet<N>"), ("virbr0", "vnet161", "br-*")]
+    ("bridge", "tap", "pattern"), [("br-hydraos", "eth0", "vnet<N>"), ("virbr0", "vnet161", "br-*")]
 )
 def test_bridge_attach_refuses_a_non_vnet_tap_and_a_non_br_bridge(bridge, tap, pattern):
     p = _run("bridge-attach", bridge, tap)
@@ -317,7 +318,7 @@ def test_bridge_attach_refuses_a_non_vnet_tap_and_a_non_br_bridge(bridge, tap, p
 
 
 @pytest.mark.skipif(not _IS_LINUX, reason="bridge-attach is linux-only")
-@pytest.mark.parametrize("args", [("br-brokkr",), ("br-brokkr", "vnet161", "vnet162")])
+@pytest.mark.parametrize("args", [("br-hydraos",), ("br-hydraos", "vnet161", "vnet162")])
 def test_bridge_attach_wrong_arity_rejected(args):
     p = _run("bridge-attach", *args)
     assert p.returncode == 64
@@ -326,7 +327,7 @@ def test_bridge_attach_wrong_arity_rejected(args):
 
 @pytest.mark.skipif(_IS_LINUX, reason="bridge-attach is accepted on linux")
 def test_bridge_attach_rejected_off_linux():
-    p = _run("bridge-attach", "br-brokkr", "vnet161")
+    p = _run("bridge-attach", "br-hydraos", "vnet161")
     assert p.returncode != 0
     assert "linux-only" in p.stderr
 
@@ -467,13 +468,13 @@ def _run_with_fake_net_tools(tmp_path: Path, *args: str) -> subprocess.Completed
 def test_bridge_del_removes_every_copy_of_the_bridge_rules(tmp_path):
     cidr = "192.168.200.0/24"
     masq = f"nat POSTROUTING -s {cidr} ! -d {cidr} -j MASQUERADE"
-    fwd_in = f"filter FORWARD -i br-brokkr -s {cidr} -j ACCEPT"
-    fwd_out = "filter FORWARD -o br-brokkr -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+    fwd_in = f"filter FORWARD -i br-hydraos -s {cidr} -j ACCEPT"
+    fwd_out = "filter FORWARD -o br-hydraos -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
     unrelated = "nat POSTROUTING -s 10.10.0.0/24 ! -d 10.10.0.0/24 -j MASQUERADE"
     seeded = [masq, masq, masq, fwd_in, fwd_in, fwd_out, fwd_out, unrelated]
     (tmp_path / "rules").write_text("".join(r + "\n" for r in seeded))
 
-    p = _run_with_fake_net_tools(tmp_path, "bridge-del", "br-brokkr", cidr)
+    p = _run_with_fake_net_tools(tmp_path, "bridge-del", "br-hydraos", cidr)
 
     assert p.returncode == 0, p.stderr
     assert (tmp_path / "rules").read_text().splitlines() == [unrelated]
@@ -496,13 +497,13 @@ def test_nat_del_refuses_a_non_bridge_name():
 @pytest.mark.skipif(not _IS_LINUX, reason="nat-del is linux-only")
 @pytest.mark.parametrize("cidr", ["bogus", "10.0.0.0/33", "999.1.1.1/24", "10.0.0.0"])
 def test_nat_del_refuses_an_invalid_cidr(cidr):
-    p = _run("nat-del", "br-brokkr", cidr)
+    p = _run("nat-del", "br-hydraos", cidr)
     assert p.returncode != 0
     assert "invalid IPv4 CIDR" in p.stderr
 
 
 @pytest.mark.skipif(not _IS_LINUX, reason="nat-del is linux-only")
-@pytest.mark.parametrize("args", [("br-brokkr",), ("br-brokkr", "192.168.200.0/24", "10.10.0.0/24")])
+@pytest.mark.parametrize("args", [("br-hydraos",), ("br-hydraos", "192.168.200.0/24", "10.10.0.0/24")])
 def test_nat_del_wrong_arity_rejected(args):
     p = _run("nat-del", *args)
     assert p.returncode == 64
@@ -511,7 +512,7 @@ def test_nat_del_wrong_arity_rejected(args):
 
 @pytest.mark.skipif(_IS_LINUX, reason="nat-del is accepted on linux")
 def test_nat_del_rejected_off_linux():
-    p = _run("nat-del", "br-brokkr", "192.168.200.0/24")
+    p = _run("nat-del", "br-hydraos", "192.168.200.0/24")
     assert p.returncode != 0
     assert "linux-only" in p.stderr
 
@@ -627,7 +628,7 @@ def _bootptab_header() -> str:
 
 
 def _section_survives_pattern() -> str:
-    m = re.search(r'"\$GREP" -q \'([^\']+)\'', HELPER.read_text())
+    m = re.search(r'"\$GREP" -Eq \'([^\']+)\'', HELPER.read_text())
     assert m, f"no remaining-section grep pattern in {HELPER}"
     return m.group(1)
 
@@ -644,7 +645,7 @@ def _install_section(existing: str | None, marker: str, section: str) -> str:
 def _remove_section(existing: str, marker: str) -> str | None:
     work = _sed(_sed_delete_expr(marker), existing)
     kept = subprocess.run(
-        ["grep", "-q", _section_survives_pattern()],
+        ["grep", "-Eq", _section_survives_pattern()],
         input=work,
         capture_output=True,
         text=True,
@@ -653,51 +654,64 @@ def _remove_section(existing: str, marker: str) -> str | None:
 
 
 _HEADER = "# Generated by local fleet:up. Do not edit by hand.\n%%\n"
-_TWO_SECTIONS = _HEADER + "# >>> brokkr-slot-0\na\n# <<< brokkr-slot-0\n# >>> brokkr-slot-1\nb\n# <<< brokkr-slot-1\n"
+_TWO_SECTIONS = (
+    _HEADER + "# >>> hydraos-slot-0\na\n# <<< hydraos-slot-0\n" + "# >>> hydraos-slot-1\nb\n# <<< hydraos-slot-1\n"
+)
 
 
 def test_bootptab_section_delete_preserves_prefix_colliding_sections():
-    content = _HEADER + "# >>> brokkr-slot-1\na\n# <<< brokkr-slot-1\n# >>> brokkr-slot-10\nb\n# <<< brokkr-slot-10\n"
-    out = _sed(_sed_delete_expr("brokkr-slot-1"), content)
-    assert "brokkr-slot-10" in out
+    content = (
+        _HEADER
+        + "# >>> hydraos-slot-1\na\n# <<< hydraos-slot-1\n"
+        + "# >>> hydraos-slot-10\nb\n# <<< hydraos-slot-10\n"
+    )
+    out = _sed(_sed_delete_expr("hydraos-slot-1"), content)
+    assert "hydraos-slot-10" in out
     assert "\nb\n" in out
     assert "\na\n" not in out
 
 
 def test_bootptab_install_replaces_only_its_own_section():
-    out = _install_section(_TWO_SECTIONS, "brokkr-slot-0", "# >>> brokkr-slot-0\nA2\n# <<< brokkr-slot-0\n")
+    out = _install_section(_TWO_SECTIONS, "hydraos-slot-0", "# >>> hydraos-slot-0\nA2\n# <<< hydraos-slot-0\n")
     assert "A2" in out
     assert "\na\n" not in out
-    assert "# >>> brokkr-slot-1\nb\n# <<< brokkr-slot-1" in out
+    assert "# >>> hydraos-slot-1\nb\n# <<< hydraos-slot-1" in out
     assert out.startswith(_HEADER)
 
 
 def test_bootptab_install_appends_when_section_absent():
-    existing = _HEADER + "# >>> brokkr-slot-1\nb\n# <<< brokkr-slot-1\n"
-    section = "# >>> brokkr-slot-2\nc\n# <<< brokkr-slot-2\n"
-    assert _install_section(existing, "brokkr-slot-2", section) == existing + section
+    existing = _HEADER + "# >>> hydraos-slot-1\nb\n# <<< hydraos-slot-1\n"
+    section = "# >>> hydraos-slot-2\nc\n# <<< hydraos-slot-2\n"
+    assert _install_section(existing, "hydraos-slot-2", section) == existing + section
 
 
 def test_bootptab_install_seeds_header_when_file_absent():
-    section = "# >>> brokkr-slot-0\na\n# <<< brokkr-slot-0\n"
-    assert _install_section(None, "brokkr-slot-0", section) == _HEADER + section
+    section = "# >>> hydraos-slot-0\na\n# <<< hydraos-slot-0\n"
+    assert _install_section(None, "hydraos-slot-0", section) == _HEADER + section
 
 
 def test_bootptab_remove_drops_only_its_own_section():
-    out = _remove_section(_TWO_SECTIONS, "brokkr-slot-1")
+    out = _remove_section(_TWO_SECTIONS, "hydraos-slot-1")
     assert out is not None
-    assert "brokkr-slot-1" not in out
-    assert "# >>> brokkr-slot-0\na\n# <<< brokkr-slot-0" in out
+    assert "hydraos-slot-1" not in out
+    assert "# >>> hydraos-slot-0\na\n# <<< hydraos-slot-0" in out
 
 
 def test_bootptab_remove_of_missing_section_is_noop():
-    existing = _HEADER + "# >>> brokkr-slot-0\na\n# <<< brokkr-slot-0\n"
-    assert _remove_section(existing, "brokkr-slot-2") == existing
+    existing = _HEADER + "# >>> hydraos-slot-0\na\n# <<< hydraos-slot-0\n"
+    assert _remove_section(existing, "hydraos-slot-2") == existing
 
 
 def test_bootptab_remove_of_last_section_deletes_the_file():
-    existing = _HEADER + "# >>> brokkr-slot-0\na\n# <<< brokkr-slot-0\n"
-    assert _remove_section(existing, "brokkr-slot-0") is None
+    existing = _HEADER + "# >>> hydraos-slot-0\na\n# <<< hydraos-slot-0\n"
+    assert _remove_section(existing, "hydraos-slot-0") is None
+
+
+def test_bootptab_remove_keeps_a_section_under_the_other_name():
+    legacy = bootptab_markers(1)[1]
+    existing = _HEADER + f"# >>> hydraos-slot-0\na\n# <<< hydraos-slot-0\n# >>> {legacy}\nb\n# <<< {legacy}\n"
+    assert legacy in (_remove_section(existing, "hydraos-slot-0") or "")
+    assert "hydraos-slot-0" in (_remove_section(existing, legacy) or "")
 
 
 def _lock_tool_and_argv() -> tuple[str, list[str]]:
@@ -771,10 +785,10 @@ def test_bootptab_lock_invocation_acquires_and_holds(tmp_path):
     "name",
     [
         "../shadow",
-        "brokkr-sim/../../etc/shadow",
-        "brokkr-sim;id",
-        "brokkr-sim aaa",
-        "brokkr-sim.rev",
+        "hydraos-sim/../../etc/shadow",
+        "hydraos-sim;id",
+        "hydraos-sim aaa",
+        "hydraos-sim.rev",
         "shadow",
         "",
     ],
@@ -788,7 +802,7 @@ def test_dropin_current_name_charset_enforced(name, home_work):
 
 
 def test_dropin_current_candidate_outside_home_refused():
-    p = _run("dropin-current", "brokkr-sim-aaaaaaaaaaaa", "/etc/hosts")
+    p = _run("dropin-current", "hydraos-sim-aaaaaaaaaaaa", "/etc/hosts")
     assert p.returncode == 1
     assert "outside" in p.stderr
 
@@ -796,7 +810,7 @@ def test_dropin_current_candidate_outside_home_refused():
 def test_dropin_current_candidate_must_be_a_regular_file(home_work):
     d = home_work / "adir"
     d.mkdir(exist_ok=True)
-    p = _run("dropin-current", "brokkr-sim-aaaaaaaaaaaa", str(d))
+    p = _run("dropin-current", "hydraos-sim-aaaaaaaaaaaa", str(d))
     assert p.returncode == 1
     assert "not a regular file" in p.stderr
 
@@ -804,7 +818,7 @@ def test_dropin_current_candidate_must_be_a_regular_file(home_work):
 def test_dropin_current_absent_dropin_is_not_current(home_work):
     cand = home_work / "render"
     cand.write_text("x\n")
-    p = _run("dropin-current", "brokkr-sim-zzzzzzzzzzzz", str(cand))
+    p = _run("dropin-current", "hydraos-sim-zzzzzzzzzzzz", str(cand))
     assert p.returncode == 3
     assert p.stdout == ""
 
@@ -812,7 +826,7 @@ def test_dropin_current_absent_dropin_is_not_current(home_work):
 def test_dropin_current_never_exits_one(home_work):
     cand = home_work / "render"
     cand.write_text("x\n")
-    p = _run("dropin-current", "brokkr-sim-zzzzzzzzzzzz", str(cand))
+    p = _run("dropin-current", "hydraos-sim-zzzzzzzzzzzz", str(cand))
     assert p.returncode != 1
 
 

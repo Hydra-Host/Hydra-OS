@@ -18,7 +18,7 @@ export const EventOutcomeSchema = zodEnumFromPrisma(EventOutcome).describe(
 );
 
 export const EventActorTypeSchema = zodEnumFromPrisma(RequestSource).describe(
-  'Kind of principal that acted. ADMIN is reserved and has no producer in this app. DATABASE is a database session recorded by the device changelog trigger, not an event-log row.',
+  'Kind of principal that acted. ADMIN marks a named operator who acted through an operator script outside any request, such as the BIOS capture session. DATABASE is a database session recorded by the device changelog trigger, not an event-log row.',
 );
 
 export const EventLogEntrySchema = z.object({

@@ -15,7 +15,7 @@ This puts two executables on your PATH:
 
 The older names `brokkr` and `brokkr-mcp` are installed too and still work.
 
-The installer also auto-registers shell tab-completion for bash / zsh / fish. To opt out, install with `BROKKR_SKIP_POSTINSTALL=1 npm install -g @hydrahost/brokkr-cli` or run `hydraos completion uninstall` afterwards.
+The installer also auto-registers shell tab-completion for bash / zsh / fish. To opt out, install with `HYDRAOS_SKIP_POSTINSTALL=1 npm install -g @hydrahost/brokkr-cli` or run `hydraos completion uninstall` afterwards.
 
 Requires Node.js >= 18. By default the CLI talks to the production Hydra OS API at `https://brokkr.hydrahost.com`.
 
@@ -127,10 +127,12 @@ Use `hydraos env list` to see available environments and `hydraos env use <name>
 
 ### Environment variables
 
-| Variable                  | Effect                                                                                              |
-| ------------------------- | --------------------------------------------------------------------------------------------------- |
-| `HYDRAOS_API_KEY`         | Use this API key for all requests; bypasses session and config files. Ideal for CI and MCP clients. |
-| `BROKKR_SKIP_POSTINSTALL` | Set to `1` to skip the automatic tab-completion install during `npm install -g`.                    |
+| Variable                   | Effect                                                                                              |
+| -------------------------- | --------------------------------------------------------------------------------------------------- |
+| `HYDRAOS_API_KEY`          | Use this API key for all requests; bypasses session and config files. Ideal for CI and MCP clients. |
+| `HYDRAOS_SKIP_POSTINSTALL` | Set to `1` to skip the automatic tab-completion install during `npm install -g`.                    |
+
+The old name `BROKKR_SKIP_POSTINSTALL` still works and prints its new name.
 
 ## License
 

@@ -284,7 +284,7 @@ message CollectionVirtualizationData {
 }
 
 // ---------------------------------------------------------------------------
-// collection.bmc — IPMI LAN config (ipv4/mac/ipv6)
+// collection.bmc — IPMI LAN config (ipv4/mac/ipv6) and in-band identity (firmware revision/manufacturer/product)
 // ---------------------------------------------------------------------------
 
 message CollectionBmcInput {}
@@ -304,6 +304,14 @@ message CollectionBmcData {
   optional CollectionBmcStatus status = 4;
   // Error text when status == BMC_STATUS_ERROR.
   optional string error = 5;
+  // IPMI major.minor firmware revision from `ipmitool mc info`; absent when unavailable.
+  optional string firmware_revision = 6;
+  // IANA enterprise number of the BMC manufacturer; absent when unavailable.
+  optional int32 manufacturer_id = 7;
+  // BMC manufacturer name as `ipmitool mc info` prints it; absent when unavailable.
+  optional string manufacturer_name = 8;
+  // BMC product identifier; absent when unavailable.
+  optional int32 product_id = 9;
 }
 
 enum CollectionBmcStatus {

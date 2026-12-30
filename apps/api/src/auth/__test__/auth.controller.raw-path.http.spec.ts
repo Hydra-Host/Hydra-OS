@@ -50,16 +50,6 @@ const LITERAL_FORMS: Record<string, (route: string) => string> = {
   'a double slash inside the route': (route) => `${AUTH}/${route.replace('/', '//')}`,
 };
 
-const RESET_MOVING_HEADERS: [string, Record<string, string>][] = [
-  ['a Host header', { host: `localhost${AUTH}/sign-in/email?x=` }],
-  ['an X-Forwarded-Proto header', { 'x-forwarded-proto': `http://localhost${AUTH}/sign-in/email?` }],
-];
-
-const UNBUILDABLE_HEADERS: [string, Record<string, string>][] = [
-  ['a Host header with a userinfo part', { host: 'user:pass@localhost' }],
-  ['an X-Forwarded-Proto header with a list value', { 'x-forwarded-proto': 'https, http' }],
-];
-
 const HANDLER_ROUTES = [
   { method: 'GET', route: 'get-session' },
   { method: 'POST', route: 'request-password-reset' },
@@ -166,6 +156,8 @@ describe('AuthController raw request paths (HTTP)', () => {
 
   describe('a library URL that a request header moves to another path', () => {
     const NORMAL_PATH = `${AUTH}/get-session`;
+    const RESET_PATH = `${AUTH}/request-password-reset`;
+    const libraryPathnames = () => libraryHandler.mock.calls.map(([webRequest]) => new URL(webRequest.url).pathname);
 
     it.each(FAMILIES)('refuses a Host header that names $route', async ({ method, route }) => {
       const response = await send(method, NORMAL_PATH, { host: `localhost${AUTH}/${route}?x=` });
@@ -175,12 +167,12 @@ describe('AuthController raw request paths (HTTP)', () => {
       expect(libraryHandler).not.toHaveBeenCalled();
     });
 
-    it.each(FAMILIES)('refuses an X-Forwarded-Proto header that names $route', async ({ method, route }) => {
+    it.each(FAMILIES)('keeps the path when an X-Forwarded-Proto header names $route', async ({ method, route }) => {
       const response = await send(method, NORMAL_PATH, { 'x-forwarded-proto': `http://localhost${AUTH}/${route}?` });
 
       expect(receivedUrls).toEqual([NORMAL_PATH]);
-      expect(response.status).toBe(404);
-      expect(libraryHandler).not.toHaveBeenCalled();
+      expect(response.status).toBe(200);
+      expect(libraryPathnames()).toEqual([NORMAL_PATH]);
     });
 
     it('refuses a Host header that names request-password-reset on a route with no floor', async () => {
@@ -190,25 +182,38 @@ describe('AuthController raw request paths (HTTP)', () => {
       expect(libraryHandler).not.toHaveBeenCalled();
     });
 
-    it.each(RESET_MOVING_HEADERS)(
-      'refuses %s that moves request-password-reset to another route',
-      async (_name, headers) => {
-        const response = await send('POST', `${AUTH}/request-password-reset`, headers);
+    it('refuses a Host header that moves request-password-reset to another route', async () => {
+      const response = await send('POST', RESET_PATH, { host: `localhost${AUTH}/sign-in/email?x=` });
 
-        expect(receivedUrls).toEqual([`${AUTH}/request-password-reset`]);
-        expect(response.status).toBe(404);
-        expect(libraryHandler).not.toHaveBeenCalled();
-      },
-    );
+      expect(receivedUrls).toEqual([RESET_PATH]);
+      expect(response.status).toBe(404);
+      expect(libraryHandler).not.toHaveBeenCalled();
+    });
+
+    it('keeps the path and the floor when an X-Forwarded-Proto header names another route', async () => {
+      const response = await send('POST', RESET_PATH, {
+        'x-forwarded-proto': `http://localhost${AUTH}/sign-in/email?`,
+      });
+
+      expect(libraryPathnames()).toEqual([RESET_PATH]);
+      expect(response.elapsedMs).toBeGreaterThanOrEqual(490);
+    });
 
     describe.each(HANDLER_ROUTES)('$method $route', ({ method, route }) => {
-      it.each(UNBUILDABLE_HEADERS)('refuses %s, which no request URL can be built from', async (_name, headers) => {
+      it('refuses a Host header with a userinfo part, which no request URL can be built from', async () => {
+        const headers = { host: 'user:pass@localhost' };
         const response = await send(method, `${AUTH}/${route}`, headers);
 
         expect(receivedHeaders).toEqual([expect.objectContaining(headers)]);
-        expect(response.status).toBe(404);
+        expect(response.status).toBe(400);
         expect(response.body).toBe('');
         expect(libraryHandler).not.toHaveBeenCalled();
+      });
+
+      it('takes the first value of an X-Forwarded-Proto list', async () => {
+        await send(method, `${AUTH}/${route}`, { host: 'hub.example', 'x-forwarded-proto': 'https, http' });
+
+        expect(libraryHandler.mock.calls[0][0].url).toBe(`https://hub.example${AUTH}/${route}`);
       });
     });
 
@@ -219,6 +224,7 @@ describe('AuthController raw request paths (HTTP)', () => {
 
       expect(libraryHandler).toHaveBeenCalledTimes(1);
       expect(response.status).toBe(500);
+      expect(JSON.parse(response.body)).toMatchObject({ statusCode: 500 });
     });
 
     it('passes a forwarded request whose headers keep the path', async () => {

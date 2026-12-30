@@ -19,6 +19,8 @@ export interface CursorState {
   replayFrom: EventKey;
   /** High-water mark actually reached; advances every page. */
   scanAfter: EventKey;
+  /** Secret that names one pull. Never written to the log; its hash is. Absent on a fresh or foreign cursor. */
+  pull?: string;
 }
 
 export class CursorFormatError extends Error {
@@ -37,6 +39,7 @@ const cursorPayloadSchema = z.object({
   v: z.literal(CURSOR_VERSION),
   replayFrom: eventKeySchema,
   scanAfter: eventKeySchema,
+  pull: z.string().uuid().optional(),
 });
 
 /** Base64 JSON with a version marker — not delimiter-joined, since ISO-8601 contains colons. */
@@ -45,6 +48,7 @@ export function encodeCursor(state: CursorState): string {
     v: CURSOR_VERSION,
     replayFrom: { createdAt: state.replayFrom.createdAt.toISOString(), id: state.replayFrom.id },
     scanAfter: { createdAt: state.scanAfter.createdAt.toISOString(), id: state.scanAfter.id },
+    ...(state.pull ? { pull: state.pull } : {}),
   };
 
   return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
@@ -79,6 +83,7 @@ export function decodeCursor(raw: string): CursorState {
   return {
     replayFrom: { createdAt: new Date(parsed.data.replayFrom.createdAt), id: parsed.data.replayFrom.id },
     scanAfter: { createdAt: new Date(parsed.data.scanAfter.createdAt), id: parsed.data.scanAfter.id },
+    ...(parsed.data.pull ? { pull: parsed.data.pull } : {}),
   };
 }
 

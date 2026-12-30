@@ -93,20 +93,10 @@ export class OrganizationsRepository {
     });
   }
 
-  findActiveSessions(userId: string) {
-    return this.prisma.session.findMany({
-      where: {
-        userId,
-        expiresAt: {
-          gt: new Date(),
-        },
-      },
-    });
-  }
-
-  setActiveOrganizationForAllSessions(userId: string, organizationId: string) {
+  setActiveOrganizationForSession(sessionId: string, userId: string, organizationId: string) {
     return this.prisma.session.updateMany({
       where: {
+        id: sessionId,
         userId,
         expiresAt: {
           gt: new Date(),

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-// python int() grammar, so the same value parses on both implementations
+// keeps accepting the sign, padding and `_` digit groups that deployed env values may already use
 export const STRICT_INT_PATTERN = /^\s*[+-]?\d+(?:_\d+)*\s*$/;
 
 export const envInt = (def: number) =>

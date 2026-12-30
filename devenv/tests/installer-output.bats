@@ -449,7 +449,7 @@ log_env() {
 }
 
 log_dir() {
-  printf '%s/state/brokkr-local/logs' "$BATS_TEST_TMPDIR"
+  printf '%s/state/hydraos-local/logs' "$BATS_TEST_TMPDIR"
 }
 
 @test "a default run writes a timestamped log and points latest.log at it" {
@@ -458,6 +458,14 @@ log_dir() {
   [ -f "$(log_dir)/latest.log" ]
   [ "$(ls "$(log_dir)"/install-*.log | wc -l | tr -d ' ')" -eq 1 ]
   [[ "$(cat "$(log_dir)/latest.log")" == *"hello"* ]]
+}
+
+@test "on a host with only the pre-rebrand folder the log goes there, so the first task up can still move it" {
+  mkdir -p "$BATS_TEST_TMPDIR/state/brokkr-local"
+  run env $(log_env) sh -c '. ./install.sh; parse_args; init_log; log_write hello'
+  [ "$status" -eq 0 ]
+  [[ "$(cat "$BATS_TEST_TMPDIR/state/brokkr-local/logs/latest.log")" == *"hello"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/state/hydraos-local" ]
 }
 
 @test "the log file is created 0600" {

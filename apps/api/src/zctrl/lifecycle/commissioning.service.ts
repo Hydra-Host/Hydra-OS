@@ -1,13 +1,23 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { isOwnerCapable, permissionKey } from '@repo/auth/rbac';
-import { DeploymentType, humanUserWhere, InterfaceType, JobStatus, JobType, LayerKind } from '@repo/database';
+import {
+  DeploymentType,
+  humanUserWhere,
+  InterfaceType,
+  JobStatus,
+  JobType,
+  LayerKind,
+  ServerLifecycleStatus,
+} from '@repo/database';
 import { LayerRecord } from '@repo/layers';
 import { canonicalMac } from '@repo/utils';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { toJsonRecord } from 'src/common/json-utils';
 import { deviceOwningOrganizationId } from 'src/common/zone-ownership';
 import { DeploymentProjectRecord } from 'src/deployments/deployment-project.record';
+import { hasDeprovisionInFlight } from 'src/lifecycle/deprovision-in-flight';
+import { DeviceLifecycleClaim } from 'src/lifecycle/device-lifecycle-claim';
 import { LoggerService } from 'src/logger/logger.service';
 import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
@@ -52,6 +62,7 @@ export class ZctrlCommissioningService {
     private readonly deviceContextSvc: DeviceContextService,
     private readonly prisma: PrismaClient,
     private readonly configService: ConfigService,
+    private readonly deviceClaim: DeviceLifecycleClaim,
     @Logger(ZctrlCommissioningService.name)
     private readonly logger: LoggerService,
   ) {}
@@ -98,6 +109,7 @@ export class ZctrlCommissioningService {
     return { success: true, plan_id: jobId };
   }
 
+  /** Null when a wipe or another request moved the server first: that request owns its status from there. */
   async enqueueQualifyProvision(deviceId: string, jobId: string) {
     this.logger.log(`Enqueuing qualify provision for device ${deviceId}`, jobId);
 
@@ -139,7 +151,8 @@ export class ZctrlCommissioningService {
       },
     });
 
-    const deploymentId = await this.createQualifyDeployment(device, operatingSystemSlug, jobId);
+    const deploymentId = await this.claimQualifyDeployment(device, operatingSystemSlug, jobId);
+    if (!deploymentId) return null;
 
     await this.lifecyclePrep.prepareForProvision(deviceId, jobId);
 
@@ -167,6 +180,28 @@ export class ZctrlCommissioningService {
       operatingSystemSlug,
       deploymentId,
     );
+  }
+
+  private async claimQualifyDeployment(
+    device: { id: string; supplierId: string | null; zone: { organizationId: string } | null },
+    operatingSystemSlug: string,
+    jobId: string,
+  ): Promise<string | null> {
+    return this.deviceClaim.runExclusive(device.id, async () => {
+      const lifecycleStatus = await this.lifecyclePrep.readServerLifecycle(device.id);
+      if (lifecycleStatus !== ServerLifecycleStatus.PROVISIONING) {
+        this.logger.warn(
+          `Skipping the qualify provision of device ${device.id}: another request moved it to ${lifecycleStatus}`,
+          jobId,
+        );
+        return null;
+      }
+      // A wipe that stopped before it moved the server never will, so fail: a skip would strand the device.
+      if (await hasDeprovisionInFlight(device.id)) {
+        throw new ConflictException(`Device ${device.id} has a deprovision in progress`);
+      }
+      return this.createQualifyDeployment(device, operatingSystemSlug, jobId);
+    });
   }
 
   private async createQualifyDeployment(

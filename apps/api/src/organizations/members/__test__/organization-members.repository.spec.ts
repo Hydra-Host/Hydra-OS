@@ -275,6 +275,7 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
     });
     expect(findFirst).toHaveBeenNthCalledWith(2, {
       where: { userId: 'user-1', isDefaultOrg: true },
+      orderBy: { createdAt: 'asc' },
       select: { organizationId: true },
     });
     expect(updateMany).toHaveBeenCalledWith({
@@ -286,7 +287,7 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
     expect(findFirst.mock.invocationCallOrder[1]).toBeLessThan(updateMany.mock.invocationCallOrder[0]);
     expect(lock.mock.invocationCallOrder[0]).toBeLessThan(findFirst.mock.invocationCallOrder[0]);
     expect(update).toHaveBeenCalledWith({ where: { id: 'mem-1' }, data: { isDefaultOrg: true } });
-    expect(result).toEqual({ member: updated, previousOrganizationId: 'org-9' });
+    expect(result).toEqual({ member: updated, previousOrganizationId: 'org-9', changed: true });
   });
 
   it('returns a null previousOrganizationId when the user had no previous default', async () => {
@@ -302,7 +303,55 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
 
     const result = await repo.setDefaultOrganization('user-1', 'org-1');
 
-    expect(result).toEqual({ member: updated, previousOrganizationId: null });
+    expect(result).toEqual({ member: updated, previousOrganizationId: null, changed: true });
+  });
+
+  it('reports no change when the target is the only row holding the default', async () => {
+    const target = {
+      id: 'mem-1',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      role: OrganizationMembershipRole.Member,
+      isDefaultOrg: true,
+    };
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const update = vi.fn().mockResolvedValue(target);
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce({ organizationId: 'org-1' })
+      .mockResolvedValueOnce(target);
+    const tx = { $executeRaw: vi.fn(), member: { findFirst, updateMany, update } };
+    const prisma = { $transaction: (cb: (t: typeof tx) => unknown) => cb(tx) } as unknown as PrismaClient;
+    const repo = new OrganizationMembershipsRepository(prisma);
+
+    const result = await repo.setDefaultOrganization('user-1', 'org-1');
+
+    expect(result).toEqual({ member: target, previousOrganizationId: 'org-1', changed: false });
+  });
+
+  it('reports a change when the target holds the default alongside another row', async () => {
+    const target = {
+      id: 'mem-1',
+      userId: 'user-1',
+      organizationId: 'org-1',
+      role: OrganizationMembershipRole.Member,
+      isDefaultOrg: true,
+    };
+    const updateMany = vi.fn().mockResolvedValue({ count: 2 });
+    const update = vi.fn().mockResolvedValue(target);
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce(target)
+      .mockResolvedValueOnce({ organizationId: 'org-1' })
+      .mockResolvedValueOnce(target);
+    const tx = { $executeRaw: vi.fn(), member: { findFirst, updateMany, update } };
+    const prisma = { $transaction: (cb: (t: typeof tx) => unknown) => cb(tx) } as unknown as PrismaClient;
+    const repo = new OrganizationMembershipsRepository(prisma);
+
+    const result = await repo.setDefaultOrganization('user-1', 'org-1');
+
+    expect(result).toEqual({ member: target, previousOrganizationId: 'org-1', changed: true });
   });
 
   it('runs on a supplied transaction client instead of opening its own', async () => {
@@ -325,6 +374,6 @@ describe('OrganizationMembershipsRepository.setDefaultOrganization', () => {
 
     expect(transaction).not.toHaveBeenCalled();
     expect(findFirst).toHaveBeenCalledWith({ where: { userId: 'user-1', organizationId: 'org-1', deletedAt: null } });
-    expect(result).toEqual({ member: updated, previousOrganizationId: 'org-9' });
+    expect(result).toEqual({ member: updated, previousOrganizationId: 'org-9', changed: true });
   });
 });

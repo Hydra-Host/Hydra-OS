@@ -91,7 +91,7 @@ describe('WaitForHydraOsLiveStep.execute', () => {
 
     expect(result).toEqual({ os_ready: true });
     expect(factory.create).toHaveBeenCalledWith('job-1');
-    expect(causes.create).toHaveBeenCalledWith({ deviceId: 'device-1', planId: 'plan-1' });
+    expect(causes.create).toHaveBeenCalledWith({ deviceId: 'device-1', planId: 'plan-1' }, expect.any(Function));
     expect(waitForHydraOsLive).toHaveBeenCalledWith('device-1', {
       diagnosticCheck: check,
       publishDeadline,

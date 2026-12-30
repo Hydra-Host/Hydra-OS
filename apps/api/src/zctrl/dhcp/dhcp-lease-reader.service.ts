@@ -13,7 +13,7 @@ export class DhcpLeaseReaderService {
   private readonly reader: DhcpLeaseReader;
 
   constructor(
-    @Inject(REDIS_CLIENT) private readonly redis: Redis,
+    @Inject(REDIS_CLIENT) redis: Redis,
     @Logger(DhcpLeaseReaderService.name) private readonly logger: LoggerService,
   ) {
     this.reader = new DhcpLeaseReader(redis, (message) => this.logger.warn(message));

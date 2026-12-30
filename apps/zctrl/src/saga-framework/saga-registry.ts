@@ -1,5 +1,3 @@
-import { Injectable } from '@nestjs/common';
-
 import type { SagaDef } from './saga.types';
 
 export function assertRecoveryTargetsResolve(saga: SagaDef): void {
@@ -15,7 +13,6 @@ export function assertRecoveryTargetsResolve(saga: SagaDef): void {
   }
 }
 
-@Injectable()
 export class SagaRegistryService {
   private readonly defs = new Map<string, SagaDef>();
 

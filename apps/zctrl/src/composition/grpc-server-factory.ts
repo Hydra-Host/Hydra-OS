@@ -5,10 +5,10 @@ import { isRecord } from '@repo/utils';
 import type { DispatchModuleDeps, DispatchModuleOptions } from '../agent/dispatch/dispatch.module.js';
 
 import {
-  buildCancelWorkEncoder,
   buildEndpoints,
   getGrpcConfig,
   type AgentServicerDeps,
+  type AgentSessionRecorderPort,
   type AgentServicerLogger,
   type AgentServicerLoggerContext,
   type AgentTokenServicePort,
@@ -41,6 +41,11 @@ import {
   type GatewayInjectToken,
   type GatewayModuleOptions,
 } from '../agent/gateway/gateway.module.js';
+import {
+  buildAgentSessionForwarder,
+  buildAgentSessionRecorder,
+  type AgentSessionStore,
+} from '../agent/session-record/agent-session-record.js';
 import { hostsEntriesForPeer } from '../agent/topology-broadcaster/topology-broadcaster.service.js';
 import { getUpgradeTrigger } from '../agent/upgrade/agent-upgrade-trigger.js';
 import {
@@ -58,7 +63,6 @@ import { renderAgentYaml } from '../agent/upgrade/agent-yaml-renderer.js';
 import { getAgentAuthConfig } from '../auth/agent-auth.config.js';
 import type { AgentTokenService, AuthSubject } from '../auth/agent-token.service.js';
 import { buildSessionBootPort, type ReadBootIntent } from '../auth/session-boot.adapter.js';
-import { deviceRecord } from '../common/redis/redis-keys.js';
 import type { RedisService } from '../common/redis/redis.service.js';
 import { sha256OfFile } from '../common/sha256.js';
 import { readAtom, type AtomCache } from '../device-record/atom/atom-fetcher.js';
@@ -67,6 +71,7 @@ import { buildAgentBundleConfig } from '../hydraos-live/agent-unit-render-startu
 import { getLeaderConfig } from '../leader-election/leader-election.config.js';
 import { logDebug, logError, logInfo, logWarning, type LogContext } from '../logger/logger.service.js';
 import { traceRelayEnabled } from '../telemetry/trace-relay-gate.js';
+import { deviceRecord } from '../wire/index.js';
 import { buildLiveSessionRecorder } from '../zctrl-status/live-contact.recorder.js';
 import { getZctrlVersion } from '../zctrl-status/zctrl.config.js';
 import { AGENT_PROTO_INCLUDE_DIRS, AGENT_PROTO_PATH } from './agent-proto-path.js';
@@ -234,18 +239,46 @@ export interface AgentServicerCollaborators {
   upgradeService: AgentUpgradeServicePort;
   autoCollection: AutoCollectionPort;
   liveMarkers: LiveMarkerStore;
+  isAgentConnected: (deviceId: string) => boolean;
 }
 
-export type LiveMarkerStore = Pick<RedisService, 'exists' | 'set'>;
+export type LiveMarkerStore = Pick<RedisService, 'exists' | 'set'> & AgentSessionStore;
 
 function isLiveMarkerStore(cache: unknown): cache is LiveMarkerStore {
-  return isRecord(cache) && typeof cache.exists === 'function' && typeof cache.set === 'function';
+  return (
+    isRecord(cache) &&
+    typeof cache.exists === 'function' &&
+    typeof cache.set === 'function' &&
+    typeof cache.hget === 'function' &&
+    typeof cache.hset === 'function' &&
+    typeof cache.hgetall === 'function'
+  );
 }
 
-// the redis cache token resolves to the RedisService that also holds the boot markers
+// the redis cache token resolves to the RedisService that also holds the boot markers and the agent sessions
 export function liveMarkerStore(cache: unknown): LiveMarkerStore {
   if (isLiveMarkerStore(cache)) return cache;
-  throw new Error('the redis cache does not expose exists and set for the live markers');
+  throw new Error('the redis cache does not expose the live marker and agent session commands');
+}
+
+// the registry token resolves to the ConnectionRegistry; its port type omits the connection check
+export function agentConnectionCheck(registry: unknown): (deviceId: string) => boolean {
+  if (isRecord(registry) && typeof registry.isConnected === 'function') {
+    const isConnected = registry.isConnected;
+    return (deviceId) => isConnected.call(registry, deviceId) === true;
+  }
+  throw new Error('the connection registry does not expose isConnected');
+}
+
+function agentSessionRecorder(collaborators: AgentServicerCollaborators): AgentSessionRecorderPort {
+  const instanceId = getLeaderConfig().instanceId;
+  const record = buildAgentSessionRecorder(collaborators.liveMarkers, instanceId, collaborators.isAgentConnected);
+  const { results } = collaborators;
+  if (results.enqueueAgentSession === undefined) return record;
+  const forward = buildAgentSessionForwarder(results.enqueueAgentSession.bind(results), instanceId);
+  return async (event) => {
+    await Promise.all([record(event), forward(event)]);
+  };
 }
 
 export function buildAgentServicerDepsFromInjected(collaborators: AgentServicerCollaborators): AgentServicerDeps {
@@ -268,6 +301,7 @@ export function buildAgentServicerDepsFromInjected(collaborators: AgentServicerC
     maybeEnqueueCollectionOnRegister: (deviceId) =>
       collaborators.autoCollection.maybeEnqueueCollectionOnRegister(deviceId),
     recordLiveSession: buildLiveSessionRecorder(collaborators.liveMarkers),
+    recordAgentSession: agentSessionRecorder(collaborators),
     results: collaborators.results,
     agentVersionConfig: { expectedAgentVersion: getZctrlVersion() },
     grpcConfig: getGrpcConfig(),
@@ -396,6 +430,7 @@ export function buildGatewayModuleOptions(deps: GatewayModuleDeps): GatewayModul
         autoCollection: autoCollection as AutoCollectionPort,
         peerAnchorResolver: peerAnchorResolver as PeerAnchorPort,
         liveMarkers: liveMarkerStore(redisCache),
+        isAgentConnected: agentConnectionCheck(registry),
       }),
     agentServicerDepsInject: [
       deps.connectionRegistryToken,
@@ -461,7 +496,6 @@ export function buildDispatchModuleOptions(deps: DispatchModuleDepsTokens): Disp
       publisher: publisher as DispatcherResultPublisher,
       logger: buildDispatchLogger(),
       versionGate: buildAgentVersionGate(),
-      cancelEncoder: buildCancelWorkEncoder(),
       bootPort: bootPortOf(tokens, cache),
     }),
     inject: dispatchInjectOf(deps),

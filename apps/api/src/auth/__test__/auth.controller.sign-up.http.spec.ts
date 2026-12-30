@@ -28,7 +28,7 @@ describe('AuthController sign-up (HTTP)', () => {
       providers: [{ provide: 'AUTH_CLIENT', useValue: { handler } }, passthroughSsoEgressProvider],
     }).compile();
     app = moduleRef.createNestApplication({ bodyParser: false });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 

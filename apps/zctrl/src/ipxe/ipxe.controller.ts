@@ -9,12 +9,19 @@ import type { BootHandoff } from '../common/redis/boot-markers.schema';
 import { BULLMQ_RESULTS_SERVICE } from '../composition/composition-tokens';
 import { getApplicationConfig } from '../core/application.config';
 import { isPlaceholder } from '../device-record/device-record.schema';
-import { isResolveOutcome, ResolveOutcome } from '../device-record/device-record.service';
+import { isResolveOutcome, ResolveOutcome, type ResolveResult } from '../device-record/device-record.service';
 import { logError, logInfo, logWarning } from '../logger/logger.service';
 
 import { apiDoc } from '../docs/api-doc.js';
+import { IPXE_CHAIN_CALLER_BINDING, isAwaitingFirstBoot, type ChainCallerBindingPort } from './chain-caller-binding';
 import { ChainRateLimitService } from './chain-rate-limit.service';
-import { extractIdentifiers, sanitizeChainFacts, sanitizeChainJobId, sanitizeChainMac } from './chain.helpers';
+import {
+  extractIdentifiers,
+  sanitizeChainFacts,
+  sanitizeChainIp,
+  sanitizeChainJobId,
+  sanitizeChainMac,
+} from './chain.helpers';
 import { chainUnreachableQuerySchema, ipxeChainBodySchema } from './chain.schema';
 import { ChainService } from './chain.service';
 import type { PendingDeviceFacts } from './chain.types';
@@ -54,7 +61,7 @@ apiDoc({
   summary: 'Render the iPXE chain script for a booting device',
   form: { name: 'IpxeChainForm', schema: ipxeChainBodySchema },
   contentType: 'text/plain',
-  responses: { 200: 'iPXE script', 400: 'Validation error', 429: 'Rate limited' },
+  responses: { 200: 'iPXE script', 400: 'Validation error', 403: 'Caller not bound to the MAC', 429: 'Rate limited' },
 });
 apiDoc({
   method: 'get',
@@ -69,6 +76,8 @@ apiDoc({
 export class IpxeController {
   constructor(
     private readonly chain: ChainService,
+    @Inject(IPXE_CHAIN_CALLER_BINDING)
+    private readonly callerBinding: ChainCallerBindingPort,
     @Optional()
     @Inject(IPXE_PENDING_DEVICE_REGISTRAR)
     private readonly registerPendingDevice?: PendingDeviceRegistrar,
@@ -132,20 +141,34 @@ export class IpxeController {
       );
 
       const stripLaaMacs = !getApplicationConfig().localSimulationEnabled;
-      const pendingFacts = sanitizeChainFacts(params, { stripLaaMacs });
+      const claimedFacts = sanitizeChainFacts(params, { stripLaaMacs });
 
       const ipxeRequest: RenderRequest = {
         platform: params.platform,
         buildarch: params.buildarch,
-        mac_address: pendingFacts.mac,
+        mac_address: claimedFacts.mac,
         retry_count: params.retry_count,
       };
       this.chain.validateRequest(ipxeRequest);
 
+      // the address the zone controller saw is the one fact the caller cannot choose
+      const pendingFacts: PendingDeviceFacts = { ...claimedFacts, ip: sanitizeChainIp(clientIp) };
+      const identifiers = extractIdentifiers(pendingFacts);
+      // the lease is held for the MAC the NIC used, whether or not the identity rules keep it
+      const leaseMac = params.mac ? sanitizeChainMac(params.mac, false) : '';
+
+      const caller = await this.callerBinding(
+        { kind: 'named', route: 'chain', clientIp, mac: leaseMac, identifiers },
+        jobId,
+      );
+      if (!caller.allowed) {
+        await this.refuseChain(reply, ipxeRequest, jobId, await this.lookupKnownRecord(identifiers, jobId));
+        return;
+      }
+
       if (stripLaaMacs) {
         const droppedLaa: Record<string, string> = {};
-        const validRawMac = params.mac ? sanitizeChainMac(params.mac, false) : '';
-        if (validRawMac && !pendingFacts.mac) droppedLaa.mac = validRawMac;
+        if (leaseMac && !pendingFacts.mac) droppedLaa.mac = leaseMac;
         const validRawIpmiMac = params.ipmi_mac ? sanitizeChainMac(params.ipmi_mac, false) : '';
         if (validRawIpmiMac && !pendingFacts.ipmi_mac) droppedLaa.ipmi_mac = validRawIpmiMac;
         if (Object.keys(droppedLaa).length > 0) {
@@ -156,7 +179,6 @@ export class IpxeController {
         }
       }
 
-      const identifiers = extractIdentifiers(pendingFacts);
       // renderFacts feed the hub's placeholder atom; they never reach discovery:pending — the enrichment write below is what the commissioning grid reads.
       const renderFacts = {
         ip: pendingFacts.ip,
@@ -180,6 +202,25 @@ export class IpxeController {
         allowUnknownWrite,
       );
       const deviceId = isResolveOutcome(record) ? null : record.id;
+
+      // the device rendered for must be the one the caller is bound to, not only the MAC it named; an unbound
+      // caller that the mode lets through has already been logged once
+      if (caller.bound && !isResolveOutcome(record) && !isPlaceholder(record)) {
+        const boundToRecord = await this.callerBinding(
+          {
+            kind: 'device',
+            route: 'chain',
+            clientIp,
+            deviceId: record.id,
+            awaitingFirstBoot: isAwaitingFirstBoot(record),
+          },
+          jobId,
+        );
+        if (!boundToRecord.allowed) {
+          await this.refuseChain(reply, ipxeRequest, jobId, record);
+          return;
+        }
+      }
 
       const hasIdentifier = Boolean(pendingFacts.mac || pendingFacts.system_uuid || pendingFacts.serial);
       const notYetRealDevice =
@@ -222,6 +263,7 @@ export class IpxeController {
           served.handoff = handoff;
         },
         clientIp,
+        caller.allowed,
       );
       if (served.handoff !== null) await this.recordChainMarker(jobId, pendingFacts.mac, deviceId, served.handoff);
       reply.status(HttpStatus.OK).header('content-type', 'text/plain').send(ipxeScript);
@@ -238,6 +280,36 @@ export class IpxeController {
         .header('content-type', 'text/plain')
         .send('Error: Unable to generate iPXE script');
     }
+  }
+
+  private async lookupKnownRecord(
+    identifiers: Readonly<Record<string, string>>,
+    jobId: string,
+  ): Promise<ResolveResult | null> {
+    try {
+      return await this.chain.resolveByPointerOnly(identifiers, jobId);
+    } catch (error) {
+      await logWarning(`chain device lookup failed: ${getErrorMessage(error)}`, {
+        jobId,
+        appClassName: APP_CLASS_NAME,
+      });
+      return null;
+    }
+  }
+
+  // An unbound caller still gets the credential-free script of an installed device, and nothing is written for it.
+  private async refuseChain(
+    reply: FastifyReply,
+    request: RenderRequest,
+    jobId: string,
+    known: ResolveResult | null,
+  ): Promise<void> {
+    const diskBoot = known === null ? null : await this.chain.renderDiskBootOnly(known, request, jobId);
+    if (diskBoot !== null) {
+      reply.status(HttpStatus.OK).header('content-type', 'text/plain').send(diskBoot);
+      return;
+    }
+    reply.status(HttpStatus.FORBIDDEN).header('content-type', 'text/plain').send('forbidden');
   }
 
   private async recordChainMarker(
@@ -273,6 +345,20 @@ export class IpxeController {
       jobId,
       appClassName: APP_CLASS_NAME,
     });
+
+    // a beacon is fire-and-forget: an unbound caller gets the same answer and nothing is written
+    const boundMac = mac ? sanitizeChainMac(mac, false) : '';
+    const identifiers = boundMac ? { mac: boundMac } : {};
+    const caller = mac
+      ? await this.callerBinding(
+          { kind: 'named', route: 'chain-unreachable', clientIp, mac: boundMac, identifiers },
+          jobId,
+        )
+      : null;
+    if (caller !== null && !caller.allowed) {
+      reply.status(HttpStatus.OK).header('content-type', 'text/plain').send('ok');
+      return;
+    }
 
     if (mac && this.recordGiveup) {
       try {

@@ -1,11 +1,13 @@
 import { parsePluginSagaName } from '@hydrahost/plugin-sdk';
 import { Injectable, Optional } from '@nestjs/common';
+import { z } from 'zod';
 
 import { getErrorMessage } from '../common/error-utils';
 
 import { isRecord } from '@repo/utils';
 
 import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-server';
+import { getLiveAgentSignalCollector, type LiveAgentSignalCollectorLike } from '../hydraos-live/live-agent-signals';
 import { ContextLogger } from '../logger/logger.service';
 import type { StepTransitionEvent } from '../saga-framework/notifications.service';
 import { planHardwareTouched } from '../saga-framework/plan-manager.service';
@@ -15,6 +17,7 @@ import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service';
 
 import {
   AGENT_HANDOFF_REDELAY_SECONDS,
+  AgentLost,
   AgentWaitExceeded,
   DeviceLockWaitExceeded,
   EnvelopeDeferralBudgetExceeded,
@@ -39,6 +42,7 @@ import {
   type HandoffDeferState,
 } from './handlers.redelay';
 import type {
+  AgentLossReader,
   BullmqProcessorConfig,
   BullmqProcessorLogger,
   InboundEnvelopeOpener,
@@ -62,9 +66,35 @@ import {
 } from './lock-wait';
 import { FRESHNESS_WINDOW_MS } from './sealed-envelope';
 
-function isCrossZctrlError(error: unknown): boolean {
+function isCrossZctrlError(error: unknown): error is AgentNotConnected | AgentNotResponsive {
   return error instanceof AgentNotConnected || error instanceof AgentNotResponsive;
 }
+
+const planStartSchema = z.object({
+  created_at: z.number(),
+  started_at: z.number().nullable(),
+  steps: z.array(z.object({ result: z.unknown() })).optional(),
+});
+
+const powerStampsSchema = z.object({
+  powered_off_at_ms: z.number().optional(),
+  powered_on_at_ms: z.number().optional(),
+});
+
+// the session close trails a BMC power-off by up to the gRPC keepalive time plus its timeout (40 s)
+const OWN_POWER_ACTION_SLACK_MS = 60_000;
+
+function lastPowerActionMs(steps: ReadonlyArray<{ result?: unknown }>): number | null {
+  const stamps = steps.flatMap((step) => {
+    const parsed = powerStampsSchema.safeParse(step.result);
+    if (!parsed.success) return [];
+    return [parsed.data.powered_off_at_ms, parsed.data.powered_on_at_ms].filter((stamp) => stamp !== undefined);
+  });
+  return stamps.length === 0 ? null : Math.max(...stamps);
+}
+
+// nothing is wrong with the job itself, so the plugin that queued it can queue it again
+const LOCK_WAIT_EXCEEDED_RESULT = { error_code: 'lock_wait_exceeded', retryable: true };
 
 const JOB_SAGA_NAMES: Readonly<Record<string, string>> = {
   [JOB_NAME.COLLECTION_RUN]: 'inventory_collection',
@@ -84,6 +114,8 @@ export class BullmqProcessorService {
     private readonly planManager: LifecyclePlanFailure = DEFAULT_PLAN_FAILURE,
     private readonly notifications: LifecycleNotifications = DEFAULT_NOTIFICATIONS,
     @Optional() private readonly zoneCrypto?: ZoneCryptoService,
+    private readonly agentLoss: AgentLossReader | null = null,
+    private readonly agentSignals: () => LiveAgentSignalCollectorLike | null = getLiveAgentSignalCollector,
   ) {
     const m = new Map<string, JobHandler>();
     for (const [name, handler] of Object.entries(handlers)) {
@@ -155,7 +187,7 @@ export class BullmqProcessorService {
       if (isCrossZctrlError(error)) {
         const reason = getErrorMessage(error);
         await this.cleanupLockWait(lockWaitKey, rawLockWait, planIdForLog);
-        const handoffDelayMs = await this.enforceHandoffDeadline(dispatchJob, planIdForLog, reason);
+        const handoffDelayMs = await this.enforceHandoffDeadline(dispatchJob, planIdForLog, reason, error.device_id);
         await this.rescheduleDelayed(
           dispatchJob,
           jobToken,
@@ -248,6 +280,7 @@ export class BullmqProcessorService {
         planId,
         hardCapError,
         lockWaitEvent(job, JobStatus.FAILED, lockWait, hardCapError),
+        LOCK_WAIT_EXCEEDED_RESULT,
       );
       throw new DeviceLockWaitExceeded(error.lockKey, elapsed, lockWait.attempts);
     }
@@ -292,10 +325,11 @@ export class BullmqProcessorService {
     planId: string,
     error: string,
     stepEvent: StepTransitionEvent,
+    planResult?: Record<string, unknown>,
   ): Promise<void> {
     await this.planManager.failPlan(planId, error);
     await this.notifySafely(stepEvent, planId);
-    await this.notifySafely(await this.planFailedEvent(job, error), planId);
+    await this.notifySafely(await this.planFailedEvent(job, error, planResult), planId);
   }
 
   private async planFailedEvent(
@@ -335,6 +369,7 @@ export class BullmqProcessorService {
     job: ProcessableJob<Record<string, unknown>>,
     planId: string,
     reason: string,
+    agentDeviceId: string,
   ): Promise<number> {
     const key = handoffDeferRedisKey(handoffDeferJobKey(job, planId));
     const now = Date.now() / 1_000;
@@ -365,7 +400,62 @@ export class BullmqProcessorService {
     }
 
     const tier = HANDOFF_REDELAY_ESCALATION.find((entry) => elapsed < entry.maxElapsedSeconds);
-    return Math.trunc((tier?.delaySeconds ?? AGENT_HANDOFF_REDELAY_SECONDS) * 1_000);
+    const tierDelayMs = Math.trunc((tier?.delaySeconds ?? AGENT_HANDOFF_REDELAY_SECONDS) * 1_000);
+
+    const loss = await this.ownAgentLoss(job, planId, agentDeviceId);
+    if (loss === null) return tierDelayMs;
+    const grace = this.config.agentLossGraceSeconds ?? 0;
+    const remainingMs = loss.lostAtMs + grace * 1_000 - now * 1_000;
+    if (remainingMs > 0) return Math.min(tierDelayMs, Math.ceil(remainingMs) + 1_000);
+    const lost = new AgentLost(agentDeviceId, loss.lostAtMs, grace);
+    await this.logger.error(`${lost.message}; failing the plan (${state.attempts} handoff attempts)`, {
+      jobId: planId,
+    });
+    const signals = await this.agentSignals()?.collect({
+      jobId: planId,
+      deviceId: agentDeviceId,
+      trigger: 'lost',
+      sinceMs: loss.lostAtMs,
+      liveIp: loss.peerIp,
+      payload: job.data.payload,
+    });
+    await this.failPlanTerminally(
+      job,
+      planId,
+      lost.message,
+      agentWaitEvent(job, state, lost.message, { lost_at_ms: loss.lostAtMs, grace_seconds: grace }, signals),
+    );
+    throw lost;
+  }
+
+  // only the saga's own device agent, lost after this plan started and not by its power action: a session that closed
+  // earlier, one another instance still holds, or one the plan powered down keeps the handoff wait up to the hard cap
+  private async ownAgentLoss(
+    job: ProcessableJob<Record<string, unknown>>,
+    planId: string,
+    agentDeviceId: string,
+  ): Promise<{ lostAtMs: number; peerIp: string | null } | null> {
+    const grace = this.config.agentLossGraceSeconds ?? 0;
+    if (grace <= 0 || this.agentLoss === null || this.planManager.getPlan === undefined) return null;
+    if (String(deviceIdFromJob(job)) !== agentDeviceId) return null;
+    try {
+      const loss = await this.agentLoss(agentDeviceId);
+      if (!loss.lost || loss.lostAtMs === null) return null;
+      const plan = planStartSchema.safeParse(await this.planManager.getPlan(planId));
+      if (!plan.success) return null;
+      const planStartMs = (plan.data.started_at ?? plan.data.created_at) * 1_000;
+      if (loss.lostAtMs < planStartMs) return null;
+      // the plan's own power action explains the close, and the boot it starts can outlast the grace
+      const powerActionMs = lastPowerActionMs(plan.data.steps ?? []);
+      if (powerActionMs !== null && powerActionMs >= loss.lostAtMs - OWN_POWER_ACTION_SLACK_MS) return null;
+      return { lostAtMs: loss.lostAtMs, peerIp: loss.peerIp };
+    } catch (error) {
+      await this.logger.warning(
+        `Agent session record for device ${agentDeviceId} could not be read: ${getErrorMessage(error)}`,
+        { jobId: planId },
+      );
+      return null;
+    }
   }
 
   private async clearHandoffDefer(job: ProcessableJob<Record<string, unknown>>, planId: string): Promise<void> {
@@ -394,7 +484,8 @@ export class BullmqProcessorService {
       if (lockWait !== undefined) {
         await this.notifySafely(lockWaitEvent(job, JobStatus.FAILED, lockWait, terminalError), planId);
       }
-      await this.notifySafely(await this.planFailedEvent(job, terminalError), planId);
+      const planResult = lockWait === undefined ? undefined : LOCK_WAIT_EXCEEDED_RESULT;
+      await this.notifySafely(await this.planFailedEvent(job, terminalError, planResult), planId);
       throw new EnvelopeDeferralBudgetExceeded(terminalError);
     }
 
@@ -418,6 +509,7 @@ export class BullmqProcessorService {
 
 export { CrossZctrlHandoff, DeviceLockUnavailable, JOB_NAME };
 export type {
+  AgentLossReader,
   BullmqProcessorConfig,
   BullmqProcessorLogger,
   InboundEnvelopeOpener,

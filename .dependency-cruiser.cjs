@@ -1,7 +1,7 @@
 // Bridge dependency boundary rules.
-// Phase 0: report violations as warnings without blocking CI.
+// Phase 0: report violations as warnings without blocking CI; only the wire seam rule is an error.
 const path = require('node:path');
-const { scanZctrlFiles } = require('./apps/zctrl/tools/tiers.cjs');
+const { scanZctrlFiles, WIRE_MEMBERS } = require('./apps/zctrl/tools/tiers.cjs');
 // Convert tier patterns into dependency-cruiser path patterns.
 const bridgeSrc = '^apps/zctrl/src/';
 
@@ -17,15 +17,31 @@ const filesByTier = {
 for (const file of scanZctrlFiles()) {
   filesByTier[file.category].push(file.path);
 }
-const tierPaths = (name) =>
-  filesByTier[name].map((file) => bridgeSrc + file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').join('|');
+const srcPaths = (files) =>
+  files.map((file) => bridgeSrc + file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$').join('|');
+const tierPaths = (name) => srcPaths(filesByTier[name]);
 
 const corePaths = tierPaths('core');
 const foundationPaths = tierPaths('foundation');
 const appPaths = tierPaths('app');
 const workflowPaths = tierPaths('workflows');
+const seamExemptPaths = ['^apps/zctrl/src/wire/', '/__test__/', '\\.(spec|test)\\.ts$'].join('|');
 module.exports = {
   forbidden: [
+    {
+      name: 'wire-through-seam',
+      comment: 'Outside its own directory, a hub-visible wire module is imported through apps/zctrl/src/wire.',
+      severity: 'error',
+      from: {
+        // $1 is the importer's directory.
+        path: '^(apps/zctrl/src/|apps/zctrl/src/.*/)[^/]+\\.ts$',
+        pathNot: seamExemptPaths,
+      },
+      to: {
+        path: srcPaths(WIRE_MEMBERS),
+        pathNot: '^$1[^/]+$',
+      },
+    },
     {
       name: 'no-circular',
       severity: 'warn',

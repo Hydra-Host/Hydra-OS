@@ -313,7 +313,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
     });
 
     it('counts a job_failed refusal on a plan with no hub row as outcome=ok, not a plan_device_mismatch', async () => {
-      deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
+      deviceFindUnique.mockResolvedValue({ id: 'dev-1', zoneId: ZONE, lastJobId: null });
       openZctrlToHub.mockResolvedValue({
         plaintext: Buffer.from(
           JSON.stringify({
@@ -381,7 +381,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
   describe('brokkr.device_lifecycle.transitions', () => {
     it('counts a saga-step failure lifecycle write with source=saga_result', async () => {
       jobFindUnique.mockResolvedValue({ deviceId: 'dev-1' });
-      deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
+      deviceFindUnique.mockResolvedValue({ id: 'dev-1', zoneId: ZONE, lastJobId: null });
       serverUpdateMany.mockResolvedValue({ count: 1 });
       openZctrlToHub.mockResolvedValue({
         plaintext: Buffer.from(
@@ -410,7 +410,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
 
     it('does not count a same-status re-write (e.g. job.completed after the failed step) as a transition', async () => {
       jobFindUnique.mockResolvedValue({ deviceId: 'dev-1' });
-      deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
+      deviceFindUnique.mockResolvedValue({ id: 'dev-1', zoneId: ZONE, lastJobId: null });
       serverUpdateMany.mockResolvedValue({ count: 0 });
       openZctrlToHub.mockResolvedValue({
         plaintext: Buffer.from(
@@ -433,7 +433,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
 
     it('counts the first write that materializes a missing server row (created-as-failed must alert)', async () => {
       jobFindUnique.mockResolvedValue({ deviceId: 'dev-1' });
-      deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
+      deviceFindUnique.mockResolvedValue({ id: 'dev-1', zoneId: ZONE, lastJobId: null });
       serverUpdateMany.mockResolvedValue({ count: 0 });
       serverCreateMany.mockResolvedValue({ count: 1 });
       openZctrlToHub.mockResolvedValue({
@@ -459,7 +459,7 @@ describe('ZctrlResultsConsumer — brokkr.bridge_results.processed outcomes', ()
 
     it('dedups a raced duplicate lifecycle write — only the row-changing write counts', async () => {
       jobFindUnique.mockResolvedValue({ deviceId: 'dev-1' });
-      deviceFindUnique.mockResolvedValue({ id: 'dev-1', lastJobId: null });
+      deviceFindUnique.mockResolvedValue({ id: 'dev-1', zoneId: ZONE, lastJobId: null });
       serverUpdateMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
       openZctrlToHub.mockResolvedValue({
         plaintext: Buffer.from(

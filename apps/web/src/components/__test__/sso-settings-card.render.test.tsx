@@ -791,6 +791,58 @@ describe('SsoSettingsCard render', () => {
       );
     });
 
+    it('disables Verify and shows a hint while other settings have unsaved edits', async () => {
+      useProviderQuery.mockReturnValue(mockQuery(pendingProvider()));
+      const verify = vi.fn();
+      useVerifyMutation.mockReturnValue({ mutateAsync: verify, isPending: false });
+      renderCard({ organizationId: 'org-1', canConfigure: true });
+      await screen.findByDisplayValue('hydraos-sso');
+
+      fireEvent.change(screen.getByLabelText('Client ID'), { target: { value: 'other-client' } });
+
+      expect(await screen.findByText('Save your changes before you verify the domain.')).toBeInTheDocument();
+      const verifyButton = screen.getByRole('button', { name: 'Verify domain' });
+      expect(verifyButton).toBeDisabled();
+      fireEvent.click(verifyButton);
+      expect(verify).not.toHaveBeenCalled();
+    });
+
+    it('keeps the settings fields read-only from the verify click until the provider refresh ends', async () => {
+      useProviderQuery.mockReturnValue(mockQuery({ ...pendingProvider(), defaultRoleId: 'role-admin' }));
+      let answer: (value: unknown) => void = () => {};
+      const verify = vi.fn().mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      useVerifyMutation.mockReturnValue({ mutateAsync: verify, isPending: false });
+      const queryClient = new QueryClient();
+      let finishRefresh: () => void = () => {};
+      vi.spyOn(queryClient, 'invalidateQueries').mockReturnValue(new Promise<void>((resolve) => (finishRefresh = resolve)));
+      renderCard({ organizationId: 'org-1', canConfigure: true }, queryClient);
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Verify domain' }));
+
+      await waitFor(() => expect(screen.getByLabelText('Client ID')).toBeDisabled());
+      const picker = screen.getByLabelText('Default role');
+      expect(within(picker).queryByRole('button')).not.toBeInTheDocument();
+      expect(picker).toHaveTextContent('Admin');
+      answer({
+        status: 200,
+        body: { status: 'verified', recordName: 'n', recordValue: 'v', reason: null, verifiedAt: new Date() },
+      });
+      await waitFor(() => expect(toast.success).toHaveBeenCalled());
+      expect(screen.getByLabelText('Client ID')).toBeDisabled();
+
+      finishRefresh();
+      await waitFor(() => expect(screen.getByLabelText('Client ID')).toBeEnabled());
+      expect(screen.getByLabelText('Client ID')).toHaveValue('hydraos-sso');
+    });
+
+    it('keeps Verify enabled without a hint while the form is clean', async () => {
+      useProviderQuery.mockReturnValue(mockQuery(pendingProvider()));
+      renderCard({ organizationId: 'org-1', canConfigure: true });
+
+      expect(await screen.findByRole('button', { name: 'Verify domain' })).toBeEnabled();
+      expect(screen.queryByText('Save your changes before you verify the domain.')).not.toBeInTheDocument();
+    });
+
     it('verifies, toasts success and refreshes the provider', async () => {
       useProviderQuery.mockReturnValue(mockQuery(pendingProvider()));
       const verify = vi.fn().mockResolvedValue({
@@ -845,8 +897,10 @@ describe('SsoSettingsCard render', () => {
 
     it('locks the Verify button while a verification is in flight', async () => {
       useProviderQuery.mockReturnValue(mockQuery(pendingProvider()));
-      useVerifyMutation.mockReturnValue({ mutateAsync: vi.fn(), isPending: true });
+      useVerifyMutation.mockReturnValue({ mutateAsync: vi.fn().mockReturnValue(new Promise(() => {})), isPending: false });
       renderCard({ organizationId: 'org-1', canConfigure: true });
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Verify domain' }));
 
       expect(await screen.findByRole('button', { name: 'Verifying...' })).toBeDisabled();
     });

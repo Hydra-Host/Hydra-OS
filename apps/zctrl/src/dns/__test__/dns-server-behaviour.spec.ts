@@ -522,8 +522,8 @@ function harness(opts: HarnessOptions = {}): Harness {
       return [...interfaces];
     },
     listServedCidrs: () => opts.servedCidrs ?? [],
-    forward: forwarder('forward', opts.forwardScript ?? [], opts.forwardFallback ?? answer3600),
-    forwardTcp: forwarder('forwardTcp', [], answer3600),
+    forward: forwarder('forward', [], answer3600),
+    forwardTcp: forwarder('forwardTcp', opts.forwardScript ?? [], opts.forwardFallback ?? answer3600),
     createSocket: () => {
       const fake = new FakeUdp(`udp${udp.length + 1}`, plan);
       udp.push(fake);
@@ -933,7 +933,7 @@ describe('resolveQuery recursion restriction', () => {
           [
             'log',
             'warn',
-            'DNS dropping recursion for example.com from non-private, non-served source 203.0.113.9',
+            'DNS dropping query from non-device-network source 203.0.113.9',
             { jobId: 'job-pin' },
           ],
         ],
@@ -944,7 +944,7 @@ describe('resolveQuery recursion restriction', () => {
           [
             'log',
             'warn',
-            'DNS dropping recursion for example.com from non-private, non-served source 203.0.113.9',
+            'DNS dropping query from non-device-network source 203.0.113.9',
             { jobId: 'job-pin' },
           ],
         ],
@@ -955,7 +955,7 @@ describe('resolveQuery recursion restriction', () => {
           [
             'log',
             'warn',
-            'DNS dropping recursion for example.com from non-private, non-served source 203.0.113.9',
+            'DNS dropping query from non-device-network source 203.0.113.9',
             { jobId: 'job-pin' },
           ],
         ],
@@ -963,18 +963,50 @@ describe('resolveQuery recursion restriction', () => {
     ]);
   });
 
-  it('still answers local names for a public source', async () => {
+  it('drops local names, lease records and owned names for a source outside the device networks', async () => {
+    const dropped = (_qname: string, source: string): Outcome => ({
+      result: null,
+      journal: [['log', 'warn', `DNS dropping query from non-device-network source ${source}`, { jobId: 'job-pin' }]],
+    });
     const observed = [
       await run(query('brokkr.lan'), resolveDeps(), '203.0.113.9'),
       await run(query('nope.lan'), resolveDeps(), '203.0.113.9'),
+      await run(query('1.0.1.10.in-addr.arpa', { qtype: 12 }), recordsDeps(), '203.0.113.7'),
+      await run(query('plain.zone.test'), recordsDeps(), '203.0.113.7'),
+      await run(query('brokkr.lan'), recordsDeps(), '203.0.113.7'),
     ];
     expect(observed).toStrictEqual([
-      {
-        result: 'beef858000010001000000000662726f6b6b72036c616e0000010001c00c000100010000002d00040a000001',
-        journal: [],
-      },
-      { result: 'beef85830001000000000000046e6f7065036c616e0000010001', journal: [] },
+      dropped('brokkr.lan', '203.0.113.9'),
+      dropped('nope.lan', '203.0.113.9'),
+      dropped('1.0.1.10.in-addr.arpa', '203.0.113.7'),
+      dropped('plain.zone.test', '203.0.113.7'),
+      dropped('brokkr.lan', '203.0.113.7'),
     ]);
+  });
+
+  it('drops a non-zero opcode and a malformed query from a source outside the device networks', async () => {
+    const dropped = (source: string): Outcome => ({
+      result: null,
+      journal: [['log', 'warn', `DNS dropping query from non-device-network source ${source}`, { jobId: 'job-pin' }]],
+    });
+    const observed = [
+      await run(query('example.com', { flags: 2 << 11 }), resolveDeps(), '203.0.113.9'),
+      await run(header({ flags: 4 << 11, qdcount: 0 }), resolveDeps(), '203.0.113.9'),
+    ];
+    expect(observed).toStrictEqual([dropped('203.0.113.9'), dropped('203.0.113.9')]);
+  });
+
+  it('answers lease records and owned names for private and served sources', async () => {
+    const servedDeps = recordsDeps({ servedCidrs: () => ['198.51.100.0/24'] });
+    const observed = [
+      await run(query('1.0.1.10.in-addr.arpa', { qtype: 12 }), recordsDeps(), '10.4.5.6'),
+      await run(query('plain.zone.test'), recordsDeps(), '10.4.5.6'),
+      await run(query('brokkr.lan'), recordsDeps(), '10.4.5.6'),
+      await run(query('1.0.1.10.in-addr.arpa', { qtype: 12 }), servedDeps, '198.51.100.7'),
+      await run(query('plain.zone.test'), servedDeps, '198.51.100.7'),
+      await run(query('brokkr.lan'), servedDeps, '198.51.100.7'),
+    ];
+    expect(observed.map((o) => [o.result === null, o.journal])).toStrictEqual(observed.map(() => [false, []]));
   });
 
   it('treats an empty source as non-private and an absent source as trusted', async () => {
@@ -990,7 +1022,7 @@ describe('resolveQuery recursion restriction', () => {
           [
             'log',
             'warn',
-            'DNS dropping recursion for example.com from non-private, non-served source ',
+            'DNS dropping query from non-device-network source ',
             { jobId: 'job-pin' },
           ],
         ],
@@ -1001,7 +1033,7 @@ describe('resolveQuery recursion restriction', () => {
           [
             'log',
             'warn',
-            'DNS dropping recursion for example.com from non-private, non-served source ',
+            'DNS dropping query from non-device-network source ',
             { jobId: 'job-pin' },
           ],
         ],
@@ -1065,38 +1097,39 @@ describe('resolveQuery forwarding', () => {
     ]);
   });
 
-  it('retries over TCP when the UDP answer has TC set', async () => {
+  it('forwards upstream over TCP first and over UDP only when TCP fails', async () => {
     const truncated: Upstream = (q) => upstreamAnswer(q, 3600, 0x8380);
     const tcpOk = forwarder('forwardTcp', [], (q) => upstreamAnswer(q, 120));
-    const tcpForwardError = forwarder('forwardTcp', [], () => {
-      throw new ForwardError('all upstreams failed');
-    });
+    const tcpForwardError = (): ResolveDeps['forward'] =>
+      forwarder('forwardTcp', [], () => {
+        throw new ForwardError('all upstreams failed');
+      });
     const tcpOtherError = forwarder('forwardTcp', [], () => {
       throw new TypeError('socket exploded');
     });
     const udp = (): ResolveDeps['forward'] => forwarder('forward', [], truncated);
+    const udpFails = forwarder('forward', [], () => {
+      throw new ForwardError('timeout after 500ms');
+    });
     const observed = [
       await run(query('big.example'), resolveDeps({ forward: udp(), forwardTcp: tcpOk }), '10.0.0.9'),
-      await run(query('big.example'), resolveDeps({ forward: udp(), forwardTcp: tcpForwardError }), '10.0.0.9'),
+      await run(query('big.example'), resolveDeps({ forward: udp(), forwardTcp: tcpForwardError() }), '10.0.0.9'),
       await run(query('big.example'), resolveDeps({ forward: udp(), forwardTcp: tcpOtherError }), '10.0.0.9'),
       await run(query('big.example'), resolveDeps({ forward: udp() }), '10.0.0.9'),
       await run(
         query('big.example'),
-        resolveDeps({ forward: forwarder('forward', [], () => Buffer.from([0, 1, 0x83])), forwardTcp: tcpOk }),
+        resolveDeps({
+          forward: forwarder('forward', [], () => Buffer.from([0, 1, 0x83])),
+          forwardTcp: tcpForwardError(),
+        }),
         '10.0.0.9',
       ),
+      await run(query('big.example'), resolveDeps({ forward: udpFails, forwardTcp: tcpForwardError() }), '10.0.0.9'),
     ];
     expect(observed).toStrictEqual([
       {
         result: 'beef8180000100010000000003626967076578616d706c650000010001c00c000100010000007800045db8d822',
         journal: [
-          [
-            'forward',
-            'beef0100000100000000000003626967076578616d706c650000010001',
-            ['192.0.2.53'],
-            500,
-            { udp: -1, tcp: -1 },
-          ],
           [
             'forwardTcp',
             'beef0100000100000000000003626967076578616d706c650000010001',
@@ -1110,25 +1143,18 @@ describe('resolveQuery forwarding', () => {
         result: 'beef8380000100010000000003626967076578616d706c650000010001c00c0001000100000e1000045db8d822',
         journal: [
           [
-            'forward',
-            'beef0100000100000000000003626967076578616d706c650000010001',
-            ['192.0.2.53'],
-            500,
-            { udp: -1, tcp: -1 },
-          ],
-          [
             'forwardTcp',
             'beef0100000100000000000003626967076578616d706c650000010001',
             ['192.0.2.53'],
             500,
             { udp: -1, tcp: -1 },
           ],
-          ['log', 'warn', 'DNS TCP retry failed for big.example: all upstreams failed', { jobId: 'job-pin' }],
-        ],
-      },
-      {
-        rejected: 'TypeError: socket exploded',
-        journal: [
+          [
+            'log',
+            'warn',
+            'DNS upstream TCP failed for big.example, falling back to UDP: all upstreams failed',
+            { jobId: 'job-pin' },
+          ],
           [
             'forward',
             'beef0100000100000000000003626967076578616d706c650000010001',
@@ -1136,6 +1162,11 @@ describe('resolveQuery forwarding', () => {
             500,
             { udp: -1, tcp: -1 },
           ],
+        ],
+      },
+      {
+        rejected: 'TypeError: socket exploded',
+        journal: [
           [
             'forwardTcp',
             'beef0100000100000000000003626967076578616d706c650000010001',
@@ -1161,6 +1192,19 @@ describe('resolveQuery forwarding', () => {
         result: '000183',
         journal: [
           [
+            'forwardTcp',
+            'beef0100000100000000000003626967076578616d706c650000010001',
+            ['192.0.2.53'],
+            500,
+            { udp: -1, tcp: -1 },
+          ],
+          [
+            'log',
+            'warn',
+            'DNS upstream TCP failed for big.example, falling back to UDP: all upstreams failed',
+            { jobId: 'job-pin' },
+          ],
+          [
             'forward',
             'beef0100000100000000000003626967076578616d706c650000010001',
             ['192.0.2.53'],
@@ -1169,10 +1213,36 @@ describe('resolveQuery forwarding', () => {
           ],
         ],
       },
+      {
+        result: 'beef8182000100000000000003626967076578616d706c650000010001',
+        journal: [
+          [
+            'forwardTcp',
+            'beef0100000100000000000003626967076578616d706c650000010001',
+            ['192.0.2.53'],
+            500,
+            { udp: -1, tcp: -1 },
+          ],
+          [
+            'log',
+            'warn',
+            'DNS upstream TCP failed for big.example, falling back to UDP: all upstreams failed',
+            { jobId: 'job-pin' },
+          ],
+          [
+            'forward',
+            'beef0100000100000000000003626967076578616d706c650000010001',
+            ['192.0.2.53'],
+            500,
+            { udp: -1, tcp: -1 },
+          ],
+          ['log', 'warn', 'DNS upstream failed for big.example: timeout after 500ms', { jobId: 'job-pin' }],
+        ],
+      },
     ]);
   });
 
-  it('does not cache a truncated answer kept after a failed TCP retry', async () => {
+  it('does not cache a truncated answer returned by the UDP fallback', async () => {
     const cache = new DnsCache({ capacity: 10, nowMs: () => 1_000_000 });
     const deps = resolveDeps({
       cache,
@@ -1187,23 +1257,76 @@ describe('resolveQuery forwarding', () => {
         result: 'beef8380000100010000000003626967076578616d706c650000010001c00c0001000100000e1000045db8d822',
         journal: [
           [
-            'forward',
-            'beef0100000100000000000003626967076578616d706c650000010001',
-            ['192.0.2.53'],
-            500,
-            { udp: -1, tcp: -1 },
-          ],
-          [
             'forwardTcp',
             'beef0100000100000000000003626967076578616d706c650000010001',
             ['192.0.2.53'],
             500,
             { udp: -1, tcp: -1 },
           ],
-          ['log', 'warn', 'DNS TCP retry failed for big.example: tcp down', { jobId: 'job-pin' }],
+          ['log', 'warn', 'DNS upstream TCP failed for big.example, falling back to UDP: tcp down', { jobId: 'job-pin' }],
+          [
+            'forward',
+            'beef0100000100000000000003626967076578616d706c650000010001',
+            ['192.0.2.53'],
+            500,
+            { udp: -1, tcp: -1 },
+          ],
         ],
       },
       0,
+    ]);
+  });
+
+  it('does not cache an answer returned by the UDP fallback', async () => {
+    const cache = new DnsCache({ capacity: 10, nowMs: () => 1_000_000 });
+    const udpQueries: number[] = [];
+    const deps = resolveDeps({
+      cache,
+      forward: forwarder('forward', [], (q) => {
+        udpQueries.push(q.readUInt16BE(0));
+        return upstreamAnswer(q, 3600);
+      }),
+      forwardTcp: forwarder('forwardTcp', [], () => {
+        throw new ForwardError('tcp down');
+      }),
+    });
+    await run(query('example.com', { id: 1 }), deps, '10.0.0.9');
+    await run(query('example.com', { id: 2 }), deps, '10.0.0.9');
+    expect([cache.size, udpQueries]).toStrictEqual([0, [1, 2]]);
+  });
+
+  it('caches a TCP answer without contacting the UDP forwarder', async () => {
+    const cache = new DnsCache({ capacity: 10, nowMs: () => 1_000_000 });
+    const deps = resolveDeps({
+      cache,
+      forward: forwarder('forward', [], () => {
+        throw new RangeError('udp must not be used');
+      }),
+      forwardTcp: forwarder('forwardTcp', [], answer3600),
+    });
+    const observed = [
+      await run(query('example.com', { id: 1 }), deps, '10.0.0.9'),
+      await run(query('example.com', { id: 2 }), deps, '10.0.0.9'),
+      cache.size,
+    ];
+    expect(observed).toStrictEqual([
+      {
+        result: '000181800001000100000000076578616d706c6503636f6d0000010001c00c0001000100000e1000045db8d822',
+        journal: [
+          [
+            'forwardTcp',
+            '000101000001000000000000076578616d706c6503636f6d0000010001',
+            ['192.0.2.53'],
+            500,
+            { udp: -1, tcp: -1 },
+          ],
+        ],
+      },
+      {
+        result: '000281800001000100000000076578616d706c6503636f6d0000010001c00c0001000100000e1000045db8d822',
+        journal: [],
+      },
+      1,
     ]);
   });
 
@@ -1517,7 +1640,7 @@ describe('resolveQuery malformed input', () => {
       await run(query('example.com', { flags: 0x0100 | (2 << 11), qdcount: 0 }), resolveDeps(), '10.0.0.9'),
       await run(header({ flags: 4 << 11, id: 0x1234 }), resolveDeps(), '10.0.0.9'),
       await run(query('example.com', { flags: 0x0100 | (4 << 11) }), resolveDeps(), '10.0.0.9'),
-      await run(query('brokkr.lan', { flags: 5 << 11 }), resolveDeps(), '203.0.113.9'),
+      await run(query('brokkr.lan', { flags: 5 << 11 }), resolveDeps(), '10.0.0.9'),
     ];
     expect(observed).toStrictEqual([
       { result: 'beef91040000000000000000', journal: [] },
@@ -2058,7 +2181,7 @@ describe('DnsServerService listeners', () => {
       ],
       handlingFailed: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['192.0.2.53'],
           500,
@@ -2071,7 +2194,7 @@ describe('DnsServerService listeners', () => {
         [
           'log',
           'warn',
-          'DNS dropping recursion for example.com from non-private, non-served source 203.0.113.9',
+          'DNS dropping query from non-device-network source 203.0.113.9',
           { jobId: 'job-pin' },
         ],
       ],
@@ -2087,6 +2210,40 @@ describe('DnsServerService listeners', () => {
       ],
       socketError: [['log', 'warn', 'DNS socket error on 10.0.0.1: ECONNREFUSED', { jobId: 'job-pin' }]],
     });
+  });
+
+  it('logs one drop line per refused source per window', async () => {
+    const h = harness({ interfaces: [ETH0] });
+    const running = h.service.start(JOB);
+    await settle();
+    observe();
+    const socket = latest(h.udp, '10.0.0.1');
+    let clock = 1_000_000;
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    try {
+      const dropLines = async (source: string): Promise<unknown[]> => {
+        socket.emitMessage(query('example.com'), rinfo(source, 5353));
+        await settle();
+        return observe().filter((row) => row[0] === 'log');
+      };
+      const first = await dropLines('203.0.113.9');
+      const repeat = await dropLines('203.0.113.9');
+      const other = await dropLines('203.0.113.10');
+      clock += 61_000;
+      const afterWindow = await dropLines('203.0.113.9');
+      expect({ first, repeat, other, afterWindow }).toStrictEqual({
+        first: [['log', 'warn', 'DNS dropping query from non-device-network source 203.0.113.9', { jobId: 'job-pin' }]],
+        repeat: [],
+        other: [['log', 'warn', 'DNS dropping query from non-device-network source 203.0.113.10', { jobId: 'job-pin' }]],
+        afterWindow: [
+          ['log', 'warn', 'DNS dropping query from non-device-network source 203.0.113.9', { jobId: 'job-pin' }],
+        ],
+      });
+    } finally {
+      now.mockRestore();
+    }
+    await h.service.stop(JOB);
+    await running;
   });
 
   it('uses the latest resolve deps for UDP messages after readRecords changes', async () => {
@@ -2123,7 +2280,7 @@ describe('DnsServerService listeners', () => {
       ],
       withoutRecords: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000056d756c7469047a6f6e6504746573740000010001',
           ['192.0.2.53'],
           500,
@@ -2257,7 +2414,7 @@ describe('DnsServerService listeners', () => {
         [
           'log',
           'warn',
-          'DNS dropping recursion for example.com from non-private, non-served source ',
+          'DNS dropping query from non-device-network source ',
           { jobId: 'job-pin' },
         ],
         ['c3', 'destroy'],
@@ -2266,7 +2423,7 @@ describe('DnsServerService listeners', () => {
       servedSource: [
         ['c4', 'setTimeout', 5000],
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['192.0.2.53'],
           500,
@@ -2445,7 +2602,7 @@ describe('DnsServerService config refresh', () => {
     expect(observed).toStrictEqual({
       before: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['192.0.2.53'],
           500,
@@ -2461,7 +2618,7 @@ describe('DnsServerService config refresh', () => {
       ],
       affinityKept: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['192.0.2.53'],
           500,
@@ -2484,7 +2641,7 @@ describe('DnsServerService config refresh', () => {
       ],
       afterOverride: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['198.51.100.53'],
           500,
@@ -2505,7 +2662,7 @@ describe('DnsServerService config refresh', () => {
       ],
       afterFailedRead: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['198.51.100.53'],
           500,
@@ -2528,7 +2685,7 @@ describe('DnsServerService config refresh', () => {
       ],
       afterCleared: [
         [
-          'forward',
+          'forwardTcp',
           'beef01000001000000000000076578616d706c6503636f6d0000010001',
           ['192.0.2.53'],
           500,
@@ -2582,7 +2739,7 @@ describe('DnsServerService config refresh', () => {
     await running;
     const observed = { cached, ttlChange, afterClear, negChange, afterRebuild, disabledCache, afterDisable };
     expect(observed).toStrictEqual({
-      cached: { forward: 1, 'udp send': 2 },
+      cached: { forwardTcp: 1, 'udp send': 2 },
       ttlChange: {
         'reader zone': 1,
         'reader prefix': 1,
@@ -2590,7 +2747,7 @@ describe('DnsServerService config refresh', () => {
         'log info DNS config changed via atom; applying live reconfiguration': 1,
         listInterfaces: 1,
       },
-      afterClear: { forward: 1, 'udp send': 2 },
+      afterClear: { forwardTcp: 1, 'udp send': 2 },
       negChange: {
         'reader zone': 1,
         'reader prefix': 1,
@@ -2598,7 +2755,7 @@ describe('DnsServerService config refresh', () => {
         'log info DNS config changed via atom; applying live reconfiguration': 1,
         listInterfaces: 1,
       },
-      afterRebuild: { forward: 1, 'udp send': 2 },
+      afterRebuild: { forwardTcp: 1, 'udp send': 2 },
       disabledCache: {
         'reader zone': 1,
         'reader prefix': 1,
@@ -2606,7 +2763,7 @@ describe('DnsServerService config refresh', () => {
         'log info DNS config changed via atom; applying live reconfiguration': 1,
         listInterfaces: 1,
       },
-      afterDisable: { forward: 2, 'udp send': 2 },
+      afterDisable: { forwardTcp: 2, 'udp send': 2 },
     });
   });
 
@@ -2764,7 +2921,7 @@ describe('DnsServerService config refresh', () => {
           '10.0.0.9',
         ],
         [
-          'forward',
+          'forwardTcp',
           'beef010000010000000000000662726f6b6b72036c616e0000010001',
           ['192.0.2.53'],
           500,
@@ -2853,12 +3010,12 @@ describe('DnsServerService live reconfiguration of TCP listeners', () => {
     server.emitConnection(conn);
     conn.emitData(frame(query('example.com')));
     await settle();
-    const forwards = observe().filter((entry) => entry[0] === 'forward');
+    const forwards = observe().filter((entry) => entry[0] === 'forwardTcp');
     await h.service.stop(JOB);
     await running;
     expect(forwards).toStrictEqual([
       [
-        'forward',
+        'forwardTcp',
         'beef01000001000000000000076578616d706c6503636f6d0000010001',
         ['192.0.2.99'],
         500,

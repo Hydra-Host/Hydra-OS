@@ -6,8 +6,8 @@ import { runWithConcurrency } from '@repo/utils';
 
 import { sleep } from '../../common/async/abortable.js';
 import { getErrorMessage } from '../../common/error-utils';
+import { stripV4MappedPrefix } from '../../common/ipv4-mapped';
 
-import { stripV4MappedPrefix } from '../../zctrl-network/peer-anchor-resolver';
 import { missingZctrlHostnames, subnetMatchEntries } from '../../zctrl-network/zctrl-registry-reader';
 import type {
   ConnectionRegistryPort,

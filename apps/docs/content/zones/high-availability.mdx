@@ -63,6 +63,19 @@ Sibling zone controllers consume the same zone-scoped job queue. When the workin
 
 As a backstop, the leader runs a stranded-plan cron. The cron scans Redis for unfinished plans that are past a grace period with no live queue job and re-enqueues them. A zone controller draining for shutdown uses the same path. It leaves its current step `PENDING` instead of failing the device, and the cron resumes it.
 
+## Take a zone controller out of service
+
+Leader election has no health input: a zone controller that reaches Redis stays eligible, also when it has lost its link to the private networks of the zone. An operator opens a maintenance window on that zone controller to take it out of service without stopping the host.
+
+Within about a minute of the window opening, the zone controller:
+
+- gives up leadership and stops claiming it, so it releases the VIP and stops answering DHCP;
+- takes no new job from the zone queue, and lets the jobs it runs finish;
+- leaves the telemetry split, so its peers poll its share of the devices;
+- raises no offline alert.
+
+A window cannot be opened on the last zone controller of a zone that is in service. Closing the window returns the zone controller to service the same way.
+
 ## Failover, step by step
 
 When the leader dies mid-provision, failover proceeds in this order:

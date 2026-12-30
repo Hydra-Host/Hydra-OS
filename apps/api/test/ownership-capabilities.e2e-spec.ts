@@ -37,7 +37,7 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
       imports: [await composeHubModule({ applyPluginMigrations: false })],
     }).compile();
     app = moduleFixture.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
     prisma = app.get(PrismaClient);
     authClient = app.get('AUTH_CLIENT');
@@ -356,6 +356,43 @@ describe('ownership capability authorization (e2e, isolated database)', () => {
         select: { assignedRoleId: true },
       }),
     ).toEqual({ assignedRoleId: ownerRoleId });
+  });
+
+  it('lets a signed-in session update its profile and choose its default organization', async () => {
+    const actor = await sessionActor(memberRoleId);
+    const other = await fx.mkOrg();
+    await prisma.member.create({
+      data: {
+        userId: actor.user.id,
+        organizationId: other.id,
+        role: OrganizationMembershipRole.Member,
+        assignedRoleId: memberRoleId,
+      },
+    });
+
+    await request(server)
+      .patch(`${API}/users/profile`)
+      .set('Cookie', actor.cookie)
+      .send({ firstName: 'Renamed', lastName: 'Session' })
+      .expect(200);
+    expect(
+      await prisma.user.findUniqueOrThrow({
+        where: { id: actor.user.id },
+        select: { firstName: true, lastName: true },
+      }),
+    ).toEqual({ firstName: 'Renamed', lastName: 'Session' });
+
+    await request(server)
+      .post(`${API}/users/default-organization`)
+      .set('Cookie', actor.cookie)
+      .send({ organizationId: other.id })
+      .expect(200);
+    expect(
+      await prisma.member.findUniqueOrThrow({
+        where: { userId_organizationId: { userId: actor.user.id, organizationId: other.id } },
+        select: { isDefaultOrg: true },
+      }),
+    ).toEqual({ isDefaultOrg: true });
   });
 
   it('rejects partial reserved roles and allows a full-catalog owner role create/update', async () => {

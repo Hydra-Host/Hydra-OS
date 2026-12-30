@@ -10,22 +10,12 @@ export function zoneIdFromAclUsername(username: string): string | null {
 }
 
 export function zoneAclRuleTokens(zoneId: string): string[] {
-  return [
-    `~${zoneId}:*`,
-    '~results:*',
-    `&${zoneId}:*`,
-    '&results:*',
-    '+@all',
-    '-@admin',
-    '-@dangerous',
-    '+keys',
-    '+info',
-  ];
+  return [`~${zoneId}:*`, `&${zoneId}:*`, '+@all', '-@admin', '-@dangerous', '+info'];
 }
 
-/** Redis Cloud ACL rules have no channel patterns and expect command categories before key patterns. */
+/** Redis Cloud allows every pub/sub channel unless the rule has `resetchannels`, which must come before `&<zoneId>:*`; it expects command categories before key patterns. */
 export function zoneAclRedisCloudRuleTokens(zoneId: string): string[] {
-  return ['+@all', '-@admin', '-@dangerous', '+keys', '+info', `~${zoneId}:*`, '~results:*'];
+  return ['+@all', '-@admin', '-@dangerous', '+info', 'resetchannels', `~${zoneId}:*`, `&${zoneId}:*`];
 }
 
 const PASSWORD_LENGTH = 24;

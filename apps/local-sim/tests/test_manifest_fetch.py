@@ -107,3 +107,11 @@ def test_unreachable_host_exits_with_the_code_the_seed_degrades_on():
     )
     assert res.returncode == manifest_fetch.UNREACHABLE_EXIT == 3
     assert res.stdout == ""
+
+
+@pytest.mark.parametrize("url", ["file:///etc/hostname", "ftp://assets.test/manifest.json", "manifest.json"])
+def test_refuses_an_index_that_names_another_scheme(index_url, monkeypatch, url):
+    real = manifest_fetch._http_get_json
+    monkeypatch.setattr(manifest_fetch, "_http_get_json", lambda u: {"url": url} if u == index_url else real(u))
+    with pytest.raises(manifest_fetch.ManifestUnreachableError, match="only http and https"):
+        manifest_fetch.main([])

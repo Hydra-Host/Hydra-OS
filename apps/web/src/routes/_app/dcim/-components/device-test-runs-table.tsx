@@ -5,6 +5,7 @@ import {
   deviceTestRunColumns,
 } from '@repo/domain-ui/components/device-test-runs';
 import { ServerDataTable } from '@repo/domain-ui/components/server-data-table';
+import { isForbiddenError } from '@repo/domain-ui/hooks/api-errors';
 import { useServerTable } from '@repo/domain-ui/hooks/use-server-table';
 import { Alert, AlertDescription, AlertTitle } from '@repo/ui/components/alert';
 import { keepPreviousData } from '@tanstack/react-query';
@@ -42,9 +43,17 @@ export function DeviceTestRunsTable({ deviceId, tableName }: DeviceTestRunsTable
   const meta = testRunsQuery.data?.status === 200 ? testRunsQuery.data.body.meta : undefined;
   const selectedRun = rows.find((row) => row.id === table.panelId);
 
+  const forbidden = isForbiddenError(testRunsQuery.error);
+
   return (
     <>
-      {testRunsQuery.isError && (
+      {forbidden && (
+        <Alert variant="destructive" className="mb-4">
+          <AlertTitle>No access to test runs</AlertTitle>
+          <AlertDescription>Your role does not include the device read permission.</AlertDescription>
+        </Alert>
+      )}
+      {testRunsQuery.isError && !forbidden && (
         <Alert variant="destructive" className="mb-4">
           <AlertTitle>Failed to load test runs</AlertTitle>
           <AlertDescription>Test runs could not be loaded right now.</AlertDescription>
@@ -59,7 +68,7 @@ export function DeviceTestRunsTable({ deviceId, tableName }: DeviceTestRunsTable
         searchPlaceholder="Search by device name or ID..."
         searchLabel="Search test runs"
         searchableFields={['Device name', 'Device ID']}
-        emptyMessage="No test runs found"
+        emptyMessage={forbidden ? 'You do not have access to test runs' : 'No test runs found'}
         onRowClick={(row) => table.openPanel(row.id)}
       />
       <DeviceTestRunPanel

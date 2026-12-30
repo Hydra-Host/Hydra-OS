@@ -1,5 +1,3 @@
-import Link from '@tiptap/extension-link';
-import Underline from '@tiptap/extension-underline';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { Bold, Heading2, Heading3, Italic, Link2, List, ListOrdered, UnderlineIcon } from 'lucide-react';
@@ -46,7 +44,7 @@ function RichTextEditor({ value, onChange, disabled, placeholder, className }: R
   const lastValueFromEditor = useRef(value || '');
 
   const editor = useEditor({
-    extensions: [StarterKit, Underline, Link.configure({ openOnClick: false })],
+    extensions: [StarterKit.configure({ link: { openOnClick: false } })],
     content: value || '',
     editable: !disabled,
     onUpdate: ({ editor: e }) => {

@@ -1,39 +1,24 @@
-import { ESLint } from 'eslint';
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
-import { config } from './base.js';
-import { nestJsConfig } from './nest.js';
+const TSCONFIG = '{"compilerOptions":{"target":"ES2022","noEmit":true,"strict":true,"jsx":"preserve"}}';
 
-for (const [preset, overrideConfig] of Object.entries({ base: config, nest: nestJsConfig })) {
-  test(`${preset} preserves the effective ESLint rule severities for JavaScript and TypeScript`, async () => {
-    const eslint = new ESLint({ overrideConfigFile: true, overrideConfig });
-    const path = join(import.meta.dirname, `oxlint-${preset}.json`);
-    const native = JSON.parse(execFileSync('oxlint', ['-c', path, '--print-config'], { encoding: 'utf8' }));
-    for (const ext of ['js', 'ts']) {
-      const { rules } = await eslint.calculateConfigForFile(`index.${ext}`);
-      const mapped = { ...native.rules, ...(ext === 'ts' && native.overrides[0].rules) };
-      for (const [id, [severity]] of Object.entries(rules)) {
-        if (!severity || id === 'no-dupe-args' || id === 'no-octal') continue;
-        const rule =
-          mapped[id.replace('@typescript-eslint/', 'typescript/')] ?? mapped[id.replace('@typescript-eslint/', '')];
-        assert.equal(Array.isArray(rule) ? rule[0] : rule, ['allow', 'warn', 'deny'][severity], `${ext}: ${id}`);
-      }
-    }
-  });
-}
-
-function lint(t, preset, code) {
+function lint(t, preset, code, file = 'index.ts', config = {}) {
   const cwd = mkdtempSync(join(tmpdir(), 'lint-workspace-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  writeFileSync(join(cwd, 'tsconfig.json'), '{"compilerOptions":{"target":"ES2022","noEmit":true,"strict":true}}');
-  writeFileSync(join(cwd, 'index.ts'), code);
-  const config = join(import.meta.dirname, `oxlint-${preset}.json`);
-  const args = ['-c', config, '--format=json', ...(preset === 'base' ? [] : ['--type-aware']), '.'];
+  mkdirSync(join(cwd, dirname(file)), { recursive: true });
+  writeFileSync(join(cwd, 'tsconfig.json'), TSCONFIG);
+  writeFileSync(join(cwd, file), code);
+  writeFileSync(
+    join(cwd, '.oxlintrc.json'),
+    JSON.stringify({ extends: [join(import.meta.dirname, `oxlint-${preset}.json`)], ...config }),
+  );
+  const typed = preset === 'nest' || preset === 'types';
+  const args = ['--format=json', ...(typed ? ['--type-aware'] : []), '.'];
   const result = spawnSync('oxlint', args, { cwd, encoding: 'utf8' });
   assert.ifError(result.error);
   assert.ok(result.stdout.startsWith('{'), result.stderr || result.stdout);
@@ -56,5 +41,76 @@ for (const preset of ['nest', 'types']) {
       'warning: typescript(no-floating-promises)',
       'warning: typescript(no-unsafe-argument)',
     ]);
+  });
+}
+
+test('react reports hook and accessibility mistakes', (t) => {
+  const code = `import { useEffect, useState } from 'react';
+export function Widget({ id }: { id: string }) {
+  const [name, setName] = useState('');
+  useEffect(() => setName(id), []);
+  if (id) useState(0);
+  return <img src={name} />;
+}
+`;
+  const found = lint(t, 'react', code, 'widget.tsx');
+  assert.ok(found.includes('error: react-hooks(rules-of-hooks)'), found.join());
+  assert.ok(found.includes('warning: react-hooks(exhaustive-deps)'), found.join());
+});
+
+test('browser globals are defined for react and node globals for nest', (t) => {
+  assert.deepEqual(lint(t, 'react', 'window.alert(document.title);\n', 'index.js'), []);
+  assert.deepEqual(lint(t, 'nest', 'module.exports = process.env.HOME;\n', 'index.js'), []);
+});
+
+test('an undefined name is an error in JavaScript', (t) => {
+  assert.deepEqual(lint(t, 'base', 'missing();\n', 'index.js'), ['error: eslint(no-undef)']);
+});
+
+const RESTRICTED = 'error: hydraos(no-restricted-syntax)';
+const configFile = (workspace) => join(import.meta.dirname, '../../apps', workspace, '.oxlintrc.json');
+const restrictedSyntaxOf = (workspace) => {
+  const config = JSON.parse(readFileSync(configFile(workspace), 'utf8'));
+  const name = 'hydraos/no-restricted-syntax';
+  const rule = [config, ...(config.overrides ?? [])].map(({ rules }) => rules?.[name]).find(Boolean);
+  return { rules: { [name]: rule } };
+};
+
+for (const { workspace, preset, file, rejected, accepted } of [
+  {
+    workspace: 'admin-web',
+    preset: 'react',
+    file: 'sleep.spec.ts',
+    rejected: [
+      'export const wait = () => new Promise((resolve) => setTimeout(resolve, 5));',
+      'export const wait = () => new Promise((resolve) => globalThis.setTimeout(resolve, 5));',
+    ],
+    accepted: ['export const later = (run: () => void) => setTimeout(run, 5);'],
+  },
+  {
+    workspace: 'local-lab-web',
+    preset: 'react',
+    file: 'button.tsx',
+    rejected: ['export const Close = () => <button type="button">✕</button>;'],
+    accepted: ['export const Close = () => <button type="button">Close</button>;'],
+  },
+  {
+    workspace: 'api',
+    preset: 'nest',
+    file: 'index.ts',
+    rejected: [
+      "import { HttpModule } from '@nestjs/axios';\nexport const used = HttpModule;",
+      "export { ApiProperty } from '@nestjs/swagger/dist/decorators';",
+      "export const load = () => import('@nestjs/throttler');",
+    ],
+    accepted: ["import { Module } from '@nestjs/common';\nexport const used = Module;"],
+  },
+]) {
+  const skip = !existsSync(configFile(workspace));
+  test(`the restricted syntax of ${workspace} is reported`, { skip }, (t) => {
+    const config = restrictedSyntaxOf(workspace);
+    const reported = (code) => lint(t, preset, code, file, config).filter((found) => found === RESTRICTED);
+    for (const code of rejected) assert.deepEqual(reported(code), [RESTRICTED], code);
+    for (const code of accepted) assert.deepEqual(reported(code), [], code);
   });
 }

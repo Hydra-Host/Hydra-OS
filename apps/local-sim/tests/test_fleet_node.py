@@ -11,7 +11,7 @@ from local import apply_exec, node_ops, process_utils
 from local import fleet as fleet_mod
 from local.schema import Fleet
 
-_NETWORK = {"name": "brokkr-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
+_NETWORK = {"name": "hydraos-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
 _VM_FLEET = {
     "network": _NETWORK,
     "nodes": [
@@ -110,7 +110,7 @@ def test_down_runs_teardown_in_order(monkeypatch):
         return types.SimpleNamespace(stdout="running\n", returncode=0)
 
     monkeypatch.setattr(node_ops, "virsh", fake_virsh)
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
     monkeypatch.setattr(node_ops, "stop_sushy_emulator", lambda name: order.append(("stop_sushy", name)))
     monkeypatch.setattr(node_ops, "purge_ipmi_sim", lambda name: order.append(("purge_ipmi", name)))
     monkeypatch.setattr(node_ops, "remove_lo_alias", lambda ip: order.append(("remove_lo", ip)))
@@ -135,7 +135,7 @@ def test_down_skips_destroy_when_not_running(monkeypatch):
         return types.SimpleNamespace(stdout="shut off\n", returncode=0)
 
     monkeypatch.setattr(node_ops, "virsh", fake_virsh)
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
     monkeypatch.setattr(node_ops, "stop_sushy_emulator", lambda name: order.append(("stop_sushy", name)))
     monkeypatch.setattr(node_ops, "purge_ipmi_sim", lambda name: order.append(("purge_ipmi", name)))
     monkeypatch.setattr(node_ops, "remove_lo_alias", lambda ip: order.append(("remove_lo", ip)))
@@ -169,7 +169,7 @@ def _stub_down_calls(monkeypatch, owner: str) -> list:
     return order
 
 
-@pytest.mark.parametrize("owner", ["brokkr-local-s1", ""])
+@pytest.mark.parametrize("owner", ["hydraos-local-s1", ""])
 def test_down_leaves_a_running_domain_this_slot_does_not_own(monkeypatch, owner):
     order = _stub_down_calls(monkeypatch, owner)
 
@@ -179,7 +179,7 @@ def test_down_leaves_a_running_domain_this_slot_does_not_own(monkeypatch, owner)
     assert order == [("stop_sushy", "gpu-1"), ("purge_ipmi", "gpu-1"), ("remove_lo", "192.168.105.10")]
 
 
-@pytest.mark.parametrize("owner", ["brokkr-local-s1", ""])
+@pytest.mark.parametrize("owner", ["hydraos-local-s1", ""])
 def test_restart_refuses_a_running_domain_this_slot_does_not_own(monkeypatch, owner):
     order = _stub_down_calls(monkeypatch, owner)
 
@@ -197,7 +197,7 @@ def test_restart_destroys_preps_console_then_sets_up(monkeypatch):
         return types.SimpleNamespace(stdout="running\n", returncode=0)
 
     monkeypatch.setattr(node_ops, "virsh", fake_virsh)
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
     monkeypatch.setattr(fleet_mod, "_prepare_console_logs", lambda fleet: order.append("console_prep"))
     monkeypatch.setattr(fleet_mod, "_setup_one_node", lambda fleet, node, idx: order.append(("setup", node.name, idx)))
     monkeypatch.setattr(fleet_mod, "_make_console_logs_readable", lambda fleet: order.append("console_readable"))
@@ -358,7 +358,7 @@ def _stub_teardown_calls(monkeypatch) -> list[tuple]:
     monkeypatch.setattr(apply_exec, "purge_ipmi_sim", lambda name: calls.append(("purge_ipmi", name)))
     monkeypatch.setattr(apply_exec, "remove_lo_alias", lambda ip: calls.append(("remove_lo", ip)))
     monkeypatch.setattr(apply_exec, "host_os", lambda: "linux")
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local")
     return calls
 
 
@@ -400,7 +400,7 @@ def test_teardown_one_node_leaves_a_domain_another_slot_tags(tmp_path, monkeypat
     s = _teardown_settings(tmp_path)
     monkeypatch.setattr(apply_exec, "get_settings", lambda: s)
     calls = _stub_teardown_calls(monkeypatch)
-    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "brokkr-local-s1")
+    monkeypatch.setattr(process_utils, "_domain_tag", lambda name: "hydraos-local-s1")
     _touch_node_state(s)
 
     apply_exec._teardown_one_node("gpu-1", "192.168.105.10")

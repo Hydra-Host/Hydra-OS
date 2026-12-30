@@ -19,18 +19,18 @@ function redisWith(exec: ReturnType<typeof vi.fn>) {
   const chain = { set: vi.fn(), incr: vi.fn(), exec };
   chain.set.mockReturnValue(chain);
   chain.incr.mockReturnValue(chain);
-  return { multi: vi.fn().mockReturnValue(chain), chain };
+  return { multi: vi.fn().mockReturnValue(chain), ttl: vi.fn().mockResolvedValue(42), chain };
 }
 
 function build(count: number) {
-  const { multi, chain } = redisWith(
+  const { multi, ttl, chain } = redisWith(
     vi.fn().mockResolvedValue([
       [null, count === 1 ? 'OK' : null],
       [null, count],
     ]),
   );
   const logger = { warn: vi.fn(), log: vi.fn(), error: vi.fn(), debug: vi.fn() };
-  const guard = new SsoDomainCheckThrottleGuard({ multi } as never, logger as never);
+  const guard = new SsoDomainCheckThrottleGuard({ multi, ttl } as never, logger as never);
   return { guard, multi, chain, logger };
 }
 
@@ -65,6 +65,20 @@ describe('SsoDomainCheckThrottleGuard', () => {
   it('throws once the per-ip counter exceeds the limit', async () => {
     const { guard } = build(21);
     await expect(guard.canActivate(contextFor('1.2.3.4') as never)).rejects.toBeInstanceOf(ThrottlerException);
+  });
+
+  it('states the budget and the time left of the window in the refusal', async () => {
+    const { guard, logger } = build(21);
+
+    const refusal = await guard.canActivate(contextFor('1.2.3.4') as never).catch((error: unknown) => error);
+
+    expect(refusal instanceof ThrottlerException && refusal.details).toEqual({
+      limit: 20,
+      windowSeconds: 60,
+      retryAfterSeconds: 42,
+      firstRefusal: true,
+    });
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it('fails open (allows the request) and logs when redis is unavailable', async () => {

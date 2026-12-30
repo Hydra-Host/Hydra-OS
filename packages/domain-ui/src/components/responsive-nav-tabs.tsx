@@ -60,7 +60,8 @@ export function ResponsiveNavTabs({ tabs, activeValue, tabsListClassName }: Resp
       </div>
 
       <div ref={containerRef} className="relative hidden sm:block">
-        <div aria-hidden className="pointer-events-none invisible absolute top-0 left-0 flex gap-4">
+        {/* clipped: an invisible row still widens the page's scroll area */}
+        <div aria-hidden className="pointer-events-none invisible absolute inset-x-0 top-0 flex gap-4 overflow-hidden">
           {tabs.map((tab, index) => (
             // measured bold, the widest state a tab takes once selected
             <span key={tab.href} ref={setItemRef(index)} className={cn(tabsTriggerClassName, 'font-bold')}>

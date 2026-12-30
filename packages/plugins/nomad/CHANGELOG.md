@@ -127,6 +127,10 @@ All notable changes to `@hydrahost/plugin-nomad` are documented in this file.
 
 ### Changed
 
+- The Nomad client follows no redirect. A 3xx answer from `NOMAD_ADDR` fails the call as any other Nomad HTTP error,
+  with the status and no body. Set `NOMAD_ADDR` to the address that answers, not to one that redirects to it.
+- `POST /plugins/nomad/plan` answers 400 when the job ID of the job is `.`, `..` or empty, as the routes that take a
+  job ID already do. The client refuses such an ID for every call that puts one in a Nomad path.
 - The shipped `bridge-services` jobspec names the zone controller surface it runs:
   the `api` group is now the `zone` group, its `bridge-api` task is now the
   `controller` task, and the task's Nomad service registers as `controller` with

@@ -3,6 +3,7 @@ export const REJECTED_IMPORTS = Object.freeze([
   '@/lib/api',
   '~/lib/api',
   'node:fs',
+  'node:fs/promises',
   '@repo/database',
   '@repo/database/extensions/mac-address',
   '@repo/active-record',

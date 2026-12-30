@@ -2,9 +2,11 @@ import { DhcpMode, IpamRole, ZoneNetworkType } from '@repo/database/enums';
 import { describe, expect, it } from 'vitest';
 import {
   AddressInputSchema,
+  ContactInputSchema,
   CreateZoneRequestSchema,
   UpdateZoneNameSchema,
   ZoneDhcpPrefixSummarySchema,
+  ExistingOrganizationContactAssignmentSchema,
   ZoneApprovalStateSchema,
   ZoneInventorySchema,
   ZoneListItemSchema,
@@ -13,6 +15,7 @@ import {
   ZoneSchema,
   ZoneVrrpPrefixSummarySchema,
 } from '../zones';
+import { PERSON_NAME_RULES } from '../person-name';
 
 describe('ZoneDhcpPrefixSummarySchema', () => {
   const validSummary = {
@@ -465,5 +468,73 @@ describe('AddressInputSchema', () => {
 
   it('rejects an unknown alpha-2 code', () => {
     expect(AddressInputSchema.safeParse({ ...address, countryCode: 'QQ' }).success).toBe(false);
+  });
+});
+
+describe('contact person-name fields', () => {
+  const contact = CREATE_ZONE_REQUEST.contacts[0];
+  const assignment = {
+    existingContactId: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
+    contactType: 'Technical',
+    isShippingContact: false,
+  };
+  const messagesOf = (result: { success: boolean; error?: { issues: { message: string }[] } }) =>
+    result.error?.issues.map((issue) => issue.message) ?? [];
+
+  it("accepts an apostrophe, a hyphen and a non-Latin name and title", () => {
+    expect(ContactInputSchema.safeParse({ ...contact, name: "Siobhán O'Brien-Díaz", title: 'Directeur technique' }).success).toBe(true);
+    expect(ContactInputSchema.safeParse({ ...contact, name: '山田 太郎', title: 'مدير' }).success).toBe(true);
+  });
+
+  it.each([
+    ['a line break', 'Jo\nLee', 'U+000A'],
+    ['a direction control', 'Jo\u202ELee', 'U+202E'],
+    ['an angle bracket', 'Jo <b>', '< >'],
+  ])('rejects %s in a contact name', (_label, name, token) => {
+    expect(messagesOf(ContactInputSchema.safeParse({ ...contact, name }))).toEqual([
+      `Name contains characters that are not allowed: ${token}`,
+    ]);
+  });
+
+  it('states the character rule in the published description of each name and title field', () => {
+    expect(ContactInputSchema.shape.name.description).toContain(PERSON_NAME_RULES);
+    expect(ContactInputSchema.shape.title.description).toContain(PERSON_NAME_RULES);
+    expect(ExistingOrganizationContactAssignmentSchema.shape.title.description).toContain(PERSON_NAME_RULES);
+  });
+
+  it('rejects a refused character in a contact title', () => {
+    expect(messagesOf(ContactInputSchema.safeParse({ ...contact, title: 'Ops\tLead' }))).toEqual([
+      'Title contains characters that are not allowed: U+0009',
+    ]);
+  });
+
+  it('rejects a refused character in the title override of an assignment', () => {
+    expect(messagesOf(ExistingOrganizationContactAssignmentSchema.safeParse({ ...assignment, title: 'Lead\u200F' }))).toEqual([
+      'Title contains characters that are not allowed: U+200F',
+    ]);
+    expect(ExistingOrganizationContactAssignmentSchema.safeParse({ ...assignment, title: 'Site Manager' }).success).toBe(true);
+  });
+
+  it('refuses a zone create that carries such a contact name', () => {
+    const result = CreateZoneRequestSchema.safeParse({
+      ...CREATE_ZONE_REQUEST,
+      name: 'Austin',
+      contacts: [{ ...contact, name: 'Jo\nLee' }],
+    });
+    expect(result.success).toBe(false);
+    const messages = result.error?.issues.flatMap((issue) =>
+      issue.code === 'invalid_union'
+        ? issue.unionErrors.flatMap((unionError) => unionError.issues.map((inner) => inner.message))
+        : [issue.message],
+    );
+    expect(messages).toContain('Name contains characters that are not allowed: U+000A');
+  });
+
+  it('refuses a stored contact name that carries a refused character when it is saved unchanged', () => {
+    const stored = { ...contact, name: 'Jo\u202ELee', title: 'Ops\tLead' };
+    expect(messagesOf(ContactInputSchema.safeParse(stored))).toEqual([
+      'Name contains characters that are not allowed: U+202E',
+      'Title contains characters that are not allowed: U+0009',
+    ]);
   });
 });

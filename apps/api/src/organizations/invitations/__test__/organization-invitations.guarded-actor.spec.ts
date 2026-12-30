@@ -133,6 +133,7 @@ function harness(opts: { sessionOnly?: boolean; apiKey?: boolean; nullNames?: bo
   const repository = {
     findById: vi.fn().mockResolvedValue(invitationRow()),
     findByIdAndOrganizationId: vi.fn().mockResolvedValue(invitationRow()),
+    findInviterMembership: vi.fn().mockResolvedValue(null),
     findLiveMemberByEmail: vi.fn().mockResolvedValue(null),
     claimPendingAsAccepted: vi.fn().mockResolvedValue(true),
     updateStatus: vi
@@ -161,6 +162,7 @@ function harness(opts: { sessionOnly?: boolean; apiKey?: boolean; nullNames?: bo
     eventLog as never,
     logger as unknown as LoggerService,
     { assertInvitable: vi.fn().mockResolvedValue(undefined) } as never,
+    { canStillGrant: vi.fn().mockResolvedValue(true) } as never,
   );
 
   const headers = opts.apiKey ? { 'x-api-key': 'brk_test' } : { cookie: 'better-auth.session_token=abc' };

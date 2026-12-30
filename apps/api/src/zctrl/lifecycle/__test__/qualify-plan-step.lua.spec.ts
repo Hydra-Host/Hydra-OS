@@ -16,6 +16,7 @@ vi.unmock('ioredis');
 
 import Redis from 'ioredis';
 
+import { DeviceRecordPublisher } from '../../device-record/device-record-publisher.service';
 import { ZctrlCommissioningService } from '../commissioning.service';
 import { ZctrlDeprovisionService } from '../deprovision.service';
 import { LifecyclePreparationService } from '../lifecycle-preparation.service';
@@ -139,6 +140,7 @@ describe('QualifyOrchestrationService plan-step script', () => {
           useValue: { prepareForDeprovision: vi.fn().mockResolvedValue(undefined) },
         },
         { provide: SanitizationReportService, useValue: { persistPending: vi.fn().mockResolvedValue(undefined) } },
+        { provide: DeviceRecordPublisher, useValue: { republishBestEffort: vi.fn().mockResolvedValue(undefined) } },
         { provide: ConfigService, useValue: { get: vi.fn().mockReturnValue(undefined) } },
         { provide: REDIS_CLIENT, useValue: client },
         { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },

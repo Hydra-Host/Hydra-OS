@@ -8,14 +8,7 @@ import {
   type IpxeGiveupMarker,
   type LiveKernelIpMarker,
 } from '../common/redis/boot-markers.schema';
-import {
-  deviceDeployToken,
-  deviceIpxeUrl,
-  ipxeChainHit,
-  ipxeGiveup,
-  liveKernelIp,
-  normalizeDiscoveryMac,
-} from '../common/redis/redis-keys';
+import { liveKernelIp } from '../common/redis/redis-keys';
 import { RedisService } from '../common/redis/redis.service';
 import { createRealBullmqQueueFactory } from '../composition/bullmq-factories';
 import { getAtom, type EnqueueRenderRequest } from '../device-record/atom/atom-fetcher';
@@ -26,7 +19,8 @@ import {
   DEVICE_RECORD_RENDER_ENQUEUER,
   DeviceRecordService,
 } from '../device-record/device-record.service';
-import { createTokenBearingGuard } from '../device-record/token-bearing-wiring';
+import { createOwnAddressCheck } from '../device-record/own-addresses';
+import { createClientBindingDeps, createTokenBearingGuard } from '../device-record/token-bearing-wiring';
 import { DeviceService, type AtomFetcherLike, type GetLiveNetplanFn } from '../devices/device.service';
 import { getLeaderConfig } from '../leader-election/leader-election.config';
 import { logDebug, logError, logInfo, logWarning } from '../logger/logger.service';
@@ -35,6 +29,7 @@ import {
   PLAN_PERSISTER_PROVIDER,
   type PlanPersisterProvider,
 } from '../saga-framework/plan-manager-holder';
+import { deviceDeployToken, deviceIpxeUrl, ipxeChainHit, ipxeGiveup, normalizeDiscoveryMac } from '../wire';
 import { fetchLiveNetplanForInitrd } from '../zctrl-network/initrd-netplan';
 import { NetplanAtomService } from '../zctrl-network/netplan-atom.service';
 import { ZctrlIpResolutionService } from '../zctrl-network/zctrl-ip-resolution.service';
@@ -43,6 +38,11 @@ import { canFetchDeviceTokenAtom, deviceTokenAtomValueSchema } from '../zone-cry
 import { ZoneCryptoModule } from '../zone-crypto/zone-crypto.module';
 import { ZoneCryptoService } from '../zone-crypto/zone-crypto.service';
 
+import {
+  createChainCallerBinding,
+  IPXE_CHAIN_CALLER_BINDING,
+  type ChainCallerBindingPort,
+} from './chain-caller-binding';
 import { ChainRateLimitService } from './chain-rate-limit.service';
 import {
   ChainService,
@@ -104,7 +104,7 @@ const ipxeRendererProvider: Provider = {
   inject: [RedisService, IPXE_RENDER_REQUEST_ENQUEUER],
 };
 
-// Keeps the key helper imported so a redis-keys rename breaks compilation here, not at runtime.
+// Keeps the key helper imported so a rename behind the wire seam breaks compilation here, not at runtime.
 void deviceDeployToken;
 
 const redisIpxeUrlLookupProvider: Provider = {
@@ -126,6 +126,21 @@ const tokenBearingGuardProvider: Provider = {
     return async (query, jobId) => (await guard(query, jobId)).serve;
   },
   inject: [RedisService, DeviceRecordService, NetplanAtomService],
+};
+
+const chainCallerBindingProvider: Provider = {
+  provide: IPXE_CHAIN_CALLER_BINDING,
+  useFactory: (
+    redis: RedisService,
+    records: DeviceRecordService,
+    netplan: NetplanAtomService,
+    chain: ChainService,
+  ): ChainCallerBindingPort =>
+    createChainCallerBinding(
+      createClientBindingDeps(redis, records, netplan, createOwnAddressCheck()),
+      (identifiers, jobId) => chain.resolveByPointerOnly(identifiers, jobId),
+    ),
+  inject: [RedisService, DeviceRecordService, NetplanAtomService, ChainService],
 };
 
 const liveOsOverrideLookupProvider: Provider = {
@@ -360,6 +375,7 @@ export class IpxeModule {
       redisIpxeUrlLookupProvider,
       liveOsOverrideLookupProvider,
       tokenBearingGuardProvider,
+      chainCallerBindingProvider,
       kernelNetworkBuilderProvider,
       inventoryTriggerProvider,
       inventoryTriggerLoggerProvider,

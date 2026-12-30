@@ -36,6 +36,64 @@ describe('ZoneSnmpCredentialsCard', () => {
     );
   });
 
+  it('refuses a username with expansion markers before calling the hub', async () => {
+    render(<ZoneSnmpCredentialsCard onApply={onApply} />);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'a@{b}' } });
+    fireEvent.change(screen.getByLabelText('Auth passphrase'), { target: { value: 'auth-pass' } });
+    fireEvent.change(screen.getByLabelText('Privacy passphrase'), { target: { value: 'priv-pass' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to all PDUs' }));
+
+    expect(await screen.findByText('Must not contain @{')).toBeTruthy();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('refuses a v2c community with expansion markers before calling the hub', async () => {
+    render(<ZoneSnmpCredentialsCard onApply={onApply} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Version' }));
+    const option = await screen.findByRole('option', { name: 'SNMP v2c' });
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    fireEvent.change(await screen.findByLabelText('Community'), { target: { value: 'a@{b}' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to all PDUs' }));
+
+    expect(await screen.findByText('Must not contain @{')).toBeTruthy();
+    expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('passes a username containing a dollar sign to the hub unchanged', async () => {
+    onApply.mockResolvedValue({ ok: true, usingDefault: 1 });
+    render(<ZoneSnmpCredentialsCard onApply={onApply} />);
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'pa$user' } });
+    fireEvent.change(screen.getByLabelText('Auth passphrase'), { target: { value: 'auth-pass' } });
+    fireEvent.change(screen.getByLabelText('Privacy passphrase'), { target: { value: 'priv-pass' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to all PDUs' }));
+
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ credentials: expect.objectContaining({ secret: expect.objectContaining({ user: 'pa$user' }) }) }),
+    );
+    expect(screen.queryByText('Must not contain @{')).toBeNull();
+  });
+
+  it('passes a v2c community containing a dollar sign to the hub unchanged', async () => {
+    onApply.mockResolvedValue({ ok: true, usingDefault: 1 });
+    render(<ZoneSnmpCredentialsCard onApply={onApply} />);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Version' }));
+    const option = await screen.findByRole('option', { name: 'SNMP v2c' });
+    fireEvent.pointerDown(option);
+    fireEvent.pointerUp(option);
+    fireEvent.click(option);
+    fireEvent.change(await screen.findByLabelText('Community'), { target: { value: 'Pa$$w0rd' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to all PDUs' }));
+
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+    expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ credentials: expect.objectContaining({ secret: { community: 'Pa$$w0rd' } }) }),
+    );
+    expect(screen.queryByText('Must not contain @{')).toBeNull();
+  });
+
   it('still confirms the save when no device without its own credentials matched, since the default covers later devices', async () => {
     onApply.mockResolvedValue({ ok: true, usingDefault: 0 });
     await applyV3Credentials();

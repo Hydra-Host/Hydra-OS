@@ -1,3 +1,10 @@
+export { IDENTITY_UNRESOLVED_LOG, RedfishSessionFactory, STACK_DIVERGENCE_LOG } from './session/redfish-session.js';
+export type { RedfishSession, RedfishSessionWarning } from './session/redfish-session.js';
+export { BMC_STACKS } from './stacks/index.js';
+export type { BmcStackTable } from './stacks/index.js';
+export { parseBmcBody } from './transport/bmc-response.js';
+export type { RedfishHttpResponse, RedfishRequestParams, RedfishRequester } from './transport/requester.js';
+export { classifyTransportError } from './transport/transport-error.js';
 export {
   RedfishBaseHandler,
   RedfishDevice,
@@ -6,7 +13,7 @@ export {
   asString,
   asStringArray,
   deepEqual,
-  extractNestedValue,
+  headerValue,
   isEmptyRecord,
 } from './vendor/base/base.js';
 export type { CallStackEntry, JsonRecord } from './vendor/base/base.js';

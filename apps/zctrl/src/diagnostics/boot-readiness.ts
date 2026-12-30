@@ -189,13 +189,26 @@ export function buildLiveBootReadinessChecks(deps: BootReadinessLiveDeps): BootR
       run: async () => {
         const dhcp = await readDhcp();
         if (!dhcp.ok) return null;
+        const out: BootFinding[] = [];
+        if (dhcp.dropped > 0) {
+          out.push(
+            finding(
+              UNEVALUATED_CODE,
+              `${dhcp.dropped} DHCP config records from the hub were not used, so answering cannot be evaluated for their prefixes.`,
+            ),
+          );
+        }
         const modes = [...dhcp.configs.values()].map((config) => config.mode);
-        if (!modes.some((mode) => mode !== 'OFF')) return [];
+        if (!modes.some((mode) => mode !== 'OFF')) return out;
         const health = standby();
         if (health === null) {
-          return [finding(UNEVALUATED_CODE, 'DHCP engine state is not available, so answering cannot be evaluated.')];
+          if (out.length === 0) {
+            out.push(
+              finding(UNEVALUATED_CODE, 'DHCP engine state is not available, so answering cannot be evaluated.'),
+            );
+          }
+          return out;
         }
-        const out: BootFinding[] = [];
         if (!health.answering) {
           out.push(
             finding(

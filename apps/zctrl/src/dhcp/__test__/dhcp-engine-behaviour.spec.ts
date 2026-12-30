@@ -280,7 +280,12 @@ function selecting(mac: string, addr: string, sid = SID, extra: Array<[number, B
   });
 }
 
+async function offerTo(h: Harness, mac: string, addr: string): Promise<void> {
+  await prime(() => h.engine.handle(msg(DISCOVER, { chaddr: mac, options: opts([OPT_REQUESTED_IP, ip(addr)]) }), SID));
+}
+
 async function acquire(h: Harness, mac: string, addr: string, sid = SID): Promise<void> {
+  await offerTo(h, mac, addr);
   await prime(() => h.engine.handle(selecting(mac, addr, sid), SID));
 }
 
@@ -345,6 +350,7 @@ describe('DISCOVER and REQUEST', () => {
   it('acks a selecting request addressed to a peer', async () => {
     const h = setup();
     h.engine.setPeerServerIds(new Set(['10.0.0.2']));
+    await offerTo(h, MAC_A, '10.0.0.10');
     pin('request.selecting.peer', [
       await step(() => [...h.engine.getPeerServerIds()]),
       await step(() => h.engine.handle(selecting(MAC_A, '10.0.0.10', '10.0.0.2'), SID)),
@@ -353,6 +359,7 @@ describe('DISCOVER and REQUEST', () => {
 
   it('acks a selecting request addressed to a secondary subnet server id', async () => {
     const h = setup({ networks: [{ interfaceKey: 'eth0', subnets: [subnet(), subnetOn(1)] }] });
+    await offerTo(h, MAC_A, '10.0.1.10');
     pin('request.selecting.secondary', [
       await step(() => h.engine.handle(selecting(MAC_A, '10.0.1.10', '10.0.1.1'), SID)),
     ]);
@@ -445,8 +452,11 @@ describe('DISCOVER and REQUEST', () => {
     ]);
   });
 
-  it('clamps the requested lease time', async () => {
+  it('ignores the requested lease time and grants the subnet lease', async () => {
     const h = setup();
+    await offerTo(h, MAC_A, '10.0.0.10');
+    await offerTo(h, MAC_B, '10.0.0.11');
+    await offerTo(h, MAC_C, '10.0.0.12');
     const withLease = (mac: string, addr: string, lease: Buffer) =>
       h.engine.handle(selecting(mac, addr, SID, [[OPT_LEASE_TIME, lease]]), SID);
     pin('request.leaseTime', [
@@ -465,12 +475,15 @@ describe('DISCOVER and REQUEST', () => {
       await step(() => h.engine.getSubnets()[0]?.blockedUntil.set('10.0.0.10', T0 + 5000).size),
       await step(() => h.engine.handle(msg(DISCOVER), SID)),
       await step(() => h.engine.leases()),
+      await step(() => h.engine.handle(selecting(MAC_A, '10.0.0.11'), SID)),
+      await step(() => h.engine.leases()),
     ]);
   });
 
   it('evicts a lease held in another subnet', async () => {
     const h = setup({ networks: [{ interfaceKey: 'eth0', subnets: [subnet(), subnetOn(1)] }] });
     await acquire(h, MAC_A, '10.0.0.10');
+    await offerTo(h, MAC_A, '10.0.1.10');
     pin('request.crossSubnet', [
       await step(() => h.engine.handle(selecting(MAC_A, '10.0.1.10', '10.0.1.1'), SID)),
       await step(() => h.engine.leases()),
@@ -508,6 +521,7 @@ describe('INFORM, DECLINE and RELEASE', () => {
     const h = setup();
     await acquire(h, MAC_A, '10.0.0.10');
     await acquire(h, MAC_B, '10.0.0.11');
+    await acquire(h, MAC_C, '10.0.0.12');
     pin('decline.variants', [
       await step(() =>
         h.engine.handle(
@@ -530,6 +544,7 @@ describe('INFORM, DECLINE and RELEASE', () => {
 
   it('decline with a zero backoff blocks forever', async () => {
     const h = setup({ networks: [{ interfaceKey: 'eth0', subnets: [subnet({ declineBackoffSeconds: 0 })] }] });
+    await acquire(h, MAC_A, '10.0.0.10');
     pin('decline.permanent', [
       await step(() => h.engine.handle(msg(DECLINE, { options: opts([OPT_REQUESTED_IP, ip('10.0.0.10')]) }), SID)),
       await step(() => blocks(h)),
@@ -540,7 +555,7 @@ describe('INFORM, DECLINE and RELEASE', () => {
     const h = setup();
     await acquire(h, MAC_A, '10.0.0.10');
     const release = (mac: string, ciaddr: string, options: Map<number, Buffer>) =>
-      h.engine.handle(msg(RELEASE, { chaddr: mac, ciaddr, options }), SID);
+      h.engine.handle(msg(RELEASE, { chaddr: mac, ciaddr, options }), SID, false, null, '10.0.0.10');
     pin('release', [
       await step(() => release(MAC_A, '10.0.0.10', opts())),
       await step(() => release(MAC_A, '10.0.0.10', opts([OPT_SERVER_ID, ip('10.0.0.99')]))),
@@ -562,7 +577,7 @@ describe('subnet selection', () => {
         { interfaceKey: 'eth1', subnets: [subnetOn(2)] },
       ],
       relayed: [
-        subnetOn(5, { serverId: '' }),
+        subnetOn(5, { serverId: '', relayAgentIp: '10.0.5.1' }),
         subnetOn(6, { serverId: '', relayAgentIp: '10.9.9.9' }),
         subnetOn(7, { serverId: '', relayAgentIp: '10.7.0.1' }),
       ],
@@ -574,7 +589,8 @@ describe('subnet selection', () => {
     const eth0: IngressInfo = { ifindex: 2, ifname: 'eth0' };
     const eth1: IngressInfo = { ifindex: 3, ifname: 'eth1' };
     const other: IngressInfo = { ifindex: 9, ifname: 'eth9' };
-    const select = (m: DhcpMessage, ingress: IngressInfo | null) => h.engine.selectSubnet(m, ingress)?.cidr ?? null;
+    const select = (m: DhcpMessage, ingress: IngressInfo | null) =>
+      h.engine.selectSubnet(m, ingress, m.giaddr === '0.0.0.0' ? null : m.giaddr)?.cidr ?? null;
     pin('select.table', [
       await step(() => h.engine.getSubnets().map((s) => s.cidr)),
       await step(() => select(msg(DISCOVER, { giaddr: '10.9.9.9' }), null)),
@@ -600,9 +616,9 @@ describe('subnet selection', () => {
     const eth0: IngressInfo = { ifindex: 2, ifname: 'eth0' };
     await acquire(h, MAC_B, '10.0.0.10');
     pin('select.shared', [
-      await step(() => h.engine.selectSubnet(msg(DISCOVER), eth0)?.cidr ?? null),
+      await step(() => h.engine.selectSubnet(msg(DISCOVER), eth0, null)?.cidr ?? null),
       await step(() => h.engine.handle(msg(DISCOVER), SID, false, eth0)),
-      await step(() => h.engine.selectSubnet(msg(DISCOVER, { chaddr: MAC_B }), eth0)?.cidr ?? null),
+      await step(() => h.engine.selectSubnet(msg(DISCOVER, { chaddr: MAC_B }), eth0, null)?.cidr ?? null),
       await step(() => h.engine.handle(msg(DISCOVER, { chaddr: MAC_B }), SID, false, eth0)),
     ]);
   });
@@ -623,7 +639,7 @@ describe('subnet selection', () => {
     const h = setup({ networks: [{ interfaceKey: 'eth0', subnets: [subnet({ rangeEnd: '10.0.0.10' })] }] });
     await acquire(h, MAC_B, '10.0.0.10');
     pin('select.exhausted', [
-      await step(() => h.engine.selectSubnet(msg(DISCOVER), null)?.cidr ?? null),
+      await step(() => h.engine.selectSubnet(msg(DISCOVER), null, null)?.cidr ?? null),
       await step(() => h.engine.handle(msg(DISCOVER), SID)),
       await step(() => h.engine.handle(pxe(DISCOVER, [0, 7]), SID)),
       await stepOn({ networks: [] }, (e) => e.handle(pxe(DISCOVER, [0, 7]), SID)),
@@ -632,9 +648,10 @@ describe('subnet selection', () => {
 
   it('answers relayed requests to the relay', async () => {
     const h = multi();
+    await offerTo(h, MAC_B, '10.0.5.11');
     pin('select.relayed', [
-      await step(() => h.engine.handle(msg(DISCOVER, { giaddr: '10.0.5.1', hops: 1 }), SID)),
-      await step(() => h.engine.handle(msg(INFORM, { giaddr: '255.255.255.255' }), SID)),
+      await step(() => h.engine.handle(msg(DISCOVER, { giaddr: '10.0.5.1', hops: 1 }), SID, false, null, '10.0.5.1')),
+      await step(() => h.engine.handle(msg(INFORM, { giaddr: '255.255.255.255' }), SID, false, null, '255.255.255.255')),
       await step(() => h.engine.handle(selecting(MAC_B, '10.0.5.11', SID, []), SID)),
       await step(() =>
         h.engine.handle(
@@ -643,6 +660,9 @@ describe('subnet selection', () => {
             options: opts([OPT_SERVER_ID, ip(SID)], [OPT_REQUESTED_IP, ip('10.0.5.10')]),
           }),
           SID,
+          false,
+          null,
+          '10.0.5.1',
         ),
       ),
       await step(() =>
@@ -652,6 +672,9 @@ describe('subnet selection', () => {
             options: opts([OPT_SERVER_ID, ip(SID)], [OPT_REQUESTED_IP, ip('10.0.5.10')]),
           }),
           SID,
+          false,
+          null,
+          '10.8.0.1',
         ),
       ),
     ]);
@@ -753,11 +776,14 @@ describe('PXE', () => {
   });
 
   it('answers in proxy mode', async () => {
-    const h = setup({ mode: 'PROXY', networks: [{ interfaceKey: 'eth0', subnets: [pxeSubnet()] }] });
+    const h = setup({
+      mode: 'PROXY',
+      networks: [{ interfaceKey: 'eth0', subnets: [pxeSubnet({ relayAgentIp: '10.0.0.254' })] }],
+    });
     pin('pxe.proxy', [
       await step(() => h.engine.servesPxeBoot()),
       await step(() => h.engine.handle(pxe(DISCOVER, [0, 7]), SID)),
-      await step(() => h.engine.handle(pxe(DISCOVER, [0, 11], { giaddr: '10.0.0.254' }), SID)),
+      await step(() => h.engine.handle(pxe(DISCOVER, [0, 11], { giaddr: '10.0.0.254' }), SID, false, null, '10.0.0.254')),
       await step(() => h.engine.handle(msg(DISCOVER), SID)),
       await step(() => h.engine.handle(pxe(REQUEST, [0, 7]), SID)),
       await step(() => h.engine.handle(pxe(REQUEST, [0, 7]), SID, true)),
@@ -849,10 +875,17 @@ describe('peer and standby state', () => {
   it('stops writing while writes are disabled', async () => {
     const h = setup();
     h.engine.setWritesEnabled(false);
+    await offerTo(h, MAC_A, '10.0.0.10');
     pin('standby.writesDisabled', [
       await step(() => h.engine.handle(selecting(MAC_A, '10.0.0.10'), SID)),
       await step(() =>
-        h.engine.handle(msg(RELEASE, { ciaddr: '10.0.0.10', options: opts([OPT_SERVER_ID, ip(SID)]) }), SID),
+        h.engine.handle(
+          msg(RELEASE, { ciaddr: '10.0.0.10', options: opts([OPT_SERVER_ID, ip(SID)]) }),
+          SID,
+          false,
+          null,
+          '10.0.0.10',
+        ),
       ),
       await step(() => h.engine.pruneLeases()),
       await step(() => h.engine.revokeLease('10.0.0.10')),
@@ -865,10 +898,12 @@ describe('peer and standby state', () => {
 
   it('seeds decline backoffs from the previous engine', async () => {
     const previous = setup({ networks: [{ interfaceKey: 'eth0', subnets: [subnet(), subnetOn(1)] }] });
+    await acquire(previous, MAC_A, '10.0.0.10');
     await prime(() =>
       previous.engine.handle(msg(DECLINE, { options: opts([OPT_REQUESTED_IP, ip('10.0.0.10')]) }), SID),
     );
     previous.clock.now = T0 + 100;
+    await acquire(previous, MAC_A, '10.0.1.11', '10.0.1.1');
     await prime(() =>
       previous.engine.handle(msg(DECLINE, { options: opts([OPT_REQUESTED_IP, ip('10.0.1.11')]) }), SID),
     );
@@ -877,7 +912,7 @@ describe('peer and standby state', () => {
     });
     next.engine.getSubnets()[0]?.blockedUntil.set('10.0.0.10', T0 + 9000);
     pin('standby.seedDeclines', [
-      await step(() => next.engine.seedDeclinesFrom(previous.engine)),
+      await step(() => next.engine.carryRuntimeStateFrom(previous.engine)),
       await step(() => blocks(next)),
       await step(() => next.engine.handle(msg(DISCOVER), SID)),
     ]);
@@ -887,6 +922,7 @@ describe('peer and standby state', () => {
     const h = setup();
     await acquire(h, MAC_A, '10.0.0.10');
     await acquire(h, MAC_B, '10.0.0.11');
+    await acquire(h, MAC_C, '10.0.0.12');
     await prime(() =>
       h.engine.handle(msg(DECLINE, { chaddr: MAC_C, options: opts([OPT_REQUESTED_IP, ip('10.0.0.12')]) }), SID),
     );
@@ -909,6 +945,7 @@ describe('peer and standby state', () => {
         { ip: '192.168.5.5', mac: MAC_C, hostname: null, expiresAt: T0 + 100 },
       ],
     });
+    await acquire(h, MAC_A, '10.0.0.12');
     await prime(() => h.engine.handle(msg(DECLINE, { options: opts([OPT_REQUESTED_IP, ip('10.0.0.12')]) }), SID));
     pin('hydrate.ok', [
       await step(() => h.engine.hydrate()),
@@ -931,6 +968,7 @@ describe('peer and standby state', () => {
 
   it('logs a failed persistence write', async () => {
     const h = setup({ writeError: new Error('redis down') });
+    await offerTo(h, MAC_A, '10.0.0.10');
     pin('persistence.failed', [await step(() => h.engine.handle(selecting(MAC_A, '10.0.0.10'), SID))]);
   });
 });
@@ -1007,6 +1045,7 @@ describe('malformed input', () => {
 
   it('ignores empty or truncated options 61 and 93', async () => {
     const h = setup({ networks: [{ interfaceKey: 'eth0', subnets: [pxeSubnet({ rangeEnd: '10.0.0.20' })] }] });
+    await acquire(h, MAC_C, '10.0.0.12');
     pin('malformed.clientIdArch', [
       await step(() => h.engine.handle(msg(DISCOVER, { options: opts([OPT_CLIENT_ID, Buffer.alloc(0)]) }), SID)),
       await step(() =>
@@ -1067,6 +1106,7 @@ describe('server id and PXE detection branches', () => {
 
   it('accepts a decline addressed to the primary server id on a subnet with its own server id', async () => {
     const h = setup({ networks: [{ interfaceKey: 'eth0', subnets: [subnetOn(1)] }] });
+    await acquire(h, MAC_A, '10.0.1.10', SID);
     await prime(() =>
       h.engine.handle(
         msg(DECLINE, { options: opts([OPT_SERVER_ID, ip(SID)], [OPT_REQUESTED_IP, ip('10.0.1.10')]) }),
@@ -1083,6 +1123,7 @@ describe('server id and PXE detection branches', () => {
         { interfaceKey: 'eth1', subnets: [subnetOn(1)] },
       ],
     });
+    await acquire(h, MAC_A, '10.0.1.10', '10.0.1.1');
     await prime(() =>
       h.engine.handle(
         msg(DECLINE, { options: opts([OPT_SERVER_ID, ip('10.0.1.1')], [OPT_REQUESTED_IP, ip('10.0.1.10')]) }),
@@ -1123,7 +1164,14 @@ describe('relay agent information', () => {
 
   it('echoes option 82 unchanged and last on offer, ack, nak and proxy replies', () => {
     const h = relayHarness();
-    const offer = h.engine.handle(msg(DISCOVER, { giaddr: '10.9.9.9', options: opts(...withInfo(RELAY_INFO)) }), SID);
+    const offer = h.engine.handle(
+      msg(DISCOVER, { giaddr: '10.9.9.9', options: opts(...withInfo(RELAY_INFO)) }),
+      SID,
+      false,
+      null,
+      '10.9.9.9',
+    );
+    h.engine.handle(msg(DISCOVER, { chaddr: MAC_B, options: opts([OPT_REQUESTED_IP, ip('10.0.0.10')]) }), SID);
     const ack = h.engine.handle(selecting(MAC_B, '10.0.0.10', SID, withInfo(RELAY_INFO)), SID);
     const nak = h.engine.handle(selecting(MAC_C, '192.168.5.5', SID, withInfo(RELAY_INFO)), SID);
     const proxy = setup({ mode: 'PROXY', networks: [{ interfaceKey: 'eth0', subnets: [pxeSubnet()] }] }).engine.handle(
@@ -1150,6 +1198,7 @@ describe('relay agent information', () => {
       h.engine.selectSubnet(
         msg(DISCOVER, { giaddr, ciaddr, options: opts(...withInfo(Buffer.from(subOptions.flat()))) }),
         null,
+        giaddr,
       )?.cidr ?? null;
     expect([
       select('10.9.9.9', '0.0.0.0', [5, 4, 10, 0, 1, 1]),
@@ -1179,6 +1228,9 @@ describe('relay agent information', () => {
     const offer = h.engine.handle(
       msg(DISCOVER, { giaddr: '10.9.9.9', options: opts(...withInfo(Buffer.from([5, 4, 10, 0, 1, 1]))) }),
       SID,
+      false,
+      null,
+      '10.9.9.9',
     );
     expect([offer?.yiaddr, offer?.target, offer?.sourceIp]).toEqual([
       '10.0.1.10',
@@ -1202,7 +1254,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1216,7 +1267,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1457,10 +1507,10 @@ const EXPECTED: Record<string, unknown> = {
       'bootp 020106000000123400000000 ci=0.0.0.0 yi=10.0.0.10 si=10.0.0.1 gi=0.0.0.0',
       'chaddr=000b8201fc4200000000000000000000 cookie=63825363',
       'sname="" file=""',
-      'options 53:05 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000078 58:0000001e 59:0000003c',
+      'options 53:05 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"request"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 1120',
+      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 leased AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"ack"}',
     ],
@@ -1498,7 +1548,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000a28 58:0000028a 59:00000514',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1511,10 +1560,22 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store delete 10.0.0.10 00:0b:82:01:fc:42 null 4600',
-      'store put 10.0.0.11 00:0b:82:01:fc:42 null 5600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.11',
       'count 1 {"type":"offer"}',
+    ],
+    ['result [{"ip":"10.0.0.10","mac":"00:0b:82:01:fc:42","expiresAt":4600}]'],
+    [
+      'reply target=255.255.255.255:68 yiaddr=10.0.0.11 source=10.0.0.1 nak=undefined len=548',
+      'bootp 020106000000123400000000 ci=0.0.0.0 yi=10.0.0.11 si=10.0.0.1 gi=0.0.0.0',
+      'chaddr=000b8201fc4200000000000000000000 cookie=63825363',
+      'sname="" file=""',
+      'options 53:05 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
+      'end=true pad=256 nonzero=0',
+      'count 1 {"type":"request"}',
+      'store delete 10.0.0.10 00:0b:82:01:fc:42 null 4600',
+      'store put 10.0.0.11 00:0b:82:01:fc:42 null 5600',
+      'observer lease 00:0b:82:01:fc:42 leased AUTHORITATIVE 10.0.0.11',
+      'count 1 {"type":"ack"}',
     ],
     ['result [{"ip":"10.0.0.11","mac":"00:0b:82:01:fc:42","expiresAt":5600}]'],
   ],
@@ -1583,7 +1644,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.11',
       'count 1 {"type":"offer"}',
     ],
@@ -1593,6 +1653,7 @@ const EXPECTED: Record<string, unknown> = {
     [
       'result null',
       'count 1 {"type":"decline"}',
+      'store delete 10.0.0.12 00:0b:82:01:fc:44 null 4600',
       'log warn DHCP DECLINE from 00:0b:82:01:fc:44 for 10.0.0.12: address marked not available',
     ],
     ['result null', 'count 1 {"type":"decline"}'],
@@ -1610,6 +1671,7 @@ const EXPECTED: Record<string, unknown> = {
     [
       'result null',
       'count 1 {"type":"decline"}',
+      'store delete 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'log warn DHCP DECLINE from 00:0b:82:01:fc:42 for 10.0.0.10: address marked not available',
     ],
     ['result [["10.0.0.0/24",[["10.0.0.10","Infinity"]]]]'],
@@ -1630,7 +1692,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1642,7 +1703,7 @@ const EXPECTED: Record<string, unknown> = {
     ['result "10.0.7.0/24"'],
     ['result null'],
     ['result null'],
-    ['result "10.0.0.0/24"'],
+    ['result null'],
     ['result null'],
     ['result "10.0.6.0/24"'],
     ['result "10.0.1.0/24"'],
@@ -1663,7 +1724,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000101 1:ffffff00 28:0a0001ff 3:0a000101 6:0a000101 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.1.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.1.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1676,7 +1736,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1690,7 +1749,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000101 1:ffffff00 28:0a0001ff 3:0a000101 6:0a000101 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.1.40 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.1.40',
       'count 1 {"type":"offer"}',
     ],
@@ -1710,20 +1768,10 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0005ff 3:0a000501 6:0a000501 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.5.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.5.10',
       'count 1 {"type":"offer"}',
     ],
-    [
-      'reply target=255.255.255.255:68 yiaddr=0.0.0.0 source=10.0.0.1 nak=undefined len=548',
-      'bootp 020106000000123400000000 ci=0.0.0.0 yi=0.0.0.0 si=0.0.0.0 gi=255.255.255.255',
-      'chaddr=000b8201fc4200000000000000000000 cookie=63825363',
-      'sname="" file=""',
-      'options 53:05 54:0a000001 1:ffffff00 3:0a000001 6:0a000001',
-      'end=true pad=280 nonzero=0',
-      'count 1 {"type":"inform"}',
-      'count 1 {"type":"ack"}',
-    ],
+    ['result null', 'count 1 {"type":"inform"}'],
     [
       'reply target=255.255.255.255:68 yiaddr=10.0.5.11 source=10.0.0.1 nak=undefined len=548',
       'bootp 020106000000123400000000 ci=0.0.0.0 yi=10.0.5.11 si=10.0.0.1 gi=0.0.0.0',
@@ -1748,16 +1796,7 @@ const EXPECTED: Record<string, unknown> = {
       'observer lease 00:0b:82:01:fc:42 leased AUTHORITATIVE 10.0.5.10',
       'count 1 {"type":"ack"}',
     ],
-    [
-      'reply target=10.8.0.1:67 yiaddr=0.0.0.0 source=10.0.0.1 nak=true len=548',
-      'bootp 020106000000123400008000 ci=0.0.0.0 yi=0.0.0.0 si=0.0.0.0 gi=10.8.0.1',
-      'chaddr=000b8201fc4200000000000000000000 cookie=63825363',
-      'sname="" file=""',
-      'options 53:06 54:0a000001',
-      'end=true pad=298 nonzero=0',
-      'count 1 {"type":"request"}',
-      'count 1 {"type":"nak"}',
-    ],
+    ['result null', 'count 1 {"type":"request"}'],
   ],
   'pxe.authoritative': [
     ['result true'],
@@ -1769,7 +1808,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1781,7 +1819,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fc:42 null 4600',
       'observer decision 00:0b:82:01:fc:42 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1793,7 +1830,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d61726d36342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer decision 00:0b:82:01:fc:43 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1805,7 +1841,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:736e702d616d6436342e65666900',
       'end=true pad=230 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.20 00:0b:82:01:fc:44 null 4600',
       'observer decision 00:0b:82:01:fc:44 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1817,7 +1852,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer decision 00:0b:82:01:fc:43 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1851,7 +1885,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31',
       'end=true pad=246 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.12 00:0b:82:01:fc:47 null 4600',
       'observer decision 00:0b:82:01:fc:47 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1865,7 +1898,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'log error PXE-101 Client requested legacy BIOS network boot: 00:0b:82:01:fc:42 requested client arch 0x0000. Set the machine firmware to UEFI and disable CSM. The zone controller serves UEFI iPXE only and ships no legacy build.',
       'observer decision 00:0b:82:01:fc:42 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
@@ -1878,7 +1910,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer decision 00:0b:82:01:fc:42 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1890,7 +1921,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer decision 00:0b:82:01:fc:42 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -1902,7 +1932,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'log error PXE-101 Client requested legacy BIOS network boot: 00:0b:82:01:fc:42 requested client arch 0x0000. Set the machine firmware to UEFI and disable CSM. The zone controller serves UEFI iPXE only and ships no legacy build.',
       'observer decision 00:0b:82:01:fc:42 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
@@ -1917,7 +1946,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -1929,7 +1957,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 67:626f6f742e65666900 66:746674702e6c6162',
       'end=true pad=235 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.11',
       'count 1 {"type":"offer"}',
     ],
@@ -1941,7 +1968,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.12 00:0b:82:01:fc:44 null 4600',
       'observer lease 00:0b:82:01:fc:44 offered AUTHORITATIVE 10.0.0.12',
       'count 1 {"type":"offer"}',
     ],
@@ -1963,7 +1989,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.12 00:0b:82:01:fc:44 null 4600',
       'observer decision 00:0b:82:01:fc:44 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2118,7 +2143,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer decision 00:0b:82:01:fc:42 leased-no-boot AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2133,7 +2157,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 51:00000e10 58:00000384 59:00000708 6:08080808 42:0a00007b',
       'end=true pad=250 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2145,7 +2168,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 51:00000e10 58:00000384 59:00000708 6:08080808 15:6c6162 42:0a00007b',
       'end=true pad=245 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.11',
       'count 1 {"type":"offer"}',
     ],
@@ -2268,7 +2290,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.11',
       'count 1 {"type":"offer"}',
     ],
@@ -2349,7 +2370,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2379,7 +2399,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2404,7 +2423,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2440,7 +2458,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2472,30 +2489,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
-      'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
-      'count 1 {"type":"offer"}',
-    ],
-    [
-      'reply target=255.255.255.255:68 yiaddr=0.0.0.0 source=10.0.0.1 nak=true len=548',
-      'bootp 020106000000123400008000 ci=0.0.0.0 yi=0.0.0.0 si=0.0.0.0 gi=0.0.0.0',
-      'chaddr=000b8201fc4200000000000000000000 cookie=63825363',
-      'sname="" file=""',
-      'options 53:06 54:0a000001',
-      'end=true pad=298 nonzero=0',
-      'count 1 {"type":"request"}',
-      'count 1 {"type":"nak"}',
-    ],
-    ['result null', 'count 1 {"type":"request"}'],
-    [
-      'reply target=255.255.255.255:68 yiaddr=10.0.0.10 source=10.0.0.1 nak=undefined len=548',
-      'bootp 020106000000123400000000 ci=0.0.0.0 yi=10.0.0.10 si=10.0.0.1 gi=0.0.0.0',
-      'chaddr=000b8201fc4300000000000000000000 cookie=63825363',
-      'sname="" file=""',
-      'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
-      'end=true pad=256 nonzero=0',
-      'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2518,7 +2511,28 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:43 null 4600',
+      'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
+      'count 1 {"type":"offer"}',
+    ],
+    [
+      'reply target=255.255.255.255:68 yiaddr=0.0.0.0 source=10.0.0.1 nak=true len=548',
+      'bootp 020106000000123400008000 ci=0.0.0.0 yi=0.0.0.0 si=0.0.0.0 gi=0.0.0.0',
+      'chaddr=000b8201fc4200000000000000000000 cookie=63825363',
+      'sname="" file=""',
+      'options 53:06 54:0a000001',
+      'end=true pad=298 nonzero=0',
+      'count 1 {"type":"request"}',
+      'count 1 {"type":"nak"}',
+    ],
+    ['result null', 'count 1 {"type":"request"}'],
+    [
+      'reply target=255.255.255.255:68 yiaddr=10.0.0.10 source=10.0.0.1 nak=undefined len=548',
+      'bootp 020106000000123400000000 ci=0.0.0.0 yi=10.0.0.10 si=10.0.0.1 gi=0.0.0.0',
+      'chaddr=000b8201fc4300000000000000000000 cookie=63825363',
+      'sname="" file=""',
+      'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
+      'end=true pad=256 nonzero=0',
+      'count 1 {"type":"discover"}',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2542,7 +2556,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fc:42 null 4600',
       'observer lease 00:0b:82:01:fc:42 offered AUTHORITATIVE 10.0.0.10',
       'count 1 {"type":"offer"}',
     ],
@@ -2554,7 +2567,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fc:43 null 4600',
       'observer lease 00:0b:82:01:fc:43 offered AUTHORITATIVE 10.0.0.11',
       'count 1 {"type":"offer"}',
     ],
@@ -2566,7 +2578,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.12 00:0b:82:01:fc:44 null 4600',
       'observer decision 00:0b:82:01:fc:44 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2590,7 +2601,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.13 00:0b:82:01:fc:45 null 4600',
       'log error PXE-101 Client requested legacy BIOS network boot: 00:0b:82:01:fc:45 requested client arch 0x0000. Set the machine firmware to UEFI and disable CSM. The zone controller serves UEFI iPXE only and ships no legacy build.',
       'observer decision 00:0b:82:01:fc:45 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
@@ -2603,7 +2613,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.14 00:0b:82:01:fc:46 null 4600',
       'observer decision 00:0b:82:01:fc:46 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2617,7 +2626,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 00:0b:82:01:fd:00 null 4600',
       'observer decision 00:0b:82:01:fd:00 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2629,7 +2637,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11 00:0b:82:01:fd:01 null 4600',
       'observer decision 00:0b:82:01:fd:01 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2641,7 +2648,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31',
       'end=true pad=246 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.12 00:0b:82:01:fd:02 null 4600',
       'observer decision 00:0b:82:01:fd:02 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2653,7 +2659,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708 66:31302e302e302e31 67:697078652d616d6436342e65666900',
       'end=true pad=229 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.13 00:0b:82:01:fd:03 null 4600',
       'observer decision 00:0b:82:01:fd:03 leased AUTHORITATIVE',
       'count 1 {"type":"offer"}',
     ],
@@ -2662,15 +2667,13 @@ const EXPECTED: Record<string, unknown> = {
     [
       'threw DhcpParseError: invalid MAC address: zz:zz:zz:zz:zz:zz',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.10 zz:zz:zz:zz:zz:zz null 4600',
       'observer lease zz:zz:zz:zz:zz:zz offered AUTHORITATIVE 10.0.0.10',
     ],
-    ['result [{"ip":"10.0.0.10","mac":"zz:zz:zz:zz:zz:zz","expiresAt":4600}]'],
+    ['result []'],
     ['threw DhcpParseError: invalid MAC address: not-a-mac', 'count 1 {"type":"request"}'],
     [
       'threw DhcpParseError: invalid MAC address: ',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.11  null 4600',
       'observer lease  offered AUTHORITATIVE 10.0.0.11',
     ],
     [
@@ -2681,7 +2684,6 @@ const EXPECTED: Record<string, unknown> = {
       'options 53:02 54:0a000001 1:ffffff00 28:0a0000ff 3:0a000001 6:0a000001 51:00000e10 58:00000384 59:00000708',
       'end=true pad=256 nonzero=0',
       'count 1 {"type":"discover"}',
-      'store put 10.0.0.12 00:11:22:33:44:55:66:77 null 4600',
       'observer lease 00:11:22:33:44:55:66:77 offered AUTHORITATIVE 10.0.0.12',
       'count 1 {"type":"offer"}',
     ],
@@ -2696,7 +2698,7 @@ const EXPECTED: Record<string, unknown> = {
       'count 1 {"type":"ack"}',
     ],
     [
-      'result [{"ip":"10.0.0.10","mac":"zz:zz:zz:zz:zz:zz","expiresAt":4600},{"ip":"10.0.0.11","mac":"","expiresAt":4600},{"ip":"10.0.0.12","mac":"00:11:22:33:44:55:66:77","expiresAt":4600}]',
+      'result []',
     ],
   ],
 };

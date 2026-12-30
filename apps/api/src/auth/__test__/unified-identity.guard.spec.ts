@@ -717,6 +717,18 @@ describe('UnifiedIdentityGuard — operator-scope key of an owner-capable role',
     expect(outcome).toEqual(PASSED);
   });
 
+  it('leaves the current session unbound on the identity branch', async () => {
+    const binding = await afterGuard({ member: memberOf(ORG_ID, 'role-owner'), session: makeSession() }, (contextService) => {
+      try {
+        return contextService.requireCurrentSession;
+      } catch (error) {
+        return error instanceof UnauthorizedException ? null : error;
+      }
+    });
+
+    expect(binding).toBeNull();
+  });
+
   it('refuses requirePermission for an owner-capable session of a tenant organization', async () => {
     const outcome = await requireProbeAfterGuard({
       member: memberOf(ORG_ID, 'role-owner'),
@@ -1281,9 +1293,10 @@ describe('UnifiedIdentityGuard — session-only path', () => {
 
   function makeSessionOnlyGuard(
     session: {
-      session: { createdAt: Date; ssoProviderId?: string };
+      session: { createdAt: Date; ssoProviderId?: string; id?: string; token?: string };
       user: { id: string; email: string; firstName: string | null; lastName: string | null };
     } | null,
+    realContext?: ContextService,
   ) {
     const resolved = session === null ? null : { session: {}, ...session };
     const authClient = { api: { getSession: vi.fn().mockResolvedValue(resolved), verifyApiKey: vi.fn() } };
@@ -1293,9 +1306,12 @@ describe('UnifiedIdentityGuard — session-only path', () => {
     } as unknown as Reflector;
     const sessionUserSetter = vi.fn();
     const sessionOnlyFactsSetter = vi.fn();
-    const contextService = {};
-    Object.defineProperty(contextService, 'sessionUser', { set: sessionUserSetter, configurable: true });
-    Object.defineProperty(contextService, 'sessionOnlyFacts', { set: sessionOnlyFactsSetter, configurable: true });
+    const currentSessionSetter = vi.fn();
+    const stubContext = {};
+    Object.defineProperty(stubContext, 'currentSession', { set: currentSessionSetter, configurable: true });
+    Object.defineProperty(stubContext, 'sessionUser', { set: sessionUserSetter, configurable: true });
+    Object.defineProperty(stubContext, 'sessionOnlyFacts', { set: sessionOnlyFactsSetter, configurable: true });
+    const contextService = realContext ?? stubContext;
     const logger = { error: vi.fn(), warn: vi.fn() };
     const guard = new UnifiedIdentityGuard(
       authClient as any,
@@ -1308,7 +1324,7 @@ describe('UnifiedIdentityGuard — session-only path', () => {
       { get: vi.fn() } as any,
       logger as any,
     );
-    return { guard, sessionUserSetter, sessionOnlyFactsSetter };
+    return { guard, sessionUserSetter, sessionOnlyFactsSetter, currentSessionSetter };
   }
 
   it('populates contextService.sessionUser from the session', async () => {
@@ -1370,6 +1386,42 @@ describe('UnifiedIdentityGuard — session-only path', () => {
     expect(sessionOnlyFactsSetter).toHaveBeenCalledWith({
       sessionProviderId: null,
       sessionCreatedAt: SESSION_CREATED_AT,
+    });
+  });
+
+  it('binds the id and token of the resolved session to the request context', async () => {
+    const { guard, currentSessionSetter } = makeSessionOnlyGuard({
+      session: { createdAt: SESSION_CREATED_AT, id: 'sess-a', token: 'tok-a' },
+      user: { id: USER_ID, email: 'me@example.com', firstName: 'Ada', lastName: 'Lovelace' },
+    });
+
+    await guard.canActivate(makeExecutionContext({}));
+
+    expect(currentSessionSetter).toHaveBeenCalledOnce();
+    expect(currentSessionSetter).toHaveBeenCalledWith({ id: 'sess-a', token: 'tok-a' });
+  });
+
+  it('makes the bound session readable from a real context service within the request scope', async () => {
+    const contextService = new ContextService(new DesignationOperatorPolicy());
+    const { guard } = makeSessionOnlyGuard(
+      {
+        session: { createdAt: SESSION_CREATED_AT, id: 'sess-a', token: 'tok-a' },
+        user: { id: USER_ID, email: 'me@example.com', firstName: 'Ada', lastName: 'Lovelace' },
+      },
+      contextService,
+    );
+
+    const bound = await new Promise<unknown>((resolve, reject) => {
+      contextService.run({ requestId: 'req-1' }, () => {
+        guard
+          .canActivate(makeExecutionContext({}))
+          .then(() => resolve(contextService.requireCurrentSession), reject);
+      });
+    });
+
+    expect(bound).toEqual({ id: 'sess-a', token: 'tok-a' });
+    contextService.run({ requestId: 'req-2' }, () => {
+      expect(() => contextService.requireCurrentSession).toThrow(UnauthorizedException);
     });
   });
 

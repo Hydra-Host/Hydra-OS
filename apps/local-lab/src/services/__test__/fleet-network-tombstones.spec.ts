@@ -65,7 +65,7 @@ describe('OverlayStoreService.setFleetConfig — the network block', () => {
     svc.setFleetConfig({
       nodes: [{ name: 'cpu-1', spec: {} }],
       network: {
-        name: 'brokkr-net',
+        name: 'hydraos-net',
         cidr: '192.168.200.0/24',
         bmc_cidr: '192.168.105.0/24',
         domain: 'sim.local',
@@ -74,7 +74,7 @@ describe('OverlayStoreService.setFleetConfig — the network block', () => {
       },
     });
     const out = overlay();
-    expect(out).toMatch(/fleet\.network\.name = "brokkr-net";/);
+    expect(out).toMatch(/fleet\.network\.name = "hydraos-net";/);
     expect(out).toMatch(/fleet\.network\.cidr = "192\.168\.200\.0\/24";/);
     expect(out).toMatch(/fleet\.network\.bmc_cidr = "192\.168\.105\.0\/24";/);
     expect(out).toMatch(/fleet\.network\.domain = "sim\.local";/);

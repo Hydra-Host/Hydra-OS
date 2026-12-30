@@ -13,6 +13,7 @@ import { PrismaClient } from 'src/prisma/prisma.client';
 import { SanitizationReportService } from 'src/sanitization-reports/sanitization-report.service';
 import { commissionBootOptions, serverBootOptionsPatch } from 'src/utils/commission-job-payload';
 import { z } from 'zod';
+import { DeviceRecordPublisher } from '../device-record/device-record-publisher.service';
 import type { ServerMutation } from '../discovery/collectors/collector.types';
 import { ZctrlCommissioningService } from './commissioning.service';
 import { ZctrlDeprovisionService } from './deprovision.service';
@@ -52,6 +53,7 @@ export class QualifyOrchestrationService {
     @Logger(QualifyOrchestrationService.name)
     private readonly logger: LoggerService,
     private readonly deviceTelemetrySync: DeviceTelemetrySync,
+    private readonly deviceRecordPublisher: DeviceRecordPublisher,
   ) {}
 
   async isQualifyDevice(deviceId: string): Promise<boolean> {
@@ -124,7 +126,8 @@ export class QualifyOrchestrationService {
 
     try {
       const qualifyJobId = crypto.randomUUID();
-      await this.zctrlCommissioningService.enqueueQualifyProvision(deviceId, qualifyJobId);
+      const enqueued = await this.zctrlCommissioningService.enqueueQualifyProvision(deviceId, qualifyJobId);
+      if (!enqueued) return;
       this.logger.log(`Qualify provision enqueued for device ${deviceId} (jobId=${qualifyJobId})`, jobId);
     } catch (error) {
       this.logger.error(
@@ -237,6 +240,9 @@ export class QualifyOrchestrationService {
         );
       }
 
+      // the wipe is over, so its boot intent must not stay live until its ttl
+      await this.deviceRecordPublisher.republishBestEffort(this.logger, device.id, 'qualify promotion', planId);
+
       try {
         await this.updateStepOnPlan(deviceId, planId, 'device_promotion', 'Promote to marketplace', 'complete');
       } catch (error) {
@@ -313,6 +319,7 @@ export class QualifyOrchestrationService {
         },
       });
       this.logger.error(`Qualify failed for device ${deviceId}: ${failedReason}`);
+      await this.deviceRecordPublisher.republishBestEffort(this.logger, deviceId, 'qualify failed');
     } catch (error) {
       this.logger.warn(`Failed to mark device ${deviceId} FAILED: ${getErrorMessage(error)}`);
     }

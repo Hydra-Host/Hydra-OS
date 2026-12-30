@@ -115,6 +115,9 @@
             # pasted command under a real dash with a real curl; the suites fail in CI when either is missing.
             curl
             dash
+            # ssh and ssh-keygen, because the zctrl-agent ssh-client-trust suite drives the real client and fails in CI
+            # when either is missing; its loopback sshd cases skip where sshd cannot start (no sshd user in the image).
+            openssh
             bashInteractive
             coreutils
             gnused

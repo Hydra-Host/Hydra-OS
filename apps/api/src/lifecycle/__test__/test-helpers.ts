@@ -3,9 +3,18 @@ import type { JobResultEnvelope } from '@repo/hub-zctrl-protocol';
 import { LifecycleJobRecord } from '@repo/lifecycle';
 import { vi } from 'vitest';
 
+let storedPhase: LifecycleJobPhase = LifecycleJobPhase.REQUESTED;
+
+/** The phase the mock database holds for the job under test: jobAt sets it, a save updates it, a test can move it to stage a concurrent writer. */
+export function setStoredPhase(phase: LifecycleJobPhase): void {
+  storedPhase = phase;
+}
+
 export function makeMockClient() {
   let row: Record<string, unknown> = {};
-  return {
+  const client = {
+    $queryRaw: vi.fn(async () => [{ phase: storedPhase }]),
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(client)),
     lifecycleJob: {
       create: vi.fn((args: { data: Record<string, unknown> }) => {
         row = {
@@ -24,13 +33,16 @@ export function makeMockClient() {
       }),
       update: vi.fn((args: { data: Record<string, unknown> }) => {
         row = { ...row, ...args.data, updatedAt: new Date() };
+        storedPhase = Object.values(LifecycleJobPhase).find((phase) => phase === args.data.phase) ?? storedPhase;
         return row;
       }),
     },
   };
+  return client;
 }
 
 export function jobAt(phase: LifecycleJobPhase, jobType: JobType = JobType.Provision): LifecycleJobRecord {
+  storedPhase = phase;
   return LifecycleJobRecord.build({
     id: 'job-1',
     jobType,

@@ -52,6 +52,7 @@ FILE_LICENCE ( GPL2_OR_LATER_OR_UBDL );
 #define SSIF_MULTI_READ_START_PAT1	0x00
 #define SSIF_MULTI_READ_START_PAT2	0x01
 #define SSIF_MULTI_READ_END_PATTERN	0xFF
+#define SSIF_MULTI_READ_MAX_BLOCKS	256
 
 /** Default BMC slave address (0x42 per IPMI SSIF spec, matching FreeIPMI) */
 #define SSIF_DEFAULT_SLAVE_ADDR		0x42
@@ -131,6 +132,7 @@ static int ssif_read_response ( uint8_t *buf, uint16_t max_len ) {
 	uint16_t bytes_copied = 0;
 	uint8_t sindex;
 	int multi_read = 0;
+	unsigned int blocks = 0;
 
 	/* First read */
 	block_len = efi_smbus_read_block ( ssif_slave_addr,
@@ -165,6 +167,12 @@ static int ssif_read_response ( uint8_t *buf, uint16_t max_len ) {
 
 	/* Multi-part read: keep reading middle/end blocks */
 	while ( multi_read ) {
+		if ( blocks++ >= SSIF_MULTI_READ_MAX_BLOCKS ) {
+			DBGC ( &ssif_slave_addr, "IPMI SSIF: multi-part read "
+			       "exceeded %d blocks\n",
+			       SSIF_MULTI_READ_MAX_BLOCKS );
+			return -EIO;
+		}
 		block_len = efi_smbus_read_block ( ssif_slave_addr,
 						   SSIF_MULTI_PART_READ_MIDDLE,
 						   block, sizeof ( block ) );

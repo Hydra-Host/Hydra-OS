@@ -4,13 +4,25 @@ import {
   type LifecycleJobEvent as LifecycleJobEventDto,
   type LifecycleJobSummary,
 } from '@repo/api-client';
-import type { LifecycleJob, LifecycleJobEvent } from '@repo/database';
+import { JobType, type LifecycleJob, type LifecycleJobEvent } from '@repo/database';
 import { isSagaPlanManifestRow, redactPayload } from '@repo/utils';
+import { z } from 'zod';
 import { HUB_STAMPED_EVENT_TYPES } from './lifecycle-hub-events';
 import { LifecycleJobRecord } from './lifecycle-job.record';
 import { TERMINAL_PHASES } from './lifecycle-state.machine';
 
+// reads only the rescue marker of the Reboot payload the rescue toggles write (RescueBootTargetSchema in apps/api)
+const RescueMarkerSchema = z.object({ rescue: z.object({ layerId: z.string().nullable() }) });
+
+function rescueToggle(row: LifecycleJob): NonNullable<LifecycleJobSummary['rescue']> | undefined {
+  if (row.jobType !== JobType.Reboot) return undefined;
+  const parsed = RescueMarkerSchema.safeParse(row.payload);
+  if (!parsed.success) return undefined;
+  return parsed.data.rescue.layerId ? 'enter' : 'exit';
+}
+
 export function toLifecycleJobSummary(row: LifecycleJob): LifecycleJobSummary {
+  const rescue = rescueToggle(row);
   return {
     id: row.id,
     jobType: row.jobType,
@@ -20,6 +32,7 @@ export function toLifecycleJobSummary(row: LifecycleJob): LifecycleJobSummary {
     source: row.source,
     performedBy: row.performedBy,
     error: row.error,
+    ...(rescue ? { rescue } : {}),
     createdAt: row.createdAt.toISOString(),
     completedAt: TERMINAL_PHASES.has(row.phase) ? row.updatedAt.toISOString() : null,
   };
@@ -70,6 +83,7 @@ export function toCustomerJobSummary(summary: LifecycleJobSummary): LifecycleJob
     source: summary.source,
     performedBy: null,
     error: null,
+    rescue: summary.rescue,
     createdAt: summary.createdAt,
     completedAt: summary.completedAt,
   };

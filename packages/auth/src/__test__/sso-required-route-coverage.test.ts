@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { runBeforeHook } from '../before-hooks';
 import { createAuthClient } from '../index';
-import { httpEndpointPaths } from '../replaced-built-in-routes';
+import { httpEndpointPaths, UNSERVED_SSO_PROTOCOL_PATHS } from '../replaced-built-in-routes';
 import { buildDatabase, providerRow, type Row } from './sso-fake-database';
 
 const SSO_REQUIRED_MESSAGE = 'Your organization requires SSO sign-in. Use Sign in with SSO.';
@@ -53,12 +53,6 @@ const EXEMPT: Record<string, string> = {
   '/sign-up/mode': NO_CREDENTIAL,
   '/sign-up/request-code': NO_CREDENTIAL,
   '/sso/callback': SSO_SIGN_IN,
-  '/sso/callback/:providerId': SSO_SIGN_IN,
-  '/sso/saml2/callback/:providerId': SSO_SIGN_IN,
-  '/sso/saml2/logout/:providerId': NO_CREDENTIAL,
-  '/sso/saml2/sp/acs/:providerId': SSO_SIGN_IN,
-  '/sso/saml2/sp/metadata': NO_CREDENTIAL,
-  '/sso/saml2/sp/slo/:providerId': NO_CREDENTIAL,
   '/two-factor/disable': OWN_SESSION,
   '/two-factor/enable': OWN_SESSION,
   '/two-factor/generate-backup-codes': NO_CREDENTIAL,
@@ -112,7 +106,7 @@ const beforeHook = (path: string, body: Row) =>
   );
 
 const servedPaths = (auth: ReturnType<typeof setup>): string[] => {
-  const disabled = new Set(auth.options.disabledPaths);
+  const disabled = new Set([...(auth.options.disabledPaths ?? []), ...UNSERVED_SSO_PROTOCOL_PATHS]);
   return [...new Set(httpEndpointPaths({ endpoints: auth.api }))].filter((path) => !disabled.has(path)).sort();
 };
 

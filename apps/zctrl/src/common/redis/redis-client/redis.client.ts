@@ -44,6 +44,13 @@ function isRedisError(error: unknown): boolean {
 const RENEW_LUA =
   'if redis.call("get",KEYS[1])==ARGV[1] then return redis.call("expire",KEYS[1],ARGV[2]) else return 0 end';
 const DELETE_LUA = 'if redis.call("get",KEYS[1])==ARGV[1] then return redis.call("del",KEYS[1]) else return 0 end';
+// ARGV[1] is the expected value ("" never matches a stored plan), ARGV[2] the new value, ARGV[3] the TTL
+// (a TTL that is not positive writes a key with no expiry, as set() does), ARGV[4] "1" when the key must be absent.
+export const SET_IF_UNCHANGED_LUA =
+  'local cur=redis.call("get",KEYS[1]) ' +
+  'if ARGV[4]=="1" then if cur then return 0 end else if cur~=ARGV[1] then return 0 end end ' +
+  'if tonumber(ARGV[3])>0 then redis.call("set",KEYS[1],ARGV[2],"EX",ARGV[3]) ' +
+  'else redis.call("set",KEYS[1],ARGV[2]) end return 1';
 const GETDEL_LUA = 'local v=redis.call("get",KEYS[1]) if v then redis.call("del",KEYS[1]) end return v';
 const CLAIM_LUA =
   'if redis.call("set",KEYS[1],ARGV[1],"NX","EX",ARGV[2]) then return 1 ' +
@@ -383,6 +390,28 @@ export class RedisClient {
       'DELETE_IF_OWNER',
       async (d) => {
         const result = await d.eval(DELETE_LUA, [prefixed], [expectedValue]);
+        return result === 1;
+      },
+      jobId,
+    );
+  }
+
+  async setIfUnchanged(
+    key: string,
+    expected: string | null,
+    value: string,
+    ttl: number,
+    jobId?: string,
+  ): Promise<boolean> {
+    const prefixed = this.key(key);
+    return this.execute(
+      'SET_IF_UNCHANGED',
+      async (d) => {
+        const result = await d.eval(
+          SET_IF_UNCHANGED_LUA,
+          [prefixed],
+          [expected ?? '', value, String(ttl), expected === null ? '1' : '0'],
+        );
         return result === 1;
       },
       jobId,

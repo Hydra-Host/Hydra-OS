@@ -193,10 +193,10 @@ curl -fsSL https://raw.githubusercontent.com/Hydra-Host/Hydra-OS/master/install.
 It asks once, up front, before it needs `sudo`, and it prints exactly what it will do. It is idempotent — if a step fails, or Linux asks you to log back in for your new group membership, re-run the same command and it resumes.
 
 > [!NOTE]
-> **Expect the first run to take a while.** Building the pinned toolchain is mostly Nix evaluation, which prints nothing on its own for minutes at a time. The installer streams devenv's phase markers (`• Evaluating shell`) and, while those are silent, names the phase it is waiting on every 30 seconds. Set `BROKKR_PROGRESS_INTERVAL` to change the interval (`0` disables it) or `BROKKR_VERBOSE=1` to see devenv's full output. Later runs reuse the cache and are quick.
+> **Expect the first run to take a while.** Building the pinned toolchain is mostly Nix evaluation, which prints nothing on its own for minutes at a time. The installer streams devenv's phase markers (`• Evaluating shell`) and, while those are silent, names the phase it is waiting on every 30 seconds. Set `HYDRAOS_PROGRESS_INTERVAL` to change the interval (`0` disables it) or `HYDRAOS_VERBOSE=1` to see devenv's full output. Later runs reuse the cache and are quick.
 
 > [!WARNING]
-> **Clone somewhere your container runtime can read.** Run the command from your home directory, or set `BROKKR_DIR` to a path under it. The fleet builds its GRUB and iPXE artifacts in a container and bind-mounts files straight out of the checkout, and runtimes such as Lima and Colima share only your home directory by default, **not `/tmp`**. A checkout under `/tmp` clones and builds fine, then fails minutes later with `/build.sh: Is a directory`.
+> **Clone somewhere your container runtime can read.** Run the command from your home directory, or set `HYDRAOS_DIR` to a path under it. The fleet builds its GRUB and iPXE artifacts in a container and bind-mounts files straight out of the checkout, and runtimes such as Lima and Colima share only your home directory by default, **not `/tmp`**. A checkout under `/tmp` clones and builds fine, then fails minutes later with `/build.sh: Is a directory`.
 
 <details>
 <summary><b>Installer options</b>: environment variables, flags, and run logs</summary>
@@ -204,23 +204,25 @@ It asks once, up front, before it needs `sudo`, and it prints exactly what it wi
 
 Tune it with environment variables (or flags, via `| sh -s -- --no-up`):
 
-| Variable                   | Flag            | Default                                                    | What it does                                                         |
-| -------------------------- | --------------- | ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `BROKKR_REPO_URL`          | `--repo`        | `https://github.com/Hydra-Host/Hydra-OS.git`               | Clone a fork or another remote                                       |
-| `BROKKR_REPO_REF`          | `--ref`         | the default branch                                         | Clone a branch or tag                                                |
-| `BROKKR_DIR`               | `--dir`         | `./hydra-os`                                               | Clone somewhere else                                                 |
-| `BROKKR_NO_UP=1`           | `--no-up`       | unset                                                      | Stop once the environment is ready                                   |
-| `BROKKR_YES=1`             | `--yes`         | unset                                                      | Never prompt (unattended)                                            |
-| `BROKKR_LOG`               | `--log`         | `~/.local/state/brokkr-local/logs/install-<timestamp>.log` | Write the run log to another file                                    |
-| `BROKKR_NO_LOG=1`          | `--no-log`      | unset                                                      | Write no run log                                                     |
-| `BROKKR_LOG_KEEP`          |                 | `10`                                                       | Number of run logs to keep                                           |
-| `BROKKR_SSH_KEY`           | `--ssh-key`     | unset                                                      | Use this SSH key for a remote that needs one                         |
-| `BROKKR_DOCKER_WAIT`       | `--docker-wait` | `180`                                                      | Seconds to wait for Docker to start (macOS)                          |
-| `BROKKR_STOP_AFTER`        | `--stop-after`  | unset                                                      | Stop after a phase: `deps`, `clone`, `bootstrap`, `path`, or `ready` |
-| `BROKKR_PROGRESS_INTERVAL` |                 | `30`                                                       | Seconds between progress lines while devenv is silent (`0` disables) |
-| `BROKKR_VERBOSE=1`         |                 | unset                                                      | Stream devenv's full output                                          |
+| Variable                    | Flag            | Default                                                     | What it does                                                         |
+| --------------------------- | --------------- | ----------------------------------------------------------- | -------------------------------------------------------------------- |
+| `HYDRAOS_REPO_URL`          | `--repo`        | `https://github.com/Hydra-Host/Hydra-OS.git`                | Clone a fork or another remote                                       |
+| `HYDRAOS_REPO_REF`          | `--ref`         | the default branch                                          | Clone a branch or tag                                                |
+| `HYDRAOS_DIR`               | `--dir`         | `./hydra-os`                                                | Clone somewhere else                                                 |
+| `HYDRAOS_NO_UP=1`           | `--no-up`       | unset                                                       | Stop once the environment is ready                                   |
+| `HYDRAOS_YES=1`             | `--yes`         | unset                                                       | Never prompt (unattended)                                            |
+| `HYDRAOS_LOG`               | `--log`         | `~/.local/state/hydraos-local/logs/install-<timestamp>.log` | Write the run log to another file                                    |
+| `HYDRAOS_NO_LOG=1`          | `--no-log`      | unset                                                       | Write no run log                                                     |
+| `HYDRAOS_LOG_KEEP`          |                 | `10`                                                        | Number of run logs to keep                                           |
+| `HYDRAOS_SSH_KEY`           | `--ssh-key`     | unset                                                       | Use this SSH key for a remote that needs one                         |
+| `HYDRAOS_DOCKER_WAIT`       | `--docker-wait` | `180`                                                       | Seconds to wait for Docker to start (macOS)                          |
+| `HYDRAOS_STOP_AFTER`        | `--stop-after`  | unset                                                       | Stop after a phase: `deps`, `clone`, `bootstrap`, `path`, or `ready` |
+| `HYDRAOS_PROGRESS_INTERVAL` |                 | `30`                                                        | Seconds between progress lines while devenv is silent (`0` disables) |
+| `HYDRAOS_VERBOSE=1`         |                 | unset                                                       | Stream devenv's full output                                          |
 
-Every run also writes a log to `~/.local/state/brokkr-local/logs/install-<timestamp>.log`, with `latest.log` pointing at the newest and the 10 newest kept. It holds the same narrative plus devenv's **complete** output, including the lines the terminal view filters out, so a run that fails leaves something to attach to a bug report.
+Each `HYDRAOS_` name also accepts its old `BROKKR_` name, and the installer prints one line naming any old name it read. The `HYDRAOS_` name wins when both are set.
+
+Every run also writes a log to `~/.local/state/hydraos-local/logs/install-<timestamp>.log`, with `latest.log` pointing at the newest and the 10 newest kept. It holds the same narrative plus devenv's **complete** output, including the lines the terminal view filters out, so a run that fails leaves something to attach to a bug report.
 
 The installer stores no credential of its own. Pointing it at a private remote reuses whatever `git` already has — an SSH agent, or a stored HTTPS credential — or `--ssh-key` points it at a passphrase-free key you already hold, which it references and never copies.
 

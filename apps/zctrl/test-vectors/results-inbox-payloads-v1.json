@@ -187,6 +187,22 @@
       "bytes": "{\"zone_prefix\":\"3f2a9c1e-7b4d-4e8a-9c2f-1d6e5b4a3c21\",\"device_id\":\"8d1f4b2a-6c3e-4f5a-b7d9-0e2c4a6b8d10\",\"job_id\":\"5e7a9c1b-3d5f-4a6b-8c0d-2e4f6a8b0c12\",\"primary_reachable\":null,\"bmc_icmp_reachable\":null,\"bmc_ipmi_reachable\":null,\"bmc_redfish_reachable\":null,\"bmc_creds_valid\":null,\"powered_on\":null,\"brokkr_live_running\":false,\"pxe_link_clean\":null}"
     },
     {
+      "name": "agent_session_rejected",
+      "call": "enqueueAgentSession",
+      "args": {
+        "device_id": "8d1f4b2a-6c3e-4f5a-b7d9-0e2c4a6b8d10",
+        "zctrl_instance_id": "zctrl-a",
+        "kind": "rejected",
+        "peer_ip": "10.9.0.7",
+        "boot_id": null,
+        "plan_id": "5e7a9c1b-3d5f-4a6b-8c0d-2e4f6a8b0c12",
+        "reason": "peer_mismatch",
+        "atMs": 1767225600123
+      },
+      "job_name": "agent.session",
+      "bytes": "{\"device_id\":\"8d1f4b2a-6c3e-4f5a-b7d9-0e2c4a6b8d10\",\"zone_prefix\":\"3f2a9c1e-7b4d-4e8a-9c2f-1d6e5b4a3c21\",\"zctrl_instance_id\":\"zctrl-a\",\"kind\":\"rejected\",\"peer_ip\":\"10.9.0.7\",\"boot_id\":null,\"plan_id\":\"5e7a9c1b-3d5f-4a6b-8c0d-2e4f6a8b0c12\",\"reason\":\"peer_mismatch\",\"timestamp\":1767225600.123}"
+    },
+    {
       "name": "secret_revealed",
       "call": "enqueueSecretRevealed",
       "args": {

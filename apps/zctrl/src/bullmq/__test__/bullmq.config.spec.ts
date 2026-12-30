@@ -35,10 +35,12 @@ describe('buildBullmqConfig lock policy', () => {
       collectionWorkerConcurrency: 1,
       hydraOsLiveInitialDelaySeconds: 90,
       hydraOsLiveWaitSeconds: 1800,
+      hydraOsLiveAgentSilenceSeconds: 600,
       lockWaitWarningSeconds: 60,
       lockWaitHardCapSeconds: 240,
       lockWaitRedisTtlSeconds: LOCK_WAIT_REDIS_TTL_DEFAULT_SECONDS,
       agentWaitHardCapSeconds: 3_600,
+      agentLossGraceSeconds: 120,
       strandedPlanResumeIntervalSeconds: 30,
       strandedPlanGraceSeconds: 60,
       strandedPlanResumeBatchSize: 10,
@@ -253,6 +255,19 @@ describe('buildBullmqConfig lock-wait settings', () => {
     expect(config.lockWaitWarningSeconds).toBe(90);
     expect(config.lockWaitHardCapSeconds).toBe(hardCap);
     expect(config.lockWaitRedisTtlSeconds).toBe(expectedTtl);
+  });
+});
+
+describe('agent silence and loss windows', () => {
+  it('reads both windows, where 0 turns the early failure off', () => {
+    expect(buildBullmqConfig({ BROKKR_LIVE_AGENT_SILENCE_SECONDS: '0', AGENT_LOSS_GRACE_SECONDS: '0' })).toMatchObject({
+      hydraOsLiveAgentSilenceSeconds: 0,
+      agentLossGraceSeconds: 0,
+    });
+  });
+
+  it.each(['BROKKR_LIVE_AGENT_SILENCE_SECONDS', 'AGENT_LOSS_GRACE_SECONDS'])('rejects a negative %s', (name) => {
+    expect(() => buildBullmqConfig({ [name]: '-1' })).toThrow(`${name} (-1) must be non-negative`);
   });
 });
 

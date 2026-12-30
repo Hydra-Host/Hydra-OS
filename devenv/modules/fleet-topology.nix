@@ -353,7 +353,7 @@ in
   config.fleet =
     mkDefaults {
       network = {
-        name = "brokkr-net";
+        name = "hydraos-net";
         cidr = "192.168.${toString (200 + slot)}.0/24";
         domain = "sim.local";
         bmc_cidr = "192.168.${toString (105 + slot)}.0/24";
@@ -416,5 +416,5 @@ in
   # deletes the stable file so the next bring-up re-seeds from the source.
   config.env.LOCAL_FLEET_SOURCE = "${fleetYaml}";
   config.env.LOCAL_FLEET_PATH = "${config.env.DEVENV_STATE}/fleet.yaml";
-  config.env.LOCAL_DATA_BRIDGE = "br-brokkr${slotSuffix}";
+  config.env.LOCAL_DATA_BRIDGE = "br-hydraos${slotSuffix}";
 }

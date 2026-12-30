@@ -269,6 +269,26 @@ describe('ContextService.requireSessionUser', () => {
   });
 });
 
+describe('ContextService.requireCurrentSession', () => {
+  it('returns the session assigned within the scope and no other scope sees it', () => {
+    const service = makeService();
+    service.run({ requestId: randomUUID() }, () => {
+      service.currentSession = { id: 'sess-a', token: 'tok-a' };
+      expect(service.requireCurrentSession).toEqual({ id: 'sess-a', token: 'tok-a' });
+    });
+    service.run({ requestId: randomUUID() }, () => {
+      expect(() => service.requireCurrentSession).toThrow(UnauthorizedException);
+    });
+  });
+
+  it('throws 401 when no session is bound', () => {
+    const service = makeService();
+    service.run({ requestId: randomUUID() }, () => {
+      expect(() => service.requireCurrentSession).toThrow(UnauthorizedException);
+    });
+  });
+});
+
 describe('ContextService.actingUser', () => {
   it('returns the identity user when identity is present', () => {
     const service = makeService();

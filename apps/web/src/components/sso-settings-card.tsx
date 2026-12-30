@@ -222,6 +222,7 @@ export function SsoSettingsCard({
   const queryClient = useQueryClient();
   const { copy, copied } = useCopyToClipboard();
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
+  const [verifying, setVerifying] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmRequiredOpen, setConfirmRequiredOpen] = useState(false);
@@ -298,6 +299,7 @@ export function SsoSettingsCard({
   const domainVerified =
     provider?.domainVerification.status === 'verified' && domainValue.trim().toLowerCase() === provider.domain;
   const domainEdited = provider !== null && domainValue.trim().toLowerCase() !== provider.domain;
+  const hasUnsavedChanges = form.formState.isDirty;
   // the stored state decides: without the permission the api keeps sign-in on or turns it off, never on
   const canTurnSsoOn = canManageIdentityProvider || provider?.enabled === true;
   const callbackUrl = ssoCallbackUrl(window.location.origin);
@@ -341,6 +343,7 @@ export function SsoSettingsCard({
 
   const onVerify = async () => {
     setVerifyResult(null);
+    setVerifying(true);
     try {
       const res = await verifyMutation.mutateAsync({ body: {} });
       if (res.status !== 200) {
@@ -358,6 +361,8 @@ export function SsoSettingsCard({
       }
     } catch (error) {
       setVerifyResult({ status: 'failed', reason: extractErrorMessage(error, 'Failed to verify the domain') });
+    } finally {
+      setVerifying(false);
     }
   };
 
@@ -420,10 +425,13 @@ export function SsoSettingsCard({
                   type="button"
                   variant="outline"
                   onClick={() => void onVerify()}
-                  disabled={verifyMutation.isPending}
+                  disabled={verifying || hasUnsavedChanges}
                 >
-                  {verifyMutation.isPending ? 'Verifying...' : 'Verify domain'}
+                  {verifying ? 'Verifying...' : 'Verify domain'}
                 </Button>
+                {hasUnsavedChanges && (
+                  <span className="text-muted-foreground text-sm">Save your changes before you verify the domain.</span>
+                )}
                 {verifyResult && verifyResult.status !== 'verified' && (
                   <span role="status" className="text-sm">
                     {verifyResult.reason}
@@ -472,113 +480,116 @@ export function SsoSettingsCard({
               </p>
             )}
             {strictProviderLocked && <p className="text-muted-foreground text-sm">{STRICT_PROVIDER_OWNER_HINT}</p>}
-            <FormInput
-              control={form.control}
-              name="issuer"
-              label="Issuer URL"
-              placeholder="https://idp.example.com"
-              disabled={!canManageIdentityProvider || strictProviderLocked}
-              description="OIDC issuer URL of your identity provider, used for endpoint discovery."
-            />
-            <div className="text-muted-foreground border-border space-y-1 border p-3 text-xs">
-              <p>
-                <strong>Microsoft Entra ID:</strong> use your tenant-specific issuer (
-                <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code>), not the generic{' '}
-                <code>common</code> or <code>organizations</code> endpoint.
-              </p>
-              <p>
-                Entra also omits the email address for managed users unless your tenant admin adds{' '}
-                <strong>email</strong> as an <strong>Optional Claim</strong> on the app registration — without it,
-                sign-in fails silently.
-              </p>
-            </div>
-            <FormInput
-              control={form.control}
-              name="domain"
-              label="Email Domain"
-              placeholder="example.com"
-              disabled={!canManageIdentityProvider || strictProviderLocked}
-              description="Members whose email matches this domain sign in through this provider. You must prove control of it with a DNS record before SSO can be enabled."
-            />
-            <FormCheckbox
-              control={form.control}
-              name="exactDomain"
-              label="Match this domain only"
-              disabled={!canManageIdentityProvider || strictProviderLocked}
-              description="Subdomains do not match. With this on, a provider for acme.com does not cover eu.acme.com."
-            />
-            <FormInput
-              control={form.control}
-              name="clientId"
-              label="Client ID"
-              placeholder={`${BRAND_SLUG}-sso`}
-              disabled={!canManageIdentityProvider || strictProviderLocked}
-              description="OAuth client ID from your identity provider's app registration."
-            />
-            <FormPasswordInput
-              control={form.control}
-              name="clientSecret"
-              label="Client Secret"
-              autoComplete="new-password"
-              disabled={!canManageIdentityProvider || strictProviderLocked}
-              description={
-                provider
-                  ? 'Leave blank to keep the stored secret.'
-                  : 'OAuth client secret from your identity provider’s app registration.'
-              }
-            />
-            <FormInput
-              control={form.control}
-              name="rolesClaimName"
-              label="Roles claim name"
-              placeholder="roles"
-              disabled={!canManageIdentityProvider || strictProviderLocked}
-              description="Name of the ID-token claim carrying IdP role values; re-synced into a mapped role below on every SSO sign-in. Leave blank to disable role sync. Entra's default App Roles claim name is “roles”."
-            />
-            <FormSelect
-              control={form.control}
-              name="defaultRoleId"
-              label="Default role"
-              options={defaultRoleOptions}
-              clearable
-              placeholder={rolesQuery.isLoading ? 'Loading roles...' : 'Member'}
-              description="Role of a member who joins through SSO with no invitation and no mapped role. Clear the field to use Member. You can select only a role whose permissions you hold."
-              disabled={rolesQuery.isLoading || !canManageIdentityProvider}
-            />
-            {renderVerificationPanel()}
-            <FormCheckbox
-              control={form.control}
-              name="enabled"
-              label="Enable SSO sign-in"
-              disabled={!domainVerified || !canTurnSsoOn || strictProviderLocked}
-              description={
-                domainVerified && canTurnSsoOn && !canManageIdentityProvider
-                  ? 'If you turn SSO sign-in off and save, you cannot turn it on again.'
-                  : domainVerified || !canTurnSsoOn
-                    ? 'Show this provider on the login page for matching members.'
-                    : 'Available once the email domain is verified.'
-              }
-            />
-            <FormCheckbox
-              control={form.control}
-              name="required"
-              label="Require SSO"
-              disabled={!domainVerified || strictProviderLocked}
-              description="Block password sign-in for members whose email domain matches the SSO domain. Owners are exempt unless strict mode is on."
-              onCheckedChange={(checked) => {
-                if (checked) {
-                  form.setValue('required', false, { shouldDirty: true });
-                  setConfirmRequiredOpen(true);
+            {/* the refetch after a verification resets the form, so edits wait until it ends */}
+            <fieldset disabled={verifying} className="min-w-0 space-y-6">
+              <FormInput
+                control={form.control}
+                name="issuer"
+                label="Issuer URL"
+                placeholder="https://idp.example.com"
+                disabled={!canManageIdentityProvider || strictProviderLocked}
+                description="OIDC issuer URL of your identity provider, used for endpoint discovery."
+              />
+              <div className="text-muted-foreground border-border space-y-1 border p-3 text-xs">
+                <p>
+                  <strong>Microsoft Entra ID:</strong> use your tenant-specific issuer (
+                  <code>https://login.microsoftonline.com/&lt;tenant-id&gt;/v2.0</code>), not the generic{' '}
+                  <code>common</code> or <code>organizations</code> endpoint.
+                </p>
+                <p>
+                  Entra also omits the email address for managed users unless your tenant admin adds{' '}
+                  <strong>email</strong> as an <strong>Optional Claim</strong> on the app registration — without it,
+                  sign-in fails silently.
+                </p>
+              </div>
+              <FormInput
+                control={form.control}
+                name="domain"
+                label="Email Domain"
+                placeholder="example.com"
+                disabled={!canManageIdentityProvider || strictProviderLocked}
+                description="Members whose email matches this domain sign in through this provider. You must prove control of it with a DNS record before SSO can be enabled."
+              />
+              <FormCheckbox
+                control={form.control}
+                name="exactDomain"
+                label="Match this domain only"
+                disabled={!canManageIdentityProvider || strictProviderLocked}
+                description="Subdomains do not match. With this on, a provider for acme.com does not cover eu.acme.com."
+              />
+              <FormInput
+                control={form.control}
+                name="clientId"
+                label="Client ID"
+                placeholder={`${BRAND_SLUG}-sso`}
+                disabled={!canManageIdentityProvider || strictProviderLocked}
+                description="OAuth client ID from your identity provider's app registration."
+              />
+              <FormPasswordInput
+                control={form.control}
+                name="clientSecret"
+                label="Client Secret"
+                autoComplete="new-password"
+                disabled={!canManageIdentityProvider || strictProviderLocked}
+                description={
+                  provider
+                    ? 'Leave blank to keep the stored secret.'
+                    : 'OAuth client secret from your identity provider’s app registration.'
                 }
-              }}
-            />
-            <SsoStrictModeFields
-              control={form.control}
-              setValue={form.setValue}
-              organizationId={organizationId}
-              domainVerified={domainVerified}
-              ownerOnlyLocked={callerIsKnownNonOwner}
-            />
+              />
+              <FormInput
+                control={form.control}
+                name="rolesClaimName"
+                label="Roles claim name"
+                placeholder="roles"
+                disabled={!canManageIdentityProvider || strictProviderLocked}
+                description="Name of the ID-token claim carrying IdP role values; re-synced into a mapped role below on every SSO sign-in. Leave blank to disable role sync. Entra's default App Roles claim name is “roles”."
+              />
+              <FormSelect
+                control={form.control}
+                name="defaultRoleId"
+                label="Default role"
+                options={defaultRoleOptions}
+                clearable
+                placeholder={rolesQuery.isLoading ? 'Loading roles...' : 'Member'}
+                description="Role of a member who joins through SSO with no invitation and no mapped role. Clear the field to use Member. You can select only a role whose permissions you hold."
+                disabled={verifying || rolesQuery.isLoading || !canManageIdentityProvider}
+              />
+              {renderVerificationPanel()}
+              <FormCheckbox
+                control={form.control}
+                name="enabled"
+                label="Enable SSO sign-in"
+                disabled={!domainVerified || !canTurnSsoOn || strictProviderLocked}
+                description={
+                  domainVerified && canTurnSsoOn && !canManageIdentityProvider
+                    ? 'If you turn SSO sign-in off and save, you cannot turn it on again.'
+                    : domainVerified || !canTurnSsoOn
+                      ? 'Show this provider on the login page for matching members.'
+                      : 'Available once the email domain is verified.'
+                }
+              />
+              <FormCheckbox
+                control={form.control}
+                name="required"
+                label="Require SSO"
+                disabled={!domainVerified || strictProviderLocked}
+                description="Block password sign-in for members whose email domain matches the SSO domain. Owners are exempt unless strict mode is on."
+                onCheckedChange={(checked) => {
+                  if (checked) {
+                    form.setValue('required', false, { shouldDirty: true });
+                    setConfirmRequiredOpen(true);
+                  }
+                }}
+              />
+              <SsoStrictModeFields
+                control={form.control}
+                setValue={form.setValue}
+                organizationId={organizationId}
+                domainVerified={domainVerified}
+                ownerOnlyLocked={callerIsKnownNonOwner}
+              />
+            </fieldset>
 
             {saveError && (
               <div role="alert" className="border-destructive/20 bg-destructive/5 flex items-center gap-3 border p-3">

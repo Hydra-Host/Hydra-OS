@@ -7,10 +7,10 @@ import {
   getErrorMessage,
   type DiscoveryFlavor,
 } from '@repo/utils';
-import { deviceDeployToken } from '../common/redis/redis-keys';
 import type { AtomFetchRequest } from '../device-record/atom/atom-fetcher';
 import type { DeployTokenAtom } from '../device-record/atom/deploy-token.schema';
 import { logDebug } from '../logger/logger.service';
+import { deviceDeployToken } from '../wire';
 
 import { IpxeDeployTokenUnavailableError, IpxeServiceError } from './ipxe-errors';
 import { normalizeMacForInitrd } from './ipxe-renderer.helpers';

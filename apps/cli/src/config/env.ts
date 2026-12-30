@@ -1,5 +1,6 @@
 import { cliName } from '@repo/cli-core/cli-name';
-import { ensureConfigDir, getConfigFile, validateEnvName } from '@repo/cli-core/paths';
+import { ensureConfigDir, getConfigFile, getDefaultEnvName, validateEnvName } from '@repo/cli-core/paths';
+import { envFallback } from '@repo/utils/env-fallback';
 import { isRecord } from '@repo/utils/type-guards';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { z } from 'zod';
@@ -21,7 +22,7 @@ interface HydraOsConfig {
 
 const DEFAULT_CONFIG: HydraOsConfig = {
   // The browser bundle always runs in bridge mode, which only the `vm` profile describes.
-  activeEnv: process.env.BROKKR_BRIDGE === '1' ? 'vm' : (process.env.BROKKR_DEFAULT_ENV ?? 'local'),
+  activeEnv: isBridgeMode() ? 'vm' : getDefaultEnvName(),
   environments: {
     local: { apiUrl: 'http://localhost:3000' },
     brokkr: { apiUrl: 'https://brokkr.hydrahost.com' },
@@ -92,8 +93,13 @@ export function getActiveEnv(): string {
   return validateEnvName(getConfig().activeEnv);
 }
 
+// The browser bundle bakes process.env.HYDRAOS_BRIDGE, so it is read by name before the fallback.
+function isBridgeMode(): boolean {
+  return (process.env.HYDRAOS_BRIDGE || envFallback('HYDRAOS_BRIDGE', 'BROKKR_BRIDGE', process.env)) === '1';
+}
+
 export function getConnectionMode(): 'http' | 'bridge' {
-  if (process.env.BROKKR_BRIDGE === '1') return 'bridge';
+  if (isBridgeMode()) return 'bridge';
 
   const config = getConfig();
   const env = config.environments[config.activeEnv];

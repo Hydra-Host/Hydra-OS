@@ -30,14 +30,22 @@ export async function buildApiKeyIdentityContext(
 ): Promise<BaseIdentityContext & ApiKeyContext> {
   const keyRecord = await deps.prisma.apiKey.findUnique({
     where: { id: key.id },
-    select: { organizationId: true, permissions: true, operatorScopeGranted: true, enabled: true },
+    select: { organizationId: true, permissions: true, operatorScopeGranted: true, enabled: true, expiresAt: true },
   });
-  if (!keyRecord?.organizationId) {
+  if (!keyRecord) {
+    deps.logger.warn('API key not found');
+    throw new UnauthorizedException();
+  }
+  if (!keyRecord.organizationId) {
     deps.logger.error('API key has no server-assigned organization');
     throw new UnauthorizedException();
   }
   if (!keyRecord.enabled) {
     deps.logger.error('API key is disabled');
+    throw new UnauthorizedException();
+  }
+  if (keyRecord.expiresAt && keyRecord.expiresAt.getTime() <= Date.now()) {
+    deps.logger.warn('API key is expired');
     throw new UnauthorizedException();
   }
   const organizationId = keyRecord.organizationId;

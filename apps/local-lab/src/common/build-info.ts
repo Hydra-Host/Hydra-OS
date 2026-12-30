@@ -37,7 +37,7 @@ function loadStamp(): Promise<{ sha: string | null; builtAt: number | null }> {
       try {
         const stampPath = join(labRoot, 'dist', 'build-info.json');
         const stamp = BuildStampSchema.parse(JSON.parse(readFileSync(stampPath, 'utf8')));
-        // `nest start --watch` recompiles main.js without rewriting the stamp — treat a stamp
+        // the dev watch recompiles main.js without rewriting the stamp — treat a stamp
         // older than the bundle it supposedly describes as absent.
         if (statSync(join(labRoot, 'dist', 'main.js')).mtimeMs > statSync(stampPath).mtimeMs) {
           throw new Error('stamp predates dist/main.js');

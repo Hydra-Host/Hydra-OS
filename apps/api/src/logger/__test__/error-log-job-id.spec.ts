@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import ts from 'typescript';
+import * as ts from '@typescript/native/ast';
+import { API } from '@typescript/native/sync';
 import { describe, expect, it } from 'vitest';
+
+const typescript = new API();
 
 const ZCTRL_ROOT = join(__dirname, '..', '..', 'zctrl');
 
@@ -23,7 +26,7 @@ function isBareValue(arg: ts.Expression): boolean {
 }
 
 function idShapedTraceArgs(source: string): number[] {
-  const file = ts.createSourceFile('scan.ts', source, ts.ScriptTarget.Latest, true);
+  const file = typescript.createSourceFile('scan.ts', source).sourceFile;
   const lines: number[] = [];
   const visit = (node: ts.Node): void => {
     if (isLoggerErrorCall(node, file)) {
@@ -32,7 +35,7 @@ function idShapedTraceArgs(source: string): number[] {
         lines.push(file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1);
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   return lines;

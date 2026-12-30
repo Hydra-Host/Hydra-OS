@@ -196,8 +196,9 @@ export class OrganizationsService {
         targetLabel: current.name,
         outcome: 'SUCCEEDED',
         requestId: this.contextService.requestId ?? null,
-        // Field names only. These settings carry contact and billing detail, so no value is recorded.
-        metadata: { changedFields },
+        // Field names, and the new name on a rename only: the other settings carry contact and billing detail.
+        metadata:
+          name !== undefined && changedFields.includes('name') ? { changedFields, newName: name } : { changedFields },
       });
       return row;
     });
@@ -217,29 +218,26 @@ export class OrganizationsService {
     const membership = await this.organizationsRepository.findMembership(userId, organizationId);
 
     if (!membership) {
-      throw new ConflictException('User is not a member of this organization');
+      throw new NotFoundException('Organization not found');
     }
 
-    const activeSessions = await this.organizationsRepository.findActiveSessions(userId);
+    const session = this.contextService.requireCurrentSession;
 
-    if (activeSessions.length === 0) {
+    const { count } = await this.organizationsRepository.setActiveOrganizationForSession(
+      session.id,
+      userId,
+      organizationId,
+    );
+
+    if (count === 0) {
       throw new HttpException('No active session found', HttpStatus.UNAUTHORIZED);
     }
 
-    await this.organizationsRepository.setActiveOrganizationForAllSessions(userId, organizationId);
-
-    const cache = this.sessionCache;
-    if (cache) {
-      await Promise.all(
-        activeSessions.map((s) =>
-          cache.delete(s.token).catch((error) => {
-            this.logger.warn(
-              `Failed to invalidate cached session for user ${userId} on active-org switch; it may read stale until TTL: ${getErrorMessage(error)}`,
-            );
-          }),
-        ),
+    await this.sessionCache?.delete(session.token).catch((error) => {
+      this.logger.warn(
+        `Failed to invalidate cached session for user ${userId} on active-org switch; it may read stale until TTL: ${getErrorMessage(error)}`,
       );
-    }
+    });
 
     return { success: true, organizationId };
   }

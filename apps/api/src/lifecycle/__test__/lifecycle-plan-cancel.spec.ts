@@ -16,15 +16,22 @@ import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LifecycleInboundService } from '../inbound/lifecycle-inbound.service';
 import { LifecycleService } from '../lifecycle.service';
 import { jobAt, makeMockClient } from './test-helpers';
 
+const lifecyclePrep = { revertRescueBootTarget: vi.fn() };
+
 describe('LifecycleInboundService.recordPlanCancelled', () => {
   const eventBus = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
   const prisma = { device: { findUnique: vi.fn().mockResolvedValue({ supplierId: 'supplier-1' }) } };
-  const lifecycleService = { enqueueLinkedProvision: vi.fn(), abortLinkedProvision: vi.fn() };
+  const lifecycleService = {
+    enqueueLinkedProvision: vi.fn(),
+    abortLinkedProvision: vi.fn(),
+    releaseTakeoverClaim: vi.fn(),
+  };
   const redisPubSub = { publish: vi.fn().mockResolvedValue(undefined) };
   const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
   let service: LifecycleInboundService;
@@ -44,6 +51,7 @@ describe('LifecycleInboundService.recordPlanCancelled', () => {
       providers: [
         LifecycleInboundService,
         { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },
+        { provide: LifecyclePreparationService, useValue: lifecyclePrep },
         { provide: PLUGIN_EVENT_BUS, useValue: eventBus },
         { provide: PrismaClient, useValue: prisma },
         { provide: getQueueToken(LIFECYCLE_WATCHDOG_QUEUE), useValue: { add: vi.fn() } },
@@ -103,6 +111,28 @@ describe('LifecycleInboundService.recordPlanCancelled', () => {
         error: 'Cancelled by operator',
       }),
     );
+  });
+
+  it('puts the prior rescue boot target back when a DISPATCHED rescue reboot is cancelled', async () => {
+    const rescue = { deploymentId: 'dep-1', layerId: 'layer-live', priorLayerId: null };
+    const job = jobAt(LifecycleJobPhase.DISPATCHED, JobType.Reboot);
+    job.set({ payload: { rescue } });
+    vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(job);
+
+    await expect(service.recordPlanCancelled('job-1', 'Cancelled by operator')).resolves.toBe(true);
+
+    expect(job.data.phase).toBe(LifecycleJobPhase.ABORTED);
+    expect(lifecyclePrep.revertRescueBootTarget).toHaveBeenCalledWith('device-1', 'job-1', rescue);
+  });
+
+  it('touches no boot target when a plain reboot is cancelled', async () => {
+    vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(
+      jobAt(LifecycleJobPhase.DISPATCHED, JobType.Reboot),
+    );
+
+    await expect(service.recordPlanCancelled('job-1', 'Cancelled by operator')).resolves.toBe(true);
+
+    expect(lifecyclePrep.revertRescueBootTarget).not.toHaveBeenCalled();
   });
 
   it('aborts the parked incoming provision when a linked DISPATCHED deprovision is cancelled', async () => {

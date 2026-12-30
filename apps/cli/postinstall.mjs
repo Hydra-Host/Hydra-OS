@@ -11,7 +11,9 @@ const skip = (reason) => {
 };
 
 if (process.env.CI) skip('CI environment detected');
-if (process.env.BROKKR_SKIP_POSTINSTALL) skip('BROKKR_SKIP_POSTINSTALL is set');
+if (process.env.HYDRAOS_SKIP_POSTINSTALL) skip('HYDRAOS_SKIP_POSTINSTALL is set');
+if (process.env.BROKKR_SKIP_POSTINSTALL)
+  skip('BROKKR_SKIP_POSTINSTALL is set; HYDRAOS_SKIP_POSTINSTALL is its new name');
 if (process.env.npm_config_ignore_scripts === 'true') process.exit(0);
 
 const home = process.env.HOME;

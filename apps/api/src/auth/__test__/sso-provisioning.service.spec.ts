@@ -3,9 +3,11 @@ import { NotFoundException } from '@nestjs/common';
 import { MAIN_APP_PERMISSIONS as CORE_APP_PERMISSIONS, RbacService, rolePermissionKeys } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
 import { createSsoProvisionUserAdapter } from '@repo/sso';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, type Mock } from 'vitest';
+import type { RequestFields } from '../../common/context/context.service';
 import { storedConfigForwardsClaim } from '../../organizations/sso/organization-sso-provider.writer';
 import type { SsoProvisioningRule } from '../../organizations/sso/organization-sso.repository';
+import { InviterGrantPolicy } from '../../organizations/invitations/inviter-grant-policy';
 import { type SsoDemotionRule } from '../../organizations/sso/sso-role-mapping.repository';
 import { buildSystemRoles } from '../../permissions/permissions.constants';
 import { SsoProvisioningService, type SsoProvisionUserData } from '../sso-provisioning.service';
@@ -33,7 +35,14 @@ function build(
     member?: { id: string; assignedRoleId?: string } | null;
     removedMember?: { id: string } | null;
     txMember?: { id: string; assignedRoleId?: string; deletedAt?: Date | null } | null;
-    invitation?: { id: string; assignedRoleId: string } | null;
+    invitation?: { id: string; assignedRoleId: string; inviterId?: string } | null;
+    inviterMembership?: {
+      id: string;
+      deletedAt: Date | null;
+      assignedRoleId: string;
+      user: { banned: boolean; banExpires: Date | null };
+    } | null;
+    inviterPermissions?: Set<string>;
     claimWins?: boolean;
     defaultRole?: { id: string } | null;
     user?: { firstName: string | null; lastName: string | null } | null;
@@ -90,7 +99,10 @@ function build(
     updateAssignedRole: vi.fn().mockResolvedValue({ id: 'member-1' }),
   };
   const invitations = {
-    findPendingByEmailAndOrganization: vi.fn().mockResolvedValue(opts.invitation ?? null),
+    findPendingByEmailAndOrganization: vi
+      .fn()
+      .mockResolvedValue(opts.invitation ? { inviterId: 'inviter-1', ...opts.invitation } : null),
+    findInviterMembership: vi.fn().mockResolvedValue(opts.inviterMembership ?? null),
     claimPendingAsAccepted: vi.fn().mockResolvedValue(opts.claimWins ?? true),
   };
   const ownerLockOrgs: string[] = [];
@@ -110,6 +122,12 @@ function build(
       };
     }),
     userIsBanned: vi.fn((user: { banned: boolean | null }) => user.banned === true),
+    canAssignRoleBy: vi.fn(
+      (
+        role: { rolePermissions: { permission: { resource: string; action: string } }[] },
+        permissions: ReadonlySet<string>,
+      ) => role.rolePermissions.every(({ permission }) => permissions.has(`${permission.resource}:${permission.action}`)),
+    ),
     withOwnerLock: vi.fn().mockImplementation((organizationId: string, action: (t: typeof tx) => Promise<unknown>) => {
       ownerLockOrgs.push(organizationId);
       return action(tx);
@@ -142,6 +160,18 @@ function build(
   const eventLog = {
     recordInTransaction: vi.fn().mockResolvedValue(undefined),
   };
+  const rbacResolver = {
+    resolveEffectivePermissions: vi.fn().mockResolvedValue(opts.inviterPermissions ?? new Set<string>()),
+  };
+  const contextService: { requestId: string | undefined; requestFields: Mock<() => RequestFields> } = {
+    requestId: 'req-1',
+    requestFields: vi.fn((): RequestFields => ({
+      method: 'GET',
+      path: '/api/v1/auth/sso/callback/sso-org-1',
+      ipAddress: '203.0.113.7',
+      userAgent: 'test-agent',
+    })),
+  };
   const service = new SsoProvisioningService(
     prisma as never,
     rbac as never,
@@ -152,9 +182,12 @@ function build(
     roleMappings as never,
     ssoProviders as never,
     eventLog as never,
+    new InviterGrantPolicy(invitations as never, rbac as never, rbacResolver as never),
+    contextService as never,
   );
   return {
     service,
+    rbacResolver,
     prisma,
     tx,
     memberships,
@@ -165,12 +198,18 @@ function build(
     roleMappings,
     ssoProviders,
     eventLog,
+    contextService,
     ownerLockOrgs,
   };
 }
 
 /** Lets a fire-and-forget `.catch()` chain run before assertions inspect its effects. */
 const flushMicrotasks = () => new Promise((resolve) => setImmediate(resolve));
+
+/** The rows of one action key that the service wrote inside the transaction. */
+function rowsOf(eventLog: { recordInTransaction: ReturnType<typeof vi.fn> }, actionKey: string): unknown[][] {
+  return eventLog.recordInTransaction.mock.calls.filter(([, row]) => row.actionKey === actionKey);
+}
 
 const expectedEvent = {
   organizationId: 'org-1',
@@ -228,6 +267,82 @@ describe('SsoProvisioningService.provision', () => {
     expect(invitations.claimPendingAsAccepted).not.toHaveBeenCalled();
     expect(memberships.create).not.toHaveBeenCalled();
     expect(eventBus.emit).not.toHaveBeenCalled();
+  });
+
+  describe('inviter re-check on a pending invitation', () => {
+    const live = { id: 'm-inviter', deletedAt: null, assignedRoleId: 'role-inviter', user: { banned: false, banExpires: null } };
+    const invitation = { id: 'inv-1', assignedRoleId: 'role-custom', inviterId: 'inviter-1' };
+    const roles = { 'role-custom': { permissionCount: 2 } };
+    const holdsEverything = new Set(['invitation:create', 'resource:action-0', 'resource:action-1']);
+
+    async function expectRefused(opts: Parameters<typeof build>[0]) {
+      const built = build({ invitation, roles, ...opts });
+      const { service, memberships, invitations, eventBus, logger } = built;
+      await expect(service.provision(DATA)).resolves.toBeUndefined();
+      expect(invitations.claimPendingAsAccepted).not.toHaveBeenCalled();
+      expect(memberships.create).not.toHaveBeenCalled();
+      expect(memberships.requireSystemRoleId).not.toHaveBeenCalled();
+      expect(eventBus.emit).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('left pending'));
+      expect(rowsOf(built.eventLog, 'member.joined')).toHaveLength(0);
+      expect(invitations.findInviterMembership).toHaveBeenCalledWith('inviter-1', 'org-1', built.tx);
+      return built;
+    }
+
+    it.each([
+      ['removed', { inviterMembership: { ...live, deletedAt: REMOVED_AT }, inviterPermissions: holdsEverything }],
+      [
+        'banned',
+        { inviterMembership: { ...live, user: { banned: true, banExpires: null } }, inviterPermissions: holdsEverything },
+      ],
+    ])('refuses on the membership state alone when the inviter is %s', async (_name, opts) => {
+      const { rbacResolver, rbac } = await expectRefused(opts);
+      expect(rbacResolver.resolveEffectivePermissions).not.toHaveBeenCalled();
+      expect(rbac.canAssignRoleBy).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the inviter is demoted without the invitation permission', async () => {
+      await expectRefused({
+        inviterMembership: live,
+        inviterPermissions: new Set(['resource:action-0', 'resource:action-1']),
+      });
+    });
+
+    it('refuses when the inviter is demoted below the invited role', async () => {
+      const { rbac } = await expectRefused({
+        inviterMembership: live,
+        inviterPermissions: new Set(['invitation:create', 'resource:action-0']),
+      });
+      expect(rbac.canAssignRoleBy).toHaveBeenCalledTimes(1);
+    });
+
+    it('claims the invitation when the inviter still dominates the invited role', async () => {
+      const { service, memberships, invitations, rbacResolver, rbac, tx } = build({
+        invitation,
+        roles,
+        inviterMembership: live,
+        inviterPermissions: holdsEverything,
+      });
+      await service.provision(DATA);
+      expect(invitations.findInviterMembership).toHaveBeenCalledWith('inviter-1', 'org-1', tx);
+      expect(rbacResolver.resolveEffectivePermissions).toHaveBeenCalledWith(
+        'role-inviter',
+        { operatorAudience: true },
+        tx,
+      );
+      expect(rbac.canAssignRoleBy).toHaveBeenCalledWith(expect.objectContaining({ id: 'role-custom' }), holdsEverything, true);
+      expect(invitations.claimPendingAsAccepted).toHaveBeenCalledWith('inv-1', tx);
+      expect(memberships.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('claims the invitation when the inviter has no membership row', async () => {
+      const { service, memberships, invitations, rbacResolver } = build({ invitation, inviterMembership: null });
+      await service.provision(DATA);
+      expect(rbacResolver.resolveEffectivePermissions).not.toHaveBeenCalled();
+      expect(invitations.claimPendingAsAccepted).toHaveBeenCalledTimes(1);
+      expect(memberships.create).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('no-ops when the invitation claim loses the race and a membership already landed', async () => {
@@ -677,7 +792,12 @@ describe('SsoProvisioningService.provision role-claim resolution', () => {
         actionKey: 'member.role-changed',
         actorType: 'SYSTEM',
         targetId: 'member-1',
-        metadata: { userId: 'user-1', assignedRoleId: 'role-owner', ssoProviderId: 'sso-org-1' },
+        metadata: {
+          userId: 'user-1',
+          assignedRoleId: 'role-owner',
+          previousRoleId: 'role-old',
+          ssoProviderId: 'sso-org-1',
+        },
       }),
     );
   });
@@ -1056,7 +1176,7 @@ describe('SsoProvisioningService role-sync event log', () => {
       targetLabel: 'existing-member@acme.test',
       outcome: 'SUCCEEDED',
       requestId: null,
-      metadata: { userId: 'user-1', assignedRoleId: 'role-admin', ssoProviderId: 'sso-org-1' },
+      metadata: { userId: 'user-1', assignedRoleId: 'role-admin', previousRoleId: 'role-old', ssoProviderId: 'sso-org-1' },
     });
   });
 
@@ -1082,7 +1202,7 @@ describe('SsoProvisioningService role-sync event log', () => {
 
     await service.provision({ ...DATA, claims: { roles: ['Admin'] } });
 
-    expect(eventLog.recordInTransaction).toHaveBeenCalledTimes(1);
+    expect(rowsOf(eventLog, 'member.role-changed')).toHaveLength(1);
     expect(eventLog.recordInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
@@ -1094,10 +1214,10 @@ describe('SsoProvisioningService role-sync event log', () => {
     );
   });
 
-  it('writes no event log row for a domain-match member with no mapped role or for an invitation acceptance', async () => {
+  it('writes no role-changed row for a domain-match member with no mapped role or for an invitation acceptance', async () => {
     const domainMatch = build({ invitation: null });
     await domainMatch.service.provision(DATA);
-    expect(domainMatch.eventLog.recordInTransaction).not.toHaveBeenCalled();
+    expect(rowsOf(domainMatch.eventLog, 'member.role-changed')).toHaveLength(0);
 
     const invited = build({
       invitation: { id: 'inv-1', assignedRoleId: 'role-custom' },
@@ -1105,7 +1225,7 @@ describe('SsoProvisioningService role-sync event log', () => {
       roles: { 'role-admin': { permissionCount: 5 } },
     });
     await invited.service.provision({ ...DATA, claims: { roles: ['Admin'] } });
-    expect(invited.eventLog.recordInTransaction).not.toHaveBeenCalled();
+    expect(rowsOf(invited.eventLog, 'member.role-changed')).toHaveLength(0);
   });
 
   it('rolls back the role update when the event log write fails, keeping the role change and the audit row atomic', async () => {
@@ -1144,7 +1264,7 @@ describe('SsoProvisioningService.provision default role', () => {
       'role-default',
       tx,
     );
-    expect(eventLog.recordInTransaction).toHaveBeenCalledTimes(1);
+    expect(rowsOf(eventLog, 'member.role-changed')).toHaveLength(1);
     expect(eventLog.recordInTransaction).toHaveBeenCalledWith(
       tx,
       expect.objectContaining({
@@ -1201,7 +1321,7 @@ describe('SsoProvisioningService.provision default role', () => {
       'role-custom',
       tx,
     );
-    expect(eventLog.recordInTransaction).not.toHaveBeenCalled();
+    expect(rowsOf(eventLog, 'member.role-changed')).toHaveLength(0);
   });
 
   it('uses the system Member role and records no role event when the provider has no default role', async () => {
@@ -1220,7 +1340,7 @@ describe('SsoProvisioningService.provision default role', () => {
       tx,
     );
     expect(rbac.getRoleById).not.toHaveBeenCalled();
-    expect(eventLog.recordInTransaction).not.toHaveBeenCalled();
+    expect(rowsOf(eventLog, 'member.role-changed')).toHaveLength(0);
   });
 
   it('creates no membership and warns when the default role is not in the catalog', async () => {
@@ -1360,6 +1480,7 @@ describe('SsoProvisioningService demotion on a missing claim', () => {
         metadata: {
           userId: 'user-1',
           assignedRoleId: 'role-basic',
+          previousRoleId: 'role-support',
           ssoProviderId: 'sso-org-1',
           demotedOnMissingClaim: true,
         },
@@ -1492,7 +1613,12 @@ describe('SsoProvisioningService demotion on a missing claim', () => {
     expect(eventLog.recordInTransaction).toHaveBeenCalledExactlyOnceWith(
       tx,
       expect.objectContaining({
-        metadata: { userId: 'user-1', assignedRoleId: 'role-support', ssoProviderId: 'sso-org-1' },
+        metadata: {
+          userId: 'user-1',
+          assignedRoleId: 'role-support',
+          previousRoleId: 'role-basic',
+          ssoProviderId: 'sso-org-1',
+        },
       }),
     );
   });
@@ -1776,4 +1902,131 @@ describe('SsoProvisioningService multi-claim resolution with a custom organizati
       );
     },
   );
+});
+
+describe('SsoProvisioningService member.joined event log', () => {
+  const joinedBase = {
+    organizationId: 'org-1',
+    tier: 'EVIDENCE',
+    durability: 'ATOMIC',
+    resource: 'member',
+    action: 'joined',
+    actionKey: 'member.joined',
+    actorType: 'UI',
+    actorId: 'user-1',
+    actorLabel: NORMALIZED_EMAIL,
+    apiKeyId: null,
+    apiKeyLabel: null,
+    targetLabel: NORMALIZED_EMAIL,
+    outcome: 'SUCCEEDED',
+    requestId: 'req-1',
+    method: 'GET',
+    path: '/api/v1/auth/sso/callback/sso-org-1',
+    ipAddress: '203.0.113.7',
+    userAgent: 'test-agent',
+  };
+
+  it('writes one member.joined row inside the transaction when a domain match auto-joins the user', async () => {
+    const { service, eventLog, memberships, tx } = build({ invitation: null });
+
+    await service.provision(DATA);
+
+    expect(rowsOf(eventLog, 'member.joined')).toEqual([
+      [
+        tx,
+        {
+          ...joinedBase,
+          targetId: 'member-1',
+          metadata: { via: 'sso', providerId: 'sso-org-1', assignedRoleId: 'role-member' },
+        },
+      ],
+    ]);
+    expect(memberships.create.mock.invocationCallOrder[0]).toBeLessThan(
+      eventLog.recordInTransaction.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('writes a null request id when the callback has no request store', async () => {
+    const { service, eventLog, contextService, tx } = build({ invitation: null });
+    contextService.requestId = undefined;
+    contextService.requestFields.mockReturnValue({ method: null, path: null, ipAddress: null, userAgent: null });
+
+    await service.provision(DATA);
+
+    expect(rowsOf(eventLog, 'member.joined')).toEqual([
+      [
+        tx,
+        {
+          ...joinedBase,
+          requestId: null,
+          method: null,
+          path: null,
+          ipAddress: null,
+          userAgent: null,
+          targetId: 'member-1',
+          metadata: { via: 'sso', providerId: 'sso-org-1', assignedRoleId: 'role-member' },
+        },
+      ],
+    ]);
+  });
+
+  it('names the granted role of a mapped auto-join on the joined row', async () => {
+    const { service, eventLog } = build({
+      invitation: null,
+      roleSyncConfig: { claimName: 'roles', mappings: [{ externalValue: 'Admin', internalRoleId: 'role-admin' }] },
+      roles: { 'role-admin': { permissionCount: 5 } },
+    });
+
+    await service.provision({ ...DATA, claims: { roles: ['Admin'] } });
+
+    expect(rowsOf(eventLog, 'member.joined')).toEqual([
+      [expect.anything(), expect.objectContaining({ metadata: { via: 'sso', providerId: 'sso-org-1', assignedRoleId: 'role-admin' } })],
+    ]);
+  });
+
+  it('writes one member.joined row targeting the invitation when an SSO sign-in claims it', async () => {
+    const { service, eventLog, tx } = build({ invitation: { id: 'inv-1', assignedRoleId: 'role-custom' } });
+
+    await service.provision(DATA);
+
+    expect(rowsOf(eventLog, 'member.joined')).toEqual([
+      [
+        tx,
+        {
+          ...joinedBase,
+          targetId: 'inv-1',
+          metadata: { via: 'sso', providerId: 'sso-org-1', assignedRoleId: 'role-custom' },
+        },
+      ],
+    ]);
+  });
+
+  it('writes no joined row when no membership is created', async () => {
+    const existing = build({ member: { id: 'member-1' } });
+    await existing.service.provision(DATA);
+    const removed = build({ removedMember: { id: 'member-1' } });
+    await removed.service.provision(DATA);
+    const mismatch = build({ provisioningRule: { domain: 'other.com', exactDomain: false, defaultRoleId: null } });
+    await mismatch.service.provision(DATA);
+    const lostClaim = build({ invitation: { id: 'inv-1', assignedRoleId: 'role-custom' }, claimWins: false });
+    await lostClaim.service.provision(DATA);
+    const racedAutoJoin = build({ invitation: null, txMember: { id: 'member-1' } });
+    await racedAutoJoin.service.provision(DATA);
+
+    for (const { eventLog } of [existing, removed, mismatch, lostClaim, racedAutoJoin]) {
+      expect(rowsOf(eventLog, 'member.joined')).toHaveLength(0);
+    }
+  });
+
+  it('rolls the membership back when the joined row cannot be written, for both paths', async () => {
+    const auto = build({ invitation: null });
+    auto.eventLog.recordInTransaction.mockRejectedValue(new Error('event log unavailable'));
+    await expect(auto.service.provision(DATA)).rejects.toThrow('event log unavailable');
+    expect(auto.eventBus.emit).not.toHaveBeenCalled();
+
+    const invited = build({ invitation: { id: 'inv-1', assignedRoleId: 'role-custom' } });
+    invited.eventLog.recordInTransaction.mockRejectedValue(new Error('event log unavailable'));
+    await expect(invited.service.provision(DATA)).rejects.toThrow('event log unavailable');
+    expect(invited.eventBus.emit).not.toHaveBeenCalled();
+  });
 });

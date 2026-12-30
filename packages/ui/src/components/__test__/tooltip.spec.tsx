@@ -81,4 +81,50 @@ describe('TooltipProvider', () => {
     );
     expect(host.textContent).toContain('hover me');
   });
+
+  it('exposes role="tooltip" and links aria-describedby on the trigger when open', () => {
+    act(() =>
+      root.render(
+        <TooltipProvider delayDuration={0}>
+          <Tooltip open={true}>
+            <TooltipTrigger asChild>
+              <span tabIndex={0} aria-describedby="existing-note">
+                Maintenance zone
+              </span>
+            </TooltipTrigger>
+            <TooltipContent>PDU swap</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>,
+      ),
+    );
+
+    const trigger = host.querySelector('[data-base-ui-tooltip-trigger]') ?? host.querySelector('span');
+    const popup = document.body.querySelector('[role="tooltip"]');
+    expect(popup).not.toBeNull();
+    expect(popup?.textContent).toBe('PDU swap');
+    expect(popup?.id).toBeTruthy();
+    expect(trigger?.getAttribute('tabindex')).toBe('0');
+    const describedBy = trigger?.getAttribute('aria-describedby')?.split(' ') ?? [];
+    expect(describedBy).toContain('existing-note');
+    expect(describedBy).toContain(popup?.id);
+  });
+
+  it('omits the tooltip id from aria-describedby while closed', () => {
+    act(() =>
+      root.render(
+        <TooltipProvider delayDuration={0}>
+          <Tooltip open={false}>
+            <TooltipTrigger asChild>
+              <span tabIndex={0}>Maintenance zone</span>
+            </TooltipTrigger>
+            <TooltipContent>PDU swap</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>,
+      ),
+    );
+
+    const trigger = host.querySelector('span');
+    expect(trigger?.getAttribute('aria-describedby')).toBeNull();
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+  });
 });

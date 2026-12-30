@@ -3,9 +3,9 @@ import {
   type DiscoveryFetchMarker,
   type DiscoveryIsoMarker,
 } from '../common/redis/boot-markers.schema.js';
-import { discoveryFetch, discoveryIso, normalizeDiscoveryMac } from '../common/redis/redis-keys.js';
 import type { RedisService } from '../common/redis/redis.service.js';
 import type { PlanReader } from '../saga-framework/plan-manager-holder.js';
+import { discoveryFetch, discoveryIso, normalizeDiscoveryMac } from '../wire/index.js';
 
 export const DISCOVERY_FETCH_RECORDER = Symbol('DiscoveryFetchRecorder');
 

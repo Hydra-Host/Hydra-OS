@@ -1,12 +1,22 @@
 import { BOOT_CODE, BOOT_CODES } from '@repo/utils';
 import { isLegacyBiosArch, latchMacWarning } from './dhcp-boot-defaults.js';
-import { MESSAGE_TYPE_NAMES, ZERO_IP, dhcpMessages, optionIp, requestedIpHint } from './dhcp-engine-helpers.js';
-import { DhcpLeaseLedger, seedDeclines } from './dhcp-engine-leases.js';
+import {
+  MESSAGE_TYPE_NAMES,
+  type SourceDrop,
+  ZERO_IP,
+  dhcpMessages,
+  optionIp,
+  requestedIpHint,
+} from './dhcp-engine-helpers.js';
+import { DhcpLeaseLedger, seedDeclines, seedLeases, seedOffers } from './dhcp-engine-leases.js';
 import { handleProxy, handlePxePort, isPxeRequest, pxeMode } from './dhcp-engine-pxe.js';
 import { buildOfferOrAck, informReply, nakReply } from './dhcp-engine-replies.js';
 import {
   anySubnetServesPxeBoot,
   isOwnServerId,
+  isRelayOf,
+  isSentFromClientOrRelay,
+  screenSource,
   selectSubnetFor,
   subnetMode,
   subnetServerId,
@@ -43,8 +53,6 @@ export type { DhcpEngineLogger, DhcpReply, IngressInfo, SharedNetwork } from './
 
 export class DhcpEngine {
   private readonly sharedNetworks: SharedNetwork[];
-  /** Subnets not bound to an interface (matched by giaddr for relayed traffic). */
-  private readonly relayedSubnets: Subnet[];
   private readonly allSubnets: Subnet[];
 
   private readonly ledger: DhcpLeaseLedger;
@@ -64,7 +72,6 @@ export class DhcpEngine {
   private constructor(
     mode: DhcpMode,
     sharedNetworks: SharedNetwork[],
-    relayedSubnets: Subnet[],
     allSubnets: Subnet[],
     now: () => number = () => Date.now() / 1000,
     leaseStore: LeaseStore = new InMemoryLeaseStore(),
@@ -73,7 +80,6 @@ export class DhcpEngine {
   ) {
     this.mode = mode;
     this.sharedNetworks = sharedNetworks;
-    this.relayedSubnets = relayedSubnets;
     this.allSubnets = allSubnets;
     this.ledger = new DhcpLeaseLedger(now, leaseStore, logger, allSubnets);
   }
@@ -90,25 +96,20 @@ export class DhcpEngine {
     logger: DhcpEngineLogger = defaultEngineLogger(),
     observer: PxeObserver = NOOP_PXE_OBSERVER,
   ): DhcpEngine {
-    const subnetLogger = { warn: (m: string) => logger.warn(m) };
     const all: Subnet[] = [];
 
     const sharedNetworks: SharedNetwork[] = opts.networks.map((net) => {
       const subnets = net.subnets.map((sc) => {
-        const s = new Subnet(sc, now, subnetLogger);
+        const s = new Subnet(sc, now);
         all.push(s);
         return s;
       });
       return { interfaceKey: net.interfaceKey, subnets };
     });
 
-    const relayed = (opts.relayed ?? []).map((sc) => {
-      const s = new Subnet(sc, now, subnetLogger);
-      all.push(s);
-      return s;
-    });
+    for (const sc of opts.relayed ?? []) all.push(new Subnet(sc, now));
 
-    return new DhcpEngine(opts.mode, sharedNetworks, relayed, all, now, leaseStore, logger, observer);
+    return new DhcpEngine(opts.mode, sharedNetworks, all, now, leaseStore, logger, observer);
   }
 
   leases(): SubnetLease[] {
@@ -140,8 +141,10 @@ export class DhcpEngine {
     return this.peerServerIds;
   }
 
-  seedDeclinesFrom(previous: DhcpEngine): void {
+  carryRuntimeStateFrom(previous: DhcpEngine): void {
     seedDeclines(previous.getSubnets(), this.allSubnets);
+    seedLeases(previous.getSubnets(), this.allSubnets);
+    seedOffers(previous.getSubnets(), this.allSubnets);
   }
 
   private isKnownPeerServerId(opt54: string): boolean {
@@ -168,16 +171,28 @@ export class DhcpEngine {
     return anySubnetServesPxeBoot(this.allSubnets, this.mode);
   }
 
-  handle(request: DhcpMessage, serverId: string, onPxePort = false, ingress?: IngressInfo | null): DhcpReply | null {
+  // `sourceIp` is the IP-header source of the packet; null when the transport could not tell.
+  handle(
+    request: DhcpMessage,
+    serverId: string,
+    onPxePort = false,
+    ingress?: IngressInfo | null,
+    sourceIp: string | null = null,
+  ): DhcpReply | null {
     const messageTypeName = request.messageType !== null ? MESSAGE_TYPE_NAMES.get(request.messageType) : undefined;
     if (messageTypeName !== undefined) dhcpMessages.add(1, { type: messageTypeName });
+    // A relayed packet counts only when a configured relay sent it, so no fallback below can answer one.
+    // A giaddr of 255.255.255.255 counts as relayed here and no subnet configures it, so the reply routes' broadcast-giaddr case is not reached from intake.
+    if (request.giaddr !== ZERO_IP && !isRelayOf(this.allSubnets, request.giaddr, sourceIp ?? ZERO_IP)) return null;
     if (onPxePort) {
-      return handlePxePort(this.replyContext(), request, serverId, () => this.selectSubnet(request, ingress ?? null));
+      return handlePxePort(this.replyContext(), request, serverId, () =>
+        this.selectSubnet(request, ingress ?? null, sourceIp),
+      );
     }
 
     // Select the subnet first so PROXY-vs-AUTHORITATIVE dispatches on the SELECTED subnet's
     // mode (ingress resolves fresh DISCOVERs too); engine mode is only the no-subnet fallback.
-    const selectedSubnet = this.selectSubnet(request, ingress ?? null);
+    const selectedSubnet = this.selectSubnet(request, ingress ?? null, sourceIp);
     const effectiveMode = selectedSubnet !== null ? subnetMode(selectedSubnet, this.mode) : this.mode;
 
     if (effectiveMode === 'PROXY') {
@@ -187,22 +202,27 @@ export class DhcpEngine {
       case DHCPDISCOVER:
         return this.onDiscover(request, serverId, selectedSubnet);
       case DHCPREQUEST:
-        return this.onRequest(request, serverId, ingress ?? null);
+        return this.onRequest(request, serverId, ingress ?? null, sourceIp);
       case DHCPINFORM:
-        return this.onInform(request, serverId, ingress ?? null);
+        return this.onInform(request, serverId, ingress ?? null, sourceIp);
       case DHCPDECLINE:
-        this.onDecline(request, serverId);
+        this.onDecline(request, serverId, sourceIp);
         return null;
       case DHCPRELEASE:
-        this.onRelease(request, serverId);
+        this.onRelease(request, serverId, sourceIp);
         return null;
       default:
         return null;
     }
   }
 
-  selectSubnet(request: DhcpMessage, ingress: IngressInfo | null): Subnet | null {
-    const selection = selectSubnetFor(request, ingress, this.allSubnets, this.sharedNetworks);
+  // Why the packet must be dropped before it is handled, or null; see screenSource.
+  screenSource(request: DhcpMessage, sourceIp: string | null, onPxePort = false): SourceDrop | null {
+    return screenSource(this.allSubnets, request, sourceIp, onPxePort);
+  }
+
+  selectSubnet(request: DhcpMessage, ingress: IngressInfo | null, sourceIp: string | null): Subnet | null {
+    const selection = selectSubnetFor(request, ingress, this.allSubnets, this.sharedNetworks, sourceIp);
     // Only the group-allocation path replaces the hint; the other paths leave a pending one for onDiscover.
     if (selection.groupHint !== undefined) this.lastGroupAllocFreeAddr = selection.groupHint;
     return selection.subnet;
@@ -222,21 +242,26 @@ export class DhcpEngine {
       if (isPxeRequest(request)) this.observer.onDecision(request.chaddr, 'no-address', pxeMode(subnet, this.mode));
       return null;
     }
-    const granted = this.ledger.commitLease(subnet, request, request.chaddr, address, parseClientHostname(request));
+    const granted = this.ledger.holdOffer(subnet, request, request.chaddr, address);
     return buildOfferOrAck(this.replyContext(), request, serverId, DHCPOFFER, address, granted, subnet);
   }
 
-  private onRequest(request: DhcpMessage, serverId: string, ingress: IngressInfo | null): DhcpReply | null {
+  private onRequest(
+    request: DhcpMessage,
+    serverId: string,
+    ingress: IngressInfo | null,
+    sourceIp: string | null,
+  ): DhcpReply | null {
     const opt54 = optionIp(request, OPT_SERVER_ID);
     const opt50 = optionIp(request, OPT_REQUESTED_IP);
 
     if (opt50 !== null) {
       if (opt54 !== null) {
-        return this.onSelecting(request, serverId, opt54, opt50, ingress);
+        return this.onSelecting(request, serverId, opt54, opt50, ingress, sourceIp);
       }
-      return this.onInitReboot(request, serverId, opt50, ingress);
+      return this.onInitReboot(request, serverId, opt50, ingress, sourceIp);
     }
-    return this.onRenewing(request, serverId, ingress);
+    return this.onRenewing(request, serverId, ingress, sourceIp);
   }
 
   private onSelecting(
@@ -245,16 +270,22 @@ export class DhcpEngine {
     opt54: string,
     opt50: string,
     ingress: IngressInfo | null,
+    sourceIp: string | null,
   ): DhcpReply | null {
     if (!isOwnServerId(this.allSubnets, opt54, serverId) && !this.isKnownPeerServerId(opt54)) {
       return null;
     }
-    const subnet = this.selectSubnet(request, ingress);
+    const subnet = this.selectSubnet(request, ingress, sourceIp);
     if (subnet === null) {
       return this.nak(request, serverId);
     }
     const address = subnet.selectAddress(request.chaddr, opt50);
-    if (address === null || address !== opt50 || subnet.heldByOther(opt50, request.chaddr)) {
+    // Only the client that was offered the address, or already holds it, may commit it.
+    const holds =
+      subnet.offeredTo(request.chaddr) === opt50 ||
+      subnet.holdsActiveBinding(request.chaddr, opt50) ||
+      subnet.hasReservation(request.chaddr);
+    if (address === null || address !== opt50 || !holds || subnet.heldByOther(opt50, request.chaddr)) {
       return this.nak(request, this.effectiveServerId(subnet, serverId));
     }
     const granted = this.ledger.commitLease(subnet, request, request.chaddr, address, parseClientHostname(request));
@@ -266,8 +297,9 @@ export class DhcpEngine {
     serverId: string,
     opt50: string,
     ingress: IngressInfo | null,
+    sourceIp: string | null,
   ): DhcpReply | null {
-    const subnet = this.selectSubnet(request, ingress);
+    const subnet = this.selectSubnet(request, ingress, sourceIp);
     if (subnet === null) {
       // Wrong subnet — NAK per RFC 2131 §4.3.2.
       return this.nak(request, serverId);
@@ -279,7 +311,15 @@ export class DhcpEngine {
     if (!subnet.hasLease(request.chaddr) && !subnet.hasReservation(request.chaddr)) {
       return null;
     }
+    // A client that is rebooting has no address yet: it sends from 0.0.0.0, or through the relay.
+    if (!isSentFromClientOrRelay(this.allSubnets, request.giaddr, sourceIp, opt50)) {
+      this.logger.warn(`DHCP INIT-REBOOT REQUEST of ${opt50} for ${request.chaddr} ignored: sent from ${sourceIp}`);
+      return null;
+    }
     if (subnet.heldByOther(opt50, request.chaddr)) {
+      return this.nak(request, sid);
+    }
+    if (!subnet.holdsBinding(request.chaddr, opt50) && subnet.offeredTo(request.chaddr) !== opt50) {
       return this.nak(request, sid);
     }
     const owned = subnet.selectAddress(request.chaddr, opt50);
@@ -290,17 +330,28 @@ export class DhcpEngine {
     return this.nak(request, sid);
   }
 
-  private onRenewing(request: DhcpMessage, serverId: string, ingress: IngressInfo | null): DhcpReply | null {
+  private onRenewing(
+    request: DhcpMessage,
+    serverId: string,
+    ingress: IngressInfo | null,
+    sourceIp: string | null,
+  ): DhcpReply | null {
     const ciaddr = request.ciaddr;
     if (ciaddr === ZERO_IP) {
       return this.nak(request, serverId);
     }
 
-    const subnet = this.selectSubnet(request, ingress);
+    const subnet = this.selectSubnet(request, ingress, sourceIp);
     if (subnet === null) {
       return this.nak(request, serverId);
     }
     const sid = this.effectiveServerId(subnet, serverId);
+
+    // A renewal comes from the client's own address, or through a configured relay.
+    if (sourceIp !== null && sourceIp !== ciaddr && !isRelayOf(this.allSubnets, request.giaddr, sourceIp)) {
+      this.logger.warn(`DHCP RENEWING REQUEST of ${ciaddr} for ${request.chaddr} ignored: sent from ${sourceIp}`);
+      return null;
+    }
 
     if (!subnet.manages(ciaddr, request.chaddr)) {
       if (subnet.holdsActiveBinding(request.chaddr, ciaddr)) {
@@ -313,33 +364,38 @@ export class DhcpEngine {
     if (subnet.heldByOther(ciaddr, request.chaddr)) {
       return this.nak(request, sid);
     }
-    if (subnet.isExcluded(ciaddr) || subnet.isBlocked(ciaddr)) {
+    if (subnet.isExcluded(ciaddr) || subnet.isBlocked(ciaddr) || !subnet.holdsBinding(request.chaddr, ciaddr)) {
       return this.nak(request, sid);
     }
     const granted = this.ledger.commitLease(subnet, request, request.chaddr, ciaddr, parseClientHostname(request));
     return buildOfferOrAck(this.replyContext(), request, serverId, DHCPACK, ciaddr, granted, subnet);
   }
 
-  private onInform(request: DhcpMessage, serverId: string, ingress: IngressInfo | null): DhcpReply | null {
-    const subnet = this.selectSubnet(request, ingress) ?? this.allSubnets[0];
+  private onInform(
+    request: DhcpMessage,
+    serverId: string,
+    ingress: IngressInfo | null,
+    sourceIp: string | null,
+  ): DhcpReply | null {
+    const subnet = this.selectSubnet(request, ingress, sourceIp) ?? this.allSubnets[0];
     if (subnet === undefined) return null;
     return informReply(this.replyContext(), request, serverId, subnet);
   }
 
-  private onDecline(request: DhcpMessage, serverId: string): void {
+  private onDecline(request: DhcpMessage, serverId: string, sourceIp: string | null): void {
     const opt54 = optionIp(request, OPT_SERVER_ID);
     // Accept any of our server-ids: a secondary-subnet client declines with that subnet's
     // opt-54, and gating on the global id alone would never block the address.
     if (opt54 !== null && !isOwnServerId(this.allSubnets, opt54, serverId)) return;
-    this.ledger.decline(request.chaddr, optionIp(request, OPT_REQUESTED_IP));
+    this.ledger.decline(request.chaddr, optionIp(request, OPT_REQUESTED_IP), { sourceIp, giaddr: request.giaddr });
   }
 
-  private onRelease(request: DhcpMessage, serverId: string): void {
+  private onRelease(request: DhcpMessage, serverId: string, sourceIp: string | null): void {
     // RELEASE MUST carry opt-54; accept any of our server-ids so a secondary-subnet
     // client's release still clears its lease instead of being ignored.
     const opt54 = optionIp(request, OPT_SERVER_ID);
     if (opt54 === null || !isOwnServerId(this.allSubnets, opt54, serverId)) return;
-    this.ledger.release(request.chaddr, request.ciaddr);
+    this.ledger.release(request.chaddr, request.ciaddr, { sourceIp, giaddr: request.giaddr });
   }
 
   private replyContext(): EngineReplyContext {

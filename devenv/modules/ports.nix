@@ -15,8 +15,8 @@ let
     lab = 3002; # control-center API (NestJS)
     labWeb = 5175; # control-center web (Vite)
     docs = 5200; # docs site (Vite; processes.docs, off with stack.docs.enable)
-    # 3005, 3006 and 5176 stay free: modules outside this file declare ports on them. A third hub
-    # replica's admin band reaches 3005, and a fourth's api band reaches 3006.
+    # 3005 to 3007, 5176 and 5177 stay free: modules outside this file declare ports on them. A third hub
+    # replica's admin band reaches 3005, and a fourth's api and admin bands reach 3006 and 3007.
     hubApi = {
       base = 3000;
       step = 2;

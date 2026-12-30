@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
+import { REDACTED } from '@repo/utils';
+
 import { getErrorMessage } from '../../common/error-utils';
 import { validateIp, validateUsername } from '../ipmi/validation.js';
 
@@ -11,7 +13,13 @@ import {
   coerceTimeoutStrict,
 } from './sol-config-coerce.js';
 import { FLUSH_BATCH_SIZE, FLUSH_INTERVAL, localIsoTimestamp, roundTo3, SOL_LOG_TTL, solLogKey } from './sol-log.js';
-import { createConsoleRedactor } from './sol-redaction';
+import {
+  createConsoleRedactor,
+  CUT_CONTEXT_CHARS,
+  endsInOpenSecret,
+  isCutRedactionSafe,
+  redactConsoleLine,
+} from './sol-redaction';
 import type {
   DeactivateSessionParams,
   MonitorSessionParams,
@@ -39,12 +47,51 @@ import type {
 } from './sol.types';
 
 const SOL_OPERATIONAL_BANNER = '[SOL Session operational.';
+// A console line without a newline must not reach the screen unbounded.
+const MAX_CONSOLE_LINE_CHARS = 8192;
+const LINE_CUT_WINDOW_CHARS = 256;
 // ipmitool block-buffers the banner on a piped stdout, but right after it reports on stderr that the
 // non-tty stdin cannot enter raw mode, so either line marks an open session.
 const SOL_OPEN_MARKERS = [SOL_OPERATIONAL_BANNER, 'tcgetattr:'];
 
 export { localIsoTimestamp, SOL_LOG_TTL, solLogKey } from './sol-log.js';
 export { decodeUtf8Ignore, detectSolKeyword, processBackspaces, processControlChars } from './sol-text.js';
+
+function isHighSurrogate(unit: number): boolean {
+  return unit >= 0xd800 && unit <= 0xdbff;
+}
+
+interface LineCut {
+  cut: number;
+  // false for the last-resort cut, which no screen vouched for
+  safe: boolean;
+}
+
+function lastResortCut(text: string): LineCut {
+  return {
+    cut: isHighSurrogate(text.charCodeAt(MAX_CONSOLE_LINE_CHARS - 1))
+      ? MAX_CONSOLE_LINE_CHARS - 1
+      : MAX_CONSOLE_LINE_CHARS,
+    safe: false,
+  };
+}
+
+// Prefers a whitespace cut, then any cut, that screens the same as the text around it; the last resort is the limit.
+function consoleLineCut(text: string): LineCut {
+  const windowStart = MAX_CONSOLE_LINE_CHARS - LINE_CUT_WINDOW_CHARS;
+  for (let i = MAX_CONSOLE_LINE_CHARS - 1; i >= windowStart; i -= 1) {
+    if (/\s/.test(text.charAt(i)) && isCutRedactionSafe(text, i + 1)) {
+      return { cut: i + 1, safe: true };
+    }
+  }
+  for (let cut = MAX_CONSOLE_LINE_CHARS; cut > windowStart; cut -= 1) {
+    if (!isHighSurrogate(text.charCodeAt(cut - 1)) && isCutRedactionSafe(text, cut)) {
+      return { cut, safe: true };
+    }
+  }
+  return lastResortCut(text);
+}
+
 export type { DeactivateSessionParams, MonitorSessionParams, ProbeForTokensParams, ScanStreamParams, SOLServiceDeps };
 
 @Injectable()
@@ -287,8 +334,50 @@ export class SOLService {
     });
 
     let detected: boolean | null = null;
+    const keywordOverlap = Math.max(1, ...passStrings.map((k) => k.length), ...failStrings.map((k) => k.length)) - 1;
+    let pieceTail = '';
+    // once a cut may have split a secret from its key, or ends inside a quoted value, the rest of the line is masked
+    let lineMasked = false;
     const redactor = createConsoleRedactor();
     const stream: SolStream = this.streamFactory(device);
+    const handleLine = async (line: string): Promise<boolean> => {
+      const processed = processControlChars(line);
+      if (processed.trim() === '') {
+        return false;
+      }
+      const trimmed = processed.trim();
+      const redacted = redactor.redact(trimmed);
+      const message = lineMasked ? REDACTED : redacted;
+      const masked = redacted !== trimmed;
+      lineMasked ||= masked && redacted !== redactConsoleLine(trimmed);
+      if (!processed.includes(SOL_OPERATIONAL_BANNER)) {
+        pendingEntries.push({
+          timestamp: localIsoTimestamp(),
+          message,
+        });
+        totalLogCount += 1;
+      }
+      await this.logger.info(message, {
+        jobId: this.jobId,
+        appClassName: 'sol-logs',
+      });
+      return masked;
+    };
+    const handlePiece = async (text: string, { cut, safe }: LineCut): Promise<void> => {
+      lineMasked ||= !safe || endsInOpenSecret(processControlChars(text.slice(0, cut)));
+      const masked = await handleLine(text.slice(0, cut));
+      lineMasked ||= masked && !isCutRedactionSafe(text, cut, 0);
+    };
+    const handleText = async (text: string): Promise<void> => {
+      let rest = text;
+      while (rest.length > MAX_CONSOLE_LINE_CHARS) {
+        const lineCut = lineMasked ? lastResortCut(rest) : consoleLineCut(rest);
+        await handlePiece(rest, lineCut);
+        rest = rest.slice(lineCut.cut);
+      }
+      await handleLine(rest);
+      lineMasked = false;
+    };
 
     try {
       await this.logger.info('SOL session activated, monitoring output', { jobId: this.jobId });
@@ -313,33 +402,39 @@ export class SOLService {
           const decoded = decodeUtf8Ignore(output);
           buffer += decoded;
 
+          if (decoded.includes('\n')) {
+            pieceTail = '';
+          }
           while (buffer.includes('\n')) {
             const splitIdx = buffer.indexOf('\n');
             const line = buffer.slice(0, splitIdx);
             buffer = buffer.slice(splitIdx + 1);
-            const processed = processControlChars(line);
+            await handleText(line);
+          }
 
-            if (processed.trim() !== '') {
-              const message = redactor.redact(processed.trim());
-              if (!processed.includes(SOL_OPERATIONAL_BANNER)) {
-                pendingEntries.push({
-                  timestamp: localIsoTimestamp(),
-                  message,
-                });
-                totalLogCount += 1;
-              }
-
-              await this.logger.info(message, {
-                jobId: this.jobId,
-                appClassName: 'sol-logs',
-              });
+          let pieceResult: 'pass' | 'fail' | null = null;
+          while (buffer.length > MAX_CONSOLE_LINE_CHARS + CUT_CONTEXT_CHARS) {
+            const lineCut = lineMasked ? lastResortCut(buffer) : consoleLineCut(buffer);
+            const piece = buffer.slice(0, lineCut.cut);
+            const whole = buffer;
+            buffer = buffer.slice(lineCut.cut);
+            const processedPiece = processControlChars(piece);
+            const found = detectSolKeyword(pieceTail + processedPiece, passStrings, failStrings);
+            if (found === 'pass' || pieceResult === null) {
+              pieceResult = found ?? pieceResult;
             }
+            const joined = pieceTail + processedPiece;
+            pieceTail = joined.slice(Math.max(0, joined.length - keywordOverlap));
+            await handlePiece(whole, lineCut);
           }
 
           lastActivity = this.nowFn();
           const processedBuffer = processControlChars(buffer);
 
-          const keywordResult = detectSolKeyword(processedBuffer, passStrings, failStrings);
+          const keywordResult =
+            pieceResult === 'pass'
+              ? pieceResult
+              : (detectSolKeyword(pieceTail + processedBuffer, passStrings, failStrings) ?? pieceResult);
           if (keywordResult === 'pass') {
             await this.logger.info('Pass condition detected', { jobId: this.jobId });
             detected = true;
@@ -366,16 +461,7 @@ export class SOLService {
         }
       }
     } finally {
-      if (buffer !== '') {
-        const processed = processControlChars(buffer);
-        if (processed.trim() !== '') {
-          pendingEntries.push({
-            timestamp: localIsoTimestamp(),
-            message: redactor.redact(processed.trim()),
-          });
-          totalLogCount += 1;
-        }
-      }
+      await handleText(buffer);
 
       pendingEntries.push({
         timestamp: localIsoTimestamp(),

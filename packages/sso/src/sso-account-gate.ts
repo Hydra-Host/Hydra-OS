@@ -1,11 +1,12 @@
+import { SSO_LINK_REFUSED_CODE, SSO_SIGN_UP_REFUSED_CODE } from '@repo/api-client';
 import type { PrismaClient } from '@repo/database';
 import { APIError } from 'better-auth/api';
 import { z } from 'zod';
 
 import {
   domainMatches,
-  SSO_CLAIM_REFUSED_MESSAGE,
   ssoClaimIsRefused,
+  ssoClaimRefusedError,
   ssoProviderCanSignIn,
   type SsoClaimRefusedCheck,
 } from './sso-gate.ts';
@@ -45,6 +46,12 @@ const SIGN_UP_REJECTION_MESSAGE =
 export const SSO_PROVISIONING_FAILED_CODE = 'SSO_PROVISIONING_FAILED';
 export const SSO_PROVISIONING_FAILED_MESSAGE =
   'SSO sign-in could not be completed. Ask an administrator of your organization.';
+
+const linkRefused = () =>
+  new APIError('UNAUTHORIZED', { code: SSO_LINK_REFUSED_CODE, message: LINK_REJECTION_MESSAGE });
+
+const signUpRefused = () =>
+  new APIError('UNAUTHORIZED', { code: SSO_SIGN_UP_REFUSED_CODE, message: SIGN_UP_REJECTION_MESSAGE });
 
 const FRESH_SIGNUP_WINDOW_MS = 60_000;
 
@@ -130,10 +137,10 @@ const deleteRowOfThisSignUp = async (prismaClient: PrismaClient, user: { id: str
 
 const rejectIneligible = async (prismaClient: PrismaClient, user: { id: string; createdAt: Date }): Promise<never> => {
   if ((await prismaClient.account.count({ where: { userId: user.id } })) >= 1) {
-    throw new APIError('UNAUTHORIZED', { message: LINK_REJECTION_MESSAGE });
+    throw linkRefused();
   }
   await deleteRowOfThisSignUp(prismaClient, user);
-  throw new APIError('UNAUTHORIZED', { message: SIGN_UP_REJECTION_MESSAGE });
+  throw signUpRefused();
 };
 
 const rejectRefusedClaim = async (
@@ -143,7 +150,7 @@ const rejectRefusedClaim = async (
   if ((await prismaClient.account.count({ where: { userId: user.id } })) === 0) {
     await deleteRowOfThisSignUp(prismaClient, user);
   }
-  throw new APIError('FORBIDDEN', { message: SSO_CLAIM_REFUSED_MESSAGE });
+  throw ssoClaimRefusedError();
 };
 
 /** An SSO account may only exist for a verified provider that is on and whose domain covers the user's email, however it came to be. */
@@ -157,7 +164,7 @@ export const assertSsoAccountCreationAllowed = async (
   if (!provider?.organizationId) return;
   const user = await prismaClient.user.findUnique({ where: { id: userId } });
   if (!user) {
-    throw new APIError('UNAUTHORIZED', { message: SIGN_UP_REJECTION_MESSAGE });
+    throw signUpRefused();
   }
   const emailDomain = user.email.split('@')[1];
   const unavailable = !ssoProviderCanSignIn(provider) || !emailDomain || !domainMatches(emailDomain, provider);
@@ -171,12 +178,11 @@ export const assertSsoAccountCreationAllowed = async (
     where: { userId_organizationId: { userId, organizationId: provider.organizationId } },
   });
   if (member && !member.deletedAt) return;
-  if (await hasPendingInvitation(prismaClient, provider.organizationId, user.email)) return;
   if ((await prismaClient.account.count({ where: { userId } })) >= 1) {
-    throw new APIError('UNAUTHORIZED', { message: LINK_REJECTION_MESSAGE });
+    throw linkRefused();
   }
-  // a user row from before this sign-up belongs to somebody: the domain claim alone never takes it over
-  if (!(await wasCreatedByThisSignUp(prismaClient, user))) {
-    throw new APIError('UNAUTHORIZED', { message: SIGN_UP_REJECTION_MESSAGE });
-  }
+  if (await wasCreatedByThisSignUp(prismaClient, user)) return;
+  // a user row from before this sign-up belongs to somebody: an invitation sends them to accept it by a normal sign-in
+  const invited = await hasPendingInvitation(prismaClient, provider.organizationId, user.email);
+  throw invited ? linkRefused() : signUpRefused();
 };

@@ -1,5 +1,6 @@
 // proves that the coverage floor of the test task is switched by ZCTRL_COVERAGE alone and that turbo hashes the
-// variable and its own config, by reading the test script, the Vitest config and the root turbo.json.
+// variable, its own config and the telegraf-manager Dockerfile, by reading the test script, the Vitest config and
+// the root turbo.json.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -35,12 +36,12 @@ describe('zctrl coverage switch', () => {
     expect(scripts['test:cov']).toContain('--coverage');
   });
 
-  it('hashes ZCTRL_COVERAGE and the root turbo.json into zctrl#test and changes nothing else of the test task', () => {
+  it('hashes ZCTRL_COVERAGE, turbo.json and the telegraf-manager Dockerfile into zctrl#test and nothing else', () => {
     const { test, 'zctrl#test': zctrlTest } = readTurbo();
     expect(zctrlTest).toEqual({
       ...test,
       env: [...test.env, 'ZCTRL_COVERAGE'],
-      inputs: ['$TURBO_DEFAULT$', '$TURBO_ROOT$/turbo.json'],
+      inputs: ['$TURBO_DEFAULT$', '$TURBO_ROOT$/turbo.json', '$TURBO_ROOT$/apps/telegraf-manager/Dockerfile'],
     });
   });
 

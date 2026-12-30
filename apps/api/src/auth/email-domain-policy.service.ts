@@ -24,7 +24,9 @@ import { OrganizationSsoRepository } from 'src/organizations/sso/organization-ss
 import { resolveEmailDomainPolicyConfig } from './email-domain-policy.config';
 import { RefusalReportLimiter } from './refusal-report-limiter';
 
-export type EmailRefusal = Omit<EmailRejectedEvent, 'flow'> & { flow: EmailRejectedEvent['flow'] | 'invitation' };
+export type EmailRefusal = Omit<EmailRejectedEvent, 'flow'> & {
+  flow: EmailRejectedEvent['flow'] | 'invitation' | 'lead';
+};
 
 const MAX_LOGGED_USER_AGENT_LENGTH = 200;
 export const RESERVED_DOMAINS_REFRESH_MS = 5 * 60_000;
@@ -115,11 +117,22 @@ export class EmailDomainPolicyService implements OnApplicationBootstrap, OnModul
     flow: EmailRefusal['flow'],
     options: { allowReserved?: boolean } = {},
   ): Promise<void> {
+    if (await this.refuses(email, flow, options)) {
+      throw new HttpException(EMAIL_NOT_ALLOWED_MESSAGE, HttpStatus.BAD_REQUEST);
+    }
+  }
+
+  /** Reports each refusal, and answers whether the address is refused. */
+  async refuses(
+    email: unknown,
+    flow: EmailRefusal['flow'],
+    options: { allowReserved?: boolean } = {},
+  ): Promise<boolean> {
     const verdict = this.policy.evaluate(email);
-    if (verdict.reason === null) return;
-    if (verdict.reason === 'reserved-domain' && options.allowReserved) return;
+    if (verdict.reason === null) return false;
+    if (verdict.reason === 'reserved-domain' && options.allowReserved) return false;
     await this.report({ flow, reason: verdict.reason, domain: verdict.domain, localPartHash: verdict.localPartHash });
-    throw new HttpException(EMAIL_NOT_ALLOWED_MESSAGE, HttpStatus.BAD_REQUEST);
+    return true;
   }
 
   /** The counter sees every refusal. The log line and the event row are rate limited, and neither can throw. */

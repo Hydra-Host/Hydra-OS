@@ -5,7 +5,7 @@
     "rootDir": ".",
     "composite": true,
     "lib": ["ES2022"],
-    "tsBuildInfoFile": "./tsconfig.backend.tsbuildinfo",
+    "tsBuildInfoFile": "./dist/cjs/tsconfig.backend.tsbuildinfo",
     // Re-enable over nestjs.json's relaxation: zod inference collapses every
     // object property to optional without it.
     "strictNullChecks": true

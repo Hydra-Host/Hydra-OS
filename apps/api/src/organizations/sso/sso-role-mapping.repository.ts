@@ -53,8 +53,14 @@ export class SsoRoleMappingsRepository {
     });
   }
 
-  findByIdForProvider(id: string, providerId: string) {
-    return this.prisma.ssoRoleMapping.findFirst({ where: { id, providerId } });
+  findByIdForProvider(id: string, providerId: string, tx?: Prisma.TransactionClient) {
+    return (tx ?? this.prisma).ssoRoleMapping.findFirst({ where: { id, providerId } });
+  }
+
+  findByExternalValue(providerId: string, externalValue: string, tx?: Prisma.TransactionClient) {
+    return (tx ?? this.prisma).ssoRoleMapping.findUnique({
+      where: { providerId_externalValue: { providerId, externalValue } },
+    });
   }
 
   upsert(providerId: string, externalValue: string, internalRoleId: string, tx?: Prisma.TransactionClient) {
@@ -66,7 +72,7 @@ export class SsoRoleMappingsRepository {
     });
   }
 
-  delete(id: string) {
-    return this.prisma.ssoRoleMapping.delete({ where: { id } });
+  delete(id: string, tx?: Prisma.TransactionClient) {
+    return (tx ?? this.prisma).ssoRoleMapping.delete({ where: { id } });
   }
 }

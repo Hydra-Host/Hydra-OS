@@ -24,7 +24,7 @@ const noop = (): boolean => true;
 {
   (globalThis as Record<string, unknown>).process = {
     argv: ['node', 'hydraos'],
-    env: { BROKKR_BRIDGE: '1', FORCE_COLOR: '3', TERM: 'xterm-256color', NODE_ENV: 'production', DEV: '' },
+    env: { HYDRAOS_BRIDGE: '1', FORCE_COLOR: '3', TERM: 'xterm-256color', NODE_ENV: 'production', DEV: '' },
     stdout: { write: noop, isTTY: true, columns: 120, rows: 40, on: noop, once: noop, off: noop, emit: noop },
     stderr: { write: noop, isTTY: true, columns: 120, rows: 40, on: noop, once: noop, off: noop, emit: noop },
     stdin: { setEncoding: noop, resume: noop, pause: noop, on: noop, off: noop, isTTY: false, read: noop },

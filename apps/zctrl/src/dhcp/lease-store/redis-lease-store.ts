@@ -1,7 +1,7 @@
 import { getErrorMessage } from '../../common/error-utils.js';
 import { scanWhenDue, type ConfigScanGate } from '../../common/redis/config-generation-gate.js';
-import { dhcpLease, dhcpLeasePattern, dhcpLeaseRevoke, dhcpLeaseRevokePattern } from '../../common/redis/redis-keys.js';
 
+import { dhcpLease, dhcpLeasePattern, dhcpLeaseRevoke, dhcpLeaseRevokePattern } from '../../wire/index.js';
 import type { LeaseRecord } from './lease-record.js';
 import { leaseRecordSchema } from './lease-record.schema.js';
 import type { LeaseStore } from './lease-store.js';

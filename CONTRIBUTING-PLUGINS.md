@@ -73,7 +73,7 @@ Plugin authors install **`@hydrahost/plugin-sdk`** and depend on `@nestjs/common
     "zod": "^3.25.0"
   },
   "peerDependencies": {
-    "@hydrahost/plugin-sdk": "^1.0.0",
+    "@hydrahost/plugin-sdk": "^2.0.0",
     "@nestjs/common": ">=11",
     "@ts-rest/core": ">=3.51",
     "@ts-rest/nest": ">=3.51",
@@ -1391,7 +1391,7 @@ The web app reads the brand when it is **built**, so the first paint already sho
   },
   "files": ["dist", "brand.tsx", "icons"],
   "peerDependencies": {
-    "@hydrahost/plugin-sdk": "^1.0.0",
+    "@hydrahost/plugin-sdk": "^2.0.0",
     "react": ">=19"
   }
 }
@@ -1452,10 +1452,11 @@ If you publish a plugin, document what data it reads, what it writes, and what n
 - Exports tagged `@experimental` are the exception: a minor release can change or remove them, and the SDK changelog lists each such change under Experimental. The SDK README lists these exports
 - UI slots are never removed or renamed in a minor release. A minor release can add slots, so the `ExtensionSlot` union can gain members
 - The hub's copy of `@nestjs/axios`, `@nestjs/microservices`, `@nestjs/serve-static`, `@nestjs/swagger` and `@nestjs/throttler` is deprecated. The hub no longer uses these packages and ships them only for the plugins of an operator root, until a later major release removes them. Call `fetch` in place of `HttpService`, and throw an `HttpException` with status 429 in place of `ThrottlerException`
+- The `zod` `^3` peer, the `@ts-rest/core` peer with the hub's copy of the `@ts-rest/*` packages, and `.default(envDefault(...))` in a settings schema are deprecated since SDK 1.6.0. SDK 2.0.0 removes them: it needs Zod 4, a plugin builds its contract with `@hydrahost/contract`, and a computed settings default is `.prefault(envDefault(...))`. The SDK changelog lists the steps
 - The SDK's root entry point names types from `@nestjs/common` and `react`. A plugin that type-checks with `skipLibCheck: false` needs `@nestjs/common`, `react` and `@types/react` installed
 - The runtime (`@hydrahost/plugin-runtime`) is host-internal; its API may change without notice
 
-Declare the SDK as a peer dependency with a caret range (`"@hydrahost/plugin-sdk": "^1.0.0"`), not as a dependency, so the host's copy is the one your plugin uses.
+Declare the SDK as a peer dependency with a caret range (`"@hydrahost/plugin-sdk": "^2.0.0"`), not as a dependency, so the host's copy is the one your plugin uses.
 
 ## Worked example
 
@@ -1479,7 +1480,7 @@ Before `npm publish`:
 - [ ] `package.json` `files` array includes `dist`, `database`, both manifest sources, contract/schemas, `config.d.ts`, and `backend`/`frontend` directories
 - [ ] The backend manifest is the default export of the `hydraos.backend` subpath, and the frontend manifest is exported as `<name>FrontendManifest` (see "The two manifests")
 - [ ] `peerDependencies` declared for `@nestjs/common`, `@ts-rest/core`, `@ts-rest/nest` (backend), `react` (if shipping UI), and `@tanstack/react-router` as `^1` (if your UI imports the router). Add `@tanstack/react-query` only when a page of your route table reads through the host query client. Do NOT add `@ts-rest/react-query` unless your widget actually opts in to it (and you document the host-side dedupe requirement).
-- [ ] `@hydrahost/plugin-sdk` listed under `peerDependencies` with a caret range (`^1.0.0`)
+- [ ] `@hydrahost/plugin-sdk` listed under `peerDependencies` with a caret range (`^2.0.0`)
 - [ ] `backendModule` is a lazy thunk (`() => import('./backend')`), not a static class reference
 - [ ] All ts-rest route paths start with `/plugins/{id}/`
 - [ ] All ts-rest route keys prefixed with the plugin id

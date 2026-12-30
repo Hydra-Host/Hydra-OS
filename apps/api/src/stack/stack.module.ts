@@ -1,9 +1,10 @@
-import { Module } from '@nestjs/common';
+import { Module, type OnModuleInit } from '@nestjs/common';
 import { consoleLogger, type Dispatcher, SimulatedDispatcher } from '@repo/stack-core';
 
 import { DeploymentsModule } from '../deployments/deployments.module';
 import { LifecycleModule } from '../lifecycle/lifecycle.module';
 import { ZctrlModule } from '../zctrl/zctrl.module';
+import { assertRegistryPolicyConfigured } from './oci-load';
 import { OrgDeviceAllocator } from './org-device-allocator';
 import { PrismaStackStore } from './prisma-stack-store';
 import { ReconcileLoopService } from './reconcile-loop.service';
@@ -31,4 +32,8 @@ import { STACK_DISPATCHER } from './stack.tokens';
   ],
   exports: [StackEngineService, StackService],
 })
-export class StackModule {}
+export class StackModule implements OnModuleInit {
+  onModuleInit(): void {
+    assertRegistryPolicyConfigured();
+  }
+}

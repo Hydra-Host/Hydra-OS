@@ -11,6 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@repo
 import { Skeleton } from '@repo/ui/components/skeleton';
 import { FormNumberInput } from '@repo/ui/form/form-number-input';
 
+import { isForbiddenError } from '../../hooks/api-errors';
+import { QueryError } from '../query-error';
 import { dhcpKeys, useDhcpApi } from './dhcp-api';
 
 const serviceTuningFormSchema = z.object({
@@ -44,6 +46,7 @@ export function ZoneServiceTuningCard({
 
   const {
     data: tuning,
+    error,
     isPending,
     isError,
   } = useQuery({
@@ -75,6 +78,8 @@ export function ZoneServiceTuningCard({
     );
   }
 
+  if (isForbiddenError(error)) return <QueryError error={error} resource="service tuning for this zone" />;
+
   if (isError) {
     return (
       <Card>
@@ -87,7 +92,13 @@ export function ZoneServiceTuningCard({
 
   const onSubmit = async (formData: ServiceTuningFormData) => {
     try {
-      await updateMutation.mutateAsync(formData);
+      // Named fields: plugins-config compiles this file without strictNullChecks, where zod infers each form field optional.
+      await updateMutation.mutateAsync({
+        dhcpLeaderPollMs: formData.dhcpLeaderPollMs,
+        dhcpPruneIntervalMs: formData.dhcpPruneIntervalMs,
+        dhcpDeclineBackoffSeconds: formData.dhcpDeclineBackoffSeconds,
+        vrrpGarpCount: formData.vrrpGarpCount,
+      });
       await queryClient.invalidateQueries({ queryKey: dhcpKeys.serviceTuning(zoneId) });
     } catch {
       // Surfaced by the global mutation error toast (see main.tsx).

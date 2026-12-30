@@ -2,6 +2,8 @@ import {
   DynamicModule,
   HttpException,
   Inject,
+  InternalServerErrorException,
+  Logger,
   MiddlewareConsumer,
   Module,
   NestModule,
@@ -9,7 +11,7 @@ import {
   OnModuleInit,
 } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
-import { hasErrnoCode } from '@repo/utils';
+import { hasErrnoCode, isRecord } from '@repo/utils';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { statSync } from 'fs';
 import type { ServerResponse } from 'http';
@@ -36,11 +38,29 @@ function noStoreUntilServed(_req: Request, res: Response, next: NextFunction): v
   next();
 }
 
-function isApiOrAssetPath(req: Request): boolean {
+function pathnameOf(req: Request): string {
   const query = req.originalUrl.indexOf('?');
-  const pathname = query >= 0 ? req.originalUrl.slice(0, query) : req.originalUrl;
-  return /^\/(?:api|assets)(?:\/|$)/i.test(pathname);
+  return query >= 0 ? req.originalUrl.slice(0, query) : req.originalUrl;
 }
+
+function isApiPath(req: Request): boolean {
+  return /^\/api(?:\/|$)/i.test(pathnameOf(req));
+}
+
+function isAssetPath(req: Request): boolean {
+  return /^\/assets(?:\/|$)/i.test(pathnameOf(req));
+}
+
+function isApiOrAssetPath(req: Request): boolean {
+  return isApiPath(req) || isAssetPath(req);
+}
+
+// Nest's default handler answers an http-errors object with its own status and message, so a 5xx must not carry one.
+function hasServerErrorStatus(error: unknown): boolean {
+  return isRecord(error) && typeof error.statusCode === 'number' && error.statusCode >= 500;
+}
+
+const logger = new Logger('SpaStaticModule');
 
 function mountSpa(app: Express, distPath: string): void {
   const indexFile = join(distPath, 'index.html');
@@ -69,9 +89,14 @@ function mountSpa(app: Express, distPath: string): void {
     });
   });
 
-  // An error that reaches Express on an API or asset path is answered as the 404 of that path, never as index.html.
+  // An asset-path error answers as that path's 404; an API-path error goes on to Nest's handler with its own status.
   app.use((error: unknown, req: Request, _res: Response, next: NextFunction) => {
-    if (isApiOrAssetPath(req)) return next(new NotFoundException(`Cannot ${req.method} ${req.originalUrl}`));
+    if (isAssetPath(req)) return next(new NotFoundException(`Cannot ${req.method} ${req.originalUrl}`));
+    if (isApiPath(req)) {
+      if (error instanceof HttpException || !hasServerErrorStatus(error)) return next(error);
+      logger.error(getErrorMessage(error), error instanceof Error ? error.stack : undefined);
+      return next(new InternalServerErrorException());
+    }
     if (error instanceof HttpException) return next(error);
     const message = getErrorMessage(error);
     if (message.includes('ENOENT')) return next(new NotFoundException(message));

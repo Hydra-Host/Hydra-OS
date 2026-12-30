@@ -551,6 +551,22 @@ describe('relayedSubnetCidrs', () => {
     expect(relayedSubnetCidrs(relayed)).toEqual(['172.16.80.0/24']);
   });
 
+  it('adds a relay agent ip that sits outside its subnet as a host cidr', () => {
+    const atoms = new Map([
+      [
+        'p1',
+        makeAtom({
+          subnet: '172.16.80.0/24',
+          relay: { relayAgentIp: '192.0.2.1' },
+          pools: [],
+          routers: ['172.16.80.1'],
+        }),
+      ],
+    ]);
+    const { relayed } = mapAtomsToEngine(atoms, [makeIface()], silentLogger());
+    expect(relayedSubnetCidrs(relayed)).toEqual(['172.16.80.0/24', '192.0.2.1/32']);
+  });
+
   it('returns nothing when no relayed subnets exist', () => {
     const { relayed } = mapAtomsToEngine(new Map([['p1', makeAtom()]]), [makeIface()], silentLogger());
     expect(relayedSubnetCidrs(relayed)).toEqual([]);

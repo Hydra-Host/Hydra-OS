@@ -15,11 +15,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "clean": "rm -rf dist src/gen *.tsbuildinfo",
-    "lint": "oxlint --type-aware -c ../../packages/eslint-config/oxlint-nest.json --ignore-pattern 'src/gen/**' ."
+    "lint": "oxlint --type-aware ."
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.11.0",
-    "@connectrpc/connect": "^2.1.1",
+    "@bufbuild/protobuf": "^2.16.0",
+    "@connectrpc/connect": "^2.3.2",
     "@hydrahost/bridge-plugin-hello-world": "workspace:*",
     "@hydrahost/plugin-sdk": "workspace:*",
     "@repo/agent-channel-client": "workspace:*",
@@ -35,11 +35,10 @@
     "@repo/vite-config": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.9.0",
-    "@types/nunjucks": "^3.2.6",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "tsup": "^8.3.5",
+    "@types/nunjucks": "^3.2.7",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "tsup": "^9.0.0",
     "tsx": "^4.19.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

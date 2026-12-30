@@ -23,7 +23,7 @@ function UtilizationBar({ percent, label, className }: UtilizationBarProps) {
   if (percent === null) return <span className="text-text-muted">—</span>;
   const clamped = Math.min(Math.max(percent, 0), 100);
   return (
-    <div className={cn('flex min-w-32 items-center gap-2', className)}>
+    <div className={cn('flex max-w-full min-w-32 items-center gap-2', className)}>
       <div
         role="meter"
         aria-valuemin={0}

@@ -149,6 +149,18 @@ const rawPlanSchema = z
   .passthrough();
 type RawPlan = z.infer<typeof rawPlanSchema>;
 
+const PLAN_WRITE_ATTEMPTS = 5;
+
+// a plan that completed or was cancelled is left as it is. A failed plan takes the cancel too, whatever its steps:
+// the zone controller may rewind it, and the rewind refuses a cancelled plan.
+function markPlanCancelled(plan: RawPlan): boolean {
+  const status = String(plan.status);
+  if (status === 'complete' || status === 'cancelled') return false;
+  plan.status = 'cancelled';
+  plan.completed_at = Date.now() / 1000;
+  return true;
+}
+
 type SagaProgressMap = Map<string, { steps: SagaStep[]; cancelledAttempts: number }>;
 
 // Structural view of the BullMQ methods the queue sweep uses — lets one helper drive both the
@@ -570,12 +582,12 @@ export class CommissioningService {
     }
     const plan = parsed.data;
 
-    if (plan.status === 'cancelled') return { status: 'expired', error: null };
     const failedStep = (plan.steps ?? []).find((s) => s.status === 'failed');
     if (failedStep || plan.status === 'failed') {
       const error = failedStep?.error ?? `Enrichment saga ${planId} failed`;
       return { status: 'failed', error };
     }
+    if (plan.status === 'cancelled') return { status: 'expired', error: null };
     if (plan.status === 'complete') return { status: 'complete', error: null };
     return { status: this.enrichPendingOrExpired(job), error: null };
   }
@@ -622,11 +634,7 @@ export class CommissioningService {
       if (!raw) return;
       const parsed = rawPlanSchema.safeParse(JSON.parse(raw));
       if (!parsed.success) return;
-      const plan = parsed.data;
-      if (['complete', 'failed', 'cancelled'].includes(String(plan.status))) return;
-      plan.status = 'cancelled';
-      plan.completed_at = Date.now() / 1000;
-      await this.redis.set(key, JSON.stringify(plan), 'KEEPTTL');
+      await this.updateSagaPlanIfUnchanged(key, { raw, plan: parsed.data }, markPlanCancelled, () => true);
     } catch (error) {
       this.logger.warn(`[Commissioning] Failed to cancel enrich plan ${planId}: ${getErrorMessage(error)}`);
     }
@@ -1184,6 +1192,15 @@ export class CommissioningService {
     return { success: true, message: `Device ${deviceId} promoted to Server` };
   }
 
+  // The hub writes a plan only while it is still the string the hub read, so a step write that landed in between is kept.
+  private static readonly SET_IF_UNCHANGED_LUA = `
+    if redis.call('GET', KEYS[1]) == ARGV[1] then
+      redis.call('SET', KEYS[1], ARGV[2], 'KEEPTTL')
+      return 1
+    end
+    return 0
+  `;
+
   private static readonly RESET_FAILED_STEP_LUA = `
     local raw = redis.call('GET', KEYS[1])
     if not raw then return nil end
@@ -1465,47 +1482,73 @@ export class CommissioningService {
   private async forEachMatchingSagaPlan(
     zoneId: string,
     deviceId: string,
-    fn: (key: string, plan: RawPlan) => Promise<void>,
+    fn: (key: string, plan: RawPlan, raw: string) => Promise<void>,
   ): Promise<void> {
     for (const key of await scanKeys(this.redis, REDIS_KEYS.sagaPlan(zoneId))) {
       const raw = await this.redis.get(key);
       if (!raw) continue;
       const parsed = rawPlanSchema.safeParse(JSON.parse(raw));
       if (!parsed.success || !this.planMatchesDevice(parsed.data, deviceId)) continue;
-      await fn(key, parsed.data);
+      await fn(key, parsed.data, raw);
     }
   }
 
-  private async clearRedisSagaPlans(zoneId: string, deviceId: string): Promise<void> {
-    try {
-      let deleted = 0;
-      await this.forEachMatchingSagaPlan(zoneId, deviceId, async (key) => {
-        await this.redis.del(key);
-        deleted++;
-      });
-      if (deleted > 0) this.logger.log(`[Commissioning] Cleared ${deleted} stale saga plans for device ${deviceId}`);
-    } catch (error) {
-      this.logger.warn(`[Commissioning] Failed to clear old saga plans for retry: ${getErrorMessage(error)}`);
+  // Applies the change and writes only if the stored plan is still the one that was read. After a miss it re-reads,
+  // re-checks that the plan still belongs to the device and re-applies the change, up to PLAN_WRITE_ATTEMPTS times.
+  private async updateSagaPlanIfUnchanged(
+    key: string,
+    read: { raw: string; plan: RawPlan },
+    apply: (plan: RawPlan) => boolean,
+    stillMatches: (plan: RawPlan) => boolean,
+  ): Promise<boolean> {
+    let { raw, plan } = read;
+    for (let attempt = 1; attempt <= PLAN_WRITE_ATTEMPTS; attempt++) {
+      if (!apply(plan)) return false;
+      const applied = await this.redis.eval(
+        CommissioningService.SET_IF_UNCHANGED_LUA,
+        1,
+        key,
+        raw,
+        JSON.stringify(plan),
+      );
+      if (applied === 1) return true;
+      const fresh = await this.redis.get(key);
+      if (!fresh) return false;
+      const parsed = rawPlanSchema.safeParse(JSON.parse(fresh));
+      if (!parsed.success || !stillMatches(parsed.data)) return false;
+      raw = fresh;
+      plan = parsed.data;
     }
+    this.logger.warn(
+      `[Commissioning] Gave up writing saga plan ${key} after ${PLAN_WRITE_ATTEMPTS} attempts: the plan kept changing`,
+    );
+    return false;
   }
 
   // the retried saga reuses the plan id, so the record of the abandoned attempt has to live on the plan itself
   private async recordCancelledAttempt(zoneId: string, deviceId: string): Promise<void> {
     try {
       const now = Date.now() / 1000;
-      await this.forEachMatchingSagaPlan(zoneId, deviceId, async (key, plan) => {
-        plan.steps = [
-          ...(plan.steps ?? []),
-          {
-            step_name: CANCELLED_ATTEMPT_STEP,
-            operation: 'Cancelled attempt',
-            status: 'cancelled',
-            started_at: now,
-            completed_at: now,
-            error: null,
+      await this.forEachMatchingSagaPlan(zoneId, deviceId, async (key, plan, raw) => {
+        await this.updateSagaPlanIfUnchanged(
+          key,
+          { raw, plan },
+          (current) => {
+            current.steps = [
+              ...(current.steps ?? []),
+              {
+                step_name: CANCELLED_ATTEMPT_STEP,
+                operation: 'Cancelled attempt',
+                status: 'cancelled',
+                started_at: now,
+                completed_at: now,
+                error: null,
+              },
+            ];
+            return true;
           },
-        ];
-        await this.redis.set(key, JSON.stringify(plan), 'KEEPTTL');
+          (current) => this.planMatchesDevice(current, deviceId),
+        );
       });
     } catch (error) {
       this.logger.warn(
@@ -1517,13 +1560,11 @@ export class CommissioningService {
   private async cancelRedisSagaPlans(zoneId: string, deviceId: string): Promise<void> {
     try {
       let cancelled = 0;
-      await this.forEachMatchingSagaPlan(zoneId, deviceId, async (key, plan) => {
-        if (['complete', 'failed', 'cancelled'].includes(String(plan.status))) return;
-        plan.status = 'cancelled';
-        plan.completed_at = Date.now() / 1000;
-        // KEEPTTL: a bare SET would clear the zone-controller-set expiry and leak the key forever.
-        await this.redis.set(key, JSON.stringify(plan), 'KEEPTTL');
-        cancelled++;
+      await this.forEachMatchingSagaPlan(zoneId, deviceId, async (key, plan, raw) => {
+        const written = await this.updateSagaPlanIfUnchanged(key, { raw, plan }, markPlanCancelled, (current) =>
+          this.planMatchesDevice(current, deviceId),
+        );
+        if (written) cancelled++;
       });
       if (cancelled > 0)
         this.logger.log(`[Commissioning] Cancelled ${cancelled} Redis saga plans for device ${deviceId}`);

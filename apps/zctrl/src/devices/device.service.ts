@@ -1,16 +1,16 @@
 import { parseDocument, Scalar, parse as yamlLoad, YAMLParseError } from 'yaml';
 import type { ZodType, ZodTypeDef } from 'zod';
 
+import { pythonFalsy } from '@repo/agent-channel-server';
 import { isRecord } from '@repo/utils';
 
 import { PENDING_DEVICE_TTL_S } from '../common/redis/boot-markers.schema';
 import { RedisOperationError } from '../common/redis/redis-client';
-import { deviceRecord, discoveryPending, netplanConfig } from '../common/redis/redis-keys';
 import { getApplicationConfig } from '../core/application.config';
 import { type DeviceRecord, deviceRecordSchema } from '../device-record/device-record.schema';
 import { type NetplanAtom, netplanAtomSchema } from '../device-record/netplan/netplan.schema';
 import { sanitizeChainFact } from '../ipxe/chain.helpers';
-import { pythonFalsy } from '../saga-framework/truthiness';
+import { deviceRecord, discoveryPending, netplanConfig } from '../wire';
 
 // optional trailing '\n' tolerated; '\r\n' must still reject (corpus vector "trailing_crlf")
 const MAC_COLON_RE = /^([0-9A-Fa-f]{2}:){5}([0-9A-Fa-f]{2})\n?$/;

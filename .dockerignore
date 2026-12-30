@@ -13,6 +13,7 @@ out
 
 # Development files
 .git
+**/.git
 .gitignore
 *.md
 LICENSE
@@ -43,10 +44,37 @@ LICENSE
 **/.ruff_cache
 **/.venv
 
-# Environment files (don't bake secrets into images)
+# Environment files, credential folders and key material (don't bake secrets into images), at any depth
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+config-templates
+**/.secrets
+**/env.sh
+**/certs
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/ssh_host_*_key
+**/id_rsa
+**/id_ed25519
+**/id_ecdsa
+# The zone controller build threads the CA certificates dropped here into its trust stores.
+# The exception is a wildcard over the folder, then key and env files and subfolders are excluded again:
+# an exception on a file extension makes BuildKit walk every excluded folder.
+!apps/zctrl/ca/*
+apps/zctrl/ca/*/**
+apps/zctrl/ca/*.key
+apps/zctrl/ca/*.p12
+apps/zctrl/ca/*.pfx
+apps/zctrl/ca/.env*
+apps/zctrl/ca/ssh_host_*_key
+apps/zctrl/ca/id_rsa
+apps/zctrl/ca/id_ed25519
+apps/zctrl/ca/id_ecdsa
 
 # Test files
 coverage

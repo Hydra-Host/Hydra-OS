@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { dhcpLease } from '../../../common/redis/redis-keys.js';
+import { dhcpLease } from '../../../common/redis/hub-wire-keys.js';
 import type { LeaseRecord } from '../lease-record.js';
 import { leaseRecordSchema } from '../lease-record.schema.js';
 import { RedisLeaseStore } from '../redis-lease-store.js';

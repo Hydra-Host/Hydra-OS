@@ -7,7 +7,7 @@ import {
   discoveryPending,
   ipxeChainHit,
   ipxeGiveup,
-} from '../../common/redis/redis-keys';
+} from '../../common/redis/hub-wire-keys';
 import { lookupKey } from '../../device-record/device-record.service';
 import { BootMarkerReader } from '../boot-marker-reader';
 

@@ -25,7 +25,6 @@ export {
   rejectSsoOrganizationSlugRequest,
   rejectSsoSignUpRequest,
   rejectUnavailableSharedSsoCallback,
-  rejectUnavailableSsoCallback,
   rejectUnavailableSsoSignIn,
 } from './sso-gate.ts';
 export type { SsoClaimRefusedCheck, SsoDomainRule, SsoProviderClaim } from './sso-gate.ts';
@@ -38,6 +37,7 @@ export {
   isUnsubstitutedEntraMultiTenantIssuer,
 } from './sso-oidc-compat.ts';
 export {
+  findPasswordResetUserId,
   isBreakGlassAccount,
   rejectSsoRequiredPasswordAuth,
   rejectSsoRequiredPasswordReset,

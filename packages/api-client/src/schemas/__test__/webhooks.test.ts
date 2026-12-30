@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { webhooksRoutes } from '../../contract/webhooks';
 import { CreateWebhookRequestSchema, UpdateWebhookRequestSchema, WebhookStatsSchema } from '../webhooks';
 
 function withEndpoint(endpoint: string) {
@@ -85,5 +86,12 @@ describe('WebhookStatsSchema.recentDeliveries', () => {
     for (const field of INTERNAL_FIELDS) {
       expect(parsed.recentDeliveries[0]).not.toHaveProperty(field);
     }
+  });
+
+  it('documents failed as active webhooks with recorded failures and does not advertise unreturned metrics', () => {
+    expect(WebhookStatsSchema.shape.failed.description).toMatch(/active webhooks.*failure/i);
+    expect(WebhookStatsSchema.shape.failed.description).not.toMatch(/failed deliveries/i);
+    expect(webhooksRoutes.getWebhookStats.description).toMatch(/active webhooks with recorded failures/i);
+    expect(webhooksRoutes.getWebhookStats.description).not.toMatch(/success rate|average response time/i);
   });
 });

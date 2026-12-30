@@ -1,7 +1,6 @@
 import { getErrorMessage } from '../common/error-utils.js';
-import { dhcpLease } from '../common/redis/redis-keys.js';
-import { leaseRecordSchema } from '../dhcp/lease-store/lease-record.schema.js';
 import { logWarning } from '../logger/logger.service.js';
+import { dhcpLease, leaseRecordSchema } from '../wire/index.js';
 import { extractStaticAddresses } from '../zctrl-network/netplan-extract-addresses.js';
 
 // Proves a secret-bearing route's caller IS the device it asks about: the zctrl's own DHCP lease first, then netplan.
@@ -26,9 +25,10 @@ export function resolveClientBindingMode(env: NodeJS.ProcessEnv = process.env): 
 export function describeClientBindingMode(mode: ClientBindingMode): string | null {
   if (mode === 'enforce') return null;
   return (
-    `${CLIENT_BINDING_MODE_ENV} is 'observe': device-ownership checks on the per-device initrd and ` +
-    'iPXE custom-render routes are LOGGED BUT NOT ENFORCED: the caller address is not checked, and only the ' +
-    "device-record and boot-intent checks still apply. Review the 'WOULD REFUSE' lines, then remove the setting."
+    `${CLIENT_BINDING_MODE_ENV} is 'observe': device-ownership checks on the per-device initrd, ` +
+    'iPXE custom-render and iPXE chain routes are LOGGED BUT NOT ENFORCED: the caller address is not checked, ' +
+    "and only the device-record and boot-intent checks still apply. Review the 'WOULD REFUSE' lines, " +
+    `then set ${CLIENT_BINDING_MODE_ENV} to 'enforce'.`
   );
 }
 
@@ -42,7 +42,10 @@ export interface ClientBindingEvidence {
     | 'lease-other-device'
     | 'no-netplan'
     | 'lookup-error'
-    | 'unknown-subject';
+    | 'unknown-subject'
+    | 'own-address'
+    // returned by the chain caller binding only; evaluateClientBinding never produces it
+    | 'first-boot-unclaimed';
 }
 
 export interface ClientBindingDeps {
@@ -52,6 +55,8 @@ export interface ClientBindingDeps {
   readonly resolveDeviceIdByMac: (mac: string, jobId: string) => Promise<string | null>;
   /** The device's live netplan YAML, or null. */
   readonly getNetplan: (deviceId: string, jobId: string) => Promise<string | null>;
+  /** True for an address of this zone controller; no device holds it. */
+  readonly isOwnAddress?: (clientIp: string) => boolean;
 }
 
 export interface ClientBindingQuery {
@@ -83,6 +88,7 @@ export async function evaluateClientBinding(
 ): Promise<ClientBindingEvidence> {
   const { clientIp } = query;
   if (!clientIp) return { bound: false, reason: 'no-lease' };
+  if (deps.isOwnAddress?.(clientIp)) return { bound: false, reason: 'own-address' };
 
   try {
     const lease = await leaseFor(deps, clientIp, jobId);

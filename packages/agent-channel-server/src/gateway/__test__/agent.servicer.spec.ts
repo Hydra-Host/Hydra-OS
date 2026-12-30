@@ -26,6 +26,7 @@ import {
   WorkResponseStatus,
   type AgentRegistrationRequest,
   type AgentServicerDeps,
+  type AgentSessionEvent,
   type BundleRequestMsg,
   type ConsoleFrameEnvelopeMsg,
   type ConsoleStreamPort,
@@ -127,6 +128,7 @@ interface DepsOverrides {
   maybeEnqueueCollectionOnRegister?: AgentServicerDeps['maybeEnqueueCollectionOnRegister'];
   onSessionLive?: AgentServicerDeps['onSessionLive'];
   recordLiveSession?: AgentServicerDeps['recordLiveSession'];
+  recordAgentSession?: AgentServicerDeps['recordAgentSession'];
   buildSessionAcceptedMessage?: AgentServicerDeps['buildSessionAcceptedMessage'];
   buildTopologyUpdateMessage?: AgentServicerDeps['buildTopologyUpdateMessage'];
   buildEndpoints?: AgentServicerDeps['buildEndpoints'];
@@ -190,6 +192,7 @@ function buildServicer(overrides: DepsOverrides = {}): {
     maybeEnqueueCollectionOnRegister: overrides.maybeEnqueueCollectionOnRegister ?? (async () => undefined),
     onSessionLive: overrides.onSessionLive,
     recordLiveSession: overrides.recordLiveSession ?? (async () => undefined),
+    recordAgentSession: overrides.recordAgentSession,
     results: overrides.results ?? {
       enqueuePhoneHome: vi.fn(async () => true),
       writeCollectorToResultsCache: vi.fn(async () => ({ ok: true, kept: 1 })),
@@ -959,6 +962,122 @@ describe('AgentServicer.OpenSession — live session marker', () => {
       drainSession(servicer.OpenSession(regReq({ deviceId: 'dev-1' }), sessionContext())),
     ).rejects.toBeInstanceOf(AbortError);
     expect(recordLiveSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('AgentServicer.OpenSession — device agent session events', () => {
+  function sessionContext(peer = 'ipv4:10.0.1.60:41234'): ServicerContextLike {
+    const { context } = abortContext();
+    context.peer = () => peer;
+    return context;
+  }
+
+  it('records open once the device session registers and close once it is unregistered', async () => {
+    const registry = new ConnectionRegistry();
+    const connectedAtRecord: Array<[string, boolean]> = [];
+    const recordAgentSession = vi.fn(async (event: AgentSessionEvent) => {
+      connectedAtRecord.push([event.kind, registry.isConnected('dev-1')]);
+    });
+    const { servicer, authContext } = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      recordAgentSession,
+    });
+    authContext.subject = { ...dev('dev-1'), bootId: 'boot-1', planId: 'plan-1' };
+
+    const iterator = servicer.OpenSession(regReq({ deviceId: 'dev-1' }), sessionContext())[Symbol.asyncIterator]();
+    await iterator.next();
+    await iterator.return?.();
+
+    expect(recordAgentSession.mock.calls.map(([event]) => event)).toEqual([
+      { deviceId: 'dev-1', kind: 'open', peerIp: '10.0.1.60', bootId: 'boot-1', planId: 'plan-1' },
+      { deviceId: 'dev-1', kind: 'close', peerIp: '10.0.1.60', bootId: 'boot-1', planId: 'plan-1' },
+    ]);
+    expect(connectedAtRecord).toEqual([
+      ['open', true],
+      ['close', false],
+    ]);
+  });
+
+  it('records a rejected attempt against the token device when the registration names another device', async () => {
+    const recordAgentSession = vi.fn(async () => undefined);
+    const { servicer, authContext } = buildServicer({ recordAgentSession });
+    authContext.subject = dev('dev-1');
+
+    await expect(
+      drainSession(servicer.OpenSession(regReq({ deviceId: 'dev-2' }), sessionContext())),
+    ).rejects.toBeInstanceOf(AbortError);
+    expect(recordAgentSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ deviceId: 'dev-1', kind: 'rejected', reason: 'device_mismatch' }),
+    );
+  });
+
+  it('records a rejected attempt for an unsupported protocol version', async () => {
+    const recordAgentSession = vi.fn(async () => undefined);
+    const { servicer, authContext } = buildServicer({ recordAgentSession });
+    authContext.subject = dev('dev-1');
+
+    await expect(
+      drainSession(servicer.OpenSession(regReq({ protocolVersion: PROTOCOL_VERSION + 1 }), sessionContext())),
+    ).rejects.toBeInstanceOf(AbortError);
+    expect(recordAgentSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ deviceId: 'dev-1', kind: 'rejected', reason: 'protocol_version' }),
+    );
+  });
+
+  it('records a rejected attempt when an enforced peer binding refuses the caller', async () => {
+    const recordAgentSession = vi.fn(async () => undefined);
+    const { servicer, authContext } = buildServicer({
+      recordAgentSession,
+      sessionIntegrity: { mode: 'enforce', recheckS: 30, allowUnboundSessions: true },
+    });
+    authContext.subject = { ...dev('dev-1'), bootId: 'boot-1', peerIp: '10.0.0.5' };
+
+    await expect(
+      drainSession(servicer.OpenSession(regReq({ deviceId: 'dev-1' }), sessionContext('ipv4:10.0.0.9:5000'))),
+    ).rejects.toBeInstanceOf(AbortError);
+    expect(recordAgentSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ deviceId: 'dev-1', kind: 'rejected', peerIp: '10.0.0.9', reason: 'peer_mismatch' }),
+    );
+  });
+
+  it('records nothing for discovery and zone controller subjects', async () => {
+    const registry = new ConnectionRegistry();
+    const recordAgentSession = vi.fn(async () => undefined);
+    const { servicer, authContext } = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      recordAgentSession,
+    });
+    authContext.subject = discovery('aa:bb:cc:dd:ee:02');
+    const discoveryIt = servicer
+      .OpenSession(regReq({ deviceId: NIL_DEVICE_ID }), sessionContext())
+      [Symbol.asyncIterator]();
+    await discoveryIt.next();
+    await discoveryIt.return?.();
+
+    authContext.subject = zctrl('zc-1');
+    const zctrlIt = servicer.OpenSession(regReq({ deviceId: 'zc-1' }), sessionContext())[Symbol.asyncIterator]();
+    await zctrlIt.next();
+    await zctrlIt.return?.();
+
+    expect(recordAgentSession).not.toHaveBeenCalled();
+  });
+
+  it('keeps the session when the recorder fails', async () => {
+    const registry = new ConnectionRegistry();
+    const { servicer, authContext, logger } = buildServicer({
+      registry: registry as unknown as AgentServicerDeps['registry'],
+      recordAgentSession: vi.fn(async () => {
+        throw new Error('redis away');
+      }),
+    });
+    authContext.subject = dev('dev-1');
+
+    const iterator = servicer.OpenSession(regReq({ deviceId: 'dev-1' }), sessionContext())[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    expect(registry.isConnected('dev-1')).toBe(true);
+    expect(logger.warning).toHaveBeenCalledWith(expect.stringContaining('redis away'));
+
+    await iterator.return?.();
   });
 });
 

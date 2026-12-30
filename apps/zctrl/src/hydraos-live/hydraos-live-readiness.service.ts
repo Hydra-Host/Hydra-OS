@@ -1,4 +1,5 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
+import type { LiveAgentSignals } from '@repo/hub-zctrl-protocol';
 import type { BootCode } from '@repo/utils';
 
 import { ConnectionRegistry } from '@repo/agent-channel-server';
@@ -48,15 +49,24 @@ export function formatLiveCause(cause: LiveCause): string {
 }
 
 export class HydraOsLiveNotReadyError extends Error implements StepResultCarrier {
-  readonly stepResult: { os_ready: false; reason: LiveCause | null };
+  readonly stepResult: { os_ready: false; reason: LiveCause | null; live_agent_signals?: LiveAgentSignals };
 
   constructor(
     message: string,
     readonly cause: LiveCause | null,
+    signals?: LiveAgentSignals,
   ) {
     super(message);
     this.name = 'HydraOsLiveNotReadyError';
-    this.stepResult = { os_ready: false, reason: cause };
+    this.stepResult = {
+      os_ready: false,
+      reason: cause,
+      ...(signals === undefined ? {} : { live_agent_signals: signals }),
+    };
+  }
+
+  withAgentSignals(signals: LiveAgentSignals): HydraOsLiveNotReadyError {
+    return new HydraOsLiveNotReadyError(this.message, this.cause, signals);
   }
 }
 

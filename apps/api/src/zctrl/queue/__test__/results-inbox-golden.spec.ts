@@ -1,6 +1,6 @@
 // Decodes the zone controller's golden results:inbox plaintext (results-inbox-payloads-v1) with the exported schemas
 // ZctrlResultsConsumer dispatches through; secret.revealed goes through the consumer in results-inbox-secret-revealed-golden.spec.ts.
-import { jobResultEnvelopeSchema } from '@repo/hub-zctrl-protocol';
+import { agentSessionResultSchema, jobResultEnvelopeSchema } from '@repo/hub-zctrl-protocol';
 import { loadZctrlWireVectors } from 'src/common/redis/__test__/zctrl-wire-vectors';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -15,7 +15,7 @@ import { renderRequestSchema } from '../../types/render-request.types';
 
 const corpus = loadZctrlWireVectors(
   'results-inbox-payloads-v1',
-  '5a84e5d45ca17db7351288d8bec35e6d04e0b080de77dd2e753924aae630810e',
+  '0471d48fb93ff1d8ac807a4d96cc70b4561845b9c70272b6ce5cc35e5b4eaf8f',
   z.object({
     zone_id: z.string(),
     vectors: z.array(z.object({ name: z.string(), job_name: z.string(), bytes: z.string() })),
@@ -29,6 +29,7 @@ const HUB_SCHEMAS: Readonly<Record<string, z.ZodType<unknown>>> = {
   [RESULT_JOB_NAME.DEVICE_HEALTH]: deviceHealthDataSchema,
   [RESULT_JOB_NAME.DEVICE_PHONE_HOME]: phoneHomeDataSchema,
   [RESULT_JOB_NAME.RENDER_REQUEST]: renderRequestSchema,
+  [RESULT_JOB_NAME.AGENT_SESSION]: agentSessionResultSchema,
 };
 
 const schemaVectors = corpus.vectors.filter((v) => v.job_name !== RESULT_JOB_NAME.SECRET_REVEALED);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   SANDBOX_REFUSED_KEYS,
   SANDBOX_REQUIRED_KEYS,
@@ -17,12 +17,46 @@ const sandboxBase = {
   REDIS_URL: 'redis://127.0.0.1:6379',
 };
 
+let warn: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('isSandbox', () => {
   it('is off unless BROKKR_SANDBOX is exactly "true"', () => {
     expect(isSandbox({})).toBe(false);
     expect(isSandbox({ BROKKR_SANDBOX: 'TRUE' })).toBe(false);
     expect(isSandbox({ BROKKR_SANDBOX: '1' })).toBe(false);
     expect(isSandbox({ BROKKR_SANDBOX: 'true' })).toBe(true);
+  });
+
+  it('prints one notice when only BROKKR_SANDBOX turns sandbox mode on', async () => {
+    vi.resetModules();
+    const fresh = await import('../sandbox.js');
+    expect(fresh.isSandbox({ BROKKR_SANDBOX: 'true' })).toBe(true);
+    expect(fresh.isSandbox({ BROKKR_SANDBOX: 'true' })).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith('BROKKR_SANDBOX is an old name that still works; set HYDRAOS_SANDBOX instead.');
+  });
+
+  it('is on when HYDRAOS_SANDBOX is exactly "true" and prints no notice', () => {
+    expect(isSandbox({ HYDRAOS_SANDBOX: 'true' })).toBe(true);
+    expect(isSandbox({ HYDRAOS_SANDBOX: 'true', BROKKR_SANDBOX: 'false' })).toBe(true);
+    expect(isSandbox({ HYDRAOS_SANDBOX: 'true', BROKKR_SANDBOX: 'true' })).toBe(true);
+    expect(isSandbox({ HYDRAOS_SANDBOX: 'TRUE' })).toBe(false);
+    expect(isSandbox({ HYDRAOS_SANDBOX: '1' })).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each(['false', '1', 'TRUE', ''])('stays on when HYDRAOS_SANDBOX=%j disagrees with BROKKR_SANDBOX=true', (value) => {
+    expect(isSandbox({ HYDRAOS_SANDBOX: value, BROKKR_SANDBOX: 'true' })).toBe(true);
+    expect(describeSandbox({ HYDRAOS_SANDBOX: value, BROKKR_SANDBOX: 'true' })).not.toEqual([]);
+    expect(() => assertSandboxEnvSafe({ ...sandboxBase, HYDRAOS_SANDBOX: value, MAILGUN_API_KEY: 'key-1' })).toThrow(
+      /MAILGUN_API_KEY: live credential is set/,
+    );
   });
 });
 

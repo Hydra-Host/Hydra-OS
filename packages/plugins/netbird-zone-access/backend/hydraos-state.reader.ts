@@ -10,11 +10,14 @@ const ZoneRowSchema = z.object({
   uuidSuffix: z.string().nullable(),
   networkType: z.enum(['FLAT', 'VPC']),
   deletedAt: z.coerce.date().nullable(),
+  approvalState: z.enum(['PENDING', 'APPROVED']),
 });
 
 export type ZoneRow = z.infer<typeof ZoneRowSchema>;
 
-const ZONE_COLUMNS = 'id, name, "uuidSuffix", "networkType", "deletedAt"';
+const ZONE_COLUMNS = 'id, name, "uuidSuffix", "networkType", "deletedAt", "approvalState"';
+
+const ACTIVE_ZONE_SQL = `"deletedAt" IS NULL AND "approvalState" = 'APPROVED'`;
 
 const MANAGED_ZONES_SQL = `
   SELECT z.id, z.name, o.name AS "organizationName", z."deletedAt"
@@ -30,12 +33,17 @@ const MANAGED_ZONES_SQL = `
   ORDER BY z."deletedAt" IS NOT NULL, lower(z.name), z.id
 `;
 
-const ZoneBridgeRowSchema = z.object({ id: z.string().uuid(), name: z.string() });
+const ZoneBridgeRowSchema = z.object({ id: z.string().uuid(), name: z.string(), inMaintenance: z.boolean() });
 
 export type ZoneBridge = z.infer<typeof ZoneBridgeRowSchema>;
 
+// an open maintenance window takes a zone controller out of routing
+const IN_MAINTENANCE_SQL = `EXISTS (
+    SELECT 1 FROM "DeviceMaintenance" m WHERE m."deviceId" = d.id AND m."disabledAt" IS NULL
+  )`;
+
 const ZONE_ZCTRL_SQL = `
-  SELECT d.id, d.name
+  SELECT d.id, d.name, ${IN_MAINTENANCE_SQL} AS "inMaintenance"
   FROM "Device" d
   WHERE d.id = $1 AND d."zoneId" = $2 AND d.role::text = 'Bridge' AND d."deletedAt" IS NULL
   LIMIT 1
@@ -45,7 +53,11 @@ const ZonePrefixRowSchema = z.object({ cidr: z.string(), label: z.string() });
 
 export type ZonePrefix = z.infer<typeof ZonePrefixRowSchema>;
 
-const BridgeIdentityRowSchema = z.object({ instanceId: z.string(), netbirdIp: z.string().nullable() });
+const BridgeIdentityRowSchema = z.object({
+  instanceId: z.string(),
+  netbirdIp: z.string().nullable(),
+  inMaintenance: z.boolean(),
+});
 
 export type BridgeIdentity = z.infer<typeof BridgeIdentityRowSchema>;
 
@@ -54,7 +66,13 @@ const NETBIRD_INTERFACE = 'wt0';
 const ZCTRL_IDENTITIES_SQL = `
   SELECT DISTINCT ON (h."instanceId")
     h."instanceId" AS "instanceId",
-    overlay.address AS "netbirdIp"
+    overlay.address AS "netbirdIp",
+    EXISTS (
+      SELECT 1
+      FROM "Device" d
+      WHERE d."zoneId" = h."zoneId" AND d.name = h."instanceId" AND d.role = 'Bridge' AND d."deletedAt" IS NULL
+        AND ${IN_MAINTENANCE_SQL}
+    ) AS "inMaintenance"
   FROM "BridgeHeartbeat" h
   LEFT JOIN LATERAL (
     SELECT host(ip.address) AS address
@@ -143,14 +161,14 @@ export class HydraOsStateReader {
 
   async getActiveZones(): Promise<ZoneRow[]> {
     const rows = await this.db.$queryRawUnsafe<unknown[]>(
-      `SELECT ${ZONE_COLUMNS} FROM "Zone" WHERE "deletedAt" IS NULL`,
+      `SELECT ${ZONE_COLUMNS} FROM "Zone" WHERE ${ACTIVE_ZONE_SQL}`,
     );
     return z.array(ZoneRowSchema).parse(rows);
   }
 
   async getZoneById(zoneId: string): Promise<ZoneRow | null> {
     const rows = await this.db.$queryRawUnsafe<unknown[]>(
-      `SELECT ${ZONE_COLUMNS} FROM "Zone" WHERE id = $1 AND "deletedAt" IS NULL LIMIT 1`,
+      `SELECT ${ZONE_COLUMNS} FROM "Zone" WHERE id = $1 AND ${ACTIVE_ZONE_SQL} LIMIT 1`,
       zoneId,
     );
     const zones = z.array(ZoneRowSchema).parse(rows);

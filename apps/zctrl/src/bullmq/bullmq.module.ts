@@ -11,7 +11,9 @@ import {
   type OnModuleInit,
 } from '@nestjs/common';
 
+import { agentLossReaderFrom } from '../agent/session-record/agent-session-record';
 import { AutoCollectionService } from '../auto-collection/auto-collection.service';
+import type { RedisService } from '../common/redis/redis.service';
 import {
   createCollectionSweepQueue,
   createCollectionWorker,
@@ -26,6 +28,7 @@ import { SealedEnvelopeService } from '../zone-crypto/sealed-envelope.service';
 import { ZoneCryptoModule } from '../zone-crypto/zone-crypto.module';
 import { ZoneCryptoService, isZoneCryptoBlocked, whenZoneCryptoActive } from '../zone-crypto/zone-crypto.service';
 
+import { getLeaderService } from '../leader-election/leader-election.service';
 import { setBullmqProcessor } from './bullmq-processor-singleton';
 import { BullmqSupervisorService } from './bullmq-supervisor.service';
 import { getBullmqConfig } from './bullmq.config';
@@ -158,6 +161,7 @@ export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApp
       createCollectionSweepQueue(),
       getBullmqConfig().delayedPromoteIntervalSeconds,
       isZoneCryptoBlocked() ? whenZoneCryptoActive() : undefined,
+      () => getLeaderService()?.inMaintenance ?? false,
     );
   }
 
@@ -263,7 +267,7 @@ export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApp
         registry: BullmqRegistryService,
         _registrar: BullmqHandlerRegistrar,
         opener: InboundEnvelopeOpener,
-        cache: SagaHandlerCache & LockWaitCache,
+        cache: SagaHandlerCache & LockWaitCache & Partial<Pick<RedisService, 'hgetall'>>,
         planManager: SagaPlanManagerLike,
         notifications: NotificationsService | undefined,
         logger: ContextLogger,
@@ -278,6 +282,7 @@ export class BullmqModule implements OnModuleInit, OnApplicationBootstrap, OnApp
           planManager,
           notifications,
           zoneCrypto,
+          agentLossReaderFrom(cache),
         );
         setBullmqProcessor(processor);
         return processor;

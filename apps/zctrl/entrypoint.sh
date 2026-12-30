@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 set -e
 
 # Structured-log helper: matches the runtime JSON shape so the log aggregator
@@ -7,7 +7,7 @@ set -e
 # process; this script stages the boot-time artifact bundles into the
 # persistent-storage volume the app serves from.
 log() {
-  local message="$1"
+  message="$1"
   # Honor LOG_FORMAT like the app logger (logger.service.ts): default JSON for
   # aggregation; `console` emits the same no-color ZctrlConsoleFormatter shape
   # ([app] <ts>  <LEVEL(7)> [class] msg) so entrypoint lines align with the app's.
@@ -15,8 +15,7 @@ log() {
     # `   INFO` = INFO padded to LEVEL_WIDTH=7, with the formatter's 2-space gap → 5 spaces.
     printf '[bridge-api] %s     INFO [entrypoint] %s\n' "$(date +"%m/%d/%Y, %I:%M:%S %p")" "$message"
   else
-    local timestamp
-    timestamp=$(date -u +"%Y-%m-%dT%H:%M:%S.%6N+00:00")
+    timestamp=$(date -u +"%Y-%m-%dT%H:%M:%S.000000+00:00")
     echo "{\"app_name\": \"bridge-api\", \"app_class_name\": \"entrypoint\", \"job_id\": \"\", \"log_level\": \"info\", \"message\": \"$message\", \"timestamp\": \"$timestamp\"}"
   fi
 }

@@ -118,7 +118,14 @@ export {
   type User,
 } from './users';
 
-export { ErrorResponseSchema, HelloResponseSchema, type ErrorResponse, type HelloResponse } from './responses';
+export {
+  ErrorResponseSchema,
+  HelloResponseSchema,
+  RateLimitedResponseSchema,
+  type ErrorResponse,
+  type HelloResponse,
+  type RateLimitedResponse,
+} from './responses';
 
 export {
   DeviceTokenContextSchema,
@@ -200,6 +207,13 @@ export {
 } from './organizations';
 
 export { EMAIL_LOCAL_PART_MAX_LENGTH, EMAIL_MAX_LENGTH, EmailSchema } from './email';
+export {
+  MULTI_LINE_PATTERN,
+  SINGLE_LINE_PATTERN,
+  multiLineText,
+  singleLineText,
+  type LineTextMessages,
+} from './line-text';
 
 export {
   OrganizationMemberRoleSummarySchema,
@@ -630,6 +644,14 @@ export {
   type DeviceBootTrail,
   type TrailPxeOutcome,
 } from './boot-trail';
+export {
+  BULK_UPSERT_TABLE_NAMES,
+  BulkUpsertErrorSchema,
+  BulkUpsertResponseSchema,
+  type BulkUpsertError,
+  type BulkUpsertResponse,
+  type BulkUpsertTableName,
+} from './bulk-upsert';
 export {
   DEVICE_HEALTH_RECORDED,
   DEVICE_METADATA_UPDATED,

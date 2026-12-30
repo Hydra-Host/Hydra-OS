@@ -95,7 +95,7 @@ describe('ZctrlResultsConsumer — tee_config step results', () => {
     prisma = {
       device: {
         update: vi.fn().mockResolvedValue({}),
-        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID }),
+        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1' }),
       },
       server: {
         findUnique: vi.fn().mockResolvedValue(null),
@@ -248,7 +248,7 @@ describe('ZctrlResultsConsumer — tee_config step results', () => {
   });
 
   it('writes nothing for a result from a superseded plan', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: NEWER_PLAN_ID });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: NEWER_PLAN_ID });
     prisma.lifecycleJob.findUnique.mockImplementation(({ where }: { where: { id: string } }) =>
       Promise.resolve({ createdAt: where.id === NEWER_PLAN_ID ? NEWER_PLAN_CREATED_AT : PLAN_CREATED_AT }),
     );

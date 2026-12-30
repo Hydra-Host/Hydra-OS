@@ -1,5 +1,11 @@
 import { organizationSsoProviderId } from '@hydrahost/plugin-sdk';
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  HttpException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { type PermissionDefinition, RbacResolverService } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, TenantType } from '@repo/database';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -33,6 +39,8 @@ function build(opts: {
   rbacResolver?: Pick<RbacResolverService, 'resolveEffectivePermissions'>;
   operatorAudience?: Pick<OperatorAudienceService, 'isOperatorAudience' | 'staffRoleQualifies'>;
   sessionOnlyFacts?: SessionFacts;
+  currentSession?: { id: string; token: string } | null;
+  setActiveCount?: number;
   onStaffHost?: boolean;
   isOperatorAudience?: boolean;
   supplyOrganizations?: { id: string; name: string; devicesAsSupplier: { id: string }[] }[];
@@ -45,8 +53,7 @@ function build(opts: {
       .fn()
       .mockResolvedValue({ id: 'org-1', name: 'Org', logo: null, email: null, country: null, metadata: null }),
     findMembership: vi.fn().mockResolvedValue(opts.membership ?? null),
-    findActiveSessions: vi.fn().mockResolvedValue([]),
-    setActiveOrganizationForAllSessions: vi.fn().mockResolvedValue(undefined),
+    setActiveOrganizationForSession: vi.fn().mockResolvedValue({ count: opts.setActiveCount ?? 1 }),
     findAllActiveOrganizations: vi.fn().mockResolvedValue(ALL_ORGANIZATIONS),
     findSupplyOrganizationsWithDeviceCount: vi.fn().mockResolvedValue(opts.supplyOrganizations ?? []),
   };
@@ -55,6 +62,11 @@ function build(opts: {
     organizationId: 'org-1',
     userId: 'u1',
     sessionOnlyFacts: opts.sessionOnlyFacts,
+    get requireCurrentSession() {
+      const session = opts.currentSession === undefined ? { id: 'sess-a', token: 'tok-a' } : opts.currentSession;
+      if (!session) throw new UnauthorizedException('Current session context is missing');
+      return session;
+    },
     onStaffHost: opts.onStaffHost ?? false,
     isOperatorAudience: opts.isOperatorAudience ?? false,
     requirePermission: vi.fn((_resource: string, _action: string) => {
@@ -441,25 +453,74 @@ describe('OrganizationsService.update — requirePermission gate', () => {
   });
 });
 
-describe('OrganizationsService.setActiveOrganization — cross-org membership check', () => {
-  it('rejects activating an org the user is not a member of', async () => {
-    const { service, repo } = build({ membership: null });
-    await expect(service.setActiveOrganization('u1', 'org-2')).rejects.toBeInstanceOf(ConflictException);
-    expect(repo.findMembership).toHaveBeenCalledWith('u1', 'org-2');
-    expect(repo.findActiveSessions).not.toHaveBeenCalled();
-    expect(repo.setActiveOrganizationForAllSessions).not.toHaveBeenCalled();
+describe('OrganizationsService.setActiveOrganization — session-scoped switch', () => {
+  const cacheOf = (deleteImpl = vi.fn().mockResolvedValue(undefined)) => ({
+    get: vi.fn(),
+    set: vi.fn(),
+    delete: deleteImpl,
   });
 
-  it('logs and still succeeds when a session-cache delete fails (DB is the source of truth)', async () => {
-    const sessionCache = { get: vi.fn(), set: vi.fn(), delete: vi.fn().mockRejectedValue(new Error('redis down')) };
-    const { service, repo, logger } = build({ membership: { role: Owner }, sessionCache });
-    repo.findActiveSessions.mockResolvedValue([{ token: 'tok-1' }]);
+  it('rejects activating an org the user is not a member of with 404 NotFoundException and writes nothing', async () => {
+    const sessionCache = cacheOf();
+    const { service, repo } = build({ membership: null, sessionCache });
+    await expect(service.setActiveOrganization('u1', 'org-2')).rejects.toThrow(
+      new NotFoundException('Organization not found'),
+    );
+    expect(repo.findMembership).toHaveBeenCalledWith('u1', 'org-2');
+    expect(repo.setActiveOrganizationForSession).not.toHaveBeenCalled();
+    expect(sessionCache.delete).not.toHaveBeenCalled();
+  });
+
+  it('updates only the session that sent the request', async () => {
+    const { service, repo } = build({ membership: { role: Owner }, sessionCache: cacheOf() });
+
+    await expect(service.setActiveOrganization('u1', 'org-2')).resolves.toEqual({
+      success: true,
+      organizationId: 'org-2',
+    });
+    expect(repo.setActiveOrganizationForSession).toHaveBeenCalledOnce();
+    expect(repo.setActiveOrganizationForSession).toHaveBeenCalledWith('sess-a', 'u1', 'org-2');
+  });
+
+  it('drops only the cache entry of the session that sent the request', async () => {
+    const sessionCache = cacheOf();
+    const { service } = build({ membership: { role: Owner }, sessionCache });
+
+    await service.setActiveOrganization('u1', 'org-2');
+
+    expect(sessionCache.delete).toHaveBeenCalledOnce();
+    expect(sessionCache.delete).toHaveBeenCalledWith('tok-a');
+  });
+
+  it('answers 401 and keeps the cache when no live session row matches', async () => {
+    const sessionCache = cacheOf();
+    const { service } = build({ membership: { role: Owner }, sessionCache, setActiveCount: 0 });
+
+    const error = await service.setActiveOrganization('u1', 'org-2').catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(HttpException);
+    expect(error).toMatchObject({ status: 401 });
+    expect(sessionCache.delete).not.toHaveBeenCalled();
+  });
+
+  it('answers 401 and writes nothing when the request carries no bound session', async () => {
+    const sessionCache = cacheOf();
+    const { service, repo } = build({ membership: { role: Owner }, sessionCache, currentSession: null });
+
+    await expect(service.setActiveOrganization('u1', 'org-2')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(repo.setActiveOrganizationForSession).not.toHaveBeenCalled();
+    expect(sessionCache.delete).not.toHaveBeenCalled();
+  });
+
+  it('logs and still succeeds when the session-cache delete fails (DB is the source of truth)', async () => {
+    const sessionCache = cacheOf(vi.fn().mockRejectedValue(new Error('redis down')));
+    const { service, logger } = build({ membership: { role: Owner }, sessionCache });
 
     await expect(service.setActiveOrganization('u1', 'org-1')).resolves.toEqual({
       success: true,
       organizationId: 'org-1',
     });
-    expect(sessionCache.delete).toHaveBeenCalledWith('tok-1');
+    expect(sessionCache.delete).toHaveBeenCalledWith('tok-a');
     expect(logger.warn).toHaveBeenCalledOnce();
   });
 });

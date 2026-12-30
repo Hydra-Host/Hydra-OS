@@ -1,5 +1,5 @@
-# DL3008: pin apt versions — the api/bridge Dockerfiles intentionally don't pin distro
-#         packages (versions float with the base image's apt sources).
+# DL3008: pin apt versions — a test holds a version constraint on each package, which this
+#         rule does not read as a pin where it is a glob.
 # DL3003: use WORKDIR instead of `cd` — the multi-stage ipxe/grub/initrd builds cd within
 #         a single RUN on purpose.
 ignored:

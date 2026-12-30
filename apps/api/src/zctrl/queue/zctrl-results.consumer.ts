@@ -26,10 +26,16 @@ import {
   JobType,
   ServerLifecycleStatus,
   ServerPowerStatus,
+  isUniqueViolation,
 } from '@repo/database';
 import { powerWordToServerPowerStatus, statusSlugToServerLifecycle } from '@repo/device-domain';
-import { type JobResultEnvelope, jobResultEnvelopeSchema, teeConfigStepResultSchema } from '@repo/hub-zctrl-protocol';
-import { DeviceTelemetrySync, LifecycleJobRecord, SYSTEM_JOB_SAGAS } from '@repo/lifecycle';
+import {
+  agentSessionResultSchema,
+  type JobResultEnvelope,
+  jobResultEnvelopeSchema,
+  teeConfigStepResultSchema,
+} from '@repo/hub-zctrl-protocol';
+import { DeviceTelemetrySync, LifecycleJobRecord, SYSTEM_JOB_SAGAS, TERMINAL_PHASES } from '@repo/lifecycle';
 import { closeRedisClient } from '@repo/lifecycle/redis-connection';
 import { getBullMqTelemetry, getTelemetryMeter } from '@repo/telemetry';
 import { isLiveOsSlug, isRecord, isSagaPlanManifestRow, SAGA_PLAN_STEP_NAME } from '@repo/utils';
@@ -42,6 +48,7 @@ import { SealedEnvelopeService } from 'src/crypto/sealed-envelope.service';
 import { isSealedEnvelope, SealOpenError } from 'src/crypto/sealed-envelope.types';
 import { DeviceSecretAuditService } from 'src/device-secret/device-secret-audit.service';
 import { writeRevealStash } from 'src/device-secret/reveal-stash.crypto';
+import { REVEAL_REQUESTED_ZONE_KEY } from 'src/device-secret/secret-reveal-limit.service';
 import { DeviceTestRunsService } from 'src/device-test-runs/device-test-runs.service';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
 import { type PowerChangeSource, withPowerChangeSource } from 'src/devices/device-status-effects/power-change-source';
@@ -70,6 +77,7 @@ import { type JobLogLevel, isJobLogSuppressed, JobLogWriterService } from '../jo
 import { SCAN_SAGA_FAILED_MESSAGE, SCAN_STEP_FAILED_MESSAGE } from '../lifecycle/network-scan.messages';
 import { ZctrlNetworkScanService } from '../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../lifecycle/qualify-orchestration.service';
+import { LiveAgentAlertService } from '../live-agent/live-agent-alert.service';
 import { PluginZctrlResultRouter } from '../plugin-sagas/plugin-zctrl-result-router';
 import { RenderRequestDispatcher } from '../render-request/render-request-dispatcher.service';
 import { renderRequestSchema } from '../types/render-request.types';
@@ -183,6 +191,9 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     @Optional()
     @Inject(PLUGIN_EVENT_BUS)
     private readonly eventBus: PluginEventBus | null = null,
+    @Optional()
+    @Inject(LiveAgentAlertService)
+    private readonly liveAgentAlerts: LiveAgentAlertService | null = null,
   ) {
     // Pre-register the alerted-on series at zero: increase()/rate() can't see a series' birth, so
     // without this the first FAILED transition after a hub restart never fires the saga-failures alert.
@@ -319,6 +330,8 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
         return this.handleRenderRequest(resolved);
       case RESULT_JOB_NAME.SECRET_REVEALED:
         return this.handleSecretRevealed(resolved);
+      case RESULT_JOB_NAME.AGENT_SESSION:
+        return this.handleAgentSession(resolved);
       default: {
         const exhaustive: never = resolved.name;
         this.logger.warn(`Unknown result job type: ${String(exhaustive)}`);
@@ -472,10 +485,27 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       this.logger.error(`secret.revealed: invalid payload (id=${job.id}): ${parsed.error.message}`);
       return;
     }
-    const { request_id, device_id, secret } = parsed.data;
+    const { request_id, device_id, secret, zone_prefix } = parsed.data;
     const secretZoneId = zoneIdFromAadDeviceId(device_id);
     if (secretZoneId !== null) {
       return this.handleZoneSecretRevealed(parsed.data, secretZoneId);
+    }
+    // the request row names the zone the hub asked: only that zone's reply is stashed
+    const requested = await this.prisma.deviceSecretAuditEvent.findFirst({
+      where: { deviceId: device_id, requestId: request_id, event: DeviceSecretAuditEventType.REVEAL_REQUESTED },
+      orderBy: { createdAt: 'desc' },
+      select: { purpose: true, kind: true, version: true, payload: true },
+    });
+    const requestedZone = isRecord(requested?.payload) ? requested.payload[REVEAL_REQUESTED_ZONE_KEY] : undefined;
+    if (!requested || zone_prefix === undefined || requestedZone !== zone_prefix) {
+      this.resultsRejected.add(1, { reason: 'reveal_request_mismatch' });
+      this.logger.error(
+        `secret.revealed: refusing reply for request ${request_id} (device ${device_id}): sender zone ` +
+          `${zone_prefix ?? 'missing'} was not asked for it`,
+        undefined,
+        request_id,
+      );
+      return HANDLER_SOFT_FAIL;
     }
     // Encrypted at rest with a hub-process-only key (AAD-bound to requestId) so a Redis-read attacker can't read the stash.
     const hubPriv = this.zoneCryptoConfig.privateKey;
@@ -486,24 +516,16 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     await writeRevealStash(this.redis, hubPriv, device_id, request_id, secret);
     this.logger.log(`Secret reveal stashed (encrypted) for request ${request_id} (device ${device_id})`);
 
-    // REVEAL_DELIVERED audit: purpose/kind/version recovered from the correlated REVEAL_REQUESTED row. The stash is
-    // already durably written above, so audit bookkeeping must fail soft — an audit hiccup here can never drop the reply.
+    // The stash is already durably written above, so the audit record must fail soft: a hiccup here can never drop the reply.
     try {
-      const device = await this.prisma.device.findUnique({ where: { id: device_id }, select: { zoneId: true } });
-      const requested = await this.prisma.deviceSecretAuditEvent.findFirst({
-        where: { deviceId: device_id, requestId: request_id, event: DeviceSecretAuditEventType.REVEAL_REQUESTED },
-        orderBy: { createdAt: 'desc' },
-        select: { purpose: true, kind: true, version: true },
-      });
       await this.deviceSecretAudit.record({
         deviceId: device_id,
         event: DeviceSecretAuditEventType.REVEAL_DELIVERED,
-        purpose: requested?.purpose ?? null,
-        kind: requested?.kind ?? null,
-        version: requested?.version ?? null,
+        purpose: requested.purpose,
+        kind: requested.kind,
+        version: requested.version,
         requestId: request_id,
-        actor: { type: DeviceSecretActorType.BRIDGE, id: device?.zoneId ?? null },
-        ...(requested ? {} : { payload: { correlationMissing: true } }),
+        actor: { type: DeviceSecretActorType.BRIDGE, id: zone_prefix },
       });
     } catch (error) {
       this.logger.error(
@@ -580,6 +602,13 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     }
     const data = parsed.data;
     const observed = new Set<string>();
+
+    if (data.device_id) {
+      const owner = await this.prisma.device.findUnique({ where: { id: data.device_id }, select: { zoneId: true } });
+      if (owner && owner.zoneId !== data.zone_prefix) {
+        return this.refuseForeignDevice(RESULT_JOB_NAME.JOB_RESULT, data.device_id, owner.zoneId, data.zone_prefix);
+      }
+    }
 
     this.logger.log(
       `Step result: zone=${data.zone_prefix} job=${data.plan_id} step=${data.step_name} status=${data.status} event=${data.event_type}`,
@@ -712,6 +741,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
           data.plan_id,
         );
       }
+      await this.liveAgentAlerts?.onStepFailed(data);
     }
 
     if (data.action_type === 'network_scan' && data.status === 'complete' && data.result) {
@@ -720,11 +750,13 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
     const powerControlSagas = ['reboot', 'power_on', 'power_off', 'deprovision', 'commission', 'provision'];
     if (powerControlSagas.includes(data.action_type) && data.event_type === 'stage_changed') {
-      const powerStatus = this.mapPowerStepToStatus(data.step_name, data.status);
+      const powerStatus = this.mapPowerStepToStatus(data.step_name, data.status, data.action_type);
       if (powerStatus) {
         const gate = await this.assertPlanMatchesDevice(data.plan_id, data.device_id, { observed });
         if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
-        await this.updateDevicePowerStatus(data.device_id, powerStatus, data.plan_id);
+        await this.updateDevicePowerStatus(data.device_id, powerStatus, data.plan_id, 'bridge', {
+          rejectTerminalPlan: true,
+        });
       }
     }
 
@@ -874,10 +906,14 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       });
     }
 
-    const device = await this.prisma.device.findUnique({
-      where: { id: data.device_id, deletedAt: null },
-      select: { id: true, zoneId: true },
+    const owner = await this.prisma.device.findUnique({
+      where: { id: data.device_id },
+      select: { id: true, zoneId: true, deletedAt: true },
     });
+    if (owner && owner.zoneId !== data.zone_prefix) {
+      return this.refuseForeignDevice(RESULT_JOB_NAME.JOB_COMPLETED, data.device_id, owner.zoneId, data.zone_prefix);
+    }
+    const device = owner && !owner.deletedAt ? owner : null;
     if (!device && !SYSTEM_SAGA_NAMES.has(data.saga_name)) {
       if (data.saga_name === 'power_status' && data.device_id === data.plan_id) {
         this.logger.debug(
@@ -1040,7 +1076,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
       case 'power_on':
         if (data.status === 'complete') {
-          this.logger.log(`Power on saga complete for device ${data.device_id}`, data.plan_id);
+          if (!engineHandled) await this.updateDevicePowerStatus(data.device_id, 'Running', data.plan_id);
         } else if (!engineHandled) {
           await this.clearDevicePowerStatus(data.device_id, data.plan_id);
         }
@@ -1086,6 +1122,14 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
   // a renter rescue boots the live os without the agent token, so no phone-home moves the status off Starting
   private async settleLiveOsRescuePowerStatus(deviceId: string, planId: string): Promise<void> {
     try {
+      if (await this.isSupersededLifecycleWrite(deviceId, planId)) {
+        this.logger.warn(
+          `Skipping stale rescue powerStatus settle for device ${deviceId}: plan ${planId} predates the device's ` +
+            `last applied lifecycle job (replayed/out-of-order zone controller result)`,
+          planId,
+        );
+        return;
+      }
       const deployment = await this.prisma.deployment.findFirst({
         where: { server: { deviceId }, endDate: null },
         orderBy: { startDate: 'desc' },
@@ -1115,6 +1159,7 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       return HANDLER_SOFT_FAIL;
     }
     const data = parsed.data;
+    let rowWritten = false;
 
     try {
       const device = await this.prisma.device.findUnique({
@@ -1133,6 +1178,10 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       }
       const activeDeployment = device.server?.deployments[0] ?? null;
 
+      if (device.zoneId !== data.zone_prefix) {
+        return this.refuseForeignDevice(RESULT_JOB_NAME.DEVICE_HEALTH, data.device_id, device.zoneId, data.zone_prefix);
+      }
+
       // health checks have no job row by design; the protocol list exempts them
       const gate = await this.assertPlanMatchesDevice(data.job_id, data.device_id, {
         exemption: { resultKind: RESULT_JOB_NAME.DEVICE_HEALTH },
@@ -1140,31 +1189,49 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       });
       if (gate !== 'proceed') return gate === 'reject' ? HANDLER_SOFT_FAIL : undefined;
 
-      const created = await this.prisma.deviceHealthCheck.create({
-        data: {
-          deviceId: device.id,
-          primaryReachable: data.primary_reachable ?? null,
-          bmcIcmpReachable: data.bmc_icmp_reachable ?? null,
-          bmcIpmiReachable: data.bmc_ipmi_reachable ?? null,
-          bmcRedfishReachable: data.bmc_redfish_reachable ?? null,
-          bmcCredsValid: data.bmc_creds_valid ?? null,
-          poweredOn: data.powered_on ?? null,
-          brokkrLiveRunning: data.brokkr_live_running ?? null,
-          pxeLinkClean: data.pxe_link_clean ?? null,
-        },
-      });
-
+      let created: { id: string; testedAt: Date } | null;
       try {
-        await this.redisPubSub.publish({
-          type: DEVICE_HEALTH_RECORDED,
-          deviceId: device.id,
-          organizationId: activeDeployment?.customerId ?? null,
-          supplierId: device.supplierId,
-          healthCheckId: created.id,
-          testedAt: created.testedAt.toISOString(),
+        created = await this.prisma.deviceHealthCheck.create({
+          data: {
+            deviceId: device.id,
+            jobId: data.job_id,
+            primaryReachable: data.primary_reachable ?? null,
+            bmcIcmpReachable: data.bmc_icmp_reachable ?? null,
+            bmcIpmiReachable: data.bmc_ipmi_reachable ?? null,
+            bmcRedfishReachable: data.bmc_redfish_reachable ?? null,
+            bmcCredsValid: data.bmc_creds_valid ?? null,
+            poweredOn: data.powered_on ?? null,
+            brokkrLiveRunning: data.brokkr_live_running ?? null,
+            pxeLinkClean: data.pxe_link_clean ?? null,
+          },
         });
       } catch (error) {
-        this.logger.warn(`Failed to publish health event for ${device.id}: ${getErrorMessage(error)}`, data.job_id);
+        // a redelivery of a recorded run: no second row or event, but the idempotent power write still runs
+        if (isUniqueViolation(error)) {
+          this.logger.log(
+            `Device health run already recorded for ${device.id}; applying power status only`,
+            data.job_id,
+          );
+          created = null;
+        } else {
+          throw error;
+        }
+      }
+
+      if (created) {
+        rowWritten = true;
+        try {
+          await this.redisPubSub.publish({
+            type: DEVICE_HEALTH_RECORDED,
+            deviceId: device.id,
+            organizationId: activeDeployment?.customerId ?? null,
+            supplierId: device.supplierId,
+            healthCheckId: created.id,
+            testedAt: created.testedAt.toISOString(),
+          });
+        } catch (error) {
+          this.logger.warn(`Failed to publish health event for ${device.id}: ${getErrorMessage(error)}`, data.job_id);
+        }
       }
 
       if (data.powered_on != null) {
@@ -1192,10 +1259,12 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       return HANDLER_SOFT_FAIL;
     }
 
-    this.logger.log(
-      `Device health stored: device=${data.device_id} powered=${data.powered_on} bmc_creds=${data.bmc_creds_valid}`,
-      data.job_id,
-    );
+    if (rowWritten) {
+      this.logger.log(
+        `Device health stored: device=${data.device_id} powered=${data.powered_on} bmc_creds=${data.bmc_creds_valid}`,
+        data.job_id,
+      );
+    }
   }
 
   // Clears any transitional power state a saga left (else the next power command is rejected); never touch lifecycleStatus — only the deployed-OS HTTP phone-home may drive a device to "provisioned".
@@ -1227,6 +1296,28 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
 
     this.logger.log(`Hydra OS Live phone-home: device=${data.device_id} boot_id=${data.boot_id}`);
     await this.updateDevicePowerStatus(data.device_id, 'Running', data.boot_id, 'phone_home');
+  }
+
+  private async handleAgentSession(job: ProcessableJob) {
+    const parsed = agentSessionResultSchema.safeParse(job.data);
+    if (!parsed.success) {
+      this.logger.error(`agent.session: invalid payload (id=${job.id}): ${parsed.error.message}`);
+      return HANDLER_SOFT_FAIL;
+    }
+    const data = parsed.data;
+    if (this.liveAgentAlerts === null) return;
+    const outcome = await this.liveAgentAlerts.recordSession(data);
+    if (outcome === 'unknown_device') {
+      this.logger.warn(`Agent session ${data.kind} for unknown device ${data.device_id}`);
+      return;
+    }
+    if (outcome === 'zone_mismatch') {
+      this.resultsRejected.add(1, { reason: 'device_zone_mismatch' });
+      this.logger.error(
+        `Agent session zone mismatch: device ${data.device_id} is not in message zone ${data.zone_prefix}; not recorded`,
+      );
+      return HANDLER_SOFT_FAIL;
+    }
   }
 
   private async handleTestRunResult(data: JobResultEnvelope) {
@@ -1314,6 +1405,21 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       );
       if (opts.terminal) throw error;
     }
+  }
+
+  // always enforced, in observe mode too: a zone that does not own the device never has a legitimate result for it
+  private refuseForeignDevice(
+    resultKind: string,
+    deviceId: string,
+    deviceZoneId: string | null,
+    senderZone: string,
+  ): typeof HANDLER_SOFT_FAIL {
+    this.resultsRejected.add(1, { reason: 'device_zone_mismatch' });
+    this.logger.error(
+      `Refusing ${resultKind}: device ${deviceId} is in zone ${deviceZoneId ?? 'none'}, ` +
+        `but the sender is zone ${senderZone}`,
+    );
+    return HANDLER_SOFT_FAIL;
   }
 
   // C11: a device-bound Job or LifecycleJob row's deviceId MUST equal the message's device_id — else a zone controller could mutate another tenant's device; no row in either table → refused unless the result kind is exempt by design (the setting decides refuse vs log); requireJobRow callers (destructive writes: failing a device) always skip.
@@ -1453,10 +1559,11 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     if (planDeviceId) {
       if (planDeviceId !== deviceId) return null;
       const device = await this.prisma.device.findUnique({ where: { id: deviceId }, select: { zoneId: true } });
-      return device?.zoneId ?? null;
+      const deviceZoneId = device?.zoneId ?? null;
+      return deviceZoneId === messageZoneId ? deviceZoneId : null;
     }
     const { zoneId, matches } = this.systemZoneOf(job, deviceId);
-    return matches ? zoneId : null;
+    return matches && zoneId === messageZoneId ? zoneId : null;
   }
 
   // an enrichment job has no Device row: the zone controller echoes the saga payload's device_id, which is the plan id,
@@ -1467,10 +1574,11 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     return { zoneId, matches: deviceId === job.data.id || deviceId === zoneId };
   }
 
-  private mapPowerStepToStatus(stepName: string, status: string): string | null {
+  private mapPowerStepToStatus(stepName: string, status: string, actionType?: string): string | null {
     if (stepName === 'power_off' && status === 'running') return 'Shutting Down';
     if (stepName === 'verify_power_off' && status === 'complete') return 'Powered Off';
     if (stepName === 'power_on' && status === 'running') return 'Starting';
+    if (stepName === 'verify_power_on' && status === 'complete' && actionType === 'power_on') return 'Running';
     return null;
   }
 
@@ -1480,8 +1588,27 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     jobId: string,
     action: string,
     source: PowerChangeSource,
+    opts?: { rejectTerminalPlan?: boolean },
   ) {
     try {
+      // Only bridge writes carry a plan_id; phone_home carries boot_id.
+      if (source === 'bridge') {
+        if (await this.isSupersededLifecycleWrite(deviceId, jobId)) {
+          this.logger.warn(
+            `Skipping stale powerStatus write (${action}) for device ${deviceId}: plan ${jobId} predates the device's ` +
+              `last applied lifecycle job (replayed/out-of-order zone controller result)`,
+            jobId,
+          );
+          return;
+        }
+        if (opts?.rejectTerminalPlan && (await this.isTerminalPlan(jobId))) {
+          this.logger.warn(
+            `Skipping stale powerStatus write (${action}) for device ${deviceId}: plan ${jobId} is already terminal`,
+            jobId,
+          );
+          return;
+        }
+      }
       // UPDATE-only: power telemetry must never CREATE the Server row — it would be born at the INVENTORY default, no-oping the qualify claim.
       const { count } = await withPowerChangeSource(source, () =>
         this.prisma.server.updateMany({
@@ -1503,13 +1630,14 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
     powerStatus: string,
     jobId: string,
     source: PowerChangeSource = 'bridge',
+    opts?: { rejectTerminalPlan?: boolean },
   ) {
     const typed = powerWordToServerPowerStatus(powerStatus);
     if (!typed) {
       this.logger.warn(`Unmappable power status '${powerStatus}' for device ${deviceId}; skipping`, jobId);
       return;
     }
-    await this.writeServerPowerStatus(deviceId, typed, jobId, `updated to ${powerStatus}`, source);
+    await this.writeServerPowerStatus(deviceId, typed, jobId, `updated to ${powerStatus}`, source, opts);
   }
 
   private async clearDevicePowerStatus(deviceId: string, jobId: string) {
@@ -1697,6 +1825,16 @@ export class ZctrlResultsConsumer implements OnApplicationBootstrap, OnModuleDes
       select: { createdAt: true },
     });
     return lifecycleJob?.createdAt ?? null;
+  }
+
+  private async isTerminalPlan(planId: string): Promise<boolean> {
+    const lifecycleJob = await this.prisma.lifecycleJob.findUnique({
+      where: { id: planId },
+      select: { phase: true },
+    });
+    if (lifecycleJob) return TERMINAL_PHASES.has(lifecycleJob.phase);
+    const job = await this.prisma.job.findUnique({ where: { id: planId }, select: { status: true } });
+    return job?.status === JobStatus.Completed || job?.status === JobStatus.Failed;
   }
 }
 

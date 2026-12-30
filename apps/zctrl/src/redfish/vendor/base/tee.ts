@@ -2,7 +2,7 @@ import { isRecord } from '@repo/utils';
 
 import { isEmptyRecord, logger } from './base.js';
 import { RedfishPowerHandler } from './power.js';
-import { resolveVendorProfile } from './registry.js';
+import { vendorProfileFor } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';
 
@@ -24,7 +24,7 @@ export interface TeeVerificationResult extends Record<string, unknown> {
 
 export interface TeeStageResult {
   ok: boolean;
-  /** PATCH requests the stage issued; zero means every value was already in place. */
+  /** Keys whose write sent a PATCH; zero means every value was already in place. */
   patched: number;
 }
 
@@ -38,7 +38,7 @@ export type TeeBiosCheck = readonly [section: string, key: string, expected: rea
 
 export class RedfishTeeHandler extends RedfishPowerHandler {
   setTee(newSetting = true): Promise<boolean> {
-    return resolveVendorProfile(this.device.tag()).setTee(this, newSetting);
+    return vendorProfileFor(this.device).setTee(this, newSetting);
   }
 
   verifyTee(): Promise<TeeVerificationResult> {
@@ -49,15 +49,13 @@ export class RedfishTeeHandler extends RedfishPowerHandler {
       });
       return Promise.resolve({ ok: false, checked: false, missing: [], reason: 'bmc-unreachable' });
     }
-    return resolveVendorProfile(this.device.tag()).verifyTee(this);
+    return vendorProfileFor(this.device).verifyTee(this);
   }
 
   /** @internal Public so brand TEE profiles (vendor/<brand>/) can tell a stage that wrote from one that did not. */
   async applyTeeStage(settings: Record<string, number | string>): Promise<TeeStageResult> {
-    const before = this.device.callStack.length;
-    const ok = await this.applySequentialBiosSettings(settings);
-    const patched = this.device.callStack.slice(before).filter((entry) => entry.method === 'PATCH').length;
-    return { ok, patched };
+    const stage = await this.writeBiosStage(settings);
+    return { ok: stage.ok, patched: stage.outcomes.filter((outcome) => outcome.patchIssued).length };
   }
 
   verifyBiosSettings(checks: readonly TeeBiosCheck[]): TeeVerificationResult {

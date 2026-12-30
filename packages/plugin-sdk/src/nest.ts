@@ -1,5 +1,6 @@
 import {
   applyDecorators,
+  BadRequestException,
   type CanActivate,
   type ExecutionContext,
   Header,
@@ -12,7 +13,16 @@ import {
   UseGuards,
 } from '@nestjs/common';
 
+import { EMAIL_ADDRESS_NOT_ALLOWED_MESSAGE, type PluginEmailAddressPolicy } from './plugin-email-address-policy';
 import { PLUGIN_RATE_LIMITER, type PluginRateLimiter, type PluginRateLimitPolicy } from './plugin-rate-limiter';
+
+/** Throws 400 with the hub's refusal wording when the policy refuses the address. A host without the policy accepts every address. */
+export async function assertEmailAddressAllowed(
+  policy: PluginEmailAddressPolicy | undefined,
+  email: string,
+): Promise<void> {
+  if (policy && !(await policy.check(email))) throw new BadRequestException(EMAIL_ADDRESS_NOT_ALLOWED_MESSAGE);
+}
 
 export const PublicRoute = () => SetMetadata('isPublic', true);
 

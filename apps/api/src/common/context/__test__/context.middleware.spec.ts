@@ -37,7 +37,7 @@ describe('ContextMiddleware request provenance', () => {
   async function createApp() {
     const moduleRef = await Test.createTestingModule({ imports: [ProbeModule] }).compile();
     const nestApp = moduleRef.createNestApplication();
-    await nestApp.init();
+    await nestApp.listen(0, '127.0.0.1');
     return nestApp;
   }
 

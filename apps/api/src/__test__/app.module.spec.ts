@@ -1,4 +1,7 @@
+import { PLUGIN_EMAIL_ADDRESS_POLICY } from '@hydrahost/plugin-sdk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { PluginEmailAddressPolicyAdapter } from '../auth/plugin-email-address-policy.adapter';
 
 
 describe('AppModule (DI graph compiles)', () => {
@@ -36,6 +39,9 @@ describe('AppModule (DI graph compiles)', () => {
       .setLogger(silentLogger)
       .compile();
     expect(moduleRef).toBeDefined();
+    expect(moduleRef.get(PLUGIN_EMAIL_ADDRESS_POLICY, { strict: false })).toBeInstanceOf(
+      PluginEmailAddressPolicyAdapter,
+    );
     await moduleRef.close();
   }, 60_000);
 });

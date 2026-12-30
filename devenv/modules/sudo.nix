@@ -7,7 +7,7 @@
 
 # Passwordless sim sudo. A scoped NOPASSWD sudoers drop-in, generated declaratively
 # (devenv `files`) and converged across platforms. Model: the privileged sim ops run as
-# root through ONE Nix-built helper (brokkr-sim-priv) pinned by its exact /nix/store path;
+# root through ONE Nix-built helper (hydraos-sim-priv) pinned by its exact /nix/store path;
 # the helper enforces scope IN CODE (path containment under the calling user's home, IPv4
 # validation, a fixed unit allowlist — see devenv/pkgs/sim-priv.sh). macOS additionally
 # keeps socket_vmnet as a direct rule (a long-lived daemon launched via Popen). We never
@@ -21,10 +21,10 @@
 # pkill -f *lan.conf, ipmi_sim -c * -f * -s * -n) silently failed to match → headless
 # `task up` hung on a password prompt. This converged ruleset carries no such wildcards.
 #
-# The drop-in is named for the helper it authorises (brokkr-sim-<store hash prefix>), so
+# The drop-in is named for the helper it authorises (hydraos-sim-<store hash prefix>), so
 # concurrent checkouts at different revisions install ONE FILE EACH and are both authorised;
 # a single fixed name meant whichever checkout ran `task up` last silently deauthorised the
-# other. Multiple brokkr-sim-* files on a host is the intended steady state, not leakage —
+# other. Multiple hydraos-sim-* files on a host is the intended steady state, not leakage —
 # each still pins one exact path, so this is not a glob by another name.
 #
 # That only works because the rule carries NO Cmnd_Alias. Alias names are one namespace shared
@@ -49,13 +49,13 @@
 # a sibling checkout's drop-in also allowlists /usr/bin/true and would answer for it.
 
 let
-  simPriv = config.env.LOCAL_SIM_PRIV_BIN; # ${simPriv}/bin/brokkr-sim-priv — pinned; rotates only on a devenv update
-  # /nix/store/<hash>-brokkr-sim-priv/bin/brokkr-sim-priv → <hash>'s first 12 chars. Nix hashes are
+  simPriv = config.env.LOCAL_SIM_PRIV_BIN; # ${simPriv}/bin/hydraos-sim-priv — pinned; rotates only on a devenv update
+  # /nix/store/<hash>-hydraos-sim-priv/bin/hydraos-sim-priv → <hash>'s first 12 chars. Nix hashes are
   # [0-9a-z], so the name stays a valid sudoers.d entry (no dot, no trailing ~).
-  dropinName = "brokkr-sim-${builtins.substring 0 12 (baseNameOf (dirOf (dirOf simPriv)))}";
+  dropinName = "hydraos-sim-${builtins.substring 0 12 (baseNameOf (dirOf (dirOf simPriv)))}";
   dropin = "/etc/sudoers.d/${dropinName}";
   legacyDropin = "/etc/sudoers.d/brokkr-sim"; # pre-content-addressing, host-wide; cleaned up on teardown
-  genfile = "${config.devenv.root}/.sudoers/brokkr-sim";
+  genfile = "${config.devenv.root}/.sudoers/hydraos-sim";
   darwin = pkgs.stdenv.isDarwin;
 
   # macOS keeps socket_vmnet as a direct rule (a Popen-launched daemon; the trailing `*` is
@@ -83,7 +83,7 @@ let
   content = lib.concatStringsSep "\n" lines + "\n";
 in
 {
-  files.".sudoers/brokkr-sim".text = content;
+  files.".sudoers/hydraos-sim".text = content;
 
   # The install glue lives in devenv/scripts/install-sim-sudoers.sh (single source of truth) so the
   # Taskfile verbs can run it in a foreground, terminal-attached shell — the privileged `sudo
@@ -103,18 +103,20 @@ in
   # Removing the marker is hygiene: the drop-in is gone, so the fast path's `[ -e "$dst" ]` term
   # already fails. The $DEVENV_STATE paths clean up the pre-relocation layout.
   scripts.sudo-sim-teardown = {
-    description = "Remove this checkout's brokkr-sim sudoers drop-in (revert to per-op sudo prompts).";
+    description = "Remove this checkout's hydraos-sim sudoers drop-in (revert to per-op sudo prompts).";
     exec = ''
-      markers="''${XDG_STATE_HOME:-$HOME/.local/state}/brokkr-local/sudoers"
+      . "${config.devenv.root}/devenv/lib/local-state.sh"
+      migrate_local_state
+      markers="$(local_state_dir)/sudoers"
       sudo rm -f "${dropin}" "${legacyDropin}" \
-        && rm -f "$markers/${dropinName}.rev" "$markers/brokkr-sim.rev" \
-          "$DEVENV_STATE/sudoers/${dropinName}.rev" "$DEVENV_STATE/sudoers/brokkr-sim.rev" \
+        && rm -f "$markers/${dropinName}.rev" "$markers/${baseNameOf legacyDropin}.rev" \
+          "$DEVENV_STATE/sudoers/${dropinName}.rev" "$DEVENV_STATE/sudoers/${baseNameOf legacyDropin}.rev" \
         && echo "✓ removed ${dropin}; sim sudo will prompt again"
     '';
   };
 
   tasks."sudo:teardown" = {
-    description = "Remove this checkout's brokkr-sim sudoers drop-in (revert to per-op sudo prompts).";
+    description = "Remove this checkout's hydraos-sim sudoers drop-in (revert to per-op sudo prompts).";
     exec = "sudo-sim-teardown";
   };
 }

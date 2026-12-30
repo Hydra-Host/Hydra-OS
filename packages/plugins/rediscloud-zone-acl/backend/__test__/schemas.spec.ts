@@ -43,6 +43,7 @@ const reconcileResult = {
   createdZoneIds: ['z1'],
   adoptedZoneIds: [],
   deactivatedZoneIds: ['z2'],
+  ruleUpdatedZoneIds: [],
   mode: 'apply',
   errors: [],
   drift: [],
@@ -59,6 +60,7 @@ describe('ReconcileResultSchema', () => {
       createdZoneIds: ['z1'],
       adoptedZoneIds: [],
       deactivatedZoneIds: ['z2'],
+      ruleUpdatedZoneIds: [],
       mode: 'apply',
       errors: [{ zoneId: 'z3', message: 'boom' }],
       drift: [],
@@ -75,11 +77,20 @@ describe('ReconcileResultSchema', () => {
       { zoneId: 'z1', kind: 'active_without_user' },
       { zoneId: 'z2', kind: 'user_without_ledger' },
       { zoneId: 'z3', kind: 'torn_down_with_user' },
+      { zoneId: 'z4', kind: 'rule_outdated' },
     ];
     expect(ReconcileResultSchema.parse({ ...reconcileResult, drift }).drift).toEqual(drift);
     expect(
       ReconcileResultSchema.safeParse({ ...reconcileResult, drift: [{ zoneId: 'z1', kind: 'other' }] }).success,
     ).toBe(false);
+  });
+
+  it('reads a result recorded before rule rewrites existed as having rewritten none', () => {
+    const { ruleUpdatedZoneIds: _ruleUpdatedZoneIds, ...recorded } = reconcileResult;
+    expect(ReconcileResultSchema.parse(recorded).ruleUpdatedZoneIds).toEqual([]);
+    expect(
+      ReconcileResultSchema.parse({ ...reconcileResult, ruleUpdatedZoneIds: ['z1'] }).ruleUpdatedZoneIds,
+    ).toEqual(['z1']);
   });
 
   it('reads a result recorded before plan mode existed as an apply run', () => {

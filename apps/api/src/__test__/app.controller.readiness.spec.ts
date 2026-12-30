@@ -36,7 +36,7 @@ describe('GET /healthcheck/ready beside the SPA static fallback', () => {
     class HubWithStaticFallbackModule {}
 
     app = await NestFactory.create<INestApplication<Server>>(HubWithStaticFallbackModule, { logger: false });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
   });
 
   afterAll(async () => {

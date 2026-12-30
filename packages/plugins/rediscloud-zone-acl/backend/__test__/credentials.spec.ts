@@ -17,9 +17,9 @@ describe('generateEncryptionKey', () => {
 });
 
 describe('zoneAclRuleCommands', () => {
-  it('emits the redisRule body Redis Cloud accepts: categories first, key patterns last, no channel patterns', () => {
+  it('emits the redisRule body Redis Cloud accepts: categories first, then resetchannels before the zone patterns', () => {
     expect(zoneAclRuleCommands('zone-123')).toBe(
-      '+@all -@admin -@dangerous +keys +info ~zone-123:* ~results:*',
+      '+@all -@admin -@dangerous +info resetchannels ~zone-123:* &zone-123:*',
     );
   });
 });

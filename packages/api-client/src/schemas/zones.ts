@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { DhcpModeSchema, IpamRoleSchema } from './ipam';
 import { PaginationQuerySchema } from './pagination';
+import { PERSON_NAME_RULES, rejectDisallowedPersonName } from './person-name';
 import { zodEnumFromPrisma } from './prisma-enum';
 import {
   ColocationSummarySchema,
@@ -212,8 +213,16 @@ export const AddressInputSchema = z.object({
 export type AddressInput = z.infer<typeof AddressInputSchema>;
 
 export const ContactInputSchema = z.object({
-  name: z.string().min(1, 'Name is required').describe('Full name of the contact'),
-  title: z.string().min(1, 'Title is required').describe('Job title or role of the contact'),
+  name: z
+    .string()
+    .min(1, 'Name is required')
+    .superRefine(rejectDisallowedPersonName('Name'))
+    .describe(`Full name of the contact. ${PERSON_NAME_RULES}`),
+  title: z
+    .string()
+    .min(1, 'Title is required')
+    .superRefine(rejectDisallowedPersonName('Title'))
+    .describe(`Job title or role of the contact. ${PERSON_NAME_RULES}`),
   email: z.string().email('Invalid email address').describe('Email address for the contact'),
   phone: E164PhoneSchema.describe('Phone number in E.164 format'),
   contactType: ZoneContactTypeSchema.describe('Role category of the contact'),
@@ -235,8 +244,9 @@ export const ExistingOrganizationContactAssignmentSchema = z.object({
     .string()
     .trim()
     .min(1, 'Title override cannot be empty')
+    .superRefine(rejectDisallowedPersonName('Title'))
     .optional()
-    .describe('Job title, required only when the organization contact has none'),
+    .describe(`Job title, required only when the organization contact has none. ${PERSON_NAME_RULES}`),
   phone: E164PhoneSchema.optional().describe('Phone in E.164, required only when the organization contact has none'),
 });
 

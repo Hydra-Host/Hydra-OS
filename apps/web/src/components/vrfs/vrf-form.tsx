@@ -1,7 +1,10 @@
 import {
   OptionalRouteDistinguisherInputSchema,
+  isUnchangedPlainText,
   routeDistinguisherInputSchema,
-  VrfNameSchema,
+  vrfDescriptionInputSchema,
+  vrfNameInputSchema,
+  type UpdateVrfRequest,
   type Vrf,
 } from '@repo/api-client';
 import { FormInput } from '@repo/ui/form/form-input';
@@ -11,22 +14,47 @@ import { z } from 'zod';
 import { ZoneCombobox } from '~/components/fk-comboboxes';
 
 export const vrfFormSchema = z.object({
-  name: VrfNameSchema,
+  name: vrfNameInputSchema(),
   rd: OptionalRouteDistinguisherInputSchema,
-  description: z.string(),
+  description: vrfDescriptionInputSchema(),
   zoneId: z.string().uuid().or(z.literal('')),
 });
 
 export type VrfFormData = z.infer<typeof vrfFormSchema>;
 
-export function vrfEditFormSchema(storedRd: string | null) {
-  return vrfFormSchema.extend({ rd: routeDistinguisherInputSchema(storedRd) });
+export type StoredVrfText = Pick<Vrf, 'name' | 'description' | 'rd'>;
+
+export function vrfEditFormSchema(stored: StoredVrfText | null) {
+  return vrfFormSchema.extend({
+    name: vrfNameInputSchema(stored?.name ?? null),
+    rd: routeDistinguisherInputSchema(stored?.rd ?? null),
+    description: vrfDescriptionInputSchema(stored?.description ?? null),
+  });
 }
 
-export const emptyVrfForm: VrfFormData = { name: '', rd: '', description: '', zoneId: '' };
+/** Update body; name, route distinguisher and description are only sent when they differ from the stored ones, so a legacy value is never resent. */
+export function vrfEditRequestBody(data: VrfFormData, stored: StoredVrfText): UpdateVrfRequest {
+  const body: UpdateVrfRequest = { zoneId: data.zoneId || null };
+  if (!isUnchangedPlainText(stored.name)(data.name)) body.name = data.name;
+  if (data.rd !== (stored.rd ?? '')) body.rd = data.rd || null;
+  if (!isUnchangedPlainText(stored.description)(data.description)) body.description = data.description || null;
+  return body;
+}
+
+export const emptyVrfForm: VrfFormData = {
+  name: '',
+  rd: '',
+  description: '',
+  zoneId: '',
+};
 
 export function vrfFormValues(vrf: Vrf): VrfFormData {
-  return { name: vrf.name, rd: vrf.rd ?? '', description: vrf.description ?? '', zoneId: vrf.zoneId ?? '' };
+  return {
+    name: vrf.name,
+    rd: vrf.rd ?? '',
+    description: vrf.description ?? '',
+    zoneId: vrf.zoneId ?? '',
+  };
 }
 
 export function VrfFormFields({ control, vrf }: { control: Control<VrfFormData>; vrf?: Vrf }) {

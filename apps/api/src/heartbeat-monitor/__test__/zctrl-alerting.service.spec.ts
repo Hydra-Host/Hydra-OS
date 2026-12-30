@@ -23,6 +23,7 @@ function deviceRow(zctrl: ZctrlRowOverrides = {}, overrides: Record<string, unkn
     name: 'spoke-1',
     zoneId: 'zone-a',
     zone: { name: 'us-east-1' },
+    maintenance: [],
     // Prisma row keeps its name until the database phase.
     bridge: {
       isOnline: true,
@@ -128,6 +129,32 @@ describe('ZctrlAlertingService.reconcileZctrlPresence', () => {
     await service.reconcileZctrlPresence(new Map());
 
     expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('does not alert for an absent zone controller that an operator put in maintenance', async () => {
+    const offlineSince = new Date(Date.now() - ZCTRL_OFFLINE_ALERT_AFTER_MS - MINUTE);
+    const { service, emit, zctrlUpdate } = buildService([
+      deviceRow({ isOnline: false, lastOfflineAt: offlineSince }, { maintenance: [{ id: 'window-1' }] }),
+    ]);
+
+    await service.reconcileZctrlPresence(present('zone-a', ['other-spoke']));
+
+    expect(emit).not.toHaveBeenCalled();
+    expect(zctrlUpdate).not.toHaveBeenCalled();
+  });
+
+  it('counts only an open maintenance window, so a closed one does not silence the alert', async () => {
+    const { service, deviceFindMany } = buildService([]);
+
+    await service.reconcileZctrlPresence(new Map());
+
+    expect(deviceFindMany).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        select: expect.objectContaining({
+          maintenance: { where: { disabledAt: null }, select: { id: true }, take: 1 },
+        }),
+      }),
+    );
   });
 
   it('dedupes: a stamp at/after this episode start means already alerted', async () => {

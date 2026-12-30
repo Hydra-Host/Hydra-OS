@@ -12,6 +12,7 @@ import { CountdownTimer } from '@repo/ui/components/countdown-timer';
 import { HeaderFact } from '@repo/ui/components/header-fact';
 import { PageHeader } from '@repo/ui/components/page-header';
 import { TypewriterText } from '@repo/ui/components/typewriter-text';
+import { isRescueEligibleStatus } from '@repo/utils';
 
 import { useActiveOrganizationId } from '~/hooks/use-active-organization-id';
 import { useDeploymentEvents } from '~/hooks/use-device-events';
@@ -81,7 +82,7 @@ function DeploymentHeader({ deployment }: { deployment: Deployment }) {
   const provisioned = deploymentProvisionFact(deployment);
   const inRescueMode = !!deployment.specs?.current_rescue_operating_system_name;
   // Entering rescue needs a settled status; Exit must not wait for one, or a device in rescue strands. Neither may run mid-lifecycle; the permission gate covers both.
-  const canEnterRescueMode = ['provisioned', 'failed', 'offline'].includes(deployment.status?.value ?? '');
+  const canEnterRescueMode = isRescueEligibleStatus(deployment.status?.value);
   const isLifecycleInProgress = isDeploymentLifecycleInProgress(deployment.status?.value);
 
   return (

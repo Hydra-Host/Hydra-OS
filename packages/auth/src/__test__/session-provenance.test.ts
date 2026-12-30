@@ -1,11 +1,12 @@
 // Proves the session stamp: an SSO callback sets it on the server, a password session has none,
 // and no client request writes it.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAuthClient, type SecondaryStorage } from '../index';
-import { resolveSessionSsoProviderId, SSO_PROVIDER_CALLBACK_PATHS } from '../session-provenance';
+import { createAuthClient } from '../index';
+import { resolveSessionSsoProviderId } from '../session-provenance';
 import {
   buildDatabase,
   cookieHeader,
+  memoryStorage,
   ORIGIN,
   PROVIDER_ID,
   signInViaSso,
@@ -16,25 +17,8 @@ import {
 const claims = { sub: 'idp-subject-1', email: 'ada@acme.test', email_verified: true, name: 'Ada Allowed' };
 const noSharedProvider = () => undefined;
 const emptyTables = (): Tables => ({ user: [], account: [], session: [], verification: [], member: [], ssoProvider: [] });
-const memoryStorage = (store: Map<string, string>): SecondaryStorage => ({
-  get: async (key) => store.get(key) ?? null,
-  set: async (key, value) => {
-    store.set(key, value);
-  },
-  delete: async (key) => {
-    store.delete(key);
-  },
-});
 
 describe('resolveSessionSsoProviderId', () => {
-  it('lists the three per-provider callback routes', () => {
-    expect([...SSO_PROVIDER_CALLBACK_PATHS]).toEqual([
-      '/sso/callback/:providerId',
-      '/sso/saml2/callback/:providerId',
-      '/sso/saml2/sp/acs/:providerId',
-    ]);
-  });
-
   it('returns null with no request and with no path', () => {
     expect(resolveSessionSsoProviderId(null, noSharedProvider)).toBeNull();
     expect(resolveSessionSsoProviderId(undefined, noSharedProvider)).toBeNull();
@@ -49,14 +33,14 @@ describe('resolveSessionSsoProviderId', () => {
     expect(resolveSessionSsoProviderId({ path: '/sso/callback', context: {} }, lookup)).toBeNull();
   });
 
-  it.each([...SSO_PROVIDER_CALLBACK_PATHS])('reads the path provider on %s', (path) => {
-    const at = (params: unknown) => resolveSessionSsoProviderId({ path, params, context: {} }, noSharedProvider);
+  it.each(['/sso/callback/:providerId', '/sso/saml2/callback/:providerId', '/sso/saml2/sp/acs/:providerId'])(
+    'stamps nothing on %s, whatever provider parameter it carries',
+    (path) => {
+      const request = { path, params: { providerId: 'org-alpha' }, context: {} };
 
-    expect(at({ providerId: 'org-alpha' })).toBe('org-alpha');
-    expect(at({ providerId: '' })).toBeNull();
-    expect(at({ providerId: 7 })).toBeNull();
-    expect(at(undefined)).toBeNull();
-  });
+      expect(resolveSessionSsoProviderId(request, () => 'org-alpha')).toBeNull();
+    },
+  );
 
   it('ignores a provider parameter on a route that is not an SSO callback', () => {
     const request = { path: '/sign-in/email', params: { providerId: 'org-alpha' }, context: {} };
@@ -71,16 +55,10 @@ describe('session stamp', () => {
   });
 
   it('a: stamps the first session of a new user from the shared callback, with no membership', async () => {
-    const { callback, tables } = await signInViaSso(claims, { sharedCallback: true });
+    const { callback, tables } = await signInViaSso(claims);
 
     expect(callback.status).toBe(302);
     expect(tables['member']).toHaveLength(0);
-    expect(tables['session']).toEqual([expect.objectContaining({ ssoProviderId: PROVIDER_ID })]);
-  });
-
-  it('b: stamps a session from the per-provider callback', async () => {
-    const { tables } = await signInViaSso(claims);
-
     expect(tables['session']).toEqual([expect.objectContaining({ ssoProviderId: PROVIDER_ID })]);
   });
 
@@ -124,7 +102,7 @@ describe('session stamp', () => {
   });
 
   it('e: returns the stamp from get-session and keeps it and the start time over a refresh', async () => {
-    const { auth, callback, tables } = await signInViaSso(claims, { sharedCallback: true });
+    const { auth, callback, tables } = await signInViaSso(claims);
     const [row] = tables['session'] ?? [];
     if (!row) throw new Error('no session row');
     const createdAt = row['createdAt'];
@@ -142,7 +120,7 @@ describe('session stamp', () => {
   });
 
   it('f: refuses a client write of the stamp through update-session', async () => {
-    const { auth, callback, tables } = await signInViaSso(claims, { sharedCallback: true });
+    const { auth, callback, tables } = await signInViaSso(claims);
 
     const response = await auth.handler(
       new Request(`${ORIGIN}/api/v1/auth/update-session`, {
@@ -160,7 +138,6 @@ describe('session stamp', () => {
   it('g: keeps the stamp in the session cache over a read, a refused update-session and a refresh', async () => {
     const store = new Map<string, string>();
     const { auth, callback, tables } = await signInViaSso(claims, {
-      sharedCallback: true,
       secondaryStorage: memoryStorage(store),
     });
     const [row] = tables['session'] ?? [];

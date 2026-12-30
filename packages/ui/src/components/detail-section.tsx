@@ -27,12 +27,8 @@ export function DetailSection({
   );
 }
 
-/**
- * Label on the left, value on the right; `nullFallback` shows when children is null, undefined or empty.
- * Odd rows are shaded so a wide row stays easy to follow; shading counts siblings, so keep each group
- * of rows in its own element. The shade bleeds 8px past each side, so the host needs `px-2` or more.
- * Chips in the value render as linked text.
- */
+/** Chips in the value render as linked text. Shading counts siblings and bleeds 8px past each side:
+ * keep each group of rows in its own element, in a host with `px-2` or more. */
 export function SummaryRow({
   label,
   children,
@@ -44,11 +40,11 @@ export function SummaryRow({
 }) {
   const empty = children == null || children === '';
   return (
-    <div className="odd:bg-foreground/4 -mx-2 flex items-center justify-between rounded-sm px-2 py-1.5">
+    <div className="odd:bg-foreground/4 -mx-2 flex items-center justify-between gap-2 rounded-sm px-2 py-1.5">
       <span role="term" className="text-text-muted text-sm">
         {label}
       </span>
-      <span role="definition" className="text-sm font-medium">
+      <span role="definition" className="min-w-0 text-sm font-medium break-words">
         {empty ? <span className="text-text-muted">{nullFallback}</span> : <ChipsAsText>{children}</ChipsAsText>}
       </span>
     </div>

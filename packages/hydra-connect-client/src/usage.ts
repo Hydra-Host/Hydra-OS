@@ -82,6 +82,7 @@ export const USAGE_EVENT_PROPERTIES = {
   'zone.deactivated': { zoneId: id },
   'zone.alert': { zoneId: id, timeSinceHeartbeatSeconds: count, deviceCount: count, activeRentalsCount: count },
   'bridge.alert': { zoneId: id, timeSinceLastSeenSeconds: count, bridgeVersion: vocab.nullable(), ...onDevice },
+  'zctrl.maintenance.changed': { zoneId: id },
   'device.failed': {
     failureClass: vocab,
     customerImpacting: z.boolean(),

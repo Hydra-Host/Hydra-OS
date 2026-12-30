@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { Injectable, Logger } from '@nestjs/common';
+import { localStateDir } from '@repo/local-lab-contract/local-state';
 import { getErrorMessage } from '@repo/utils';
 import { z } from 'zod';
 
@@ -18,8 +18,7 @@ const StackEntrySchema = z
   .passthrough();
 export type StackEntry = z.infer<typeof StackEntrySchema>;
 
-const defaultRegistryDir = (): string =>
-  join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'brokkr-local', 'stacks');
+const defaultRegistryDir = (): string => join(localStateDir(), 'stacks');
 
 const processComposeAnswers = (sock: string): Promise<boolean> =>
   new Promise((resolve) => {

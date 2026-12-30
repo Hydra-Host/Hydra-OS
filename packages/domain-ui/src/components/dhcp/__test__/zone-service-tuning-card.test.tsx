@@ -90,6 +90,16 @@ describe('ZoneServiceTuningCard', () => {
     expect(screen.queryByText('sibling')).not.toBeInTheDocument();
   });
 
+  it('says permission denied instead of a load failure on a 403', async () => {
+    renderWithDhcp(
+      <ZoneServiceTuningCard zoneId="z1" canEdit={false} />,
+      fakeDhcpApi({ serviceTuning: vi.fn().mockRejectedValue({ status: 403 }) }),
+    );
+
+    expect(await screen.findByText('Permission denied')).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
+  });
+
   it('renders the sibling cards under the form once loaded', async () => {
     renderWithDhcp(
       <ZoneServiceTuningCard zoneId="z1" canEdit>

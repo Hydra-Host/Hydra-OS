@@ -432,35 +432,45 @@ export const IpRangeSchema = z.object({
 });
 export type IpRange = z.infer<typeof IpRangeSchema>;
 
-export const VrfNameSchema = z
-  .string()
-  .trim()
-  .min(1, 'VRF name is required')
-  .max(100, 'VRF name must be at most 100 characters');
+export function vrfNameInputSchema(storedName: string | null = null) {
+  return plainTextInputSchema('VRF name', storedName, {
+    min: 1,
+    max: 100,
+    minMessage: 'VRF name is required',
+    maxMessage: 'VRF name must be at most 100 characters',
+  });
+}
+
+export const VrfNameSchema = vrfNameInputSchema();
+
+export function vrfDescriptionInputSchema(storedDescription: string | null = null) {
+  return plainTextInputSchema('VRF description', storedDescription);
+}
+
+const VrfDescriptionSchema = vrfDescriptionInputSchema();
 
 export const CreateVrfRequestSchema = z.object({
   name: VrfNameSchema.describe(
-    'Human-readable name for the new VRF, 1–100 characters once surrounding whitespace is trimmed.',
+    `Human-readable name for the new VRF, 1–100 characters once surrounding whitespace is trimmed. ${PLAIN_TEXT_RULES}`,
   ),
   rd: RouteDistinguisherSchema.optional().describe('Optional route distinguisher uniquely identifying the VRF.'),
-  description: z.string().trim().optional().describe('Optional free-text description of the VRF.'),
+  description: VrfDescriptionSchema.optional().describe(
+    `Optional free-text description of the VRF. ${PLAIN_TEXT_RULES}`,
+  ),
   zoneId: z.string().uuid().nullable().optional().describe('Zone to scope the VRF to, or null for none.'),
 });
 export type CreateVrfRequest = z.infer<typeof CreateVrfRequestSchema>;
 
 export const UpdateVrfRequestSchema = z.object({
   name: VrfNameSchema.optional().describe(
-    'New name for the VRF, 1–100 characters once surrounding whitespace is trimmed; omit to leave unchanged.',
+    `New name for the VRF, 1–100 characters once surrounding whitespace is trimmed; omit to leave unchanged. ${PLAIN_TEXT_RULES}`,
   ),
   rd: RouteDistinguisherSchema.nullable()
     .optional()
     .describe('New route distinguisher, or null to clear it; omit to leave unchanged.'),
-  description: z
-    .string()
-    .trim()
-    .nullable()
+  description: VrfDescriptionSchema.nullable()
     .optional()
-    .describe('New description, or null to clear it; omit to leave unchanged.'),
+    .describe(`New description, or null to clear it; omit to leave unchanged. ${PLAIN_TEXT_RULES}`),
   zoneId: z.string().uuid().nullable().optional().describe('New zone, or null to clear it; omit to leave unchanged.'),
 });
 export type UpdateVrfRequest = z.infer<typeof UpdateVrfRequestSchema>;
@@ -478,6 +488,12 @@ export const VrfListQuerySchema = PaginationQuerySchema.extend({
 export type VrfListQuery = z.infer<typeof VrfListQuerySchema>;
 export const VrfListResponseSchema = createPaginatedResponseSchema(VrfSchema);
 
+export function prefixDescriptionInputSchema(storedDescription: string | null = null) {
+  return plainTextInputSchema('Prefix description', storedDescription);
+}
+
+const PrefixDescriptionSchema = prefixDescriptionInputSchema();
+
 export const CreatePrefixRequestSchema = z.object({
   prefix: z
     .string()
@@ -488,7 +504,9 @@ export const CreatePrefixRequestSchema = z.object({
   role: IpamRoleSchema.nullable()
     .optional()
     .describe('Functional role to assign (e.g. MANAGEMENT for commissioning scans), or null for none.'),
-  description: z.string().trim().nullable().optional().describe('Optional free-text description of the prefix.'),
+  description: PrefixDescriptionSchema.nullable()
+    .optional()
+    .describe(`Optional free-text description of the prefix. ${PLAIN_TEXT_RULES}`),
   zoneId: z
     .string()
     .uuid()
@@ -519,12 +537,9 @@ export const UpdatePrefixRequestSchema = z.object({
   role: IpamRoleSchema.nullable()
     .optional()
     .describe('New functional role, or null to clear it; omit to leave unchanged.'),
-  description: z
-    .string()
-    .trim()
-    .nullable()
+  description: PrefixDescriptionSchema.nullable()
     .optional()
-    .describe('New description, or null to clear it; omit to leave unchanged.'),
+    .describe(`New description, or null to clear it; omit to leave unchanged. ${PLAIN_TEXT_RULES}`),
   zoneId: z
     .string()
     .uuid()
@@ -624,7 +639,9 @@ const PrefixTreeNodeBaseSchema = z.object({
   childCount: z.number().int().describe('Prefixes directly inside this one, including those not returned.'),
 });
 
-export type PrefixTreeNode = z.infer<typeof PrefixTreeNodeBaseSchema> & { children?: PrefixTreeNode[] };
+export type PrefixTreeNode = z.infer<typeof PrefixTreeNodeBaseSchema> & {
+  children?: PrefixTreeNode[];
+};
 
 export const PrefixTreeNodeSchema: z.ZodType<PrefixTreeNode> = PrefixTreeNodeBaseSchema.extend({
   children: z
@@ -797,11 +814,16 @@ export const VlanListQuerySchema = PaginationQuerySchema.extend({
 export type VlanListQuery = z.infer<typeof VlanListQuerySchema>;
 export const VlanListResponseSchema = createPaginatedResponseSchema(VlanSchema);
 
-export const VlanNameSchema = z
-  .string()
-  .trim()
-  .min(1, 'VLAN name is required')
-  .max(100, 'VLAN name must be at most 100 characters');
+export function vlanNameInputSchema(storedName: string | null = null) {
+  return plainTextInputSchema('VLAN name', storedName, {
+    min: 1,
+    max: 100,
+    minMessage: 'VLAN name is required',
+    maxMessage: 'VLAN name must be at most 100 characters',
+  });
+}
+
+export const VlanNameSchema = vlanNameInputSchema();
 
 export function vlanDescriptionInputSchema(storedDescription: string | null = null) {
   return plainTextInputSchema('VLAN description', storedDescription);
@@ -811,7 +833,7 @@ export const VlanDescriptionSchema = vlanDescriptionInputSchema();
 
 export const CreateVlanRequestSchema = z.object({
   name: VlanNameSchema.describe(
-    'Human-readable name for the new VLAN, 1–100 characters once surrounding whitespace is trimmed.',
+    `Human-readable name for the new VLAN, 1–100 characters once surrounding whitespace is trimmed. ${PLAIN_TEXT_RULES}`,
   ),
   vid: z
     .number()
@@ -834,7 +856,7 @@ export type CreateVlanRequest = z.infer<typeof CreateVlanRequestSchema>;
 
 export const UpdateVlanRequestSchema = z.object({
   name: VlanNameSchema.optional().describe(
-    'New name for the VLAN, 1–100 characters once surrounding whitespace is trimmed; omit to leave unchanged.',
+    `New name for the VLAN, 1–100 characters once surrounding whitespace is trimmed; omit to leave unchanged. ${PLAIN_TEXT_RULES}`,
   ),
   vid: z
     .number()
@@ -986,7 +1008,9 @@ export const IpamChangelogEntrySchema = z.object({
 });
 export type IpamChangelogEntry = z.infer<typeof IpamChangelogEntrySchema>;
 
-export const IpamChangelogQuerySchema = PaginationQuerySchema.omit({ filters: true }).extend({
+export const IpamChangelogQuerySchema = PaginationQuerySchema.omit({
+  filters: true,
+}).extend({
   tableName: IpamChangelogTableSchema.optional().describe('Only return change-log entries for this IPAM table.'),
   pk: z.string().uuid().optional().describe('Only return change-log entries for the record with this primary key.'),
 });
@@ -1079,7 +1103,9 @@ export const DhcpRelayAgentIpSchema = Ipv4Schema.refine(
       !(first !== undefined && first >= 224)
     );
   },
-  { message: 'The DHCP relay agent IP must be a routable unicast IPv4 address' },
+  {
+    message: 'The DHCP relay agent IP must be a routable unicast IPv4 address',
+  },
 );
 
 export const DhcpOptionSchema = z.object({

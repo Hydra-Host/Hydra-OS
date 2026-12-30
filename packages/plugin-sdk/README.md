@@ -16,13 +16,13 @@ The root entry point names types from `@nestjs/common`, `react` and `@tanstack/r
 
 ## Entry points
 
-| Import                          | Contents                                                                                                                  |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `@hydrahost/plugin-sdk`         | `definePlugin`, `defineFrontendPlugin`, `defineBrand`, the manifest and slot types, host service tokens                   |
-| `@hydrahost/plugin-sdk/nest`    | NestJS helpers: `PublicRoute`, `PluginRateLimit`, `PluginOperatorGuard`, `requireOperatorPermission`, `logPluginMutation` |
-| `@hydrahost/plugin-sdk/react`   | `useSlotContributions` and `usePluginPermissions` for plugin UI, with the contexts the host provides                      |
-| `@hydrahost/plugin-sdk/router`  | `createPluginRoutes` and `createPluginLinks` for the nested routes of a plugin UI                                         |
-| `@hydrahost/plugin-sdk/testing` | Helpers for plugin specs only                                                                                             |
+| Import                          | Contents                                                                                                                                               |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@hydrahost/plugin-sdk`         | `definePlugin`, `defineFrontendPlugin`, `defineBrand`, the manifest and slot types, host service tokens                                                |
+| `@hydrahost/plugin-sdk/nest`    | NestJS helpers: `PublicRoute`, `PluginRateLimit`, `PluginOperatorGuard`, `requireOperatorPermission`, `logPluginMutation`, `assertEmailAddressAllowed` |
+| `@hydrahost/plugin-sdk/react`   | `useSlotContributions` and `usePluginPermissions` for plugin UI, with the contexts the host provides                                                   |
+| `@hydrahost/plugin-sdk/router`  | `createPluginRoutes` and `createPluginLinks` for the nested routes of a plugin UI                                                                      |
+| `@hydrahost/plugin-sdk/testing` | Helpers for plugin specs only                                                                                                                          |
 
 ## Example
 

@@ -1,4 +1,5 @@
 import { cliName } from '@repo/cli-core/cli-name';
+import { hubFetch } from '@repo/cli-core/hub-redirect';
 import { getApiUrl, getConnectionMode, getEnvApiKey, getProcessApiKey } from '../config/env.js';
 import { getSession } from '../config/store.js';
 
@@ -51,7 +52,7 @@ export function authedFetch(path: string, baseUrl?: string, cookie?: string): Pr
   }
 
   const url = baseUrl ?? getApiUrl();
-  return fetch(`${url}${path}`, { headers: resolveAuthHeaders(url, cookie) });
+  return hubFetch({ url: `${url}${path}`, method: 'GET', headers: resolveAuthHeaders(url, cookie) });
 }
 
 export function authedFetchWithBody(path: string, method: string, body: unknown, cookie?: string): Promise<Response> {
@@ -68,9 +69,5 @@ export function authedFetchWithBody(path: string, method: string, body: unknown,
   const headers = resolveAuthHeaders(baseUrl, cookie);
   headers['Content-Type'] = 'application/json';
 
-  return fetch(`${baseUrl}${path}`, {
-    method,
-    headers,
-    body: JSON.stringify(body),
-  });
+  return hubFetch({ url: `${baseUrl}${path}`, method, headers, body: JSON.stringify(body) });
 }

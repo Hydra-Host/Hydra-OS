@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # host slot registry: one JSON entry per claimed stack slot (0-46) at
-# ${XDG_STATE_HOME:-~/.local/state}/brokkr-local/stacks/stack-N.json. entries tombstone on
+# ${XDG_STATE_HOME:-~/.local/state}/hydraos-local/stacks/stack-N.json. entries tombstone on
 # down and are lazily GC'd on every claim (checkout gone, or supervisor pid dead AND pc.sock
 # not answering). every locked section runs in a subshell: acquire_hardlink_lock overwrites
 # the caller's EXIT trap, so the release must fire at subshell exit — callers must not set
 # their own EXIT trap after sourcing this file in the same shell.
 
 . "$(dirname "${BASH_SOURCE[0]}")/with-hardlink-lock.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/local-state.sh"
 
-registry_dir() { printf '%s/brokkr-local/stacks' "${XDG_STATE_HOME:-$HOME/.local/state}"; }
+migrate_local_state
+registry_dir() { printf '%s/stacks' "$(local_state_dir)"; }
 
 # every slot read from an entry is registry-sourced text until proven numeric —
 # validate before it reaches a path/exec/arithmetic sink

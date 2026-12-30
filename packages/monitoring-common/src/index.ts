@@ -7,6 +7,7 @@ export * from './redfish-tls';
 export * from './sim-redfish';
 export * from './snmp-credentials';
 export * from './telegraf-addendum';
+export * from './telegraf-substitution';
 export * from './telegraf-targets';
 export * from './value-map';
 export * from './zctrl-credentials';

@@ -22,6 +22,7 @@ export class FacilitiesService {
   ) {}
 
   async list(query: FacilityListQuery): Promise<FacilityListResponse> {
+    this.contextService.requirePermission('dcim', 'read');
     const page = await FacilityRecord.listPaginated(query);
     const countsFor = await facilityChildCounts(page.data.map((record) => record.data.id));
     return {
@@ -31,6 +32,7 @@ export class FacilitiesService {
   }
 
   async findById(id: string): Promise<FacilityDetail> {
+    this.contextService.requirePermission('dcim', 'read');
     const record = await FacilityRecord.findByIdOrThrow(id);
     const [countsFor, contacts] = await Promise.all([
       facilityChildCounts([id]),

@@ -1,0 +1,46 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../eslint-config/oxlint-base.json"],
+  "overrides": [
+    {
+      "files": ["src/**/*.ts"],
+      "excludeFiles": ["src/__test__/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^node:",
+                "message": "Node built-in. @repo/utils is bundled into the web apps; keep it browser-safe."
+              },
+              {
+                "regex": "^@nestjs/",
+                "message": "NestJS. @repo/utils is bundled into the web apps; keep it browser-safe."
+              },
+              {
+                "regex": "^zod(/|$)",
+                "message": "zod. @repo/utils is bundled into the web apps; keep it browser-safe."
+              },
+              {
+                "regex": "^(_(http|stream|tls)_[a-z_]+$|_?(assert|async_hooks|buffer|child_process|cluster|console|constants|crypto|dgram|diagnostics_channel|dns|domain|events|fs|http|http2|https|inspector|module|net|os|path|perf_hooks|process|punycode|querystring|readline|repl|stream|string_decoder|sys|timers|tls|trace_events|tty|url|util|v8|vm|wasi|worker_threads|zlib)(/|$))",
+                "message": "Node built-in. @repo/utils is bundled into the web apps; keep it browser-safe."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "Buffer",
+            "message": "Node global. @repo/utils is bundled into the web apps; keep it browser-safe."
+          },
+          {
+            "name": "process",
+            "message": "Node global. @repo/utils is bundled into the web apps; keep it browser-safe."
+          }
+        ]
+      }
+    }
+  ]
+}

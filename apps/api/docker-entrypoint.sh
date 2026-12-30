@@ -12,11 +12,15 @@ set -e
 # ---------------------------------------------------------------------------
 
 CONFIG_PATH="/app/apps/web/dist/env-config.js"
+DOCS_URL="${HYDRAOS_DOCS_URL:-${BROKKR_DOCS_URL:-}}"
+if [ -z "${HYDRAOS_DOCS_URL:-}" ] && [ -n "${BROKKR_DOCS_URL:-}" ]; then
+  echo "BROKKR_DOCS_URL is an old name that still works; set HYDRAOS_DOCS_URL instead." >&2
+fi
 
 cat >"$CONFIG_PATH" <<EOF
 // Auto-generated at container start — do not edit.
 window.__ENV__ = Object.freeze({
-  DOCS_URL: "${BROKKR_DOCS_URL:-}",
+  DOCS_URL: "${DOCS_URL}",
   STACKS_ENABLED: "${STACKS_ENABLED:-}"
 });
 EOF

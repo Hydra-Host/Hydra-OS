@@ -39,7 +39,7 @@ Credentials resolve in this order:
 | 3        | Session file cookie       | `hydraos login` (email/password)                                                                                                                     |
 | 4        | Config file API key       | Add `"apiKey"` to the active environment's entry (for example `environments.brokkr`) in `~/.config/hydraos/config.json`. A top-level key is ignored. |
 
-For MCP use, set `HYDRAOS_API_KEY`. It requires no login flow and survives server restarts. API keys are org-scoped, so they carry organization context and `hydraos org select` is not needed. Create keys in the dashboard or with the `create_api_key` tool itself. See [API authentication](/api-authentication).
+For MCP use, set `HYDRAOS_API_KEY`. It requires no login flow and survives server restarts. API keys are org-scoped, so they carry organization context and `hydraos org select` is not needed. Create keys in the dashboard or with the `create_api_key` tool itself. See [API authentication](/api-authentication). Profile updates (the `update_profile` tool) need an email and password session and are refused under an API key.
 
 ### Tool coverage
 

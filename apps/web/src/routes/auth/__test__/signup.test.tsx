@@ -246,6 +246,19 @@ describe('SignupPage in verify-first mode', () => {
     expect(requestSignUpCode).not.toHaveBeenCalled();
   });
 
+  it('rejects a refused character in a name before requesting a code', async () => {
+    mode('verify-first');
+    renderSignup();
+    fireEvent.change(await screen.findByLabelText('First Name'), { target: { value: 'Ada\u202E' } });
+    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Lovelace' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'a-long-enough-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign Up' }));
+
+    expect(await screen.findByText('First name contains characters that are not allowed: U+202E')).toBeInTheDocument();
+    expect(requestSignUpCode).not.toHaveBeenCalled();
+  });
+
   it('offers a retry and a way back when the mode lookup fails', async () => {
     getSignUpMode.mockResolvedValueOnce({ data: null, error: { message: 'Too many requests' } });
     getSignUpMode.mockResolvedValueOnce({ data: { mode: 'verify-first' }, error: null });

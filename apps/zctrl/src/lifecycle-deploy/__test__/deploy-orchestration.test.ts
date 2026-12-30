@@ -384,7 +384,7 @@ describe('deployOs', () => {
         storage: storage(),
         deviceNetplan: 'network: {}',
       });
-      expect((hostnameCalls[0]?.input as Record<string, unknown>)['hostname']).toBe(expected);
+      expect((hostnameCalls[0]!.input as Record<string, unknown>)['hostname']).toBe(expected);
     }
   });
 

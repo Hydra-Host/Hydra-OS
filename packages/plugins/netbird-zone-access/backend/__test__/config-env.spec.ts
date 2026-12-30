@@ -8,6 +8,7 @@ const ENV_NAMES = [
   'NETBIRD_GROUP_BRIDGES',
   'NETBIRD_GROUP_SUPPORT',
   'NETBIRD_MODE',
+  'NETBIRD_ROUTER_MASQUERADE',
   'HYDRAOS_OPERATOR_ORG_ID',
 ];
 
@@ -26,6 +27,7 @@ describe('NetbirdZoneAccessConfigSchema environment defaults', () => {
     vi.stubEnv('NETBIRD_GROUP_BRIDGES', 'Bridges');
     vi.stubEnv('NETBIRD_GROUP_SUPPORT', 'Support');
     vi.stubEnv('NETBIRD_MODE', 'plan');
+    vi.stubEnv('NETBIRD_ROUTER_MASQUERADE', 'false');
     vi.stubEnv('HYDRAOS_OPERATOR_ORG_ID', '77777777-7777-4777-8777-777777777777');
 
     expect(NetbirdZoneAccessConfigSchema.parse({})).toEqual({
@@ -34,6 +36,7 @@ describe('NetbirdZoneAccessConfigSchema environment defaults', () => {
       sharedGroupBridges: 'Bridges',
       sharedGroupSupport: 'Support',
       mode: 'plan',
+      routerMasquerade: false,
       adminOrganizationId: '77777777-7777-4777-8777-777777777777',
     });
   });
@@ -71,6 +74,7 @@ describe('NetbirdZoneAccessConfigSchema environment defaults', () => {
       sharedGroupBridges: 'Brokkr Bridges',
       sharedGroupSupport: 'Support Agents',
       mode: 'apply',
+      routerMasquerade: true,
       adminOrganizationId: '',
     });
   });
@@ -83,5 +87,35 @@ describe('NetbirdZoneAccessConfigSchema environment defaults', () => {
     const failingPaths = NetbirdZoneAccessConfigSchema.safeParse({}).error?.issues.map((issue) => issue.path.join('.'));
 
     expect(failingPaths).toEqual(['mode']);
+  });
+
+  it.each([
+    ['false', false],
+    ['FALSE', false],
+    [' False ', false],
+    ['true', true],
+    ['TRUE', true],
+    [' true ', true],
+    ['', true],
+    ['   ', true],
+  ])('reads NETBIRD_ROUTER_MASQUERADE %j as %s', (value, expected) => {
+    vi.stubEnv('NETBIRD_API_TOKEN', 'nbp_token');
+    vi.stubEnv('NETBIRD_ROUTER_MASQUERADE', value);
+
+    expect(NetbirdZoneAccessConfigSchema.parse({}).routerMasquerade).toBe(expected);
+  });
+
+  it.each(['flase', '0', 'no', 'off'])('fails the settings parse for NETBIRD_ROUTER_MASQUERADE %j', (value) => {
+    vi.stubEnv('NETBIRD_API_TOKEN', 'nbp_token');
+    vi.stubEnv('NETBIRD_ROUTER_MASQUERADE', value);
+
+    expect(() => NetbirdZoneAccessConfigSchema.safeParse({})).toThrow('NETBIRD_ROUTER_MASQUERADE must be true or false');
+  });
+
+  it('takes a routerMasquerade given in the settings over the environment', () => {
+    vi.stubEnv('NETBIRD_API_TOKEN', 'nbp_token');
+    vi.stubEnv('NETBIRD_ROUTER_MASQUERADE', 'true');
+
+    expect(NetbirdZoneAccessConfigSchema.parse({ routerMasquerade: false }).routerMasquerade).toBe(false);
   });
 });

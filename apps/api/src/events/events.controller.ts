@@ -1,6 +1,6 @@
 import { Controller, Sse } from '@nestjs/common';
 import { NOTIFICATION_EVENTS_PATH, NOTIFICATION_SSE_EVENT_TYPE, type NotificationSseEvent } from '@repo/api-client';
-import { EMPTY, Observable, filter, map } from 'rxjs';
+import { EMPTY, Observable, filter, map, takeUntil } from 'rxjs';
 import { isSessionIdentity } from 'src/auth/identity-context';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -8,6 +8,7 @@ import { LoggerService } from 'src/logger/logger.service';
 import { resolveDeviceEventViewer } from './device-event-viewer';
 import { eventVisibleTo, toWire } from './events.types';
 import { RedisPubSubService } from './redis-pubsub.service';
+import { StreamCredentialCheck } from './stream-credential-check';
 
 interface SseMessage {
   data: string;
@@ -18,6 +19,7 @@ export class EventsController {
   constructor(
     private readonly redisPubSub: RedisPubSubService,
     private readonly contextService: ContextService,
+    private readonly streamCheck: StreamCredentialCheck,
     @Logger(EventsController.name) private readonly logger: LoggerService,
   ) {}
 
@@ -32,6 +34,7 @@ export class EventsController {
     return this.redisPubSub.deviceEvents$.pipe(
       filter((event) => eventVisibleTo(event, viewer)),
       map((event) => ({ data: JSON.stringify(toWire(event)) })),
+      takeUntil(this.streamCheck.watch(viewer)),
     );
   }
 

@@ -1,5 +1,4 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DeviceTokenRevocationReason } from '@repo/database';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { DeviceTokensService } from 'src/device-tokens/device-tokens.service';
@@ -64,12 +63,8 @@ export class DeprovisionOperation {
       where: { id: params.deploymentId, customerId: params.organizationId, endDate: null },
     });
 
+    // The tokens of an ended rental were revoked with it. A live one belongs to whoever rents the server now.
     if (!record) {
-      await this.deviceTokensService.revokeDeploymentTokensForDevice(
-        params.deviceId,
-        DeviceTokenRevocationReason.DEPLOYMENT_ENDED,
-        `Deployment missing during deprovision job ${params.jobId}`,
-      );
       throw new NotFoundException('No active deployment to deprovision for this device');
     }
     if (record.data.isLocked) {

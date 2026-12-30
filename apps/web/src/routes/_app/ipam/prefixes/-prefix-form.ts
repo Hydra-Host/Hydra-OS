@@ -1,4 +1,9 @@
-import { IpamRoleSchema, PrefixStatusSchema } from '@repo/api-client';
+import {
+  IpamRoleSchema,
+  PrefixStatusSchema,
+  isUnchangedPlainText,
+  prefixDescriptionInputSchema,
+} from '@repo/api-client';
 import { z } from 'zod';
 
 const PREFIX_STATUS_LABELS = {
@@ -27,7 +32,10 @@ export const PREFIX_STATUS_OPTIONS = PrefixStatusSchema.options.map((value) => (
 
 export const PREFIX_ROLE_OPTIONS = [
   { label: 'None', value: '' },
-  ...IpamRoleSchema.options.map((value) => ({ label: PREFIX_ROLE_LABELS[value], value })),
+  ...IpamRoleSchema.options.map((value) => ({
+    label: PREFIX_ROLE_LABELS[value],
+    value,
+  })),
 ];
 
 /** Fields both the create and edit pages write; blank selects mean "none". */
@@ -38,7 +46,7 @@ export const prefixFormSchema = z.object({
   vrfId: z.string(),
   parentId: z.string(),
   prefixRoleId: z.string(),
-  description: z.string(),
+  description: prefixDescriptionInputSchema(),
 });
 
 export type PrefixFormData = z.infer<typeof prefixFormSchema>;
@@ -63,4 +71,10 @@ export function toPrefixPayload(data: PrefixFormData) {
     prefixRoleId: data.prefixRoleId || null,
     description: data.description || null,
   };
+}
+
+/** Update payload; the description is only sent when it differs from the stored one, so a legacy value is never resent. */
+export function toPrefixEditPayload(data: PrefixFormData, storedDescription: string | null) {
+  const { description, ...payload } = toPrefixPayload(data);
+  return isUnchangedPlainText(storedDescription)(data.description) ? payload : { ...payload, description };
 }

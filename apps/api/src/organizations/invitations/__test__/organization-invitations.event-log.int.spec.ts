@@ -1,4 +1,4 @@
-import { RbacService } from '@repo/auth/rbac';
+import { RbacResolverService, RbacService } from '@repo/auth/rbac';
 import { createPrismaClientOptions } from '@repo/database';
 import { randomUUID } from 'crypto';
 import { AuthType, type IdentityContext } from 'src/auth/identity-context';
@@ -10,6 +10,7 @@ import { MAIN_APP_PERMISSIONS } from 'src/permissions/permissions.constants';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OrganizationMembershipsRepository } from '../../members/organization-members.repository';
+import { InviterGrantPolicy } from '../inviter-grant-policy';
 import { OrganizationInvitationsRepository } from '../organization-invitations.repository';
 import { OrganizationInvitationsService } from '../organization-invitations.service';
 
@@ -19,10 +20,12 @@ const INVITER_PERMS = ['invitation:create', 'invitation:delete'];
 describe.skipIf(!connectionString)('invitation event capture (integration, live DB)', () => {
   let prisma: PrismaClient;
   let rbacService: RbacService;
+  let rbacResolver: RbacResolverService;
   let contextService: ContextService;
   let inviteOrganizationId: string;
   let actorOrganizationId: string;
   let roleId: string;
+  let roleName: string;
   let inviterUserId: string;
   let inviteeUserId: string;
   let inviteeEmail: string;
@@ -50,6 +53,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
       eventLog,
       logger as never,
       { assertInvitable: vi.fn().mockResolvedValue(undefined) } as never,
+      new InviterGrantPolicy(new OrganizationInvitationsRepository(prisma), rbacService, rbacResolver),
     );
   }
 
@@ -112,6 +116,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
   beforeAll(async () => {
     prisma = new PrismaClient(createPrismaClientOptions({ connectionString: connectionString! }));
     rbacService = new RbacService(prisma, { permissions: MAIN_APP_PERMISSIONS, systemRoles: [] });
+    rbacResolver = new RbacResolverService(prisma, { permissions: MAIN_APP_PERMISSIONS, systemRoles: [] });
     contextService = new ContextService(new DesignationOperatorPolicy());
 
     const [inviteOrg, actorOrg] = await Promise.all([
@@ -121,9 +126,10 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
     inviteOrganizationId = inviteOrg.id;
     actorOrganizationId = actorOrg.id;
 
+    roleName = `int-inv-role-${randomUUID().slice(0, 8)}`;
     const role = await prisma.organizationMemberRole.create({
       data: {
-        name: `int-inv-role-${randomUUID().slice(0, 8)}`,
+        name: roleName,
         slug: `int-inv-role-${randomUUID().slice(0, 8)}`,
         isSystem: false,
         organizationId: inviteOrganizationId,
@@ -175,6 +181,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
         organizationId: inviteOrganizationId,
         targetLabel: inviteeEmail,
         actorId: inviterUserId,
+        metadata: { assignedRoleId: roleId, assignedRoleName: roleName },
       });
     });
 
@@ -205,6 +212,7 @@ describe.skipIf(!connectionString)('invitation event capture (integration, live 
         outcome: 'SUCCEEDED',
         organizationId: inviteOrganizationId,
         targetLabel: inviteeEmail,
+        metadata: { assignedRoleId: roleId, assignedRoleName: roleName },
       });
       expect(await prisma.eventLog.findMany({ where: { organizationId: actorOrganizationId } })).toEqual([]);
     });

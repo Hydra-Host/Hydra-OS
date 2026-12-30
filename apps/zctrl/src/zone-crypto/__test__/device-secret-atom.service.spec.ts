@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer';
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { deviceSecret as deviceSecretKey } from '../../common/redis/redis-keys';
+import { deviceSecret as deviceSecretKey } from '../../common/redis/hub-wire-keys';
 import type { AtomCache, EnqueueRenderRequest } from '../../device-record/atom/atom-fetcher';
 import { DeviceSecretAtomFetcher } from '../device-secret-atom.service';
 import { clearActiveZoneCryptoSnapshot, setActiveZoneCryptoSnapshot } from '../zone-crypto.service';

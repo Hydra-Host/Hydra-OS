@@ -3,6 +3,7 @@ import {
   CreateDeploymentProjectRequestSchema,
   DEPLOYMENT_PROJECT_NAME_MAX,
   UpdateDeploymentProjectRequestSchema,
+  deploymentProjectNameInputSchema,
 } from '../deployments-projects';
 
 function createNameIssues(name: string): string[] {
@@ -59,12 +60,39 @@ describe('UpdateDeploymentProjectRequestSchema.name', () => {
   });
 });
 
-// The web forms use DEPLOYMENT_PROJECT_NAME_MAX as the input's maxLength, so it must be exactly
-// the bound the schema enforces — otherwise the form either truncates valid names or lets the
-// user type a name the API rejects.
+// The web forms use DEPLOYMENT_PROJECT_NAME_MAX as the input's maxLength, so it must equal
+// the bound the schema enforces.
 describe('DEPLOYMENT_PROJECT_NAME_MAX', () => {
   it('is the longest name the schema accepts', () => {
     expect(createNameIssues('a'.repeat(DEPLOYMENT_PROJECT_NAME_MAX))).toEqual([]);
     expect(createNameIssues('a'.repeat(DEPLOYMENT_PROJECT_NAME_MAX + 1))).toHaveLength(1);
+  });
+});
+
+describe('DeploymentProjectNameSchema plain text rule', () => {
+  it.each([
+    ['<b>x</b>', 'Project name contains characters that are not allowed: < > /'],
+    ['say "hi"', 'Project name contains characters that are not allowed: "'],
+    ["it's", "Project name contains characters that are not allowed: '"],
+    ['a/b', 'Project name contains characters that are not allowed: /'],
+    ['a&amp;b', 'Project name contains characters that are not allowed: &amp;'],
+    ['a\u2067b', 'Project name contains characters that are not allowed: U+2067'],
+  ])('refuses %j on create and update', (name, message) => {
+    expect(createNameIssues(name)).toEqual([message]);
+    expect(updateNameIssues(name)).toEqual([message]);
+  });
+
+  it('keeps accepting an ordinary project name', () => {
+    expect(createNameIssues('Fleet A (2025) - east')).toEqual([]);
+  });
+
+  it('lets an update leave the name out', () => {
+    expect(UpdateDeploymentProjectRequestSchema.safeParse({ isDefault: false }).success).toBe(true);
+  });
+
+  it('keeps an unchanged stored name through the input schema and refuses a changed one', () => {
+    const schema = deploymentProjectNameInputSchema('legacy/name');
+    expect(schema.safeParse(' legacy/name ').success).toBe(true);
+    expect(schema.safeParse('other/name').success).toBe(false);
   });
 });

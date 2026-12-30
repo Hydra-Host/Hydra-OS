@@ -41,10 +41,20 @@ describe('shared packages', () => {
   });
 });
 
+const hubLintConfig = z.object({
+  rules: z.object({
+    'hydraos/no-restricted-syntax': z.tuple([z.string(), z.object({ selector: z.string() })]),
+  }),
+});
+
 function hubLintBan(): string[] {
-  const config = readFileSync(new URL('../../../apps/api/eslint.config.mjs', import.meta.url), 'utf8');
-  const group = /group:\s*\[([^\]]*)\]/.exec(config)?.[1] ?? '';
-  return Array.from(group.matchAll(/'([^']+)'/g), (match) => match[1] ?? '');
+  const file = new URL('../../../apps/api/.oxlintrc.json', import.meta.url);
+  const { rules } = hubLintConfig.parse(JSON.parse(readFileSync(file, 'utf8')));
+  const [, { selector }] = rules['hydraos/no-restricted-syntax'];
+  const source = /\[source\.value=\/(.+)\/\]$/.exec(selector)?.[1];
+  if (!source) throw new Error('the hub lint config bans no import source');
+  const banned = new RegExp(source);
+  return [...new Set([...SHARED_PACKAGES, ...Object.keys(hubDependencies)])].filter((name) => banned.test(name));
 }
 
 function resolves(name: string): boolean {

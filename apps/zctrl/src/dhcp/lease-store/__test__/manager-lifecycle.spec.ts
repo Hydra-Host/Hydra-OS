@@ -10,7 +10,15 @@ import {
 } from '../../../zctrl-network/self-network.js';
 import type { DhcpAtomValue } from '../../dhcp-atom-value.schema.js';
 import { DhcpServerService } from '../../dhcp-manager.service.js';
-import { DHCPDISCOVER, OPT_END, OPT_MESSAGE_TYPE } from '../../dhcp-options.js';
+import {
+  DHCPDISCOVER,
+  DHCPREQUEST,
+  OPT_END,
+  OPT_MESSAGE_TYPE,
+  OPT_REQUESTED_IP,
+  OPT_SERVER_ID,
+  encodeIp,
+} from '../../dhcp-options.js';
 import type { DhcpRuntimeConfig } from '../../dhcp.config.js';
 import { MAGIC_COOKIE, OPTIONS_OFFSET, macToBytes } from '../../protocol.js';
 import type { LeaseRecord } from '../lease-record.js';
@@ -20,7 +28,24 @@ const SERVER_ID = '10.0.0.1';
 const POLL_MS = 2000;
 const CLIENT_MAC = '00:0b:82:01:fc:42';
 
-function discoverWire(mac: string): Buffer {
+function selectingWire(mac: string, addr: string): Buffer {
+  const head = Buffer.alloc(OPTIONS_OFFSET);
+  head[0] = 1;
+  head[1] = 1;
+  head[2] = 6;
+  head.writeUInt32BE(0x3903f327, 4);
+  macToBytes(mac).copy(head, 28);
+  head.writeUInt32BE(MAGIC_COOKIE, 236);
+  return Buffer.concat([
+    head,
+    Buffer.from([OPT_MESSAGE_TYPE, 1, DHCPREQUEST]),
+    Buffer.from([OPT_SERVER_ID, 4, ...encodeIp(SERVER_ID)]),
+    Buffer.from([OPT_REQUESTED_IP, 4, ...encodeIp(addr)]),
+    Buffer.from([OPT_END]),
+  ]);
+}
+
+function discoverWire(mac: string, addr: string): Buffer {
   const head = Buffer.alloc(OPTIONS_OFFSET);
   head[0] = 1;
   head[1] = 1;
@@ -28,7 +53,17 @@ function discoverWire(mac: string): Buffer {
   head.writeUInt32BE(0x3903f326, 4);
   macToBytes(mac).copy(head, 28);
   head.writeUInt32BE(MAGIC_COOKIE, 236);
-  return Buffer.concat([head, Buffer.from([OPT_MESSAGE_TYPE, 1, DHCPDISCOVER, OPT_END])]);
+  return Buffer.concat([
+    head,
+    Buffer.from([OPT_MESSAGE_TYPE, 1, DHCPDISCOVER]),
+    Buffer.from([OPT_REQUESTED_IP, 4, ...encodeIp(addr)]),
+    Buffer.from([OPT_END]),
+  ]);
+}
+
+function acquire(socket: { emitMessage: (wire: Buffer, rinfo: dgram.RemoteInfo) => void }, mac: string, addr: string): void {
+  socket.emitMessage(discoverWire(mac, addr), RINFO);
+  socket.emitMessage(selectingWire(mac, addr), RINFO);
 }
 
 const RINFO: dgram.RemoteInfo = { address: '0.0.0.0', family: 'IPv4', port: 68, size: 0 };
@@ -201,7 +236,7 @@ describe('DHCP manager lease-store lifecycle (group F)', () => {
     })();
     await vi.advanceTimersByTimeAsync(0);
 
-    sockets[0]!.emitMessage(discoverWire(CLIENT_MAC), RINFO);
+    acquire(sockets[0]!, CLIENT_MAC, '10.0.0.10');
     await vi.advanceTimersByTimeAsync(0);
     const putsWhileLeader = vi.mocked(store.put).mock.calls.length;
     expect(putsWhileLeader).toBeGreaterThan(0);
@@ -209,7 +244,7 @@ describe('DHCP manager lease-store lifecycle (group F)', () => {
     leader = false;
     await vi.advanceTimersByTimeAsync(POLL_MS);
 
-    sockets[0]!.emitMessage(discoverWire('00:0b:82:01:fc:99'), RINFO);
+    acquire(sockets[0]!, '00:0b:82:01:fc:99', '10.0.0.11');
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.mocked(store.put).mock.calls.length).toBe(putsWhileLeader);
   });
@@ -241,7 +276,7 @@ describe('DHCP manager lease-store lifecycle (group F)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(loadAll).toHaveBeenCalledTimes(1);
     expect(log.filter((e) => e === 'bind')).toHaveLength(1);
-    sockets[0]!.emitMessage(discoverWire(CLIENT_MAC), RINFO);
+    acquire(sockets[0]!, CLIENT_MAC, '10.0.0.10');
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.mocked(store.put)).not.toHaveBeenCalled();
 
@@ -249,7 +284,7 @@ describe('DHCP manager lease-store lifecycle (group F)', () => {
     expect(loadAll).toHaveBeenCalledTimes(2);
     expect(log.filter((e) => e === 'bind')).toHaveLength(2);
 
-    sockets[0]!.emitMessage(discoverWire(CLIENT_MAC), RINFO);
+    acquire(sockets[0]!, CLIENT_MAC, '10.0.0.10');
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.mocked(store.put).mock.calls.length).toBeGreaterThan(0);
     expect(sockets[0]!.close).not.toHaveBeenCalled();
@@ -266,7 +301,7 @@ describe('DHCP manager lease-store lifecycle (group F)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.loadAll).toHaveBeenCalledTimes(1);
 
-    sockets[0]!.emitMessage(discoverWire(CLIENT_MAC), RINFO);
+    acquire(sockets[0]!, CLIENT_MAC, '10.0.0.10');
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.mocked(store.put).mock.calls.length).toBeGreaterThan(0);
 
@@ -302,14 +337,14 @@ describe('DHCP manager lease-store lifecycle (group F)', () => {
     void service.start('job');
     await vi.advanceTimersByTimeAsync(0);
 
-    sockets[0]!.emitMessage(discoverWire(CLIENT_MAC), RINFO);
+    acquire(sockets[0]!, CLIENT_MAC, '10.0.0.10');
     await vi.advanceTimersByTimeAsync(0);
     const putsWhileLeader = vi.mocked(store.put).mock.calls.length;
     expect(putsWhileLeader).toBeGreaterThan(0);
 
     service.stop('job');
 
-    sockets[0]!.emitMessage(discoverWire('00:0b:82:01:fc:99'), RINFO);
+    acquire(sockets[0]!, '00:0b:82:01:fc:99', '10.0.0.11');
     await vi.advanceTimersByTimeAsync(0);
     expect(vi.mocked(store.put).mock.calls.length).toBe(putsWhileLeader);
   });

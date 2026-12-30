@@ -11,6 +11,7 @@ import {
   VrfFormFields,
   emptyVrfForm,
   vrfEditFormSchema,
+  vrfEditRequestBody,
   vrfFormValues,
   type VrfFormData,
 } from '~/components/vrfs/vrf-form';
@@ -32,7 +33,7 @@ function EditVrfPage() {
   });
 
   const { control, handleSubmit, reset } = useForm<VrfFormData>({
-    resolver: zodResolver(vrfEditFormSchema(vrf?.rd ?? null)),
+    resolver: zodResolver(vrfEditFormSchema(vrf ?? null)),
     defaultValues: emptyVrfForm,
   });
 
@@ -46,12 +47,7 @@ function EditVrfPage() {
   const onSubmit = async (formData: VrfFormData) => {
     await updateMutation.mutateAsync({
       params: { id: vrfId },
-      body: {
-        name: formData.name,
-        ...(formData.rd === (vrf.rd ?? '') ? {} : { rd: formData.rd || null }),
-        description: formData.description || null,
-        zoneId: formData.zoneId || null,
-      },
+      body: vrfEditRequestBody(formData, vrf),
     });
     await queryClient.invalidateQueries({ queryKey: ['vrfs'] });
     await invalidateVrf(queryClient, vrfId);

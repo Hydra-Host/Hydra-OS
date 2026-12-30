@@ -30,6 +30,8 @@ function aggregateInZone(id: string, zoneId: string | null): DeploymentAggregate
               uuidSuffix: null,
               layerBuildId: null,
               defaultEgressType: EgressType.NAT,
+              eastWestNetworkType: null,
+              infinibandPartitionManager: null,
               region: { name: 'North America' },
               maintenanceRecords: [],
             }

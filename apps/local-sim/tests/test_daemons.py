@@ -18,7 +18,7 @@ def _fake_settings(tmp_path: Path) -> types.SimpleNamespace:
         ),
         paths=types.SimpleNamespace(
             ipmi_sim=tmp_path / "opt" / "ipmi_sim",
-            sim_priv_bin=tmp_path / "opt" / "brokkr-sim-priv",
+            sim_priv_bin=tmp_path / "opt" / "hydraos-sim-priv",
         ),
     )
 

@@ -26,12 +26,15 @@ vi.mock('@repo/domain-ui/hooks/use-server-table', () => ({
 vi.mock('@repo/domain-ui/components/server-data-table', () => ({
   ServerDataTable: ({
     data,
+    emptyMessage,
     onRowClick,
   }: {
     data: DcimDeviceTestRunWithDevice[];
+    emptyMessage: string;
     onRowClick: (row: DcimDeviceTestRunWithDevice) => void;
   }) => (
     <ul>
+      {data.length === 0 && <li>{emptyMessage}</li>}
       {data.map((row) => (
         <li key={row.id}>
           <button type="button" onClick={() => onRowClick(row)}>
@@ -114,5 +117,21 @@ describe('DeviceTestRunsTable', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('GPU Burn-in');
     expect(screen.queryByText('Device')).not.toBeInTheDocument();
     expect(getServerTestRuns.mock.calls[0][0].queryData.query.deviceId).toBe(DEVICE_ID);
+  });
+
+  it('shows a permission message when the list is refused', () => {
+    getServerTestRuns.mockReturnValue({
+      data: undefined,
+      error: { status: 403, body: { message: 'You do not have permission to perform this action' } },
+      isPending: false,
+      isFetching: false,
+      isError: true,
+    });
+    render(<DeviceTestRunsTable tableName="test-runs" />);
+
+    expect(screen.getByText('No access to test runs')).toBeInTheDocument();
+    expect(screen.queryByText('Failed to load test runs')).not.toBeInTheDocument();
+    expect(screen.getByText('You do not have access to test runs')).toBeInTheDocument();
+    expect(screen.queryByText('No test runs found')).not.toBeInTheDocument();
   });
 });

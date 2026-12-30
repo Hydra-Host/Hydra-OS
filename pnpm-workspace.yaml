@@ -27,8 +27,8 @@ verifyDepsBeforeRun: false
 # pnpm >=10 requires this for `pnpm deploy`; without it deploy falls back to a legacy path that
 # refuses to read the lockfile and re-resolves every range from the registry at image-build time.
 injectWorkspacePackages: true
-# packages/device-domain lists an unused @ts-rest/core devDependency on purpose: without it pnpm
-# injects file: copies of workspace packages into a managed plugin, and
+# packages/device-domain and one managed plugin list an unused @ts-rest/core devDependency on
+# purpose: without it pnpm injects file: copies of workspace packages into a managed plugin, and
 # packages/plugins-config/src/package-keys.spec.ts ('pnpm-lock.yaml holds no file: copy…') goes red.
 
 # The dependencies allowed to run build scripts, derived from what pnpm actually reported rather
@@ -53,8 +53,8 @@ allowBuilds:
 # on purpose: nodeLinker is hoisted, so one copy of a package wins for everyone and a
 # per-package range is silently defeated by any transitive that wants a newer one.
 overrides:
-  # One TypeScript 6 for the tree: @nestjs/cli and @bufbuild/protoplugin depend on their own 5.x.
-  typescript: 'npm:@typescript/typescript6@^6.0.2'
+  # One TypeScript for the tree: @bufbuild/protoplugin depends on its own 5.x.
+  typescript: 'npm:typescript@^7.1.2'
   # Compatibility pin, not security. 5.77.0 drops zrangebyscore from the client interface (which
   # apps/zctrl's delayed-job sweep uses) and 5.76.x retypes ConnectionOptions, breaking
   # admin-api's queue monitor — hence the previous resolution, not the newest that builds.
@@ -62,9 +62,12 @@ overrides:
   react: 19.2.3
   react-dom: 19.2.3
   '@types/react': 19.2.14
-  multer: '>=2.4.0'
-  fast-xml-parser: '>=5.10.1'
-  axios: '>=1.20.0'
+  multer: '>=2.5.0 <3.0.0'
+  fast-xml-parser: '>=5.12.1 <6.0.0'
+  # 1.21.0 clears a high advisory on the cleanup of a fetch signal (GHSA-6746-99mh-37fc).
+  axios: '>=1.21.0'
+  # 1.53.1 clears a high advisory on the compat template function (GHSA-mc5p-3gj7-h877).
+  es-toolkit: '>=1.53.1 <2.0.0'
   # 1.16.2 clears three high advisories on credential headers that follow a redirect
   # (GHSA-8r9p-f939-6h3c, GHSA-q3jh-wrc6-jgq8, GHSA-mrwp-f3q8-3g9p). axios asks for ^1.16.0.
   follow-redirects: '>=1.16.2 <2.0.0'
@@ -72,21 +75,17 @@ overrides:
   kysely: '>=0.28.17'
   # 4.13.7 clears the toSSG path traversal, parseBody memory exhaustion, fragment query
   # parsing, and hono/jsx string-escape advisories.
-  hono: '>=4.13.7 <5.0.0'
-  '@hono/node-server': '>=1.19.10 <2.0.0'
-  shell-quote: '>=1.8.4'
-  # Upper bound is a compatibility pin on top of the security floor. 1.6.30 pulls better-call
-  # 1.4.0, whose EndpointOptions/MiddlewareHandler retyping breaks packages/auth (verifyApiKey
-  # disappears from the inferred API). Held at the last version this tree typechecked against.
-  better-auth: '>=1.6.13 <1.6.24'
-  # Pinned alongside better-auth: pinning that alone still left 1.4.0 in the tree via another
-  # dependant, so packages/auth compiled against the retyped version anyway.
-  better-call: '>=1.3.7 <1.4.0'
-  # Separate packages the better-auth pin cannot reach, so api-key floated against a 1.6.23
-  # core and stopped satisfying BetterAuthPlugin. No wildcard in overrides, hence each named.
-  '@better-auth/api-key': '>=1.6.13 <1.6.24'
-  '@better-auth/core': '>=1.6.13 <1.6.24'
-  '@better-auth/sso': '>=1.6.13 <1.6.24'
+  hono: '>=4.13.26 <5.0.0'
+  '@hono/node-server': '>=2.1.12 <2.2.0'
+  shell-quote: '>=1.11.0 <2.0.0'
+  # Exact, because the 1.7 packages declare exact peers: move all four together.
+  better-auth: 1.7.28
+  # Pinned alongside better-auth, to the range that its packages declare.
+  better-call: '>=1.4.6 <1.5.0'
+  # Separate packages the better-auth pin cannot reach. No wildcard in overrides, hence each named.
+  '@better-auth/api-key': 1.7.28
+  '@better-auth/core': 1.7.28
+  '@better-auth/sso': 1.7.28
   # 7.9.1 takes @prisma/studio-core to 0.33.0, adding elkjs (EPL-2.0, unallowlisted) and an
   # alpha to the PRODUCTION closure. Held so the upgrade adds nothing to what ships.
   prisma: '>=7.3.0 <7.4.0'
@@ -104,58 +103,58 @@ overrides:
   vite: '8.4.3'
   dompurify: '>=3.5.1 <4.0.0'
   # one copy of the Nest core in a hoisted tree: two @nestjs/core versions split the DI container.
-  '@nestjs/common': '>=11.2.7 <12.0.0'
-  '@nestjs/core': '>=11.2.7 <12.0.0'
-  '@nestjs/platform-express': '>=11.2.7 <12.0.0'
-  '@nestjs/platform-fastify': '>=11.2.7 <12.0.0'
-  '@nestjs/microservices': '>=11.2.7 <12.0.0'
-  '@nestjs/testing': '>=11.2.7 <12.0.0'
-  fastify: '>=5.12.5 <6.0.0'
-  '@grpc/grpc-js': '>=1.14.5 <2.0.0'
-  fast-uri@3: '>=3.1.6 <4.0.0'
+  '@nestjs/common': '>=11.2.13 <12.0.0'
+  '@nestjs/core': '>=11.2.13 <12.0.0'
+  '@nestjs/platform-express': '>=11.2.13 <12.0.0'
+  '@nestjs/platform-fastify': '>=11.2.13 <12.0.0'
+  '@nestjs/microservices': '>=11.2.13 <12.0.0'
+  '@nestjs/testing': '>=11.2.13 <12.0.0'
+  fastify: '>=5.12.10 <6.0.0'
+  '@grpc/grpc-js': '>=1.14.6 <2.0.0'
+  fast-uri@3: '>=3.1.9 <4.0.0'
   # 7.1.0 clears the Windows batch-file command injection advisory (GHSA-ghv9-86vm-4v8m).
   cross-spawn@7: '>=7.1.0 <8.0.0'
   # 4.1.5 clears the host case-normalization and mailto header-injection advisories.
-  fast-uri@4: '>=4.1.5 <5.0.0'
+  fast-uri@4: '>=4.2.3 <5.0.0'
   # one floor clears both mysql2 advisories: the high auth-plugin downgrade to
   # mysql_clear_password (fixed 3.22.0) and the moderate zlib decompression bomb (fixed 3.23.1).
-  mysql2: '>=3.23.1 <4.0.0'
-  vitest@4: '>=4.1.0 <5.0.0'
-  '@vitest/coverage-v8@4': '>=4.1.0 <5.0.0'
+  mysql2: '>=3.25.0 <4.0.0'
+  vitest@4: '>=4.1.12 <5.0.0'
+  '@vitest/coverage-v8@4': '>=4.1.12 <5.0.0'
   # 8.23.0 clears the high unbounded-pong memory-exhaustion advisory (GHSA-37g9-w4hg-h9qr).
-  ws: '>=8.23.0 <9.0.0'
+  ws: '>=8.23.4 <9.0.0'
   form-data: '>=4.0.6'
-  find-my-way: '>=9.7.0 <10.0.0'
+  find-my-way: '>=9.10.1 <10.0.0'
   minimatch@3: '>=3.1.4 <4.0.0'
-  minimatch@9: '>=9.0.7 <10.0.0'
-  minimatch@10: '>=10.2.3 <11.0.0'
+  minimatch@9: '>=11.0.13 <12.0.0'
+  minimatch@10: '>=11.0.13 <12.0.0'
   flatted: '>=3.4.2 <4.0.0'
   serialize-javascript: '>=7.0.3 <8.0.0'
-  piscina: '>=4.9.3 <5.0.0'
+  piscina: '>=4.9.4 <5.0.0'
   '@isaacs/brace-expansion': '>=5.0.1 <6.0.0'
   brace-expansion@2: '>=2.1.7 <3.0.0'
   brace-expansion@5: '>=5.0.12 <6.0.0'
   # 4.3.2 fixes the high maxTotalMergeKeys CPU-exhaustion advisory (GHSA-2883-xcg3-v3hh).
-  js-yaml@4: '>=4.3.2 <5.0.0'
+  js-yaml@4: '>=4.3.3 <5.0.0'
   postcss@8: '>=8.5.18 <9.0.0'
   # 1.6.3 clears the TypedArray-length memory-exhaustion advisory (GHSA-jp82-f5mq-hwhp);
   # seroval-plugins is released in lockstep and peers on seroval, so it moves together.
-  seroval@1: '>=1.6.3 <2.0.0'
-  seroval-plugins@1: '>=1.6.3 <2.0.0'
+  seroval@1: '>=1.6.11 <1.7.0'
+  seroval-plugins@1: '>=1.6.11 <1.7.0'
   d3-color: '>=3.1.0 <4.0.0'
   # floor clears the high undici advisories through 8.12.2 (websocket DoS,
   # BalancedPool TLS bypass, interceptor cache poisoning, content-encoding DoS).
-  undici: '>=8.12.2 <9.0.0'
+  undici: '>=8.14.1 <9.0.0'
   # 4.6.6 clears the high memory-exhaustion advisory on oversized collections.
   'zod@4': '>=4.6.6 <5.0.0'
   # 10.7.1 clears all four open ip-address advisories (link-local/NAT64 classification,
   # cross-family subnet comparison, unbounded parse diagnostic).
-  ip-address@10: '>=10.7.1 <11.0.0'
+  ip-address@10: '>=10.7.4 <11.0.0'
   nanoid@3: '>=3.3.17 <4.0.0'
   deepmerge-ts: '>=8.0.0 <9.0.0'
   # floor clears the high addressparser DoS advisories (fixed 10.0.6) and the moderate
   # quoted-local-part envelope advisory (fixed 10.0.9); the upper bound holds off the 11.x major.
-  nodemailer: '>=10.0.9 <11.0.0'
+  nodemailer: '>=10.6.11 <11.0.0'
   # 2.0.8 clears the critical IPv4-mapped-IPv6 trust-subnet spoofing advisory
   # (GHSA-jqcg-44mw-7w3h); proxy-addr reaches prod via express.
   proxy-addr: '>=2.0.8 <3.0.0'
@@ -163,7 +162,27 @@ overrides:
   source-map-js: '>=1.2.2 <2.0.0'
   # 1.31.0 clears the OAuth credential-exfiltration advisory (GHSA-6qxp-vccf-f47h).
   '@modelcontextprotocol/sdk': '>=1.31.0 <2.0.0'
-  # node-gyp pipes the headers tarball into tar.extract, which tar 8 refuses, so the build-time
-  # consumers stay on the newest 7.x. Runtime code depends on tar 8 directly.
-  'node-gyp>tar': '>=7.5.24 <8.0.0'
-  'cacache>tar': '>=7.5.24 <8.0.0'
+  '@fastify/middie': '>=9.3.10 <10.0.0'
+  body-parser: '>=2.4.0 <3.0.0'
+  qs: '>=6.17.2 <7.0.0'
+  js-yaml@5: '>=5.4.1 <5.5.0'
+  protobufjs@7: '>=7.6.6 <8.0.0'
+  semver@7: '>=7.8.6 <8.0.0'
+  semver@6: '>=6.3.2 <7.0.0'
+  uuid@10: '>=11.1.1 <12.0.0'
+  uuid@11: '>=11.1.1 <12.0.0'
+  launch-editor: '>=2.14.2 <3.0.0'
+  http-cache-semantics: '>=4.3.0 <5.0.0'
+  parse5@8: '>=8.1.1 <9.0.0'
+  brace-expansion@1: '>=1.1.21 <2.0.0'
+  terser: '>=5.51.3 <6.0.0'
+  valibot: '>=1.4.2 <2.0.0'
+  glob@13: '>=14.0.9 <15.0.0'
+  '@fastify/proxy-addr': '>=5.1.3 <6.0.0'
+  '@fastify/cors': '>=11.4.3 <12.0.0'
+  express-rate-limit: '>=8.7.6 <9.0.0'
+  tar-fs@2: '>=2.1.6 <3.0.0'
+  fflate: '>=0.8.4 <0.9.0'
+  tsx: '>=4.23.16 <5.0.0'
+  open: '>=11.0.4 <12.0.0'
+  '@esbuild-kit/core-utils>esbuild': '>=0.28.2 <0.29.0'

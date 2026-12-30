@@ -87,7 +87,10 @@ export class DhcpServerService implements BackgroundService {
       (ifname) => this.deps.createPacketSocket(ifname),
       (ifname) => this.deps.resolveIfindex(ifname),
       this.logger,
-      (ifindex, ifname, payload, jobId) => this.pipeline.handleAfpacketFrame(ifindex, ifname, payload, jobId),
+      (ifindex, ifname, payload, jobId, sourceIp) =>
+        this.pipeline.handleAfpacketFrame(ifindex, ifname, payload, jobId, sourceIp),
+      () => this.deps.isLeader() && this.hydrated,
+      () => this.deps.nowMs(),
     );
     this.pipeline = new DhcpRequestPipeline({
       logger: this.logger,
@@ -98,6 +101,7 @@ export class DhcpServerService implements BackgroundService {
       serverId: () => this.identity.serverId,
       servedNames: () => this.servedInterfaceNames,
       nowMs: () => this.deps.nowMs(),
+      acceptSource: (address) => this.deps.acceptSource(address),
       listenSocket: () => this.listenSockets.listenSocket,
       replySockets: () => this.replySockets,
     });
@@ -333,10 +337,10 @@ export class DhcpServerService implements BackgroundService {
       newEngine.setWritesEnabled(true);
     }
 
-    // Seed decline backoffs AFTER the hydrate await, immediately before the swap: a DECLINE
-    // during that await mutates the still-live old engine, and no await sits before the swap.
+    // Carry decline backoffs, leases and offers AFTER the hydrate await, immediately before the swap: a
+    // DECLINE or an ACK during that await mutates the still-live old engine, and no await sits before the swap.
     if (oldEngine !== null) {
-      newEngine.seedDeclinesFrom(oldEngine);
+      newEngine.carryRuntimeStateFrom(oldEngine);
     }
 
     this.engineRebuilds.add(1, { reason: this.engine === null ? 'initial' : 'config_change' });
@@ -347,7 +351,8 @@ export class DhcpServerService implements BackgroundService {
     // a live DHCP engine; the failure paths above keep the prior published set.
     const servedIps = atomServedInterfaceIps(networks);
     this.servedInterfaceNames = new Set(servedIps.map((s) => s.interface));
-    this.deps.publishAtomServedIps?.(servedIps, relayedSubnetCidrs(relayed));
+    const subnets = [...networks.flatMap((network) => network.subnets), ...relayed];
+    this.deps.publishAtomServedIps?.(servedIps, relayedSubnetCidrs(subnets));
 
     const subnetCount = networks.reduce((n, net) => n + net.subnets.length, 0) + relayed.length;
     this.logger.info(

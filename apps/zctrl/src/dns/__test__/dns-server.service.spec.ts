@@ -695,6 +695,10 @@ describe('DnsServerService binding', () => {
 
     const build = (): { service: DnsServerService; sockets: FakeSocket[] } => {
       const sockets: FakeSocket[] = [];
+      const upstream = async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
+        seenAffinities.push(opts.affinity);
+        return aResponse('example.com', '1.2.3.4', 60);
+      };
       const service = new DnsServerService({
         config: makeConfig(),
         listInterfaces: () => [{ interface: 'eth0', ip: '10.0.0.1' }],
@@ -703,10 +707,8 @@ describe('DnsServerService binding', () => {
           sockets.push(s);
           return s as unknown as dgram.Socket;
         },
-        forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-          seenAffinities.push(opts.affinity);
-          return aResponse('example.com', '1.2.3.4', 60);
-        },
+        forward: upstream,
+        forwardTcp: upstream,
         createTcpServer: () => makeFakeTcpServer(),
         logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
       });
@@ -920,17 +922,17 @@ describe('resolveQuery forward cache + clamp', () => {
   });
 });
 
-describe('resolveQuery TC→TCP retry', () => {
-  it('refetches over TCP when the UDP reply is truncated, returns the full TCP answer', async () => {
-    const truncated = aResponse('example.com', '0.0.0.0', 0, 0x1234, FLAG_TC);
+describe('resolveQuery TCP-first forwarding', () => {
+  it('returns the full TCP answer without a UDP query and caches it', async () => {
     const full = aResponse('example.com', '93.184.216.34', 300);
-    const forward = vi.fn(async () => truncated);
+    const forward = vi.fn(async () => aResponse('example.com', '0.0.0.0', 0, 0x1234, FLAG_TC));
     const forwardTcp = vi.fn(async () => full);
     const cache = new DnsCache({ capacity: 10 });
     const deps = makeResolveDeps({ forward, forwardTcp, cache });
 
     const out = await resolveQuery(aQueryWire('example.com'), '10.0.0.1', deps);
     expect(forwardTcp).toHaveBeenCalledTimes(1);
+    expect(forward).not.toHaveBeenCalled();
     expect(out!.equals(full)).toBe(true);
     expect(cache.get('example.com', QTYPE_A, 0x1234)).not.toBeNull();
   });
@@ -944,7 +946,7 @@ describe('resolveQuery TC→TCP retry', () => {
     expect(out!.equals(truncated)).toBe(true);
   });
 
-  it('falls through to the truncated reply when the TCP retry throws ForwardError', async () => {
+  it('falls back to UDP and keeps its truncated reply uncached when TCP throws ForwardError', async () => {
     const truncated = aResponse('example.com', '0.0.0.0', 0, 0x1234, FLAG_TC);
     const forward = vi.fn(async () => truncated);
     const forwardTcp = vi.fn(async () => {
@@ -956,7 +958,9 @@ describe('resolveQuery TC→TCP retry', () => {
 
     const out = await resolveQuery(aQueryWire('example.com'), '10.0.0.1', deps);
     expect(out!.equals(truncated)).toBe(true);
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('DNS TCP retry failed'), { jobId: 'job-1' });
+    expect(forwardTcp).toHaveBeenCalledTimes(1);
+    expect(forward).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('DNS upstream TCP failed'), { jobId: 'job-1' });
     expect(cache.get('example.com', QTYPE_A, 0x1234)).toBeNull();
   });
 });
@@ -1395,10 +1399,10 @@ describe('resolveQuery recursion source gating', () => {
     expect(response!.equals(upstream)).toBe(true);
   });
 
-  it('answers an owned name even to a non-private source (owned is resolved before the gate)', async () => {
+  it('drops an owned name for a non-private source outside every served subnet', async () => {
     const forward = vi.fn(async () => Buffer.from('upstream'));
     const response = await resolveQuery(aQueryWire('brokkr.lan'), '10.0.0.1', resolveDeps({ forward }), '203.0.113.7');
-    expect(response).not.toBeNull();
+    expect(response).toBeNull();
     expect(forward).not.toHaveBeenCalled();
   });
 
@@ -1457,6 +1461,7 @@ describe('DnsServerService served-cidr recursion wiring', () => {
         return s as unknown as dgram.Socket;
       },
       forward,
+      forwardTcp: forward,
       createTcpServer: () => makeFakeTcpServer(),
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
@@ -1560,6 +1565,7 @@ describe('handleMessage UDP truncation (RFC 1035 §4.2.1)', () => {
         return s as unknown as dgram.Socket;
       },
       forward: async () => big,
+      forwardTcp: async () => big,
       createTcpServer: () => makeFakeTcpServer(),
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
@@ -1597,6 +1603,7 @@ describe('handleMessage UDP truncation (RFC 1035 §4.2.1)', () => {
         return s as unknown as dgram.Socket;
       },
       forward: async () => small,
+      forwardTcp: async () => small,
       createTcpServer: () => makeFakeTcpServer(),
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
@@ -2366,6 +2373,10 @@ describe('DnsServerService hub-config enabled toggle', () => {
     };
 
     const captured: string[][] = [];
+    const upstream = async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
+      captured.push([...(opts.upstreams ?? [])]);
+      return aResponse('example.com', '93.184.216.34', 60);
+    };
     const service = new DnsServerService({
       config: makeConfig({ upstreamResolvers: ['1.1.1.1'] }),
       listInterfaces: () => [{ interface: 'eth0', ip: '10.0.0.1' }],
@@ -2374,10 +2385,8 @@ describe('DnsServerService hub-config enabled toggle', () => {
         sockets.push(s);
         return s as unknown as dgram.Socket;
       },
-      forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-        captured.push([...(opts.upstreams ?? [])]);
-        return aResponse('example.com', '93.184.216.34', 60);
-      },
+      forward: upstream,
+      forwardTcp: upstream,
       createTcpServer: () => makeFakeTcpServer(),
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
       configReader: configReader as DnsConfigReaderService,
@@ -2412,6 +2421,10 @@ describe('DnsServerService hub-config enabled toggle', () => {
     };
 
     const captured: string[][] = [];
+    const upstream = async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
+      captured.push([...(opts.upstreams ?? [])]);
+      return aResponse('example.com', '93.184.216.34', 60);
+    };
     const service = new DnsServerService({
       config: makeConfig({ enabled: true, upstreamResolvers: ['1.1.1.1'] }),
       listInterfaces: () => [{ interface: 'eth0', ip: '10.0.0.1' }],
@@ -2420,10 +2433,8 @@ describe('DnsServerService hub-config enabled toggle', () => {
         sockets.push(s);
         return s as unknown as dgram.Socket;
       },
-      forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-        captured.push([...(opts.upstreams ?? [])]);
-        return aResponse('example.com', '93.184.216.34', 60);
-      },
+      forward: upstream,
+      forwardTcp: upstream,
       createTcpServer: () => makeFakeTcpServer(),
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
       configReader: configReader as DnsConfigReaderService,
@@ -2464,6 +2475,10 @@ describe('DnsServerService hub-config enabled toggle', () => {
     };
 
     const captured: string[][] = [];
+    const upstream = async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
+      captured.push([...(opts.upstreams ?? [])]);
+      return aResponse('example.com', '93.184.216.34', 60);
+    };
     const service = new DnsServerService({
       config: makeConfig({ upstreamResolvers: ['1.1.1.1'] }),
       listInterfaces: () => [{ interface: 'eth0', ip: '10.0.0.1' }],
@@ -2472,10 +2487,8 @@ describe('DnsServerService hub-config enabled toggle', () => {
         sockets.push(s);
         return s as unknown as dgram.Socket;
       },
-      forward: async (_q: Buffer, opts: ForwardOptions): Promise<Buffer> => {
-        captured.push([...(opts.upstreams ?? [])]);
-        return aResponse('example.com', '93.184.216.34', 60);
-      },
+      forward: upstream,
+      forwardTcp: upstream,
       createTcpServer: () => makeFakeTcpServer(),
       logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
       configReader: configReader as DnsConfigReaderService,

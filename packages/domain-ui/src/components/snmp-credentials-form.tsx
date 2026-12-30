@@ -5,6 +5,7 @@ import { Button } from '@repo/ui/components/button';
 import { FormInput } from '@repo/ui/form/form-input';
 import { FormSelect } from '@repo/ui/form/form-select';
 import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
+import { hasTelegrafSecretReference } from '@repo/utils';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import { z } from 'zod';
 export type SnmpCredentials = ZoneSnmpCredentialsRequest['credentials'];
 
 const NO_PRIVACY = 'NONE';
+const LITERAL_MESSAGE = 'Must not contain @{';
 
 const formSchema = z
   .object({
@@ -29,9 +31,11 @@ const formSchema = z
     };
     if (values.kind === 'SNMP_V2C') {
       require('community', values.community.length > 0, 'Community is required');
+      require('community', !hasTelegrafSecretReference(values.community), LITERAL_MESSAGE);
       return;
     }
     require('user', values.user.length > 0, 'Username is required');
+    require('user', !hasTelegrafSecretReference(values.user), LITERAL_MESSAGE);
     require('authPass', values.authPass.length >= 8, 'At least 8 characters');
     if (values.privProtocol !== NO_PRIVACY) require('privPass', values.privPass.length >= 8, 'At least 8 characters');
   });

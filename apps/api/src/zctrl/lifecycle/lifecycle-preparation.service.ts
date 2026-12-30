@@ -9,8 +9,17 @@ import { rescueSshKeys } from 'src/common/redis/redis-keys';
 import { withTransitionCause } from 'src/devices/device-status-effects/transition-cause';
 import { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { z } from 'zod';
 import { DeviceRecordPublisher } from '../device-record/device-record-publisher.service';
 import { NetplanRedisWriterService } from '../netplan/netplan-redis-writer.service';
+
+/** Boot target a rescue toggle sets on a deployment, kept on the Reboot job payload so a failed job can put the prior one back. */
+export const RescueBootTargetSchema = z.object({
+  deploymentId: z.string(),
+  layerId: z.string().nullable(),
+  priorLayerId: z.string().nullable(),
+});
+export type RescueBootTarget = z.infer<typeof RescueBootTargetSchema>;
 
 @Injectable()
 export class LifecyclePreparationService {
@@ -69,6 +78,29 @@ export class LifecyclePreparationService {
     return server?.lifecycleStatus ?? null;
   }
 
+  /** Puts back the boot target a failed rescue toggle replaced. Never throws, so it cannot mask the reboot's own error. */
+  async revertRescueBootTarget(deviceId: string, jobId: string, rescue: RescueBootTarget): Promise<void> {
+    try {
+      // only while it is still the target this job set: a newer one is not ours
+      const { count } = await this.prisma.deployment.updateMany({
+        where: { id: rescue.deploymentId, endDate: null, rescueLayerId: rescue.layerId },
+        data: { rescueLayerId: rescue.priorLayerId },
+      });
+      if (count === 0) {
+        return;
+      }
+    } catch (error) {
+      this.logger.error(
+        `Failed to restore the rescue boot target of device ${deviceId}: ${getErrorMessage(error)}`,
+        undefined,
+        jobId,
+      );
+      return;
+    }
+    await this.deviceRecordPublisher.republishBestEffort(this.logger, deviceId, 'revertRescueBootTarget', jobId);
+    this.logger.log(`Device ${deviceId} rescue boot target restored after a failed reboot`, jobId);
+  }
+
   async readActiveRescueLayerId(deviceId: string): Promise<string | null> {
     const deployment = await this.prisma.deployment.findFirst({
       where: { server: { deviceId }, endDate: null },
@@ -78,9 +110,8 @@ export class LifecyclePreparationService {
     return deployment?.rescueLayerId ?? null;
   }
 
-  /** Undoes prepareForProvision's status and boot-target writes for a provision that failed before its saga was
-   * enqueued: no saga result will ever move the server off PROVISIONING. Never throws, so it cannot mask the
-   * provision's own error. */
+  /** Undoes prepareForProvision's writes for a provision that failed before its saga was enqueued: no saga result
+   * will ever move the server off PROVISIONING. Never throws, so it cannot mask the provision's own error. */
   async revertProvisionPreparation(
     deviceId: string,
     jobId: string,

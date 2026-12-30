@@ -4,6 +4,7 @@ import { getErrorMessage } from '../../common/error-utils';
 import type { OperationName, OperationOutput } from '@repo/zctrl-agent-protocol';
 
 import { AgentNotConnected, AgentNotResponsive, DispatchFailed, DispatchStalled } from '@repo/agent-channel-server';
+import { redactPayloadForLog } from '../../bullmq/redact';
 import type { SagaBootGuard } from '../../saga-framework/saga-boot';
 import { NonRetryableSagaError } from '../../saga-framework/saga-runner.service';
 import type { SagaContext } from '../../saga-framework/saga.types';
@@ -102,11 +103,13 @@ export class WipeDisksStep {
       job_id: jobId,
     };
 
+    const loggedWipePayload = JSON.stringify(redactPayloadForLog(wipePayload));
+
     const mode = fullWipe || !diskLayouts ? 'full' : 'selective';
     await this.logger.info(`Starting disk wipe for device ${deviceId} (mode=${mode}, environment=${env})`, {
       jobId,
     });
-    await this.logger.debug(`storage.wipeDisks payload: ${JSON.stringify(wipePayload)}`, {
+    await this.logger.debug(`storage.wipeDisks payload: ${loggedWipePayload}`, {
       jobId,
     });
 
@@ -172,7 +175,7 @@ export class WipeDisksStep {
       }
       if (error instanceof DispatchFailed) {
         await this.logger.error(
-          `Disk wipe failed: ${error.message}; agent details=${error.details || '<none>'}; payload sent=${JSON.stringify(wipePayload)}`,
+          `Disk wipe failed: ${error.message}; agent details=${error.details || '<none>'}; payload sent=${loggedWipePayload}`,
           { jobId },
         );
         throw new Error(`Disk wipe failed: ${error.message}`);

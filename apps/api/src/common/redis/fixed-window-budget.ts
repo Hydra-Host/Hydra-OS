@@ -47,13 +47,36 @@ export async function recordFixedWindowHit(
   }
 }
 
-/** Counts this request and throws past `max`. */
+/** Seconds until the window of `key` ends; a window that is over or ends within a second gives 1, and a read error or a key without a TTL falls back to the whole window. */
+export async function readRetryAfterSeconds(
+  redis: Redis,
+  logger: LoggerService,
+  params: Pick<FixedWindow, 'key' | 'windowSeconds' | 'logTag'>,
+): Promise<number> {
+  try {
+    const ttl = await redis.ttl(params.key);
+    if (ttl === -2 || ttl === 0) return 1;
+    return ttl >= 1 ? ttl : params.windowSeconds;
+  } catch (error) {
+    logger.warn(`${params.logTag} throttle ttl read failed, using the whole window: ${getErrorMessage(error)}`);
+    return params.windowSeconds;
+  }
+}
+
+/** Counts this request and throws past `max`, naming the limit and the time left in the window. */
 export async function consumeFixedWindowBudget(
   redis: Redis,
   logger: LoggerService,
   params: FixedWindow & { max: number },
 ): Promise<boolean> {
   const count = await recordFixedWindowHit(redis, logger, params);
-  if (count !== null && count > params.max) throw new ThrottlerException();
+  if (count !== null && count > params.max) {
+    throw new ThrottlerException({
+      limit: params.max,
+      windowSeconds: params.windowSeconds,
+      retryAfterSeconds: await readRetryAfterSeconds(redis, logger, params),
+      firstRefusal: count === params.max + 1,
+    });
+  }
   return true;
 }

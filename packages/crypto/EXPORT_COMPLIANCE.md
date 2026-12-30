@@ -28,6 +28,7 @@ has only dev dependencies; see `packages/crypto/package.json`).
 | KDF             | HKDF-SHA256                                           | `hkdfSync('sha256', ...)`                                 | `src/auth-dh.ts:34`                       |
 | AEAD            | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/auth-dh.ts:61`, `:111`               |
 | AEAD (at rest)  | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/at-rest.ts:61`, `:77`                |
+| KDF (det. eph.) | HMAC-SHA256                                           | `createHmac('sha256', ...)`                               | `src/seal-deterministic.ts:22`            |
 | KDF (KEK wrap)  | HKDF-SHA256                                           | `hkdfSync('sha256', ...)`                                 | `src/kek-wrap.ts:14`                      |
 | AEAD (KEK wrap) | AES-256-GCM (256-bit key, 12-byte nonce, 16-byte tag) | `createCipheriv` / `createDecipheriv('aes-256-gcm', ...)` | `src/kek-wrap.ts:19`, `:30`               |
 | RNG             | Nonce generation                                      | `randomBytes(12)`                                         | `src/at-rest.ts:54`, `src/kek-wrap.ts:18` |
@@ -42,7 +43,7 @@ The KEK wrap (`wrapWithKek` / `unwrapWithKek`) frames as `base64(nonce(12) ‖ t
 under an HKDF-derived key (`deriveKekWrappingKey`), AAD-bound. It is consumed by the hub for the
 device-secret reveal stash and by the admin API for SSH CA key storage.
 
-Public API surface (shipped in the OSS tree): `seal`, `open`, `derivePublicKey`,
+Public API surface (shipped in the OSS tree): `seal`, `sealDeterministic`, `open`, `derivePublicKey`,
 `AtRestEncryptor`, the KEK-wrap functions, plus the AAD canonicalizer and error types — re-exported from
 `src/index.ts`. `src/envelope.ts` adds the sealed-envelope constants and reason codes and the
 `isSealedEnvelope` shape check: plain values and a property test, no cryptography.
@@ -145,7 +146,8 @@ publicly available open-source encryption source code.
   Internet location (source URL): {{REPO_URL}}
   Description: Open-source TypeScript source implementing, using only standard primitives
     exposed by the Node.js runtime: (1) an authenticated Diffie-Hellman envelope (x25519 ECDH
-    key agreement, HKDF-SHA256 key derivation, AES-256-GCM authenticated encryption); (2) an
+    key agreement, HKDF-SHA256 key derivation, AES-256-GCM authenticated encryption, with the
+    ephemeral key generated at random or derived with HMAC-SHA256); (2) an
     AES-256-GCM at-rest encryption envelope; and (3) HMAC-SHA256 message authentication with
     x25519 key generation for an enrollment handshake. No proprietary or non-standard
     cryptographic algorithm is implemented.

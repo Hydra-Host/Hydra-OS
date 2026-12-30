@@ -79,9 +79,8 @@ happen on your PR as usual.
 Hydra OS is a pnpm + [Turborepo](https://turborepo.dev/) monorepo. Full local
 environment setup (devenv/Nix toolchain, datastores, and the simulator fleet)
 is documented in the [README](./README.md). For most code contributions you
-need Node.js `>=24.13.1 <25` (the `engines` range in `package.json`; the operator-root
-resolve hook needs `module.registerHooks`, a release candidate from 24.13.1) and the
-repo's pinned pnpm version (`pnpm@11.21.0`, also declared there):
+need Node.js `>=24.15.0 <25` (the `engines` range in `package.json`; node-gyp 13, which
+builds the native addon of the zone controller, needs 24.15) and the repo's pinned pnpm version (`pnpm@11.21.0`, also declared there):
 
 ```bash
 pnpm install
@@ -96,7 +95,7 @@ Turborepo orchestrates them across the workspace:
 
 ```bash
 pnpm typecheck   # TypeScript type checking
-pnpm lint        # Oxlint and ESLint
+pnpm lint        # Oxlint
 pnpm test        # Unit tests (Vitest)
 pnpm build       # Build every app and package
 pnpm format      # Auto-format the tree (treefmt with Oxfmt)

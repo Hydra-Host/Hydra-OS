@@ -1,9 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { resultsQueueModeOf, type ZoneControllerPresenceHashInput } from '@repo/hub-zctrl-protocol';
+import {
+  resultsQueueModeOf,
+  ZCTRL_MAINTENANCE_KEY,
+  ZctrlMaintenanceAtomSchema,
+  type ZoneControllerPresenceHashInput,
+} from '@repo/hub-zctrl-protocol';
 import { getTelemetryMeter } from '@repo/telemetry';
 import { getBullmqConfig } from '../bullmq/bullmq.config';
 import { getErrorMessage } from '../common/error-utils';
 import { getDhcpStandbyHealth } from '../composition/dhcp-standby-health-holder';
+import { readAtom } from '../device-record/atom/atom-fetcher';
 import { getActiveZctrlPlugins } from '../plugin-host/active-plugins-holder';
 import { emitZctrlPluginEvent } from '../plugin-host/zctrl-plugin-event-holder';
 import { requireRegistryHashes } from '../zctrl-network/registry-hashes';
@@ -69,6 +75,7 @@ export class LeaderElectionService {
   private runExclusive = createRunExclusive();
   private initialTickOk: boolean | null = null;
   private lastInitialTickError: string | null = null;
+  private maintenance: ReadonlySet<string> = new Set();
 
   constructor(
     private readonly cache: LeaderCache,
@@ -76,7 +83,6 @@ export class LeaderElectionService {
     private readonly versionInfo: () => VersionInfo,
     private readonly logger: ContextLogger,
     config?: LeaderConfig,
-    private readonly jobId: string = '',
   ) {
     this.config = config ?? getLeaderConfig();
     this.meter
@@ -101,6 +107,27 @@ export class LeaderElectionService {
     return this.config.instanceId;
   }
 
+  /** Zone controllers the hub took out of service, this one included when it is. */
+  get maintenanceIds(): ReadonlySet<string> {
+    return this.maintenance;
+  }
+
+  get inMaintenance(): boolean {
+    return this.maintenance.has(this.config.instanceId);
+  }
+
+  // A failed read throws and keeps the last known set; a missing or unreadable atom means none is in maintenance.
+  async refreshMaintenance(): Promise<void> {
+    const atom = await readAtom(this.cache, ZCTRL_MAINTENANCE_KEY, ZctrlMaintenanceAtomSchema);
+    const was = this.inMaintenance;
+    this.maintenance = new Set(atom?.instanceIds ?? []);
+    if (was !== this.inMaintenance) {
+      void this.logger.info(
+        `Instance ${this.config.instanceId} ${was ? 'left' : 'entered'} maintenance (set by the hub)`,
+      );
+    }
+  }
+
   get leaderSinceTimestamp(): number | null {
     return this.leaderSince;
   }
@@ -111,11 +138,17 @@ export class LeaderElectionService {
         `(ttl=${this.config.leaderTtlSeconds}s, renew=${this.config.leaderRenewIntervalSeconds}s)`,
     );
     try {
+      // before the first tick, or a restart in maintenance claims a vacant key
+      await this.refreshMaintenance();
+    } catch (error) {
+      void this.logger.warning(`Initial maintenance refresh failed: ${getErrorMessage(error)}`);
+    }
+    try {
       await this.heartbeat();
       this.initialTickOk = true;
       this.lastInitialTickError = null;
     } catch (error) {
-      // Python parity: intentional swallow — a Redis-down boot must not crash the zone controller; getLeaderInfo surfaces the failure and the cron recovers later.
+      // a Redis-down boot must not crash the zone controller: getLeaderInfo surfaces the failure and the cron recovers
       this.initialTickOk = false;
       this.lastInitialTickError = getErrorMessage(error);
       void this.logger.warning(`Initial leader heartbeat failed: ${getErrorMessage(error)}`);
@@ -141,7 +174,7 @@ export class LeaderElectionService {
 
   async tryClaimLeadershipIfVacant(): Promise<boolean> {
     return this.runExclusive(async () => {
-      if (this.stopped || this.isLeaderFlag) return false;
+      if (this.stopped || this.isLeaderFlag || this.inMaintenance) return false;
       const claimed = await this.cache.setNx(this.config.leaderKey, this.config.instanceId, {
         ttlSeconds: this.config.leaderTtlSeconds,
       });
@@ -215,6 +248,16 @@ export class LeaderElectionService {
   }
 
   private async electionTick(signal?: AbortSignal): Promise<void> {
+    if (this.inMaintenance) {
+      // The key is left to expire: the vrrp cron releases the VIP well inside the TTL, before a peer can claim.
+      if (this.isLeaderFlag) {
+        this.isLeaderFlag = false;
+        this.leaderSince = null;
+        void this.logger.warning('Gave up leadership: this zone controller is in maintenance');
+        this.noteLeadershipChanged(false);
+      }
+      return;
+    }
     if (this.isLeaderFlag) {
       const renewed = await this.cache.renewIfOwner(this.config.leaderKey, this.config.instanceId, {
         ttlSeconds: this.config.leaderTtlSeconds,

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { PEER_ANCHOR_TTL_MS, PeerAnchorResolver, stripV4MappedPrefix } from '../peer-anchor-resolver';
+import { PEER_ANCHOR_TTL_MS, PeerAnchorResolver } from '../peer-anchor-resolver';
 import type { NetworkInterface } from '../zctrl-ip-resolution.service';
 
 function iface(name: string, ip: string, network: string, isPrimary = false): NetworkInterface {
@@ -152,14 +152,5 @@ describe('PeerAnchorResolver cache', () => {
     await resolver.resolve('::ffff:10.9.0.210');
 
     expect(egressSourceIpFn).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('stripV4MappedPrefix', () => {
-  it('strips only a v4-mapped prefix wrapping a valid IPv4 address', () => {
-    expect(stripV4MappedPrefix('::ffff:10.9.0.210')).toBe('10.9.0.210');
-    expect(stripV4MappedPrefix('::FFFF:10.9.0.210')).toBe('10.9.0.210');
-    expect(stripV4MappedPrefix('10.9.0.210')).toBe('10.9.0.210');
-    expect(stripV4MappedPrefix('::ffff:abcd')).toBe('::ffff:abcd');
   });
 });

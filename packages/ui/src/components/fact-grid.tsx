@@ -11,16 +11,12 @@ function cardCount(children: ReactNode): number {
   }, 0);
 }
 
-/**
- * Row of small detail cards: one column on phones, two from `sm`, three from `2xl`.
- * One or two cards stay halves on `2xl` instead of leaving an empty third column; a `FactStack`
- * counts by the cards it holds.
- */
+/** One or two cards stay halves on `2xl`, so no third column is left empty. A `FactStack` counts by its cards. */
 export function FactGrid({ className, children }: { className?: string; children: ReactNode }) {
   return (
     <div
       className={cn(
-        'grid gap-4 sm:grid-cols-2',
+        'grid grid-cols-1 gap-4 sm:grid-cols-2',
         cardCount(children) <= 2 ? '2xl:grid-cols-2' : '2xl:grid-cols-3',
         className,
       )}
@@ -30,10 +26,8 @@ export function FactGrid({ className, children }: { className?: string; children
   );
 }
 
-/**
- * Cards stacked in one `FactGrid` cell below `2xl`; on `2xl` each card takes its own column.
- * Place it as a direct `FactGrid` child: the grid counts the cards inside it.
- */
+/** Cards stacked in one cell below `2xl`, one column each on `2xl`. Place it as a direct `FactGrid` child:
+ * the grid counts the cards inside it. */
 export function FactStack({ children }: { children: ReactNode }) {
   return <div className="flex flex-col gap-4 2xl:contents">{children}</div>;
 }

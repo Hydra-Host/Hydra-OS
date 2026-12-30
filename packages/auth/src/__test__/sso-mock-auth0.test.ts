@@ -30,8 +30,9 @@ describe('auth0 (standards-compliant, no known quirks)', () => {
       issuer: ISSUER,
       // acme.test is the org's own email domain, independent of the IdP's issuer domain, and
       // must match the SSO provider row's `domain` below.
-      claims: { sub: 'auth0|mock-subject-1', email: 'ada@acme.test', email_verified: true, name: 'Ada Auth0' },
+      claims: { iss: ISSUER, sub: 'auth0|mock-subject-1', email: 'ada@acme.test', email_verified: true, name: 'Ada Auth0' },
       discovery: {
+        issuer: ISSUER,
         // Vendor fields a real Auth0 tenant's discovery document includes that the harness's
         // generated default omits -- the discovery + sign-in flow must ignore these, not choke.
         end_session_endpoint: `${ISSUER.replace(/\/$/, '')}/v2/logout`,
@@ -47,9 +48,8 @@ describe('auth0 (standards-compliant, no known quirks)', () => {
     // 1. Discovery -- the same call `OrganizationSsoService.discoverOrReject` makes when an admin registers a provider.
     const discover = createSsoOidcDiscovery({ trustAllOrigins: true });
     const discovered = await discover(ISSUER);
-    // Auth0's `issuer` claim carries no trailing slash even though the dashboard "Domain" does.
     expect(discovered).toMatchObject({
-      issuer: provider.issuer,
+      issuer: ISSUER,
       authorizationEndpoint: provider.authorizationEndpoint,
       tokenEndpoint: provider.tokenEndpoint,
       userInfoEndpoint: provider.userInfoEndpoint,
@@ -196,7 +196,7 @@ describe('auth0 (standards-compliant, no known quirks)', () => {
       const authorizeResponse = await fetch(authorizeUrl, { redirect: 'manual' });
       const redirectLocation = new URL(authorizeResponse.headers.get('location') ?? '');
       return auth.handler(
-        new Request(`${ORIGIN}/api/v1/auth/sso/callback/${ROLE_PROVIDER_ID}${redirectLocation.search}`, {
+        new Request(`${ORIGIN}/api/v1/auth/sso/callback${redirectLocation.search}`, {
           headers: { cookie: cookieHeader(start), origin: ORIGIN },
         }),
       );
@@ -248,7 +248,7 @@ describe('auth0 (standards-compliant, no known quirks)', () => {
           jwksEndpoint: discovered.jwksEndpoint,
           // No userInfoEndpoint: buildOidcConfig omits it once rolesClaimName is set.
           tokenEndpointAuthentication: discovered.tokenEndpointAuthentication,
-          mapping: { id: 'sub', email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
+          mapping: { email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
         }),
       });
 

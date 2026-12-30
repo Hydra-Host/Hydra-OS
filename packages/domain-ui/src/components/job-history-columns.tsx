@@ -3,7 +3,7 @@ import { Badge, type BadgeProps } from '@repo/ui/components/badge';
 import { ClickToCopyString } from '@repo/ui/components/click-to-copy-string';
 import { JobTypeBadge } from '@repo/ui/components/job-type-badge';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Clock } from 'lucide-react';
+import { Clock, LifeBuoy } from 'lucide-react';
 import { diagnosticsKeys, useDiagnosticsApi, type LifecycleJobsScope } from '../hooks/use-diagnostics-api';
 import type { ServerColumnDef, useServerTable } from '../hooks/use-server-table';
 
@@ -31,6 +31,16 @@ export function formatDate(dateString: string): string {
   return new Date(dateString).toLocaleString();
 }
 
+/** The job-type badge, with a lifebuoy icon when a Reboot job is a rescue-mode toggle. */
+export function JobKindBadge({ jobType, rescue }: { jobType: string; rescue?: LifecycleJobSummary['rescue'] }) {
+  if (!rescue) return <JobTypeBadge jobType={jobType} />;
+  return (
+    <span title={rescue === 'enter' ? 'Rescue mode on' : 'Rescue mode off'}>
+      <JobTypeBadge jobType={jobType} icon={LifeBuoy} />
+    </span>
+  );
+}
+
 export const JOB_COLUMNS: ServerColumnDef<LifecycleJobSummary>[] = [
   {
     id: 'id',
@@ -44,7 +54,7 @@ export const JOB_COLUMNS: ServerColumnDef<LifecycleJobSummary>[] = [
     accessorKey: 'jobType',
     header: 'Kind',
     sortField: 'jobType',
-    cell: ({ row }) => <JobTypeBadge jobType={row.original.jobType} />,
+    cell: ({ row }) => <JobKindBadge jobType={row.original.jobType} rescue={row.original.rescue} />,
   },
   {
     id: 'phase',

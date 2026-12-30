@@ -214,9 +214,10 @@ export class OrganizationMembershipsRepository {
       if (!target) return null;
       const previous = await executor.member.findFirst({
         where: { userId, isDefaultOrg: true },
+        orderBy: { createdAt: 'asc' },
         select: { organizationId: true },
       });
-      await executor.member.updateMany({
+      const cleared = await executor.member.updateMany({
         where: { userId, isDefaultOrg: true },
         data: { isDefaultOrg: null },
       });
@@ -229,7 +230,9 @@ export class OrganizationMembershipsRepository {
         include: { assignedRole: { select: roleSummarySelect } },
       });
       if (!member) return null;
-      return { member, previousOrganizationId: previous?.organizationId ?? null };
+      // A user can hold several flagged rows; only a target that was the single flagged row left the default as it was.
+      const changed = !(target.isDefaultOrg === true && cleared.count === 1);
+      return { member, previousOrganizationId: previous?.organizationId ?? null, changed };
     };
     return tx ? run(tx) : this.prisma.$transaction(run);
   }

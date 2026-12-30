@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
+import labLocalState from './lab-local-state.js';
 import labUtilsPkg from './lab-utils.js';
 
 const { getErrorMessage, isRecord } = labUtilsPkg;
@@ -25,7 +25,7 @@ export type StackEntry = z.infer<typeof StackEntrySchema>;
 export const ENTRY_FILENAME_PATTERN = /^stack-\d+\.json$/;
 
 export function defaultRegistryDir(): string {
-  return join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'brokkr-local', 'stacks');
+  return join(labLocalState.localStateDir(), 'stacks');
 }
 
 // no liveness probing: a stale entry is the claim GC's problem, and probing would make every read

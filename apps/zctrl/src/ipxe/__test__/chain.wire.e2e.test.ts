@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ResolveOutcome } from '../../device-record/device-record.service';
+import { IPXE_CHAIN_CALLER_BINDING } from '../chain-caller-binding';
 import { ChainService } from '../chain.service';
 import { IpxeController } from '../ipxe.controller';
 
@@ -28,7 +29,10 @@ describe('iPXE /api/chain (wire — real urlencoded body through Fastify)', () =
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [IpxeController],
-      providers: [{ provide: ChainService, useValue: chainStub }],
+      providers: [
+        { provide: ChainService, useValue: chainStub },
+        { provide: IPXE_CHAIN_CALLER_BINDING, useValue: async () => ({ bound: true, allowed: true }) },
+      ],
     }).compile();
 
     app = moduleRef.createNestApplication<NestFastifyApplication>(new FastifyAdapter());

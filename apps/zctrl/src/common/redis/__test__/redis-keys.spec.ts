@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   deviceSecret,
   deviceTelemetryPattern,
-  dhcpClientLease,
   discoveryFetch,
   discoveryIso,
   discoveryPending,
@@ -11,10 +10,9 @@ import {
   ipxeChainHitPattern,
   ipxeGiveup,
   liveContact,
-  liveKernelIp,
   normalizeDiscoveryMac,
-  zctrlInstanceVersion,
-} from '../redis-keys';
+} from '../hub-wire-keys';
+import { dhcpClientLease, liveKernelIp, zctrlInstanceVersion } from '../redis-keys';
 
 const DEVICE_ID = '11111111-2222-3333-4444-555555555555';
 

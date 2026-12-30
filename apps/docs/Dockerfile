@@ -8,10 +8,6 @@
 #   docker build -f apps/docs/Dockerfile -t brokkr-docs .
 
 FROM node:24-slim AS base
-ENV PNPM_HOME="/pnpm"
-# pnpm 11 installs global bins into $PNPM_HOME/bin and refuses `add -g` unless that exact
-# directory is on PATH; pnpm 8 used $PNPM_HOME itself. Both are listed so either resolves.
-ENV PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH"
 # Pin must match the workspace packageManager (package.json).
 RUN corepack enable && corepack install -g pnpm@11.21.0
 # pnpm 11 defaults verifyDepsBeforeRun to `install`, so `pnpm exec` / `pnpm run` fire an implicit
@@ -25,7 +21,7 @@ FROM base AS pruner
 WORKDIR /app
 # Hard pin (see apps/api/Dockerfile): an unpinned turbo re-prunes each release and
 # cold-rebuilds every layer below. Bump alongside the root turbo devDependency.
-RUN pnpm add -g turbo@2.7.5
+RUN npm install -g --ignore-scripts turbo@2.9.14
 # The build context is a bind mount, not a layer: see apps/api/Dockerfile.
 RUN --mount=type=bind,target=/src \
     cd /src && turbo prune @repo/docs api --docker --out-dir /app/out && \
@@ -36,13 +32,13 @@ FROM base AS lockfile
 WORKDIR /app
 COPY --from=pruner /app/out/json/ .
 # pnpm prunes the root lockfile, because turbo's pruned lockfile lacks vitest: see apps/api/Dockerfile.
-RUN pnpm install --lockfile-only --fix-lockfile
+RUN pnpm --lockfile-only --fix-lockfile install
 
 # Stage 2: install deps, build the SPA, generate the Redoc reference, assemble dist.
 FROM base AS builder
 WORKDIR /app
 COPY --from=lockfile /app/ .
-RUN pnpm install --frozen-lockfile
+RUN pnpm --frozen-lockfile install
 COPY --from=pruner /app/out/full/ .
 # Vite bundles @repo/ui from source, so no separate package build is needed.
 ENV NODE_OPTIONS="--max-old-space-size=4096"
@@ -53,7 +49,7 @@ ENV VITE_DOCS_EDIT_BASE=$VITE_DOCS_EDIT_BASE
 # Build the docs SPA and api's workspace dependencies (api^... = api's deps, not api
 # itself). The offline generator imports those packages' built dist/ and the Prisma
 # client (produced by the database build), so they must exist before it runs; api's
-# own nest build is not needed.
+# own swc build is not needed.
 # api#docs:generate is that generator: it writes the public API reference to
 # apps/api/openapi/{public.json,index.html}. As a turbo task it runs beside the SPA build, and a
 # build with no change in api or its dependencies restores the reference from the cache.
@@ -79,5 +75,6 @@ ENV NODE_ENV=production
 WORKDIR /app
 RUN npm install -g sirv-cli@3.0.1
 COPY --from=builder /app/apps/docs/dist ./dist
+USER node
 EXPOSE 8080
 CMD ["sh", "-c", "sirv dist --single --host 0.0.0.0 --port $PORT"]

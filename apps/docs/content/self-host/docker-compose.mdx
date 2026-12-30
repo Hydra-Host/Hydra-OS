@@ -100,9 +100,9 @@ docker compose logs -f brokkr-bridge
 
 ### SSH: the `keys/` directory
 
-`keys/` holds the zone controller's own SSH keypair, mounted read-only at `/opt/brokkr/keys` (the `SSH_KEY_PATH` and `BRIDGE_SSH_PRIVKEY_PATH` variables in the unit point at it). The zone controller bakes the public key into the discovery and rescue images it PXE-boots, so machines running those images accept SSH from the holder of the private key. That is how the zone controller (and an operator debugging a boot) reaches a machine in the discovery OS. These are not customer SSH keys, and they never reach a deployed customer OS.
+`keys/` holds the zone controller's own SSH keypair, mounted read-only at `/opt/brokkr/keys` (the `SSH_KEY_PATH` and `BRIDGE_SSH_PRIVKEY_PATH` variables in the unit point at it). The zone controller bakes the public key into the discovery and rescue images it PXE-boots, so machines running those images accept SSH from the holder of the private key. The holder of the private key can reach those machines from a host that has an SSH client. These are not customer SSH keys, and they never reach a deployed customer OS.
 
-Generate the pair once with the `ssh-keygen` line above and back it up with the zone controller's `.env`. Without it the zone controller still runs. It logs the configured-key warning, but neither the zone controller nor you can SSH into machines it boots.
+Generate the pair once with the `ssh-keygen` line above and back it up with the zone controller's `.env`. Without it the zone controller still runs. It logs the configured-key warning, but the machines it boots have no key of its own installed for you to use.
 
 Set these in `.env` before starting:
 
@@ -159,9 +159,10 @@ REDIS_ACL_MANAGEMENT_ENABLED=true
 
 With it on (default **off**, so leave it off if something else owns your Redis ACLs):
 
-- **The first registration-token mint for an approved zone** provisions a Redis ACL user `brokkr-spoke-<zoneId>` restricted to that zone's key namespace plus the shared results inbox (`~<zoneId>:* ~results:*`), and returns its password **exactly once** in the mint response. Creating a zone issues no credential: a zone that is pending approval holds no Redis user. The hub stores only the SHA-256 hash. The mint **fails**, and expires the token it just created, if the ACL user can't be provisioned. There is no registration without its zone's credential.
+- **The first registration-token mint for an approved zone** provisions a Redis ACL user `brokkr-spoke-<zoneId>` restricted to that zone's own keys and pub/sub channels (`~<zoneId>:* &<zoneId>:*`, without `KEYS`), and returns its password **exactly once** in the mint response. Creating a zone issues no credential: a zone that is pending approval holds no Redis user. The hub stores only the SHA-256 hash. The mint **fails**, and expires the token it just created, if the ACL user can't be provisioned. There is no registration without its zone's credential.
 - Put that credential in the zone controller's `REDIS_URL`: `redis://brokkr-spoke-<zoneId>:<password>@<HUB_HOST>:6379`. All zone controllers in the same zone share the one user.
 - **Deleting a zone** revokes the user immediately (and fails the delete if revocation fails, since a torn-down zone must not keep Redis access).
+- **Upgrade every zone controller first.** The user reaches only its zone's keys and channels, so a zone controller must publish its results to `<zoneId>:inbox`: run a release that does (`hydra-os/1.11.0-patch1` or later) and do not set `BULLMQ_RESULTS_PREFIX=results`. The hub re-applies the rule for every zone at startup, and an older zone controller then loses its results with `NOPERM`.
 - On **startup** the hub reconciles from the stored hashes: it re-applies users (surviving a Redis restart or flush) and removes users for deleted zones. A zone with no stored credential (one that predates the flag, or one pending approval) gets no user until a registration-token mint or a credential rotation issues it.
 
 ### Rotate a zone's Redis credential
@@ -485,7 +486,13 @@ services:
       - bridge-state:/opt/brokkr/state
       - ./keys:/opt/brokkr/keys:ro
     healthcheck:
-      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:${BRIDGE_PORT:-8000}/api/health']
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:${BRIDGE_PORT:-8000}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
       interval: 10s
       timeout: 5s
       retries: 12

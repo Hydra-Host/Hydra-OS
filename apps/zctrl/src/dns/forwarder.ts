@@ -1,7 +1,8 @@
+import { randomInt } from 'node:crypto';
 import * as dgram from 'node:dgram';
 import * as net from 'node:net';
 
-import { FLAG_QR_RESPONSE, sliceQuestion } from './protocol.js';
+import { FLAG_QR_RESPONSE, sliceQuestion, withTxnId } from './protocol.js';
 import { MAX_TCP_MESSAGE_BYTES, TCP_LENGTH_PREFIX_BYTES, deframe, frameMessage } from './tcp-framing.js';
 
 export const DEFAULT_UPSTREAMS = ['1.1.1.1', '8.8.8.8'] as const;
@@ -39,8 +40,13 @@ export interface ForwardOptions {
   port?: number;
   createSocket?: () => ForwardSocket;
   createTcpSocket?: () => ForwardTcpSocket;
+  randomTxnId?: () => number;
   // Per-transport (a TC-bit TCP success must not bias the next UDP query) and instance-scoped by the caller — never a hidden module default.
   affinity: UpstreamAffinity;
+}
+
+function drawTxnId(): number {
+  return randomInt(0, 65536);
 }
 
 function upstreamTryOrder(count: number, last: number): number[] {
@@ -112,11 +118,12 @@ export function forwardQuery(query: Buffer, opts: ForwardOptions): Promise<Buffe
   const port = opts.port ?? DEFAULT_PORT;
   const createSocket = opts.createSocket ?? ((): ForwardSocket => dgram.createSocket('udp4'));
   const affinity = opts.affinity;
+  const randomTxnId = opts.randomTxnId ?? drawTxnId;
 
   const order = upstreamTryOrder(upstreams.length, affinity.udp);
 
   return new Promise<Buffer>((resolve, reject) => {
-    const expectedTxnId = query.readUInt16BE(0);
+    const clientTxnId = query.readUInt16BE(0);
     const expectedQuestion = sliceQuestion(query);
     let cursor = 0;
 
@@ -133,6 +140,7 @@ export function forwardQuery(query: Buffer, opts: ForwardOptions): Promise<Buffe
         return;
       }
 
+      const upstreamTxnId = randomTxnId();
       const socket = createSocket();
       let settled = false;
       let timer: NodeJS.Timeout | undefined;
@@ -158,20 +166,20 @@ export function forwardQuery(query: Buffer, opts: ForwardOptions): Promise<Buffe
         if (settled) {
           return;
         }
-        if (!acceptReply(msg, rinfo, { upstream, port, txnId: expectedTxnId, question: expectedQuestion })) {
+        if (!acceptReply(msg, rinfo, { upstream, port, txnId: upstreamTxnId, question: expectedQuestion })) {
           return;
         }
         settled = true;
         cleanup();
         affinity.udp = upstreamIndex;
-        resolve(msg);
+        resolve(withTxnId(msg, clientTxnId));
       });
 
       socket.on('error', fallThrough);
 
       timer = setTimeout(fallThrough, timeoutMs);
 
-      socket.send(query, port, upstream, (err) => {
+      socket.send(withTxnId(query, upstreamTxnId), port, upstream, (err) => {
         if (err) {
           fallThrough();
         }
@@ -188,13 +196,13 @@ export function forwardQueryTcp(query: Buffer, opts: ForwardOptions): Promise<Bu
   const port = opts.port ?? DEFAULT_PORT;
   const createTcpSocket = opts.createTcpSocket ?? ((): ForwardTcpSocket => new net.Socket());
   const affinity = opts.affinity;
+  const randomTxnId = opts.randomTxnId ?? drawTxnId;
 
   const order = upstreamTryOrder(upstreams.length, affinity.tcp);
 
   return new Promise<Buffer>((resolve, reject) => {
-    const expectedTxnId = query.readUInt16BE(0);
+    const clientTxnId = query.readUInt16BE(0);
     const expectedQuestion = sliceQuestion(query);
-    const framedQuery = frameMessage(query);
     let cursor = 0;
 
     const tryNext = (): void => {
@@ -210,6 +218,8 @@ export function forwardQueryTcp(query: Buffer, opts: ForwardOptions): Promise<Bu
         return;
       }
 
+      const upstreamTxnId = randomTxnId();
+      const framedQuery = frameMessage(withTxnId(query, upstreamTxnId));
       const socket = createTcpSocket();
       let settled = false;
       const chunks: Buffer[] = [];
@@ -243,14 +253,14 @@ export function forwardQueryTcp(query: Buffer, opts: ForwardOptions): Promise<Bu
         if (reply === undefined) {
           return;
         }
-        if (!acceptReplyCore(reply, { txnId: expectedTxnId, question: expectedQuestion })) {
+        if (!acceptReplyCore(reply, { txnId: upstreamTxnId, question: expectedQuestion })) {
           fallThrough();
           return;
         }
         settled = true;
         socket.destroy();
         affinity.tcp = upstreamIndex;
-        resolve(Buffer.from(reply));
+        resolve(withTxnId(reply, clientTxnId));
       });
 
       socket.connect(port, upstream, () => {

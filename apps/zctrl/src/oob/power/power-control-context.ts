@@ -18,7 +18,11 @@ export interface PowerControlPayload {
 
 /** Opens the inner sealed layer (`secrets.bmc`); throws on any malformed/unopenable credential so it never reaches hardware. */
 export function credsFromContext(ctx: SagaContext): BmcCredentials {
-  const parsed = credSagaPayloadSchema.safeParse(ctx.payload);
+  return credsFromPayload(ctx.payload);
+}
+
+export function credsFromPayload(payload: unknown): BmcCredentials {
+  const parsed = credSagaPayloadSchema.safeParse(payload);
   if (!parsed.success) {
     throw new TypeError(`Missing or invalid BMC credential payload: ${parsed.error.message}`);
   }

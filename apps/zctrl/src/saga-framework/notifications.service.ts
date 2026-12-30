@@ -1,6 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
 import type { JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
-import { isRecord } from '@repo/utils';
+import { NULL_LOGGER, isRecord } from '@repo/utils';
 import { z } from 'zod';
 import { getErrorMessage } from '../common/error-utils';
 import type { StepDeadline, StepWarning } from './saga.types';
@@ -18,15 +17,6 @@ export class NotificationDeliveryError extends Error {
     super(message);
     this.name = 'NotificationDeliveryError';
   }
-}
-
-function defaultLogger(name: string): SagaLoggerLike {
-  const nest = new Logger(name);
-  return {
-    info: (message: string) => nest.log(message),
-    warn: (message: string) => nest.warn(message),
-    error: (message: string) => nest.error(message),
-  };
 }
 
 export const LOCK_WAIT_STEP_NAME = 'lock_wait';
@@ -98,14 +88,13 @@ export interface ResultsQueueProducer {
   }): Promise<boolean>;
 }
 
-@Injectable()
 export class NotificationsService {
   private readonly logger: SagaLoggerLike;
   private readonly producer: ResultsQueueProducer | null;
 
   constructor(producer?: ResultsQueueProducer | null, logger?: SagaLoggerLike) {
     this.producer = producer ?? null;
-    this.logger = logger ?? defaultLogger(NotificationsService.name);
+    this.logger = logger ?? NULL_LOGGER;
   }
 
   async notifyStepTransition(event: StepTransitionEvent): Promise<void> {

@@ -390,7 +390,7 @@ def apply(metric):
    ipmi/private carry the "_api" suffix and public does not. #}
 {% for fam in device.icmp_families %}
 [[inputs.ping]]
-  urls = ["{{ fam.ip }}"]
+  urls = ["{{ fam.ip | tomlstr }}"]
   method = "exec"
   count = {{ config.ping_count }}
   interval = "{{ intervals.icmp }}"
@@ -400,7 +400,7 @@ def apply(metric):
   [inputs.ping.tags]
     hostname = "{{ device.identity | tomlstr }}"
     component = "network"
-    target_type = "{{ fam.family }}"
+    target_type = "{{ fam.family | tomlstr }}"
 {% endfor %}
 {% if device.kind == "pdu" %}
 {# PDU: telegraf polls SNMP directly (co-located on the zone controller host). OID
@@ -412,7 +412,7 @@ def apply(metric):
 {% if profile and device.snmp %}
 [[inputs.snmp]]
   name = "pdu"
-  agents = ["udp://{{ device.bmc_ip }}:161"]
+  agents = ["{{ device.snmp_agent | tomlstr }}"]
 {{ snmp_auth(device.snmp) }}  timeout = "{{ config.timeout }}"
   interval = "{{ intervals.pdu_snmp }}"
   [inputs.snmp.tags]
@@ -452,7 +452,7 @@ def apply(metric):
 {% for g in device.switch.groups %}
 [[inputs.snmp]]
   name = "{{ g.name }}"
-  agents = ["udp://{{ device.bmc_ip }}:161"]
+  agents = ["{{ device.snmp_agent | tomlstr }}"]
 {{ snmp_auth(device.snmp) }}  timeout = "{{ config.timeout }}"
   interval = "{{ g.interval }}"
   [inputs.snmp.tags]
@@ -485,7 +485,7 @@ def apply(metric):
 [[inputs.http]]
   urls = ["{{ config.sensors_base_url }}/api/monitoring/device/sensors"]
   method = "POST"
-  body = '{"device_id": {{ device.device_id | jsonstr }}, "kind": "cdu", "group": "{{ tier.group }}"}'
+  body = "{{ {"device_id": device.device_id, "kind": "cdu", "group": tier.group} | tomljson }}"
   timeout = "{{ config.scrape_timeout }}"
   interval = "{{ tier.interval }}"
   data_format = "json_v2"
@@ -528,7 +528,7 @@ def apply(metric):
 [[inputs.http]]
   urls = ["{{ config.sensors_base_url }}/api/monitoring/device/sensors"]
   method = "POST"
-  body = '{"device_id": {{ device.device_id | jsonstr }}, "group": "{{ g.name }}"}'
+  body = "{{ {"device_id": device.device_id, "group": g.name} | tomljson }}"
   timeout = "{{ config.scrape_timeout }}"
   interval = "{{ g.interval }}"
   data_format = "json_v2"

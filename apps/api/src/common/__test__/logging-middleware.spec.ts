@@ -1,7 +1,9 @@
 import { Test } from '@nestjs/testing';
+import { once } from 'events';
 import express from 'express';
+import type { Server } from 'http';
 import request from 'supertest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthType, type IdentityContext } from '../../auth/identity-context';
 import { DesignationOperatorPolicy, OPERATOR_POLICY } from '../authz/operator-policy';
 import { ContextMiddleware } from '../context/context.middleware';
@@ -45,10 +47,22 @@ function apiKeyIdentity(): IdentityContext {
 
 describe('LoggingMiddleware request line', () => {
   const log = vi.fn();
-  let server: express.Express;
+  const servers: Server[] = [];
+  let server: Server;
   let contextService: ContextService;
   let logging: LoggingMiddleware;
   let contextMiddleware: ContextMiddleware;
+
+  async function listen(app: express.Express): Promise<Server> {
+    const listening = app.listen(0, '127.0.0.1');
+    servers.push(listening);
+    await once(listening, 'listening');
+    return listening;
+  }
+
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map((open) => new Promise((resolve) => open.close(resolve))));
+  });
 
   beforeEach(async () => {
     log.mockReset();
@@ -66,14 +80,15 @@ describe('LoggingMiddleware request line', () => {
     contextService = moduleRef.get(ContextService);
     contextMiddleware = moduleRef.get(ContextMiddleware);
 
-    server = express();
-    server.set('trust proxy', true);
+    const app = express();
+    app.set('trust proxy', true);
     // AppModule mounts ContextMiddleware ahead of logging, so anonymous requests run with a live store
-    server.use((req, res, next) => contextMiddleware.use(req, res, next));
-    server.use((req, res, next) => logging.use(req, res, next));
-    server.use((_req, res) => {
+    app.use((req, res, next) => contextMiddleware.use(req, res, next));
+    app.use((req, res, next) => logging.use(req, res, next));
+    app.use((_req, res) => {
       res.status(200).send('OK');
     });
+    server = await listen(app);
   });
 
   it('logs a request from a remote client', async () => {
@@ -158,7 +173,7 @@ describe('LoggingMiddleware request line', () => {
       res.status(200).send('OK');
     });
 
-    await request(app).get('/api/v1/inventory').set('User-Agent', 'Mozilla/5.0');
+    await request(await listen(app)).get('/api/v1/inventory').set('User-Agent', 'Mozilla/5.0');
 
     await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
     const line = String(log.mock.calls[0]?.[0]);
@@ -179,7 +194,7 @@ describe('LoggingMiddleware request line', () => {
       res.status(200).send('OK');
     });
 
-    await request(app).get('/api/v1/inventory');
+    await request(await listen(app)).get('/api/v1/inventory');
 
     await vi.waitFor(() => expect(log).toHaveBeenCalledTimes(1));
     const line = String(log.mock.calls[0]?.[0]);

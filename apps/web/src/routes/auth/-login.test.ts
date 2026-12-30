@@ -1,3 +1,4 @@
+import { SSO_LINK_REFUSED_CODE, SSO_SIGN_UP_REFUSED_CODE } from '@repo/api-client';
 import {
   isSsoLinkError,
   normalizeSsoEmail,
@@ -91,6 +92,11 @@ describe('ssoCallbackErrorMessage', () => {
   it('maps the unable-to-link-account wire value to a retry-sso message, not the password guidance', () => {
     expect(ssoCallbackErrorMessage('unable to link account')).toBe(SSO_LINK_RETRY_MESSAGE);
     expect(ssoCallbackErrorMessage('unable to link account')).not.toBe(SSO_VERIFY_EMAIL_MESSAGE);
+  });
+
+  it('maps the refusal codes of the account gate', () => {
+    expect(ssoCallbackErrorMessage(SSO_LINK_REFUSED_CODE)).toBe(SSO_LINK_RETRY_MESSAGE);
+    expect(ssoCallbackErrorMessage(SSO_SIGN_UP_REFUSED_CODE)).toBe(SSO_SIGNUP_REJECTION_MESSAGE);
   });
 
   it('maps the gate link message arriving on the wire to the verify-your-email message', () => {

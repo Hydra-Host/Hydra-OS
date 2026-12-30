@@ -875,7 +875,7 @@ export function DataTable<TData, TValue>({
       })}
 
       {table.getFilteredSelectedRowModel().rows.length > 0 && renderTableActions && (
-        <div className="bg-background fixed bottom-24 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-lg border px-8 py-4 whitespace-nowrap shadow-lg">
+        <div className="bg-background fixed bottom-24 left-1/2 z-50 flex w-max max-w-[calc(100vw-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-4 rounded-lg border px-8 py-4 whitespace-nowrap shadow-lg">
           <span className="font-medium">{table.getFilteredSelectedRowModel().rows.length} selected</span>
           {renderTableActions(table)}
         </div>

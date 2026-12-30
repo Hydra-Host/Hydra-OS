@@ -55,3 +55,33 @@ describe('ZctrlPartitioner cached reads', () => {
     expect(partitioner.peers()).toEqual([]);
   });
 });
+
+describe('ZctrlPartitioner with a zone controller in maintenance', () => {
+  const devices = Array.from({ length: 200 }, (_, i) => `dev-${i}`);
+  const registry = async () => [{ instance_id: 'zctrl-a' }, { instance_id: 'zctrl-b' }];
+
+  it('gives the zone controller in maintenance no device', async () => {
+    const partitioner = new ZctrlPartitioner(() => ({
+      instanceId: 'zctrl-a',
+      maintenanceIds: new Set(['zctrl-a']),
+      getRegisteredInstances: registry,
+    }));
+
+    await partitioner.refreshPeers();
+
+    expect(partitioner.peers()).toEqual(['zctrl-b']);
+    expect(devices.filter((id) => partitioner.owns(id))).toEqual([]);
+  });
+
+  it('hands every device to the peer that stays in service', async () => {
+    const partitioner = new ZctrlPartitioner(() => ({
+      instanceId: 'zctrl-b',
+      maintenanceIds: new Set(['zctrl-a']),
+      getRegisteredInstances: registry,
+    }));
+
+    await partitioner.refreshPeers();
+
+    expect(devices.filter((id) => partitioner.owns(id))).toEqual(devices);
+  });
+});

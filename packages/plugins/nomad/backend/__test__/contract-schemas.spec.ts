@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  NOMAD_VAR_EXISTS_MAX_PATHS,
   NomadAllocsQuerySchema,
   NomadAllocsResultSchema,
   NomadDispatchRequestSchema,
@@ -14,19 +15,19 @@ import {
   NomadNodesResultSchema,
   NomadPlanResultSchema,
   NomadStartupStatusSchema,
+  NomadStatusQuerySchema,
   NomadStopRequestSchema,
   NomadStopResultSchema,
   NomadSubmitResultSchema,
   NomadValidateResultSchema,
-  NomadVarExistsRequestSchema,
-  NomadVarExistsResultSchema,
   NomadVarDeleteRequestSchema,
   NomadVarDeleteResultSchema,
+  NomadVarExistsRequestSchema,
+  NomadVarExistsResultSchema,
   NomadVarMergeRequestSchema,
   NomadVarMergeResultSchema,
   NomadVarUpsertRequestSchema,
   NomadVarUpsertResultSchema,
-  NOMAD_VAR_EXISTS_MAX_PATHS,
 } from '../../schemas';
 
 describe('nomad contract schemas', () => {
@@ -276,6 +277,17 @@ describe('nomad contract schemas', () => {
       expect(() => NomadVarMergeRequestSchema.parse({ path, items: { a: 'b' } }), path).toThrow();
     }
     expect(() => NomadVarMergeRequestSchema.parse({ path: 'a/b.c/..d', items: { a: 'b' } })).not.toThrow();
+  });
+
+  it.each(['.', '..'])('requests refuse the ID %j, which a URL client would normalize onto another endpoint', (id) => {
+    expect(NomadStopRequestSchema.safeParse({ jobId: id }).success).toBe(false);
+    expect(NomadAllocsQuerySchema.safeParse({ jobId: id }).success).toBe(false);
+    expect(NomadJobQuerySchema.safeParse({ jobId: id }).success).toBe(false);
+    expect(NomadDispatchRequestSchema.safeParse({ jobId: id }).success).toBe(false);
+    expect(NomadStatusQuerySchema.safeParse({ jobId: id }).success).toBe(false);
+    expect(NomadLogsQuerySchema.safeParse({ allocId: id, task: 'web' }).success).toBe(false);
+    expect(NomadNodesQuerySchema.safeParse({ nodeId: id }).success).toBe(false);
+    expect(NomadJobQuerySchema.safeParse({ jobId: `job${id}v2` }).success).toBe(true);
   });
 
   it('var-merge request enforces the path grammar and non-empty items, and takes keepExisting', () => {

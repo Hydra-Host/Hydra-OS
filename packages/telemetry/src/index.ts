@@ -1,23 +1,29 @@
 // Light-import contract: imported at the top of each app's main.ts before the instrumented modules — a disabled boot must not load the OTel SDK.
-import { context, metrics, trace, TraceFlags } from '@opentelemetry/api';
+import { context, isSpanContextValid, metrics, trace, TraceFlags } from '@opentelemetry/api';
 import { logs, SeverityNumber } from '@opentelemetry/api-logs';
 import { BullMQOtel } from 'bullmq-otel';
 import { resolveEnablement } from './enablement';
 import { loadSdkModule } from './load-sdk';
-import type { TelemetryHandle, TelemetryPreset } from './sdk';
+import type { StartSdkOptions, TelemetryHandle, TelemetryPreset } from './sdk';
 import { isLogsEnabled, isTelemetryEnabled, markDisabled, markStarted } from './status';
 
 export { resolveOtlpTracesTarget } from './otlp-target';
 export type { OtlpTracesTarget } from './otlp-target';
 export { QUEUE_JOB_STATES, QUEUE_JOBS_METRIC, registerQueueJobsGauge } from './queue-jobs-gauge';
 export type { QueueJobsGauge, QueueJobsGaugeOptions, QueueJobsSource } from './queue-jobs-gauge';
-export type { TelemetryPreset } from './sdk';
+export type { TelemetryInstrumentation, TelemetryPreset } from './sdk';
 export { getTelemetryStatus, isTelemetryEnabled } from './status';
 export type { TelemetryStatus } from './status';
 
 export interface TelemetryOptions {
   serviceName: string;
   preset: TelemetryPreset;
+  /** Instrumentations the app owns, added to the preset. Called only on an enabled boot, so require them inside it. */
+  extraInstrumentations?: StartSdkOptions['extraInstrumentations'];
+  /** When given, the only attribute keys that any span or span event is exported with. */
+  keepAttributes?: StartSdkOptions['keepAttributes'];
+  /** Removes the status message of every span before export: a failed span's message is the error's. */
+  dropStatusMessages?: StartSdkOptions['dropStatusMessages'];
 }
 
 export function getTelemetryMeter(name: string) {
@@ -114,7 +120,14 @@ export function initTelemetry(options: TelemetryOptions): void {
 
   const serviceName = process.env.OTEL_SERVICE_NAME?.trim() || options.serviceName;
   try {
-    handle = loadSdkModule().startSdk({ serviceName, exporter: decision.exporter, preset: options.preset });
+    handle = loadSdkModule().startSdk({
+      serviceName,
+      exporter: decision.exporter,
+      preset: options.preset,
+      extraInstrumentations: options.extraInstrumentations,
+      keepAttributes: options.keepAttributes,
+      dropStatusMessages: options.dropStatusMessages,
+    });
     markStarted(serviceName, decision.exporter, decision.reason);
     console.info(`[telemetry] OpenTelemetry tracing started (service=${serviceName}, exporter=${decision.exporter})`);
   } catch (error) {
@@ -143,6 +156,12 @@ export async function shutdownTelemetry(timeoutMs = 3000): Promise<void> {
     if (timer) clearTimeout(timer);
     markDisabled('shut down');
   }
+}
+
+/** The trace id of the active span, for a log line to carry. Undefined when nothing is traced. */
+export function activeTraceId(): string | undefined {
+  const spanContext = trace.getActiveSpan()?.spanContext();
+  return spanContext && isSpanContextValid(spanContext) ? spanContext.traceId : undefined;
 }
 
 export function enrichActiveSpan(attributes: Record<string, string | number | boolean | undefined>): void {

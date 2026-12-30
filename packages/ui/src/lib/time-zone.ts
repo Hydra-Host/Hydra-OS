@@ -39,7 +39,7 @@ export function wallClock(instant: Date, timeZone: string) {
 function wallToUtcMs(wall: string) {
   const match = WALL.exec(wall);
   if (!match) return Number.NaN;
-  const [, year, month, day, hour, minute] = match;
+  const [, year = '', month = '', day = '', hour = '', minute = ''] = match;
   return Date.UTC(+year, +month - 1, +day, +hour, +minute);
 }
 

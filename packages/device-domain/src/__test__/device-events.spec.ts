@@ -42,7 +42,7 @@ const jobEvent: DeviceEvent = {
 
 describe('eventVisibleTo', () => {
   it('shows an unscoped viewer every metadata and health event', () => {
-    const viewer = { organizationId: null, canReadJobs: false };
+    const viewer = { organizationId: null, canReadJobs: false, canReadDevices: true };
 
     expect(eventVisibleTo(metadataEvent(null), viewer)).toBe(true);
     expect(eventVisibleTo(metadataEvent('org-b'), viewer)).toBe(true);
@@ -50,7 +50,7 @@ describe('eventVisibleTo', () => {
   });
 
   it('shows a scoped viewer the devices it rents or owns', () => {
-    const viewer = { organizationId: 'org-a', canReadJobs: false };
+    const viewer = { organizationId: 'org-a', canReadJobs: false, canReadDevices: true };
 
     expect(eventVisibleTo(metadataEvent('org-a'), viewer)).toBe(true);
     expect(eventVisibleTo(metadataEvent('org-b', 'org-a'), viewer)).toBe(true);
@@ -58,7 +58,7 @@ describe('eventVisibleTo', () => {
   });
 
   it('hides pool devices and other organizations from a scoped viewer', () => {
-    const viewer = { organizationId: 'org-a', canReadJobs: false };
+    const viewer = { organizationId: 'org-a', canReadJobs: false, canReadDevices: true };
 
     expect(eventVisibleTo(metadataEvent(null), viewer)).toBe(false);
     expect(eventVisibleTo(metadataEvent('org-b'), viewer)).toBe(false);
@@ -66,18 +66,38 @@ describe('eventVisibleTo', () => {
   });
 
   it('shows a job event to a job reader and to the organization that requested it', () => {
-    expect(eventVisibleTo(jobEvent, { organizationId: 'org-b', canReadJobs: true })).toBe(true);
-    expect(eventVisibleTo(jobEvent, { organizationId: null, canReadJobs: true })).toBe(true);
-    expect(eventVisibleTo(jobEvent, { organizationId: 'org-a', canReadJobs: false })).toBe(true);
-    expect(eventVisibleTo(jobEvent, { organizationId: 'org-b', canReadJobs: false })).toBe(false);
+    expect(eventVisibleTo(jobEvent, { organizationId: 'org-b', canReadJobs: true, canReadDevices: true })).toBe(true);
+    expect(eventVisibleTo(jobEvent, { organizationId: null, canReadJobs: true, canReadDevices: true })).toBe(true);
+    expect(eventVisibleTo(jobEvent, { organizationId: 'org-a', canReadJobs: false, canReadDevices: true })).toBe(true);
+    expect(eventVisibleTo(jobEvent, { organizationId: 'org-b', canReadJobs: false, canReadDevices: true })).toBe(false);
   });
 
   it('never matches an unscoped viewer against a system job by their shared null organization', () => {
     const systemJob: DeviceEvent = { ...jobEvent, organizationId: null };
 
-    expect(eventVisibleTo(jobEvent, { organizationId: null, canReadJobs: false })).toBe(false);
-    expect(eventVisibleTo(systemJob, { organizationId: null, canReadJobs: false })).toBe(false);
-    expect(eventVisibleTo(systemJob, { organizationId: 'org-a', canReadJobs: false })).toBe(false);
+    expect(eventVisibleTo(jobEvent, { organizationId: null, canReadJobs: false, canReadDevices: true })).toBe(false);
+    expect(eventVisibleTo(systemJob, { organizationId: null, canReadJobs: false, canReadDevices: true })).toBe(false);
+    expect(eventVisibleTo(systemJob, { organizationId: 'org-a', canReadJobs: false, canReadDevices: true })).toBe(false);
+  });
+
+  it('hides every metadata and health event from a viewer without device read', () => {
+    const viewers = [
+      { organizationId: 'org-a', canReadJobs: false, canReadDevices: false },
+      { organizationId: null, canReadJobs: true, canReadDevices: false },
+    ];
+
+    for (const viewer of viewers) {
+      expect(eventVisibleTo(metadataEvent('org-a'), viewer)).toBe(false);
+      expect(eventVisibleTo(metadataEvent('org-b', 'org-a'), viewer)).toBe(false);
+      expect(eventVisibleTo(healthEvent('org-a', 'org-a'), viewer)).toBe(false);
+      expect(eventVisibleTo(healthEvent(null), viewer)).toBe(false);
+    }
+  });
+
+  it('leaves the job rule unchanged for a viewer without device read', () => {
+    expect(eventVisibleTo(jobEvent, { organizationId: 'org-b', canReadJobs: true, canReadDevices: false })).toBe(true);
+    expect(eventVisibleTo(jobEvent, { organizationId: 'org-a', canReadJobs: false, canReadDevices: false })).toBe(true);
+    expect(eventVisibleTo(jobEvent, { organizationId: 'org-b', canReadJobs: false, canReadDevices: false })).toBe(false);
   });
 });
 

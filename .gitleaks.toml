@@ -65,4 +65,6 @@ regexes = [
   '''^22de3f84-46a6-4fab-9431-1f3ae03959c7$''',
   # synthetic agent-token-hash-v1.json test-vector token
   '''^tokhexabcdef0123456789$''',
+  # synthetic BMC account password in the apps/zctrl redfish log masking spec
+  '''^N3xt-Pw9xKmQz01$''',
 ]

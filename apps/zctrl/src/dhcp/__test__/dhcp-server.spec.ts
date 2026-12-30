@@ -94,6 +94,23 @@ function decodeReply(reply: Buffer): { messageType: number; yiaddr: string; opti
   return { messageType: parsed.messageType!, yiaddr: parsed.yiaddr, options: parsed.options };
 }
 
+const CLIENT_MAC = '00:0b:82:01:fc:42';
+
+function commit(engine: DhcpEngine, mac: string, addr: string): void {
+  engine.handle(request(DHCPDISCOVER, { chaddr: mac, options: new Map([[OPT_REQUESTED_IP, encodeIp(addr)]]) }), SERVER_ID);
+  const ack = engine.handle(
+    request(DHCPREQUEST, {
+      chaddr: mac,
+      options: new Map([
+        [OPT_SERVER_ID, encodeIp(SERVER_ID)],
+        [OPT_REQUESTED_IP, encodeIp(addr)],
+      ]),
+    }),
+    SERVER_ID,
+  );
+  expect(ack === null ? null : decodeReply(ack.reply).messageType).toBe(DHCPACK);
+}
+
 describe('DhcpEngine DISCOVER/REQUEST', () => {
   it('offers the first free pool address and ACKs the matching REQUEST', () => {
     const engine = buildEngine();
@@ -129,15 +146,7 @@ describe('DhcpEngine DISCOVER/REQUEST', () => {
 
   it('resetLeaseState clears in-RAM leases (used on leadership loss)', () => {
     const engine = buildEngine();
-    engine.handle(
-      request(DHCPREQUEST, {
-        options: new Map([
-          [OPT_SERVER_ID, encodeIp(SERVER_ID)],
-          [OPT_REQUESTED_IP, encodeIp('10.0.0.10')],
-        ]),
-      }),
-      SERVER_ID,
-    );
+    commit(engine, CLIENT_MAC, '10.0.0.10');
     expect(engine.leases()).toHaveLength(1);
 
     engine.resetLeaseState();
@@ -299,6 +308,7 @@ describe('DhcpEngine lease release / decline', () => {
     const engine = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.10' });
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     expect(engine.handle(request(DHCPDISCOVER, { chaddr: 'cc:cc:cc:cc:cc:cc' }), SERVER_ID)).toBeNull();
 
     const release = engine.handle(
@@ -308,6 +318,9 @@ describe('DhcpEngine lease release / decline', () => {
         options: new Map([[OPT_SERVER_ID, encodeIp(SERVER_ID)]]),
       }),
       SERVER_ID,
+      false,
+      null,
+      '10.0.0.10',
     );
     expect(release).toBeNull();
     const reoffer = engine.handle(request(DHCPDISCOVER, { chaddr: 'cc:cc:cc:cc:cc:cc' }), SERVER_ID);
@@ -318,6 +331,7 @@ describe('DhcpEngine lease release / decline', () => {
     const engine = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.11' });
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     expect(decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply).yiaddr).toBe(
       '10.0.0.10',
     );
@@ -329,6 +343,9 @@ describe('DhcpEngine lease release / decline', () => {
         options: new Map([[OPT_SERVER_ID, encodeIp(SERVER_ID)]]),
       }),
       SERVER_ID,
+      false,
+      null,
+      '10.0.0.10',
     );
 
     const rediscover = engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
@@ -339,6 +356,7 @@ describe('DhcpEngine lease release / decline', () => {
     const engine = buildEngine();
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     expect(engine.leases()).toHaveLength(1);
     const decline = request(DHCPDECLINE, {
       chaddr: mac,
@@ -372,8 +390,15 @@ describe('DhcpEngine lease release / decline', () => {
     const engine = buildEngine();
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     const wrongServer = new Map([[OPT_SERVER_ID, encodeIp('10.0.0.99')]]);
-    engine.handle(request(DHCPRELEASE, { chaddr: mac, ciaddr: '10.0.0.10', options: wrongServer }), SERVER_ID);
+    engine.handle(
+      request(DHCPRELEASE, { chaddr: mac, ciaddr: '10.0.0.10', options: wrongServer }),
+      SERVER_ID,
+      false,
+      null,
+      '10.0.0.10',
+    );
     engine.handle(request(DHCPDECLINE, { chaddr: mac, options: wrongServer }), SERVER_ID);
     expect(engine.leases()).toHaveLength(1);
   });
@@ -471,6 +496,7 @@ describe('DhcpEngine lease release / decline', () => {
         SERVER_ID,
         false,
         eth1,
+        '10.0.1.10',
       );
       expect(engine.leases().find((l) => l.mac === mac)?.expiresAt).toBe(0);
     });
@@ -489,8 +515,15 @@ describe('DhcpEngine lease release / decline', () => {
     const engine = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.10' });
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     expect(engine.leases()).toHaveLength(1);
-    engine.handle(request(DHCPRELEASE, { chaddr: mac, ciaddr: '10.0.0.10', options: new Map() }), SERVER_ID);
+    engine.handle(
+      request(DHCPRELEASE, { chaddr: mac, ciaddr: '10.0.0.10', options: new Map() }),
+      SERVER_ID,
+      false,
+      null,
+      '10.0.0.10',
+    );
     expect(engine.leases()).toHaveLength(1);
     expect(engine.leases()[0]!.expiresAt).toBeGreaterThan(0);
     expect(engine.handle(request(DHCPDISCOVER, { chaddr: 'cc:cc:cc:cc:cc:cc' }), SERVER_ID)).toBeNull();
@@ -917,8 +950,9 @@ describe('DhcpEngine DECLINE backoff', () => {
 });
 
 describe('DhcpEngine RENEWING/REBINDING (ciaddr)', () => {
-  it('ACKs a renewal via ciaddr after a restart that lost the lease DB', () => {
+  it('ACKs a renewal via ciaddr', () => {
     const engine = buildEngine();
+    commit(engine, CLIENT_MAC, '10.0.0.11');
     const renew = engine.handle(request(DHCPREQUEST, { ciaddr: '10.0.0.11' }), SERVER_ID);
     const decoded = decodeReply(renew!.reply);
     expect(decoded.messageType).toBe(DHCPACK);
@@ -930,6 +964,7 @@ describe('DhcpEngine RENEWING/REBINDING (ciaddr)', () => {
 
   it('echoes ciaddr in the DHCPACK for a RENEWING client (RFC 2131 s4.3.1 Table 3)', () => {
     const engine = buildEngine();
+    commit(engine, CLIENT_MAC, '10.0.0.11');
     const renew = engine.handle(request(DHCPREQUEST, { ciaddr: '10.0.0.11' }), SERVER_ID);
     const parsed = reparseReply(renew!.reply);
     expect(parsed.ciaddr).toBe('10.0.0.11');
@@ -987,8 +1022,9 @@ describe('DhcpEngine RENEWING/REBINDING (ciaddr)', () => {
     expect(decodeReply(renew!.reply).messageType).toBe(DHCPNAK);
   });
 
-  it('still ACKs a renewal for an in-pool NON-excluded ciaddr (legit self-heal preserved)', () => {
+  it('still ACKs a renewal for an in-pool NON-excluded ciaddr the client holds', () => {
     const engine = buildEngine({ excludeIps: ['10.0.0.11'] });
+    commit(engine, CLIENT_MAC, '10.0.0.10');
     const renew = engine.handle(request(DHCPREQUEST, { ciaddr: '10.0.0.10' }), SERVER_ID);
     const decoded = decodeReply(renew!.reply);
     expect(decoded.messageType).toBe(DHCPACK);
@@ -997,6 +1033,7 @@ describe('DhcpEngine RENEWING/REBINDING (ciaddr)', () => {
 
   it('ACKs a renewal that carries opt-54 but no opt-50 (keyed on opt-50 absence)', () => {
     const engine = buildEngine();
+    commit(engine, CLIENT_MAC, '10.0.0.11');
     const renew = engine.handle(
       request(DHCPREQUEST, {
         ciaddr: '10.0.0.11',
@@ -1011,6 +1048,7 @@ describe('DhcpEngine RENEWING/REBINDING (ciaddr)', () => {
 
   it('ACKs a renewal naming a FOREIGN server in opt-54 (no opt-50 → renewal, not select)', () => {
     const engine = buildEngine();
+    commit(engine, CLIENT_MAC, '10.0.0.11');
     const renew = engine.handle(
       request(DHCPREQUEST, {
         ciaddr: '10.0.0.11',
@@ -1073,6 +1111,7 @@ describe('DhcpEngine INIT-REBOOT (opt 50, no opt 54)', () => {
     const engine = buildEngine();
     const mac = 'aa:aa:aa:aa:aa:09';
     const offered = decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply).yiaddr;
+    commit(engine, mac, offered);
     const ack = engine.handle(
       request(DHCPREQUEST, { chaddr: mac, options: new Map([[OPT_REQUESTED_IP, encodeIp(offered)]]) }),
       SERVER_ID,
@@ -1176,34 +1215,16 @@ describe('DhcpEngine pool network/broadcast exclusion (B5)', () => {
   });
 });
 
-describe('DhcpEngine honors requested lease time (B4)', () => {
-  it('grants a requested lease within bounds and scales T1/T2 from it', () => {
+describe('DhcpEngine grants the subnet lease whatever option 51 asks for (B4)', () => {
+  it.each([60, 200, 100000])('offers the configured lease and scales T1/T2 from it when the client asks for %i s', (ask) => {
     const engine = buildEngine({ leaseTtlSeconds: 3600 });
     const offer = decodeReply(
-      engine.handle(request(DHCPDISCOVER, { options: new Map([[OPT_LEASE_TIME, encodeUint32(200)]]) }), SERVER_ID)!
-        .reply,
-    );
-    expect(offer.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(200);
-    expect(offer.options.get(OPT_RENEWAL_TIME)!.readUInt32BE(0)).toBe(50);
-    expect(offer.options.get(OPT_REBINDING_TIME)!.readUInt32BE(0)).toBe(100);
-  });
-
-  it('floors a too-short requested lease to 120s', () => {
-    const engine = buildEngine({ leaseTtlSeconds: 3600 });
-    const offer = decodeReply(
-      engine.handle(request(DHCPDISCOVER, { options: new Map([[OPT_LEASE_TIME, encodeUint32(60)]]) }), SERVER_ID)!
-        .reply,
-    );
-    expect(offer.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(120);
-  });
-
-  it('caps a too-long requested lease at the configured lease', () => {
-    const engine = buildEngine({ leaseTtlSeconds: 3600 });
-    const offer = decodeReply(
-      engine.handle(request(DHCPDISCOVER, { options: new Map([[OPT_LEASE_TIME, encodeUint32(100000)]]) }), SERVER_ID)!
+      engine.handle(request(DHCPDISCOVER, { options: new Map([[OPT_LEASE_TIME, encodeUint32(ask)]]) }), SERVER_ID)!
         .reply,
     );
     expect(offer.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(3600);
+    expect(offer.options.get(OPT_RENEWAL_TIME)!.readUInt32BE(0)).toBe(900);
+    expect(offer.options.get(OPT_REBINDING_TIME)!.readUInt32BE(0)).toBe(1800);
   });
 
   it('grants the configured lease when no option 51 is present', () => {
@@ -1214,10 +1235,8 @@ describe('DhcpEngine honors requested lease time (B4)', () => {
 });
 
 describe('DhcpEngine persists the granted lease time (#28)', () => {
-  it('persists expiresAt from the granted opt-51 lease, not the config default', async () => {
-    const now = 1_000;
-    const puts: LeaseRecord[] = [];
-    const store: LeaseStore = {
+  function recording(puts: LeaseRecord[]): LeaseStore {
+    return {
       loadAll: async () => [],
       put: async (lease) => {
         puts.push(lease);
@@ -1226,40 +1245,46 @@ describe('DhcpEngine persists the granted lease time (#28)', () => {
       pruneExpired: async () => 0,
       takeRevocations: async () => [],
     };
-    const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now, store);
+  }
 
-    const offer = decodeReply(
-      engine.handle(request(DHCPDISCOVER, { options: new Map([[OPT_LEASE_TIME, encodeUint32(200)]]) }), SERVER_ID)!
-        .reply,
+  it('persists the subnet lease at the ACK even when the REQUEST asks for another lease time', async () => {
+    const now = 1_000;
+    const puts: LeaseRecord[] = [];
+    const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now, recording(puts));
+    const mac = '00:0b:82:01:fc:42';
+
+    engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    const ack = decodeReply(
+      engine.handle(
+        request(DHCPREQUEST, {
+          chaddr: mac,
+          options: new Map([
+            [OPT_SERVER_ID, encodeIp(SERVER_ID)],
+            [OPT_REQUESTED_IP, encodeIp('10.0.0.10')],
+            [OPT_LEASE_TIME, encodeUint32(200)],
+          ]),
+        }),
+        SERVER_ID,
+      )!.reply,
     );
-    expect(offer.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(200);
-
-    await Promise.resolve();
-
-    expect(puts).toHaveLength(1);
-    expect(at(puts, 0).expiresAt).toBe(now + 200);
-  });
-
-  it('persists the config lease when the client sends no opt-51', async () => {
-    const now = 1_000;
-    const puts: LeaseRecord[] = [];
-    const store: LeaseStore = {
-      loadAll: async () => [],
-      put: async (lease) => {
-        puts.push(lease);
-      },
-      delete: async () => {},
-      pruneExpired: async () => 0,
-      takeRevocations: async () => [],
-    };
-    const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now, store);
-
-    engine.handle(request(DHCPDISCOVER), SERVER_ID);
+    expect(ack.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(3600);
 
     await Promise.resolve();
 
     expect(puts).toHaveLength(1);
     expect(at(puts, 0).expiresAt).toBe(now + 3600);
+  });
+
+  it('persists nothing at a DISCOVER', async () => {
+    const puts: LeaseRecord[] = [];
+    const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => 1_000, recording(puts));
+
+    engine.handle(request(DHCPDISCOVER), SERVER_ID);
+
+    await Promise.resolve();
+
+    expect(puts).toHaveLength(0);
+    expect(engine.leases()).toHaveLength(0);
   });
 });
 
@@ -1284,6 +1309,8 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     const first = decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply);
     expect(first.yiaddr).toBe('10.0.0.10');
     expect(first.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(3600);
+    commit(engine, mac, '10.0.0.10');
+    await Promise.resolve();
     expect(at(puts, 0).expiresAt).toBe(1_000 + 3600);
 
     now = 1_100;
@@ -1291,6 +1318,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     expect(second.yiaddr).toBe('10.0.0.10');
     expect(second.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(3500);
     await Promise.resolve();
+    expect(puts).toHaveLength(1);
     expect(puts.at(-1)!.expiresAt).toBe(4_600);
   });
 
@@ -1300,6 +1328,8 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now, recordingStore(puts));
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
+    await Promise.resolve();
     expect(at(puts, 0).expiresAt).toBe(4_600);
 
     now = 1_500;
@@ -1350,6 +1380,8 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     );
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.11');
+    await Promise.resolve();
     expect(at(puts, 0).ip).toBe('10.0.0.11');
 
     now = 2_000;
@@ -1363,6 +1395,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
 
   it('a renewal by a MAC holding an address reserved for another MAC keeps its expiry', async () => {
     let now = 1_000;
+    const dynMac = 'aa:aa:aa:aa:aa:01';
     const puts: LeaseRecord[] = [];
     const engine = buildEngine(
       {
@@ -1372,11 +1405,9 @@ describe('DhcpEngine lease expiry without opt-51', () => {
         reservations: [{ mac: 'ee:ee:ee:ee:ee:01', ip: '10.0.0.10' }],
       },
       () => now,
-      recordingStore(puts),
+      { ...recordingStore(puts), loadAll: async () => [{ ip: '10.0.0.10', mac: dynMac, hostname: null, expiresAt: 4_600 }] },
     );
-    const dynMac = 'aa:aa:aa:aa:aa:01';
-    engine.handle(request(DHCPREQUEST, { chaddr: dynMac, ciaddr: '10.0.0.10' }), SERVER_ID);
-    expect(puts.at(-1)!.expiresAt).toBe(4_600);
+    await engine.hydrate();
 
     now = 2_000;
     const ack = decodeReply(
@@ -1405,12 +1436,13 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     expect(puts.at(-1)!.expiresAt).toBe(2_000);
   });
 
-  it('an explicit opt-51 still resets the lease from now', async () => {
+  it('an explicit opt-51 does not move the lease', async () => {
     let now = 1_000;
     const puts: LeaseRecord[] = [];
     const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now, recordingStore(puts));
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
 
     now = 1_100;
     const renewed = decodeReply(
@@ -1419,9 +1451,10 @@ describe('DhcpEngine lease expiry without opt-51', () => {
         SERVER_ID,
       )!.reply,
     );
-    expect(renewed.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(1800);
+    expect(renewed.options.get(OPT_LEASE_TIME)!.readUInt32BE(0)).toBe(3500);
     await Promise.resolve();
-    expect(puts.at(-1)!.expiresAt).toBe(2_900);
+    expect(puts).toHaveLength(1);
+    expect(puts.at(-1)!.expiresAt).toBe(4_600);
   });
 
   it('clamps the wire opt-51 to ≥1s when a preserved binding has sub-second remaining', () => {
@@ -1429,6 +1462,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now);
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
 
     now = 4_599.5;
     const reoffer = decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply);
@@ -1440,6 +1474,7 @@ describe('DhcpEngine lease expiry without opt-51', () => {
     const engine = buildEngine({ leaseTtlSeconds: 3600 }, () => now);
 
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
 
     now = 5_000;
     const reoffer = decodeReply(engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID)!.reply);
@@ -1448,13 +1483,18 @@ describe('DhcpEngine lease expiry without opt-51', () => {
 });
 
 describe('DhcpEngine reservation cannot steal a live lease (#4)', () => {
-  it('refuses to OFFER a reserved IP that another MAC holds live', () => {
-    const engine = buildEngine({
-      rangeStart: '10.0.0.10',
-      rangeEnd: '10.0.0.10',
-      reservations: [{ mac: 'ee:ee:ee:ee:ee:01', ip: '10.0.0.10' }],
-    });
+  it('refuses to OFFER a reserved IP that another MAC holds live', async () => {
     const dynMac = 'aa:aa:aa:aa:aa:01';
+    const engine = buildEngine(
+      {
+        rangeStart: '10.0.0.10',
+        rangeEnd: '10.0.0.10',
+        reservations: [{ mac: 'ee:ee:ee:ee:ee:01', ip: '10.0.0.10' }],
+      },
+      () => 1_000,
+      fixedStore([{ ip: '10.0.0.10', mac: dynMac, hostname: null, expiresAt: 4_600 }]),
+    );
+    await engine.hydrate();
     const renew = engine.handle(request(DHCPREQUEST, { chaddr: dynMac, ciaddr: '10.0.0.10' }), SERVER_ID);
     expect(decodeReply(renew!.reply).messageType).toBe(DHCPACK);
     expect(engine.leases().find((l) => l.ip === '10.0.0.10')?.mac).toBe(dynMac);
@@ -1468,6 +1508,7 @@ describe('DhcpEngine reservation cannot steal a live lease (#4)', () => {
     const engine = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.10' });
     const holder = 'aa:aa:aa:aa:aa:01';
     engine.handle(request(DHCPDISCOVER, { chaddr: holder }), SERVER_ID);
+    commit(engine, holder, '10.0.0.10');
     const stealer = engine.handle(
       request(DHCPREQUEST, {
         chaddr: 'bb:bb:bb:bb:bb:01',
@@ -1877,12 +1918,13 @@ describe('DhcpEngine PXE decision observer', () => {
 });
 
 describe('DhcpEngine AUTHORITATIVE contract lock (#13)', () => {
-  it('still allocates and writes a lease on a DISCOVER (PROXY branch must not regress it)', () => {
+  it('still allocates on a DISCOVER and writes the lease at the REQUEST (PROXY branch must not regress it)', () => {
     const engine = buildEngine();
     const offer = engine.handle(request(DHCPDISCOVER), SERVER_ID);
     expect(decodeReply(offer!.reply).messageType).toBe(DHCPOFFER);
     expect(decodeReply(offer!.reply).yiaddr).toBe('10.0.0.10');
-    expect(engine.leases()).toHaveLength(1);
+    expect(engine.leases()).toHaveLength(0);
+    commit(engine, '00:0b:82:01:fc:42', '10.0.0.10');
     expect(at(engine.leases(), 0).ip).toBe('10.0.0.10');
   });
 
@@ -2463,6 +2505,7 @@ describe('DhcpEngine DECLINE without opt-54 (I8)', () => {
     const engine = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.10', declineBackoffSeconds: 0 });
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     expect(engine.leases()).toHaveLength(1);
 
     engine.handle(
@@ -2480,6 +2523,7 @@ describe('DhcpEngine DECLINE without opt-54 (I8)', () => {
     const engine = buildEngine();
     const mac = '00:0b:82:01:fc:42';
     engine.handle(request(DHCPDISCOVER, { chaddr: mac }), SERVER_ID);
+    commit(engine, mac, '10.0.0.10');
     engine.handle(
       request(DHCPDECLINE, {
         chaddr: mac,
@@ -2555,7 +2599,7 @@ describe('DhcpEngine per-subnet mode (mixed AUTHORITATIVE + PROXY)', () => {
   });
 });
 
-describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
+describe('DhcpEngine.carryRuntimeStateFrom (hot-swap decline preservation)', () => {
   const now = () => 1_000_000;
 
   it('re-homes decline backoffs from a prior engine into the containing subnet of a fresh one', () => {
@@ -2566,7 +2610,7 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
     const fresh = buildEngine({ rangeStart: '10.0.0.10', rangeEnd: '10.0.0.50', declineBackoffSeconds: 600 }, now);
     expect(at(fresh.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(false);
 
-    fresh.seedDeclinesFrom(old);
+    fresh.carryRuntimeStateFrom(old);
     expect(at(fresh.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(true);
   });
 
@@ -2575,7 +2619,7 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
     at(old.getSubnets(), 0).block('10.0.0.20');
 
     const fresh = buildEngine({ serverId: '192.168.5.1', rangeStart: '192.168.5.10', rangeEnd: '192.168.5.50' }, now);
-    fresh.seedDeclinesFrom(old);
+    fresh.carryRuntimeStateFrom(old);
     expect(at(fresh.getSubnets(), 0).isBlocked('10.0.0.20')).toBe(false);
   });
 
@@ -2602,7 +2646,7 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
     at(old.getSubnets(), 1).block('10.0.0.21');
 
     const fresh = build();
-    fresh.seedDeclinesFrom(old);
+    fresh.carryRuntimeStateFrom(old);
 
     expect(fresh.getSubnets().every((s) => s.isBlocked('10.0.0.21'))).toBe(true);
   });
@@ -2632,7 +2676,7 @@ describe('DhcpEngine.seedDeclinesFrom (hot-swap decline preservation)', () => {
     at(old.getSubnets(), 1).blockedUntil.set('10.0.0.21', staler);
 
     const fresh = build();
-    fresh.seedDeclinesFrom(old);
+    fresh.carryRuntimeStateFrom(old);
 
     for (const s of fresh.getSubnets()) {
       expect(s.blockedUntil.get('10.0.0.21')).toBe(fresher);

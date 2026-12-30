@@ -147,7 +147,17 @@ describe('Dell setTee with a committed BIOS job', () => {
   it('runs the committed job before the first TEE BIOS write, then completes the disable', async () => {
     const requester = bmc({ jobs: [committedBiosJob], committedJobState: 'Completed', liveBios: {} });
     const handler = new RedfishTeeHandler(makeDevice(), 'job-1', requester);
-    const setBios = vi.spyOn(handler, 'setBiosParam').mockResolvedValue(true);
+    const writeBios = vi.spyOn(handler, 'writeBiosParam').mockImplementation(async (key, value, parentKey = null) => ({
+      key,
+      resolvedKey: key,
+      parentKey,
+      status: 'written',
+      patchIssued: true,
+      before: null,
+      written: value,
+      settle: 'pendingReset',
+      messageIds: [],
+    }));
 
     expect(await handler.setTee(false)).toBe(true);
 
@@ -156,8 +166,8 @@ describe('Dell setTee with a committed BIOS job', () => {
         requester.mock.calls.findIndex(([p]) => p.method === 'POST' && p.url === `${BASE}${RESET}`)
       ];
     expect(resetOrder).toBeDefined();
-    expect(setBios).toHaveBeenCalledWith('IntelSgx', 'Off');
-    expect(Math.min(...setBios.mock.invocationCallOrder)).toBeGreaterThan(resetOrder ?? Infinity);
+    expect(writeBios).toHaveBeenCalledWith('IntelSgx', 'Off');
+    expect(Math.min(...writeBios.mock.invocationCallOrder)).toBeGreaterThan(resetOrder ?? Infinity);
   });
 
   it('does not attempt any TEE BIOS write while the committed job cannot be applied', async () => {

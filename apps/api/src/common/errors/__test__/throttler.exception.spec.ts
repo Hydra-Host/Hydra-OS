@@ -14,4 +14,18 @@ describe('ThrottlerException', () => {
     expect(exception.getStatus()).toBe(429);
     expect(exception.getResponse()).toBe('ThrottlerException: Too Many Requests');
   });
+
+  it('keeps the name and the message when it carries the details of the refusal', () => {
+    const details = { limit: 30, windowSeconds: 3600, retryAfterSeconds: 120, firstRefusal: true };
+    const exception = new ThrottlerException(details);
+
+    expect(exception.name).toBe('ThrottlerException');
+    expect(exception.message).toBe('ThrottlerException: Too Many Requests');
+    expect(exception.getResponse()).toBe('ThrottlerException: Too Many Requests');
+    expect(exception.details).toEqual(details);
+  });
+
+  it('carries no details when none are given', () => {
+    expect(new ThrottlerException().details).toBeUndefined();
+  });
 });

@@ -23,7 +23,7 @@ describe('API key authorization (e2e, live guards)', () => {
       imports: [await composeHubModule({ applyPluginMigrations: false })],
     }).compile();
     app = moduleFixture.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
     prisma = app.get(PrismaClient);
     authClient = app.get('AUTH_CLIENT');
@@ -277,6 +277,51 @@ describe('API key authorization (e2e, live guards)', () => {
       const ids = res.body.data.map((z: { id: string }) => z.id);
       expect(ids).toContain(zoneA.id);
       expect(ids).not.toContain(zoneB.id);
+    });
+  });
+
+  describe('self-service account changes need a signed-in session', () => {
+    const patchProfile = (key: string, body: object) =>
+      request(server).patch('/api/v1/users/profile').set('x-api-key', key).send(body);
+    const setDefaultOrg = (key: string, organizationId: string) =>
+      request(server).post('/api/v1/users/default-organization').set('x-api-key', key).send({ organizationId });
+
+    it.each([
+      ['a full-scope key', undefined],
+      ['a key scoped to one unrelated permission', ['ssh-key:read']],
+    ])('%s gets 403 on the profile update and the user row stays unchanged', async (_name, scope) => {
+      const owner = await actor(Owner, scope);
+      const before = await prisma.user.findUniqueOrThrow({ where: { id: owner.userId } });
+
+      await patchProfile(owner.authKey.key, { firstName: 'Renamed', lastName: 'Owner' }).expect(403);
+
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: owner.userId } });
+      expect(after.firstName).toEqual(before.firstName);
+      expect(after.lastName).toEqual(before.lastName);
+      expect(after.name).toEqual(before.name);
+    });
+
+    it.each([
+      ['a full-scope key', undefined],
+      ['a key scoped to one unrelated permission', ['ssh-key:read']],
+    ])('%s gets 403 on the default organization change and the memberships stay unchanged', async (_name, scope) => {
+      const owner = await actor(Owner, scope);
+      const other = await mkOrg();
+      await mkMember(owner.userId, other.id, Member);
+      const before = await prisma.member.findMany({
+        where: { userId: owner.userId },
+        select: { organizationId: true, isDefaultOrg: true },
+        orderBy: { organizationId: 'asc' },
+      });
+
+      await setDefaultOrg(owner.authKey.key, other.id).expect(403);
+
+      const after = await prisma.member.findMany({
+        where: { userId: owner.userId },
+        select: { organizationId: true, isDefaultOrg: true },
+        orderBy: { organizationId: 'asc' },
+      });
+      expect(after).toEqual(before);
     });
   });
 

@@ -15,8 +15,9 @@ import { MAIN_APP_PERMISSIONS, MAIN_APP_SYSTEM_ROLES } from '../../../permission
 import { OrganizationSsoController } from '../organization-sso.controller';
 import { OrganizationSsoService } from '../organization-sso.service';
 import { SsoDomainCheckThrottleGuard } from '../sso-domain-check.guard';
-import { SsoProviderWriteThrottleGuard } from '../sso-provider-write.guard';
+import { SSO_PROVIDER_WRITE_MAX_REQUESTS, SsoProviderWriteThrottle } from '../sso-provider-write-throttle';
 import { SsoVerifyDomainThrottleGuard } from '../sso-verify-domain.guard';
+import { memoryRedis } from './memory-redis';
 
 const PATH = '/api/v1/organizations/sso-provider';
 
@@ -36,11 +37,9 @@ describe('OrganizationSsoController GET provider (HTTP)', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
       .useValue({ canActivate: () => true })
-      .overrideGuard(SsoProviderWriteThrottleGuard)
-      .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -122,11 +121,9 @@ describe('OrganizationSsoController POST test-connection (HTTP)', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
       .useValue({ canActivate: () => true })
-      .overrideGuard(SsoProviderWriteThrottleGuard)
-      .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -172,10 +169,14 @@ describe('OrganizationSsoController POST test-connection (HTTP)', () => {
   });
 });
 
-describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
+describe('OrganizationSsoController role-mappings writes (HTTP)', () => {
   let app: INestApplication;
   let server: Server;
   const upsert = vi.fn();
+  const findByExternalValue = vi.fn();
+  const findByIdForProvider = vi.fn();
+  const deleteMapping = vi.fn();
+  const callerIdentity: { authType: AuthType } = { authType: AuthType.Session };
   const actorPermissions = new Set(['organization:configure-sso', 'member:read']);
   const roles = new Map(
     [
@@ -215,8 +216,10 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
     );
     const ctx = {
       organizationId: 'org-1',
+      identity: callerIdentity,
       permissions: actorPermissions,
       requirePermission: vi.fn(),
+      pushIntent: vi.fn(),
       buildAuditPayload: () => ({ triggeredBy: 'u1', triggeredByEmail: 'a@example.com', organizationId: 'org-1' }),
     } as unknown as ContextService;
     const service = new OrganizationSsoService(
@@ -226,13 +229,14 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
       vi.fn(),
       { resolveTxt: vi.fn() },
       { log: vi.fn(), error: vi.fn(), warn: vi.fn() } as never,
-      { upsert } as never,
+      { upsert, findByExternalValue, findByIdForProvider, delete: deleteMapping } as never,
       rbacService,
       null,
       { resolveEffectivePermissions: vi.fn() },
       { consume: vi.fn(), recordFailure: vi.fn() } as never,
       { recordBestEffort: vi.fn() } as never,
       { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
+      { consume: vi.fn() } as never,
     );
     const moduleRef = await Test.createTestingModule({
       controllers: [OrganizationSsoController],
@@ -242,11 +246,9 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
       .useValue({ canActivate: () => true })
-      .overrideGuard(SsoProviderWriteThrottleGuard)
-      .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -256,6 +258,12 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
   });
 
   beforeEach(() => {
+    callerIdentity.authType = AuthType.Session;
+    findByExternalValue.mockReset();
+    findByExternalValue.mockResolvedValue(null);
+    findByIdForProvider.mockReset();
+    findByIdForProvider.mockResolvedValue({ id: 'mapping-1', externalValue: 'Readers' });
+    deleteMapping.mockReset();
     upsert.mockReset();
     upsert.mockImplementation((_providerId: string, externalValue: string, internalRoleId: string) =>
       Promise.resolve({
@@ -277,6 +285,39 @@ describe('OrganizationSsoController PUT role-mappings (HTTP)', () => {
     expect(response.status).toBe(403);
     expect(response.body).toMatchObject({ message: 'Cannot grant permissions you do not hold: billing:manage' });
     expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 for a mapping that holds a role above the caller today', async () => {
+    findByExternalValue.mockResolvedValue({ externalValue: 'Finance', internalRoleId: 'role-billing' });
+
+    const response = await request(server)
+      .put(`${PATH}/role-mappings`)
+      .send({ externalValue: 'Finance', internalRoleId: 'role-reader' });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({ message: 'Cannot grant permissions you do not hold: billing:manage' });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 to an API key on PUT and writes nothing', async () => {
+    callerIdentity.authType = AuthType.ApiKey;
+
+    const response = await request(server)
+      .put(`${PATH}/role-mappings`)
+      .send({ externalValue: 'Readers', internalRoleId: 'role-reader' });
+
+    expect(response.status).toBe(403);
+    expect(response.body).toMatchObject({ message: 'Role mappings can be changed only from a signed-in session' });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('answers 403 to an API key on DELETE and deletes nothing', async () => {
+    callerIdentity.authType = AuthType.ApiKey;
+
+    const response = await request(server).delete(`${PATH}/role-mappings/mapping-1`).send({});
+
+    expect(response.status).toBe(403);
+    expect(deleteMapping).not.toHaveBeenCalled();
   });
 
   it('answers 200 with the mapping for a role the caller covers', async () => {
@@ -345,6 +386,7 @@ describe('OrganizationSsoController PUT provider as an Admin (HTTP)', () => {
       { consume: vi.fn(), recordFailure: vi.fn() } as never,
       { recordBestEffort: vi.fn() } as never,
       { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
+      { consume: vi.fn() } as never,
     );
     const moduleRef = await Test.createTestingModule({
       controllers: [OrganizationSsoController],
@@ -353,8 +395,6 @@ describe('OrganizationSsoController PUT provider as an Admin (HTTP)', () => {
       .overrideGuard(SsoDomainCheckThrottleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
-      .useValue({ canActivate: () => true })
-      .overrideGuard(SsoProviderWriteThrottleGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -370,7 +410,7 @@ describe('OrganizationSsoController PUT provider as an Admin (HTTP)', () => {
       };
       contextService.run(store, next);
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -509,11 +549,9 @@ describe('OrganizationSsoController PUT provider (HTTP)', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
       .useValue({ canActivate: () => true })
-      .overrideGuard(SsoProviderWriteThrottleGuard)
-      .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -598,6 +636,7 @@ describe('OrganizationSsoController PUT provider with a failed discovery (HTTP)'
       { consume: vi.fn(), recordFailure } as never,
       { recordBestEffort } as never,
       { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
+      { consume: vi.fn() } as never,
     );
     const moduleRef = await Test.createTestingModule({
       controllers: [OrganizationSsoController],
@@ -606,8 +645,6 @@ describe('OrganizationSsoController PUT provider with a failed discovery (HTTP)'
       .overrideGuard(SsoDomainCheckThrottleGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(SsoVerifyDomainThrottleGuard)
-      .useValue({ canActivate: () => true })
-      .overrideGuard(SsoProviderWriteThrottleGuard)
       .useValue({ canActivate: () => true })
       .compile();
     app = moduleRef.createNestApplication();
@@ -625,7 +662,7 @@ describe('OrganizationSsoController PUT provider with a failed discovery (HTTP)'
         next,
       );
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -692,5 +729,164 @@ describe('OrganizationSsoController PUT provider with a failed discovery (HTTP)'
     expect(new Set(errors.map((error) => JSON.stringify(error)))).toEqual(
       new Set([JSON.stringify({ ok: false, error: 'The issuer could not be verified.' })]),
     );
+  });
+});
+
+describe('OrganizationSsoController request budget of the provider routes (HTTP)', () => {
+  let app: INestApplication;
+  let server: Server;
+  const stored = {
+    id: 'row-1',
+    providerId: 'org-org-1',
+    organizationId: 'org-1',
+    issuer: 'https://idp.example.com',
+    domain: 'example.com',
+    oidcConfig: JSON.stringify({ issuer: 'https://idp.example.com', clientId: 'client-1', clientSecret: 'secret-1' }),
+    enabled: true,
+    required: false,
+    exactDomain: false,
+    defaultRoleId: null,
+    strict: false,
+    breakGlassUserId: null,
+    demoteOnMissingClaim: false,
+    rolesClaimName: null,
+    domainVerificationToken: 'tok-1',
+    domainVerifiedAt: new Date('2026-01-01'),
+    domainSupersededAt: null,
+    createdAt: new Date('2026-01-01'),
+    updatedAt: new Date('2026-01-02'),
+  };
+  const save = { issuer: stored.issuer, domain: stored.domain, clientId: 'client-1', enabled: false };
+  const MAX = SSO_PROVIDER_WRITE_MAX_REQUESTS;
+  const updateIfUnchanged = vi.fn();
+  const discover = vi.fn();
+  const permissionsOf: Record<string, Set<string>> = {};
+  let memory = memoryRedis();
+
+  beforeAll(async () => {
+    for (const key of ['AUTH_BYPASS_ENABLED', 'LOCAL_SIMULATION_ENABLED', 'HH_ENV', 'AUTH_BYPASS_ALLOWED_ENVS']) {
+      vi.stubEnv(key, undefined);
+    }
+    vi.stubEnv('BETTER_AUTH_SECRET', 'test-better-auth-secret-at-least-32-chars-long');
+    permissionsOf.owner = new Set(MAIN_APP_SYSTEM_ROLES.find((role) => role.slug === 'owner')?.permissions);
+    permissionsOf.reader = new Set(MAIN_APP_SYSTEM_ROLES.find((role) => role.slug === 'reader')?.permissions);
+    const contextService = new ContextService(new DesignationOperatorPolicy());
+    const redis = {
+      get: (key: string) => memory.redis.get(key),
+      ttl: (key: string) => memory.redis.ttl(key),
+      multi: () => memory.redis.multi(),
+    };
+    const writeThrottle = new SsoProviderWriteThrottle(redis as never, { warn: vi.fn() } as never);
+    const service = new OrganizationSsoService(
+      { findByProviderId: () => Promise.resolve(stored), updateIfUnchanged } as never,
+      contextService,
+      {} as never,
+      discover,
+      { resolveTxt: vi.fn() },
+      { log: vi.fn(), error: vi.fn(), warn: vi.fn() } as never,
+      { findAllForProvider: () => Promise.resolve([]) } as never,
+      new RbacService({} as never, { permissions: MAIN_APP_PERMISSIONS, systemRoles: MAIN_APP_SYSTEM_ROLES }),
+      null,
+      { resolveEffectivePermissions: vi.fn() },
+      { consume: vi.fn(), recordFailure: vi.fn() } as never,
+      { recordBestEffort: vi.fn() } as never,
+      { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) } as never,
+      writeThrottle,
+    );
+    const moduleRef = await Test.createTestingModule({
+      controllers: [OrganizationSsoController],
+      providers: [{ provide: OrganizationSsoService, useValue: service }],
+    })
+      .overrideGuard(SsoDomainCheckThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(SsoVerifyDomainThrottleGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.use((req: { headers: Record<string, string | string[] | undefined> }, _res: unknown, next: () => void) => {
+      const caller = req.headers['x-test-caller'] === 'reader' ? 'reader' : 'owner';
+      contextService.run(
+        {
+          requestId: 'request-1',
+          identity: {
+            authType: AuthType.Session,
+            organizationId: 'org-1',
+            permissions: permissionsOf[caller],
+            session: { user: { id: `${caller}-1`, email: `${caller}@example.com` } },
+          } as never,
+        },
+        next,
+      );
+    });
+    await app.listen(0, '127.0.0.1');
+    server = app.getHttpServer() as Server;
+  });
+
+  afterAll(async () => {
+    await app.close();
+    vi.unstubAllEnvs();
+  });
+
+  beforeEach(() => {
+    memory = memoryRedis();
+    updateIfUnchanged.mockReset();
+    updateIfUnchanged.mockImplementation((read: typeof stored, data: Record<string, unknown>) =>
+      Promise.resolve({ ...read, ...data }),
+    );
+    discover.mockReset();
+    discover.mockRejectedValue(new Error('connect ECONNREFUSED 203.0.113.5:443'));
+  });
+
+  const statusesOf = async (send: () => Promise<{ status: number }>, times: number) => {
+    const statuses = new Set<number>();
+    for (let attempt = 0; attempt < times; attempt += 1) statuses.add((await send()).status);
+    return statuses;
+  };
+  const putAs = (caller: string, payload: object) => request(server).put(PATH).set('x-test-caller', caller).send(payload);
+  const testAs = (caller: string) => request(server).post(`${PATH}/test-connection`).set('x-test-caller', caller).send({});
+
+  it('never counts a save with an invalid body, so the Owner still saves', async () => {
+    expect(await statusesOf(() => putAs('owner', {}), MAX + 5)).toEqual(new Set([400]));
+
+    expect((await putAs('owner', save)).status).toBe(200);
+  });
+
+  it('never counts a save by a caller without configure-sso, so the Owner still saves', async () => {
+    expect(await statusesOf(() => putAs('reader', save), MAX + 5)).toEqual(new Set([403]));
+
+    expect((await putAs('owner', save)).status).toBe(200);
+  });
+
+  it('never counts a connection test by a caller without configure-sso, so the Owner still tests', async () => {
+    expect(await statusesOf(() => testAs('reader'), MAX + 5)).toEqual(new Set([403]));
+
+    expect((await testAs('owner')).status).toBe(200);
+  });
+
+  it('counts the saves of an authorized caller and answers 429 past the limit', async () => {
+    expect(await statusesOf(() => putAs('owner', save), MAX)).toEqual(new Set([200]));
+
+    expect((await putAs('owner', save)).status).toBe(429);
+  });
+
+  it('states the real limit and the time to retry in the 429 answer', async () => {
+    await statusesOf(() => putAs('owner', save), MAX);
+
+    const refused = await putAs('owner', save);
+
+    expect(refused.status).toBe(429);
+    expect(memory.redis.ttl).toHaveBeenCalledWith('sso-provider-write:org:org-1');
+    expect(refused.headers['retry-after']).toBe('3600');
+    expect(refused.body.rateLimit).toMatchObject({
+      limit: MAX,
+      timeWindow: '3600 seconds',
+      remainingTime: '3600 seconds',
+    });
+  });
+
+  it('counts the connection tests of an authorized caller on their own counter', async () => {
+    expect(await statusesOf(() => testAs('owner'), MAX)).toEqual(new Set([200]));
+
+    expect((await testAs('owner')).status).toBe(429);
   });
 });

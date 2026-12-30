@@ -14,6 +14,10 @@ interface HydraOsLiveServiceFactoryLike {
   create(jobId: string): Promise<HydraOsLiveServiceLike>;
 }
 
+interface DispatchCheckLike {
+  canDispatch(deviceId: string): Promise<boolean>;
+}
+
 interface LoggerLike {
   info(message: string, context?: { jobId?: string }): Promise<void>;
   warning(message: string, context?: { jobId?: string }): Promise<void>;
@@ -26,6 +30,7 @@ export class HydraOsLiveCheckStep {
     private readonly logger: LoggerLike,
     private readonly reader: SessionBootReader,
     private readonly mode: ResultTrustMode,
+    private readonly dispatcher: DispatchCheckLike,
   ) {}
 
   async execute(ctx: SagaContext): Promise<{ ready: boolean; reason?: string; session_of_other_plan?: boolean }> {
@@ -46,14 +51,23 @@ export class HydraOsLiveCheckStep {
 
     if (connectivity.connected) {
       const session = this.reader.read(deviceId);
-      if (session !== null && session.planId !== ctx.planId) {
-        if (this.mode === 'enforce') {
-          await this.logger.warning(
-            `Hydra OS Live session on device ${deviceId} belongs to another plan, starting a new boot`,
-            { jobId },
-          );
-          return { ready: false, reason: 'session_of_other_plan' };
-        }
+      const otherPlan = session !== null && session.planId !== ctx.planId;
+      if (otherPlan && this.mode === 'enforce') {
+        await this.logger.warning(
+          `Hydra OS Live session on device ${deviceId} belongs to another plan, starting a new boot`,
+          { jobId },
+        );
+        return { ready: false, reason: 'session_of_other_plan' };
+      }
+      // the dispatcher has its own mode: a session that it refuses stalls every later agent step
+      if (!(await this.dispatcher.canDispatch(deviceId))) {
+        await this.logger.warning(
+          `Hydra OS Live session on device ${deviceId} is refused by the dispatcher, starting a new boot`,
+          { jobId },
+        );
+        return { ready: false, reason: 'session_refused' };
+      }
+      if (otherPlan) {
         await this.logger.warning(`WOULD REFUSE hydraos_live_check result for device ${deviceId}: plan_mismatch`, {
           jobId,
         });

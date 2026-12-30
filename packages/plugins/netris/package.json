@@ -43,12 +43,12 @@
     "backend"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 -p tsconfig.build.json --watch",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
     "typecheck": "tsc --noEmit -p tsconfig.build.json --tsBuildInfoFile dist/tsconfig.typecheck.tsbuildinfo",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.config.int.ts",
-    "lint": "oxlint --type-aware -c ../../eslint-config/oxlint-types.json . && eslint ."
+    "lint": "oxlint --type-aware ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*",
@@ -71,9 +71,8 @@
     "@ts-rest/nest": "^3.51.0",
     "@types/node": "^22.0.0",
     "@types/pg": "^8.15.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "pg": "^8.17.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "pg": "^8.23.1",
     "vitest": "^4.0.0"
   }
 }

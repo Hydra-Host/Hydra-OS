@@ -201,7 +201,7 @@ describe('messages', () => {
 
   it('describes a teardown that removed nothing', () => {
     expect(describeReconcile({ ...RESULT, createdKinds: [], updatedKinds: [], tornDown: true })).toBe(
-      'The zone is soft-deleted and the teardown removed nothing. A delete that failed keeps its ledger row, and the hub log names it.',
+      'The zone is soft-deleted or pending approval and the teardown removed nothing. A delete that failed keeps its ledger row, and the hub log names it.',
     );
   });
 });

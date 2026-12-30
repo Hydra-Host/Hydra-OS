@@ -272,8 +272,34 @@ export type OnSessionLiveFn = (event: SessionLiveEvent) => Promise<void>;
 
 export type LiveSessionRecorderPort = (discoveryId: string, peerIp: string | null) => Promise<void>;
 
+// Device-token sessions only. A bearer token the interceptor rejects names no device, so it never reaches here.
+export interface AgentSessionEvent {
+  deviceId: string;
+  kind: 'open' | 'close' | 'rejected';
+  peerIp: string | null;
+  bootId: string | null;
+  planId: string | null;
+  reason?: string;
+}
+
+export type AgentSessionRecorderPort = (event: AgentSessionEvent) => Promise<void>;
+
+// one session event as the zone controller forwards it to the hub
+export interface AgentSessionForwardArgs {
+  device_id: string;
+  zctrl_instance_id: string;
+  kind: AgentSessionEvent['kind'];
+  peer_ip: string | null;
+  boot_id: string | null;
+  plan_id: string | null;
+  reason: string | null;
+  atMs: number;
+}
+
 export interface ResultsAdapterPort {
   enqueuePhoneHome(args: { deviceId: string; bootId: string }): Promise<boolean>;
+  // absent on a channel host that keeps no hub record of device sessions
+  enqueueAgentSession?(args: AgentSessionForwardArgs): Promise<boolean>;
   writeCollectorToResultsCache(args: {
     deviceId: string;
     collector: string;
@@ -338,6 +364,7 @@ export interface AgentServicerDeps {
   // Optional dispatch-on-connect seam; hosts without one (the per-zone zone controller app) omit it.
   onSessionLive?: OnSessionLiveFn;
   recordLiveSession: LiveSessionRecorderPort;
+  recordAgentSession?: AgentSessionRecorderPort;
   results: ResultsAdapterPort;
   agentVersionConfig: AgentVersionConfigPort;
   grpcConfig: GrpcConfigPort;

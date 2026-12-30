@@ -7,6 +7,7 @@ import { logDebug, logError, logInfo } from '../../logger/logger.service';
 import { prometheusMetricsRequestSchema, type PrometheusMetricsRequest } from '../monitoring.schema';
 
 import { apiDoc } from '../../docs/api-doc.js';
+import { PrometheusTargetsUnavailableError } from './prometheus-target-policy';
 import { PROMETHEUS_SERVICE_FACTORY, type PrometheusServiceFactory } from './prometheus.factory';
 import { PrometheusMonitoringError } from './prometheus.service';
 
@@ -27,7 +28,11 @@ apiDoc({
   path: '/api/monitoring/prometheus/metrics',
   summary: 'Scrape a Prometheus target, optionally pushing to remote write',
   request: { name: 'PrometheusMetricsRequest', schema: prometheusMetricsRequestSchema },
-  responses: { 200: 'Scrape or remote-write result', 400: 'Validation error' },
+  responses: {
+    200: 'Scrape or remote-write result',
+    400: 'Validation error or target not allowed',
+    503: 'Device address list unavailable',
+  },
 });
 
 @Controller()
@@ -115,6 +120,14 @@ export class PrometheusController {
 
       reply.status(200).header('Content-Type', 'text/plain').send(Buffer.from(text, 'utf8'));
     } catch (error) {
+      if (error instanceof PrometheusTargetsUnavailableError) {
+        await logError(`Prometheus service error: ${error.message}`, { jobId, appClassName: APP_CLASS_NAME });
+        reply
+          .status(503)
+          .header('Content-Type', 'application/json')
+          .send(jsonBody({ error: error.message }));
+        return;
+      }
       if (error instanceof PrometheusMonitoringError) {
         await logError(`Prometheus service error: ${error.message}`, { jobId, appClassName: APP_CLASS_NAME });
         reply

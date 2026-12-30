@@ -1,12 +1,15 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { UserKind } from '@repo/database';
+import { AuthType } from 'src/auth/identity-context';
+import { ContextService } from 'src/common/context/context.service';
 import { OrganizationInvitationsService } from 'src/organizations/invitations/organization-invitations.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { UsersService } from '../users.service';
 
 const mockLogger = { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+const mockContext: { identity?: { authType: AuthType } } = { identity: { authType: AuthType.Session } };
 
 describe('UsersService.updateUser', () => {
   let service: UsersService;
@@ -25,6 +28,7 @@ describe('UsersService.updateUser', () => {
       providers: [
         UsersService,
         { provide: PrismaClient, useValue: mockPrisma },
+        { provide: ContextService, useValue: mockContext },
         { provide: OrganizationInvitationsService, useValue: {} },
         { provide: 'AUTH_SESSION_CACHE', useValue: null },
         { provide: 'LoggerServiceUsersService', useValue: mockLogger },
@@ -36,6 +40,15 @@ describe('UsersService.updateUser', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    mockContext.identity = { authType: AuthType.Session };
+  });
+
+  it('refuses an API key identity with 403 before reading or writing the user', async () => {
+    mockContext.identity = { authType: AuthType.ApiKey };
+
+    await expect(service.updateUser('u1', { firstName: 'New' })).rejects.toMatchObject({ status: 403 });
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.user.update).not.toHaveBeenCalled();
   });
 
   it('updates name fields and composes the display name', async () => {
@@ -115,6 +128,7 @@ describe('UsersService.refreshUserSessions', () => {
       providers: [
         UsersService,
         { provide: PrismaClient, useValue: mockPrisma },
+        { provide: ContextService, useValue: mockContext },
         { provide: OrganizationInvitationsService, useValue: {} },
         { provide: 'AUTH_SESSION_CACHE', useValue: cache },
         { provide: 'LoggerServiceUsersService', useValue: mockLogger },
@@ -242,6 +256,7 @@ describe('UsersService.listPendingInvitationsForUser', () => {
       providers: [
         UsersService,
         { provide: PrismaClient, useValue: mockPrisma },
+        { provide: ContextService, useValue: mockContext },
         { provide: OrganizationInvitationsService, useValue: {} },
         { provide: 'AUTH_SESSION_CACHE', useValue: null },
         { provide: 'LoggerServiceUsersService', useValue: mockLogger },
@@ -370,6 +385,7 @@ describe('UsersService.listPendingInvitationsForUserPaginated', () => {
       providers: [
         UsersService,
         { provide: PrismaClient, useValue: mockPrisma },
+        { provide: ContextService, useValue: mockContext },
         { provide: OrganizationInvitationsService, useValue: {} },
         { provide: 'AUTH_SESSION_CACHE', useValue: null },
         { provide: 'LoggerServiceUsersService', useValue: mockLogger },
@@ -432,6 +448,7 @@ describe('UsersService.getAuthenticatedUser', () => {
       providers: [
         UsersService,
         { provide: PrismaClient, useValue: mockPrisma },
+        { provide: ContextService, useValue: mockContext },
         { provide: OrganizationInvitationsService, useValue: {} },
         { provide: 'AUTH_SESSION_CACHE', useValue: null },
         { provide: 'LoggerServiceUsersService', useValue: mockLogger },

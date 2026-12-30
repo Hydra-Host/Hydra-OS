@@ -61,6 +61,11 @@ export function SetupTwoFactorPage() {
         setError(res.error.message || 'Failed to enable two-factor authentication');
         return;
       }
+      if (res.data.method !== 'totp') {
+        console.warn('Unexpected two-factor method', res.data.method);
+        setError('Failed to enable two-factor authentication');
+        return;
+      }
       setTotpURI(res.data.totpURI);
     } catch {
       setError('Failed to enable two-factor authentication');

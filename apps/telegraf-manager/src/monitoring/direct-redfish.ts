@@ -7,7 +7,7 @@ import {
   type SimRedfishConfig,
 } from '@repo/monitoring-common';
 import { isRecord } from '@repo/utils';
-import { Agent, fetch, type Dispatcher } from 'undici';
+import { Agent, fetch, type Dispatcher, type RequestInit, type Response } from 'undici';
 
 import { logDebug, logWarning } from '../logger';
 import type { BmcCredentials, ZctrlProxyClient } from '../zctrl/zctrl-proxy.client';
@@ -16,6 +16,8 @@ import type { RedfishProbeClient } from './device-sensors/device-sensors.types';
 
 // a backstop at the probe timeout setting's ceiling; the per-probe deadline the zone or env sets is what governs
 const REQUEST_TIMEOUT_MS = 120_000;
+
+const MAX_REDIRECTS = 5;
 
 const UNANSWERED_PROBE_LIMIT = 3;
 const PRUNE_INTERVAL_MS = 60_000;
@@ -39,6 +41,12 @@ function normalizeSimThermal(body: unknown): unknown {
       return sensor;
     }),
   };
+}
+
+function redirectTarget(res: Response, from: URL): URL | null {
+  const location = res.headers.get('location');
+  if (res.status < 300 || res.status >= 400 || location === null || !URL.canParse(location, from)) return null;
+  return new URL(location, from);
 }
 
 // off by default since bmc certs are self-signed; REDFISH_TLS_VERIFY=true keeps the zone controller's switch
@@ -138,6 +146,13 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
     if (this.rejected.has(deviceId)) return null;
     // a bmc that let this many probes run out their deadline unanswered will not answer the rest of the plan
     if ((this.unanswered.get(deviceId) ?? 0) >= UNANSWERED_PROBE_LIMIT) return null;
+    if (!path.startsWith('/')) {
+      logDebug('redfish path from the bmc is not absolute, skipped', {
+        appClassName: 'DirectRedfishProbeClient',
+        jobId: deviceId,
+      });
+      return null;
+    }
     let creds = await this.creds.get(deviceId);
     if (creds === null) return null;
     let res = await this.request(creds, path, opts.signal, opts.simThermal === true);
@@ -184,15 +199,32 @@ export class DirectRedfishProbeClient implements RedfishProbeClient {
     const simOrigin = this.simRedfish ? simRedfishOrigin(creds.bmcIp, this.simRedfish) : undefined;
     const origin = simOrigin ?? `https://${creds.bmcIp}`;
     try {
-      const res = await fetch(`${origin}${path}`, {
+      let url = new URL(`${origin}${path}`);
+      const init: RequestInit = {
         headers: {
           accept: 'application/json',
           authorization: `Basic ${Buffer.from(`${creds.username}:${creds.password}`, 'utf8').toString('base64')}`,
         },
         dispatcher: this.dispatcher,
-        ...(simOrigin ? { redirect: 'error' } : {}),
+        redirect: simOrigin ? 'error' : 'manual',
         signal: signal ? AbortSignal.any([timeout, signal]) : timeout,
-      });
+      };
+      let res = await fetch(url, init);
+      for (let hop = 0; hop < MAX_REDIRECTS; hop += 1) {
+        const next = redirectTarget(res, url);
+        if (next === null || next.origin !== url.origin) break;
+        await res.body?.cancel();
+        url = next;
+        res = await fetch(url, init);
+      }
+      const refused = redirectTarget(res, url);
+      if (refused !== null) {
+        const reason =
+          refused.origin === url.origin
+            ? `gave up after ${MAX_REDIRECTS} redirects`
+            : `redirect to ${refused.origin} not followed`;
+        logDebug(`redfish ${path} on ${creds.bmcIp}: ${reason}`, { appClassName: 'DirectRedfishProbeClient' });
+      }
       let json: unknown = null;
       try {
         json = await res.json();

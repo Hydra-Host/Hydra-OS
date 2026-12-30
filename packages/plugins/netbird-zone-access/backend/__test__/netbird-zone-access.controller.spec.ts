@@ -223,6 +223,7 @@ describe('NetbirdZoneAccessController', () => {
       sharedGroupSupport: 'Support Agents',
       mode: 'apply',
       adminOrganizationId: ADMIN_ORG,
+      routerMasquerade: true,
     };
 
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, NetbirdZoneAccessModule)).toContain(

@@ -52,19 +52,35 @@ describe('HostPluginDeviceOpsRequests', () => {
     expect(result).toEqual({ enqueued: false, skipped: true });
   });
 
-  it('proxies rescue mode activation with the requested OS slug', async () => {
-    await adapter.requestActivateRescueMode({ deviceId: 'device-1', rescueOsSlug: 'custom-rescue' });
-    expect(deviceOps.activateRescueMode).toHaveBeenCalledWith('device-1', 'custom-rescue');
+  it('proxies rescue mode activation with the actor and the requested OS slug', async () => {
+    await adapter.requestActivateRescueMode({
+      deviceId: 'device-1',
+      rescueOsSlug: 'custom-rescue',
+      userId: 'operator-1',
+      source: 'UI',
+      triggeredByEmail: 'op@example.com',
+    });
+    expect(deviceOps.activateRescueMode).toHaveBeenCalledWith(
+      'device-1',
+      { userId: 'operator-1', source: 'UI', triggeredByEmail: 'op@example.com' },
+      'custom-rescue',
+    );
   });
 
-  it('proxies rescue mode activation with an undefined slug so the service default applies', async () => {
-    await adapter.requestActivateRescueMode({ deviceId: 'device-1' });
-    expect(deviceOps.activateRescueMode).toHaveBeenCalledWith('device-1', undefined);
+  it('refuses a rescue request whose source is not a known request source', async () => {
+    await expect(
+      adapter.requestDeactivateRescueMode({ deviceId: 'device-1', userId: 'operator-1', source: 'CLI' as never }),
+    ).rejects.toThrow();
+    expect(deviceOps.deactivateRescueMode).not.toHaveBeenCalled();
   });
 
-  it('proxies rescue mode deactivation', async () => {
-    await adapter.requestDeactivateRescueMode({ deviceId: 'device-1' });
-    expect(deviceOps.deactivateRescueMode).toHaveBeenCalledWith('device-1');
+  it('proxies rescue mode deactivation with the actor', async () => {
+    await adapter.requestDeactivateRescueMode({ deviceId: 'device-1', userId: 'operator-1', source: 'API' });
+    expect(deviceOps.deactivateRescueMode).toHaveBeenCalledWith('device-1', {
+      userId: 'operator-1',
+      source: 'API',
+      triggeredByEmail: undefined,
+    });
   });
 
   it('dispatches a device health check and returns the saga job id', async () => {

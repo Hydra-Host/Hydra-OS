@@ -65,6 +65,8 @@ export interface RenderForRecordContext {
   request: RenderRequest;
   jobId: string;
   clientIp?: string;
+  // only a caller that the binding check let through may start an inventory run; unset means no
+  inventoryAllowed?: boolean;
   pendingRegistered?: boolean;
   discoveryPlatformSlug?: string;
   discoveryFlavors: readonly DiscoveryFlavor[];

@@ -7,8 +7,6 @@ export const EXACT_ALLOWED_PATHS: ReadonlySet<string> = new Set([
   '/query_exemplars',
   '/series',
   '/labels',
-  '/metadata',
-  '/status/buildinfo',
   '/format_query',
 ]);
 
@@ -51,11 +49,7 @@ export function isQueryParamPath(path: string): boolean {
   return path === '/query' || path === '/query_range' || path === '/query_exemplars' || path === '/format_query';
 }
 
-/**
- * How a path's time parameters bound the samples it returns, or null when it returns none.
- * Derived from the param classes rather than enumerated, so a path added to either of them
- * defaults to the fail-safe 'range' instead of silently escaping the rental clamp.
- */
+/** The sample window a path returns, or null for none. A path added to either param class defaults to 'range', not unclamped. */
 export function queryWindowMode(path: string): 'instant' | 'range' | null {
   if (path === '/query') return 'instant';
   if (path === '/format_query') return null;

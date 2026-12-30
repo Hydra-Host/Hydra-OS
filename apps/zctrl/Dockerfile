@@ -8,17 +8,18 @@ ARG VERSION=0.0.0-dev
 # multi-arch build — the arm64 leg imports them from registry cache instead of rebuilding.
 # hadolint ignore=DL3029
 FROM --platform=linux/amd64 ubuntu:24.04 AS ipxe-src
+# the version of ca-certificates is a date: its constraint holds only the century, so each new bundle resolves
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      build-essential \
-      ca-certificates \
-      git \
-      gnu-efi \
-      liblzma-dev \
-      make \
-      perl \
-      xz-utils
+      build-essential=12.10* \
+      ca-certificates=20* \
+      git=1:2.43.* \
+      gnu-efi=3.0.* \
+      liblzma-dev=5.6.* \
+      make=4.3-* \
+      perl=5.38.* \
+      xz-utils=5.6.*
 
 ARG IPXE_COMMIT=5921e6b45
 # Cache a bare mirror so a cache-cold rebuild clones locally instead of re-fetching over the
@@ -61,7 +62,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      gcc-x86-64-linux-gnu
+      gcc-x86-64-linux-gnu=4:13.*
 WORKDIR /opt/ipxe/src
 # No object-cache mount here: iPXE's make is mtime-driven, and persisting bin-*-efi across builds
 # risks skipping a relink when an ipxe-src input (overlay, embedded autoexec) changes,
@@ -86,7 +87,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      gcc-aarch64-linux-gnu
+      gcc-aarch64-linux-gnu=4:13.*
 WORKDIR /opt/ipxe/src
 # No object-cache mount here (see the amd64 stage): a persisted bin-*-efi can bake stale firmware.
 RUN set -eux && \
@@ -110,11 +111,11 @@ FROM --platform=linux/amd64 ipxe-src AS ipxe-iso
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      dosfstools \
-      isolinux \
-      mtools \
-      syslinux-common \
-      xorriso
+      dosfstools=4.2-* \
+      isolinux=3:6.04* \
+      mtools=4.0.* \
+      syslinux-common=3:6.04* \
+      xorriso=1:1.5.*
 WORKDIR /opt/ipxe/src
 
 # Skip `make util/genfsimg`; it triggers iPXE's eager DEPS scan that emits
@@ -141,11 +142,9 @@ COPY --from=ipxe-iso   /export/ipxe.iso /export/ipxe.iso
 # NOT consumed here: an ARG/ENV read this early re-keys every downstream layer on each
 # version bump, defeating the registry build cache. It is injected only where it is used
 # (agent-build bakes it via tsup; the release stage reads it at runtime).
-FROM node:24-slim@sha256:03eae3ef7e88a9de535496fb488d67e02b9d96a063a8967bae657744ecd513f2 AS node-base
-ENV PNPM_HOME="/pnpm"
-# pnpm 11 installs global bins into $PNPM_HOME/bin and refuses `add -g` unless that exact
-# directory is on PATH; pnpm 8 used $PNPM_HOME itself. Both are listed so either resolves.
-ENV PATH="$PNPM_HOME/bin:$PNPM_HOME:$PATH"
+FROM node:24.22-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS node-base
+# Refuses a base image whose bundled brotli decoder is older than 1.2.1.
+RUN node -e 'const f=process.versions.brotli.split(".").map(Number),m=[1,2,1],i=m.findIndex((y,k)=>f[k]!==y);if(i>=0&&!(f[i]>m[i])){console.error("bundled brotli "+process.versions.brotli+" is older than 1.2.1");process.exit(1)}'
 # Pin pnpm to the workspace's packageManager version so image builds don't drift with
 # corepack's latest resolution (keep in sync with apps/api/Dockerfile).
 RUN corepack enable && corepack install -g pnpm@11.21.0
@@ -155,14 +154,8 @@ RUN corepack enable && corepack install -g pnpm@11.21.0
 ENV pnpm_config_verify_deps_before_run=false
 ENV npm_config_nodedir=/usr/local
 # node-gyp toolchain for native workspace deps (no linux prebuilts); python 3.12 dropped
-# distutils, so setuptools provides the shim. Build stages only — release is a separate slim image.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
-      python3 \
-      python3-setuptools \
-      make \
-      g++
+# distutils, so setuptools provides the shim. Build stages only — release is a separate image.
+RUN apk add --no-cache python3=~3.14 py3-setuptools=~82.0 make=~4.4 g++=~15.2 linux-headers=~7.0
 WORKDIR /src
 
 # Manifest-only staging: the install layer re-keys only when the lockfile/package.jsons
@@ -173,7 +166,7 @@ WORKDIR /src
 # supplies the out/full source tree.
 FROM node-base AS manifests
 # Hard pin before the context copy so it stays cached; the reason is in apps/api/Dockerfile.
-RUN pnpm add -g turbo@2.7.5
+RUN npm install -g --ignore-scripts turbo@2.9.14
 COPY . /all
 RUN mkdir /out && cd /all && \
     cp --parents pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json /out/ && \
@@ -183,7 +176,7 @@ RUN cd /all && turbo prune zctrl live-agent --docker
 
 FROM node-base AS pnpm-base
 COPY --from=manifests /out/ ./
-RUN pnpm install --frozen-lockfile
+RUN pnpm --frozen-lockfile install
 
 # Only the pruned workspaces and the root files their builds read. BuildKit keys a COPY from a
 # stage by content, so an edit elsewhere in the repo reuses every layer below.
@@ -229,23 +222,26 @@ RUN pnpm --config.trustLockfile=true --filter zctrl deploy --prod /bridge-deploy
 # Node runtime the release stage loads it on (no cross-stage ABI drift). No `--platform`, so buildx
 # still compiles it natively per target arch. If it's ever absent the app degrades to
 # dgram-broadcast (packet-socket.ts's graceful fallback), so wiring it in only ever adds the L2 fast path.
-FROM node:24-slim@sha256:03eae3ef7e88a9de535496fb488d67e02b9d96a063a8967bae657744ecd513f2 AS afpacket-build
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends python3 python3-setuptools make g++
+FROM node:24.22-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS afpacket-build
+RUN apk add --no-cache python3=~3.14 py3-setuptools=~82.0 make=~4.4 g++=~15.2 linux-headers=~7.0
 # Pin node-gyp to an exact version in a dedicated layer so it is cached independently
 # of source changes, and use an npm cache mount for reproducible installs.
-RUN --mount=type=cache,target=/root/.npm npm install -g node-gyp@11.2.0
+RUN --mount=type=cache,target=/root/.npm npm install -g node-gyp@13.2.0
 ENV npm_config_nodedir=/usr/local
 WORKDIR /afpacket
 COPY apps/zctrl/native/afpacket/ ./
 RUN node-gyp rebuild && test -f build/Release/afpacket.node
 
+FROM node:24.22-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS ipmitool-build
+RUN --mount=type=bind,source=apps/zctrl/native/ipmitool,target=/usr/local/lib/image-build/ipmitool \
+    sh /usr/local/lib/image-build/ipmitool/build.sh
+
 FROM ubuntu:24.04 AS initrd-build
+# the version of ca-certificates is a date: its constraint holds only the century, so each new bundle resolves
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      cpio ca-certificates
+      cpio=2.15* ca-certificates=20*
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -277,10 +273,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       > /etc/apt/sources.list.d/ubuntu-ports.sources && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
-      grub-common \
-      grub-efi-amd64-bin \
-      grub-efi-arm64-bin:arm64 \
-      grub-pc-bin
+      grub-common=2.12-* \
+      grub-efi-amd64-bin=2.12-* \
+      grub-efi-arm64-bin:arm64=2.12-* \
+      grub-pc-bin=2.12-*
 
 WORKDIR /build
 COPY apps/zctrl/boot/grub/grub-efi-amd64.cfg apps/zctrl/boot/grub/grub-efi-arm64.cfg apps/zctrl/boot/grub/grub-legacy.cfg ./
@@ -305,7 +301,7 @@ FROM ubuntu:24.04 AS bridge-agent-initrd
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends cpio
+    apt-get update && apt-get install -y --no-install-recommends cpio=2.15*
 
 RUN mkdir -p /build/initrd/brokkr/opt/brokkr/agent \
              /build/initrd/brokkr/etc/systemd/system
@@ -317,44 +313,46 @@ RUN set -eux && \
     cd /build/initrd && find . | sort | cpio --quiet -o -H newc > /build/bridge-agent.img && \
     test -s /build/bridge-agent.img
 
-# Production runtime: Node 24 on debian-slim with the app's runtime tool deps.
+# Production runtime: Node 24 on alpine with the app's runtime tool deps.
 # Each entry is a subprocess target the TypeScript app shells out to:
-#   - ipmitool / freeipmi-tools  : oob/ipmi transport + per-vendor handlers
+#   - ipmitool / freeipmi        : oob/ipmi transport + per-vendor handlers
+#   - coreutils                  : `timeout --preserve-status` around each ipmitool and ping
 #   - nmap                       : zctrl-network/network-scan.service
 #   - iputils-arping             : vrrp/vrrp-reconciler.service (GARP on VIP bind)
 #   - iputils-ping               : monitoring/icmp.service
 #   - cpio                       : initrd/exec.ts (per-device initrd rebuild)
 #   - iproute2                   : interface enumeration / netplan apply
 #   - hdparm                     : lifecycle-deploy disk ops
-#   - ssh                        : lifecycle-deploy + agent bootstrap fallback
 #   - tini                       : zombie reaping for subprocess fan-out +
 #                                  SIGTERM forwarding to the Node process so
 #                                  main.ts's shutdownTrigger fires cleanly.
 # Keep this list aligned with grep `child_process.spawn` in apps/zctrl/src/.
-FROM node:24-slim@sha256:03eae3ef7e88a9de535496fb488d67e02b9d96a063a8967bae657744ecd513f2 AS release
+FROM node:24.22-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS release
+# Refuses a base image whose bundled brotli decoder is older than 1.2.1.
+RUN node -e 'const f=process.versions.brotli.split(".").map(Number),m=[1,2,1],i=m.findIndex((y,k)=>f[k]!==y);if(i>=0&&!(f[i]>m[i])){console.error("bundled brotli "+process.versions.brotli+" is older than 1.2.1");process.exit(1)}'
 ENV NODE_ENV=production
 ENV PATH="/usr/local/bin:$PATH"
 
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && \
-    apt-get install -y --no-install-recommends \
-      ca-certificates \
-      cpio \
-      curl \
-      freeipmi-tools \
-      hdparm \
-      iproute2 \
-      ipmitool \
-      iputils-arping \
-      iputils-ping \
-      jq \
-      nmap \
-      openssh-client \
-      tini && \
-    rm -rf /var/lib/apt/lists/*
+# the version of ca-certificates is a date: its constraint is a floor, so each new bundle resolves
+RUN apk upgrade --no-cache && \
+    apk add --no-cache \
+      "ca-certificates>=20260101" \
+      coreutils=~9 \
+      cpio=~2 \
+      freeipmi=~1.6 \
+      hdparm=~9 \
+      iproute2=~7.0 \
+      ipmitool=~1.8 \
+      iputils-arping=~20250605 \
+      iputils-ping=~20250605 \
+      jq=~1.8 \
+      nmap=~7 \
+      tini=~0.19
+COPY --from=ipmitool-build /out/ipmitool /usr/sbin/ipmitool
+COPY --from=ipmitool-build /out/COPYING /usr/share/licenses/ipmitool/COPYING
+RUN timeout --preserve-status 5s ipmitool -V && timeout --preserve-status 5s ping -V
 
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+SHELL ["/bin/sh", "-o", "pipefail", "-c"]
 COPY apps/zctrl/ca/ /build/ca/
 RUN set -eux && \
     for cert in /build/ca/*.crt /build/ca/*.pem; do \
@@ -367,7 +365,7 @@ RUN set -eux && \
 SHELL ["/bin/sh", "-c"]
 
 # VERSION consumed late (BRIDGE_API_VERSION is runtime-read via process.env), so a
-# version bump re-keys only the app-artifact layers below, not the apt/CA base above.
+# version bump re-keys only the app-artifact layers below, not the apk/CA base above.
 ARG VERSION
 ENV BRIDGE_API_VERSION=${VERSION}
 
@@ -411,5 +409,5 @@ COPY --chmod=755 apps/zctrl/entrypoint.sh /entrypoint.sh
 # tini reaps zombies from ipmitool/nmap/cpio subprocess fan-out and forwards
 # SIGTERM/SIGINT to the Node process so the orchestrator's graceful-shutdown
 # path (main.ts: setupProcessExceptionHandler + shutdownTrigger) runs.
-ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]
+ENTRYPOINT ["/sbin/tini", "--", "/entrypoint.sh"]
 CMD ["start"]

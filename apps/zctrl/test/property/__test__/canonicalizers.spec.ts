@@ -124,13 +124,15 @@ describe('terminal-state monotonicity', () => {
     );
   });
 
-  it('unknown values fall back to PENDING', () => {
-    const known = new Set(['pending', 'running', 'complete', 'failed', 'cancelled']);
+  it('unknown values fail closed to a terminal status', () => {
+    const known = new Set<string>(Object.values(JobStatus));
     fc.assert(
       fc.property(
         fc.string({ minLength: 1, maxLength: 20 }).filter((s) => !known.has(s)),
         (garbage) => {
-          expect(coerceStatus(garbage)).toBe(JobStatus.PENDING);
+          const coerced = coerceStatus(garbage);
+          expect(coerced).toBe(JobStatus.CANCELLED);
+          expect(TERMINAL_STATUSES.has(coerced)).toBe(true);
         },
       ),
     );

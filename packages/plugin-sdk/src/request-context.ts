@@ -22,6 +22,8 @@ export interface PluginAuditPayload {
 
 /** @experimental */
 export type PluginRequestEvidence = {
+  method?: string | null;
+  path?: string | null;
   ipAddress: string | null;
   userAgent: string | null;
   apiKeyId: string | null;
@@ -80,6 +82,6 @@ export interface PluginRequestContext {
   /** Caller data goes under `extra`, so it cannot replace the actor fields. @experimental */
   buildAuditPayload(extra?: Readonly<Record<string, unknown>>): PluginAuditPayload;
 
-  /** The caller IP, user agent and acting API key of the request. @experimental */
+  /** The HTTP method and path, caller IP, user agent and acting API key of the request. @experimental */
   requestEvidence?(): PluginRequestEvidence;
 }

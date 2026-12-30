@@ -26,7 +26,7 @@ def _set_accel(monkeypatch, value):
 
 def _fleet(arch: str = "aarch64", dhcp: bool = False):
     network: dict[str, object] = {
-        "name": "brokkr-net",
+        "name": "hydraos-net",
         "cidr": "192.168.200.0/24",
         "domain": "sim.local",
         "bmc_cidr": "192.168.105.0/24",
@@ -84,14 +84,14 @@ def test_domain_xml_has_name_and_uuid():
 
 
 def test_domain_xml_carries_the_legacy_managed_tag_at_slot_0():
-    assert ">brokkr-local<" in _render(_fleet())
+    assert ">hydraos-local<" in _render(_fleet())
 
 
 def test_domain_xml_carries_the_slot_managed_tag(monkeypatch):
     from local import render as render_mod
 
-    monkeypatch.setattr(render_mod, "managed_tag_for_slot", lambda slot: "brokkr-local-s9")
-    assert ">brokkr-local-s9<" in _render(_fleet())
+    monkeypatch.setattr(render_mod, "managed_tag_for_slot", lambda slot: "hydraos-local-s9")
+    assert ">hydraos-local-s9<" in _render(_fleet())
 
 
 def test_domain_xml_escapes_fleet_string_metacharacters():
@@ -253,7 +253,7 @@ def test_render_does_not_probe_the_accelerator_when_overridden(monkeypatch):
 def test_linux_uses_l2_bridge_not_socket_vmnet():
     xml = _render_linux(_fleet())
     assert "<interface type='bridge'>" in xml
-    assert "source bridge='br-brokkr'" in xml
+    assert "source bridge='br-hydraos'" in xml
     assert "<mac address='52:54:00:da:00:01'/>" in xml
     assert "<qemu:commandline>" not in xml
     assert "socket_vmnet" not in xml
@@ -281,7 +281,7 @@ def _fleet_nics():
     return Fleet.model_validate(
         {
             "network": {
-                "name": "brokkr-net",
+                "name": "hydraos-net",
                 "cidr": "192.168.200.0/24",
                 "domain": "sim.local",
                 "bmc_cidr": "192.168.105.0/24",
@@ -310,7 +310,7 @@ def test_linux_extra_nics_rendered():
     assert "<mac address='52:54:00:da:00:01'/>" in xml
     assert "<mtu size='9000'/>" in xml
     assert "<link state='down'/>" in xml
-    assert xml.count("source bridge='br-brokkr'") == 3
+    assert xml.count("source bridge='br-hydraos'") == 3
     assert "<vlan>" not in xml
 
 
@@ -368,7 +368,7 @@ def _fleet_many_disks(n: int, disk_type: str = "ssd"):
     return Fleet.model_validate(
         {
             "network": {
-                "name": "brokkr-net",
+                "name": "hydraos-net",
                 "cidr": "192.168.200.0/24",
                 "domain": "sim.local",
                 "bmc_cidr": "192.168.105.0/24",

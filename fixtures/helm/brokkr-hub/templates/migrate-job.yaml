@@ -24,6 +24,9 @@ spec:
         app.kubernetes.io/component: migrate
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       restartPolicy: Never
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -33,6 +36,11 @@ spec:
         - name: migrate
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           command: ['sh', '-c']
           args: ['cd /app/packages/database && /app/node_modules/.bin/prisma migrate deploy']
           env:

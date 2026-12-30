@@ -2,9 +2,10 @@
 
 `auth-dh-v1.json` is a frozen corpus of `@repo/crypto`'s auth-DH
 seal/open primitives. **Test-only — never loaded by production code.**
-Production `seal()` always generates a fresh ephemeral on every
-invocation; the deterministic-ephemeral variant used to build this
-corpus is reachable only through relative imports (`../src/test-only`
+Production `seal()` generates a fresh ephemeral on every invocation,
+and `sealDeterministic()` derives one from its sender key, recipient,
+associated data and plaintext; the caller-chosen-ephemeral variant used
+to build this corpus is reachable only through relative imports (`../src/test-only`
 from this generator, `../test-only` from the regression tests;
 tsconfig-excluded, not a package export).
 

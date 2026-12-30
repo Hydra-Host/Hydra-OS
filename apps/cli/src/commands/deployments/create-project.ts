@@ -1,9 +1,10 @@
 import * as p from '@clack/prompts';
+import { DEPLOYMENT_PROJECT_NAME_MAX, DeploymentProjectNameSchema, PLAIN_TEXT_RULES } from '@repo/api-client';
 import { cliName } from '@repo/cli-core/cli-name';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { getAuthenticatedClient } from '../../core/client.js';
-import { ok } from '../../ui/format.js';
+import { fail, firstSchemaIssue, ok } from '../../ui/format.js';
 import { prompt } from '../../ui/prompt.js';
 import { renderJson, withSpinner } from '../../ui/table.js';
 
@@ -16,6 +17,8 @@ export function registerCreateProjectCommand(parent: Command): void {
     .addHelpText(
       'after',
       `
+The name is 1 to ${DEPLOYMENT_PROJECT_NAME_MAX} characters of plain text. ${PLAIN_TEXT_RULES}
+
 Examples:
   ${cliName()} deployments:create-project                          Interactive mode
   ${cliName()} deployments:create-project --name "Production"      One-shot mode
@@ -30,11 +33,12 @@ Examples:
         name = prompt(
           await p.text({
             message: 'Project name',
-            validate: (v) => {
-              if (!v.trim()) return 'Name is required';
-            },
+            validate: (v) => firstSchemaIssue(DeploymentProjectNameSchema, v),
           }),
         );
+      } else {
+        const issue = firstSchemaIssue(DeploymentProjectNameSchema, name);
+        if (issue) fail(issue);
       }
 
       const result = await withSpinner('Creating project...', async () => {

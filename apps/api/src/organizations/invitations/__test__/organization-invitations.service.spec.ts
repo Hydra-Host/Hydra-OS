@@ -7,6 +7,7 @@ import type { ContextService } from '../../../common/context/context.service';
 import type { EmailQueueService } from '../../../email/email-queue.service';
 import type { LoggerService } from '../../../logger/logger.service';
 import type { InvitationWithAssignedRole } from '../organization-invitations.repository';
+import { InviterGrantPolicy } from '../inviter-grant-policy';
 import { OrganizationInvitationsService } from '../organization-invitations.service';
 
 const { Owner, Admin, Member } = OrganizationMembershipRole;
@@ -86,6 +87,9 @@ function build(opts: {
   claimWins?: boolean;
   roleLookupError?: Error;
   assignmentError?: Error;
+  inviterMembership?: unknown;
+  inviterPermissions?: ReadonlySet<string>;
+  inviterAssignmentError?: Error;
   actorPermissions?: ReadonlySet<string>;
   listedInvitations?: InvitationWithAssignedRole[];
   activeOrganization?: { name: string } | null;
@@ -93,6 +97,7 @@ function build(opts: {
 }) {
   const tx = { transaction: true };
   const role = opts.callerRole ?? Owner;
+  const inviterPermissions = opts.inviterPermissions ?? new Set(['organization:manage-owners', 'invitation:create']);
   const repository = {
     findById: vi.fn().mockResolvedValue(opts.findById ?? null),
     findByIdAndOrganizationId: vi.fn().mockResolvedValue(opts.findByIdAndOrg ?? null),
@@ -105,6 +110,11 @@ function build(opts: {
       .mockResolvedValue(opts.activeOrganization === undefined ? { name: 'Org' } : opts.activeOrganization),
     createInvitation: vi.fn().mockImplementation((data: object) => Promise.resolve(invRow(data))),
     claimPendingAsAccepted: vi.fn().mockResolvedValue(opts.claimWins ?? true),
+    findInviterMembership: vi.fn().mockResolvedValue(
+      opts.inviterMembership === undefined
+        ? { id: 'm-inviter', deletedAt: null, assignedRoleId: roleSummaries.owner.id, user: { banned: false, banExpires: null } }
+        : opts.inviterMembership,
+    ),
     findByOrganizationIdPaginated: vi.fn().mockResolvedValue({
       data: opts.listedInvitations ?? [],
       meta: { page: 1, pageSize: 20, totalItems: opts.listedInvitations?.length ?? 0, totalPages: 1 },
@@ -121,6 +131,13 @@ function build(opts: {
       if (!role) throw new NotFoundException('Role not found');
       return role;
     }),
+    canAssignRoleBy: vi
+      .fn()
+      .mockImplementation(
+        (requestedRole: (typeof roleSummaries)[keyof typeof roleSummaries], actorPermissions: ReadonlySet<string>) =>
+          !opts.inviterAssignmentError &&
+          !(requestedRole.isOwnerCapable && !actorPermissions.has('organization:manage-owners')),
+      ),
     assertRoleAssignableBy: vi
       .fn()
       .mockImplementation(
@@ -131,7 +148,14 @@ function build(opts: {
           }
         },
       ),
+    userIsBanned: vi
+      .fn()
+      .mockImplementation(
+        (user: { banned: boolean | null; banExpires: Date | null }) =>
+          user.banned === true && (!user.banExpires || user.banExpires.getTime() > Date.now()),
+      ),
   };
+  const rbacResolver = { resolveEffectivePermissions: vi.fn().mockResolvedValue(inviterPermissions) };
   const eventBus = { emit: vi.fn() };
   const ctx = {
     identity: { authType: opts.authType ?? AuthType.Session },
@@ -188,9 +212,11 @@ function build(opts: {
     eventLog as never,
     logger,
     emailDomainPolicy,
+    new InviterGrantPolicy(repository as never, rbacService as never, rbacResolver as never),
   );
   return {
     service,
+    rbacResolver,
     ctx,
     emailDomainPolicy,
     policyEventLog,
@@ -612,6 +638,116 @@ describe('OrganizationInvitationsService.acceptInvitation (invitee-scoped)', () 
     });
     await expect(service.acceptInvitation('inv-1')).resolves.toBeDefined();
     expect(membershipsRepository.create).toHaveBeenCalled();
+  });
+});
+
+describe('OrganizationInvitationsService.acceptInvitation inviter re-check', () => {
+  const liveInviter = (over: object = {}) => ({
+    id: 'm-inviter',
+    deletedAt: null,
+    assignedRoleId: roleSummaries.custom.id,
+    user: { banned: false, banExpires: null },
+    ...over,
+  });
+  const invited = () => ({
+    email: 'invitee@example.com',
+    findById: invRow({ assignedRoleId: roleSummaries.admin.id, assignedRole: roleSummaries.admin }),
+  });
+
+  async function expectRefused(setup: Parameters<typeof build>[0]) {
+    const { service, membershipsRepository, repository, eventLog } = build(setup);
+    const failure = await service.acceptInvitation('inv-1').then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(failure).toBeInstanceOf(ForbiddenException);
+    expect(failure).toHaveProperty('message', 'This invitation is no longer valid. Ask an administrator to cancel it and send a new one.');
+    expect(membershipsRepository.create).not.toHaveBeenCalled();
+    expect(repository.claimPendingAsAccepted).not.toHaveBeenCalled();
+    expect(eventLog.record).toHaveBeenCalledWith(expect.objectContaining({ actionKey: 'member.joined', outcome: 'FAILED' }));
+  }
+
+  it('refuses when the inviter now holds a role without invitation:create', async () => {
+    await expectRefused({
+      ...invited(),
+      inviterMembership: liveInviter(),
+      inviterPermissions: new Set(['member:read']),
+    });
+  });
+
+  it('refuses when the inviter no longer holds every key of the invited role', async () => {
+    await expectRefused({
+      ...invited(),
+      inviterMembership: liveInviter(),
+      inviterPermissions: new Set(['invitation:create']),
+      inviterAssignmentError: new ForbiddenException('Cannot grant permissions you do not hold'),
+    });
+  });
+
+  it('answers a vanished invited role found by the assignability check with the same refusal', async () => {
+    await expectRefused({
+      ...invited(),
+      inviterMembership: liveInviter(),
+      inviterPermissions: new Set(['invitation:create']),
+      inviterAssignmentError: new NotFoundException('Role not found'),
+    });
+  });
+
+  it('refuses when the inviter membership was soft deleted', async () => {
+    await expectRefused({ ...invited(), inviterMembership: liveInviter({ deletedAt: new Date() }) });
+  });
+
+  it('refuses when the inviter is banned', async () => {
+    await expectRefused({
+      ...invited(),
+      inviterMembership: liveInviter({ user: { banned: true, banExpires: null } }),
+    });
+  });
+
+  it('accepts when the inviter ban has expired', async () => {
+    const { service, membershipsRepository } = build({
+      ...invited(),
+      inviterMembership: liveInviter({ user: { banned: true, banExpires: new Date(Date.now() - 1_000) } }),
+      inviterPermissions: new Set(['invitation:create']),
+    });
+    await expect(service.acceptInvitation('inv-1')).resolves.toBeDefined();
+    expect(membershipsRepository.create).toHaveBeenCalled();
+  });
+
+  it('accepts when the inviter still dominates the invited role, resolving the inviter role stored permissions', async () => {
+    const { service, membershipsRepository, rbacResolver, rbacService, tx } = build({
+      ...invited(),
+      inviterMembership: liveInviter(),
+      inviterPermissions: new Set(['invitation:create', 'member:read']),
+    });
+    await expect(service.acceptInvitation('inv-1')).resolves.toBeDefined();
+    expect(rbacResolver.resolveEffectivePermissions).toHaveBeenCalledWith(
+      roleSummaries.custom.id,
+      { operatorAudience: true },
+      tx,
+    );
+    expect(rbacService.canAssignRoleBy).toHaveBeenCalledWith(
+      roleSummaries.admin,
+      expect.objectContaining({}),
+      true,
+    );
+    expect(membershipsRepository.create).toHaveBeenCalled();
+  });
+
+  it('leaves an invitation issued by an inviter with no membership row unchanged', async () => {
+    const { service, membershipsRepository, rbacResolver } = build({ ...invited(), inviterMembership: null });
+    await expect(service.acceptInvitation('inv-1')).resolves.toBeDefined();
+    expect(rbacResolver.resolveEffectivePermissions).not.toHaveBeenCalled();
+    expect(membershipsRepository.create).toHaveBeenCalled();
+  });
+
+  it('looks the inviter up under the lock for the invitation organization', async () => {
+    const { service, repository, tx } = build({
+      ...invited(),
+      findById: invRow({ inviterId: 'u-inviter', organizationId: 'org-9' }),
+    });
+    await service.acceptInvitation('inv-1');
+    expect(repository.findInviterMembership).toHaveBeenCalledWith('u-inviter', 'org-9', tx);
   });
 });
 

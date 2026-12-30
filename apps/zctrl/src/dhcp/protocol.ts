@@ -14,7 +14,7 @@ import {
 
 const OP_OFFSET = 0;
 const HTYPE_OFFSET = 1;
-const HLEN_OFFSET = 2;
+export const HLEN_OFFSET = 2;
 const HOPS_OFFSET = 3;
 const XID_OFFSET = 4;
 const SECS_OFFSET = 8;
@@ -22,8 +22,8 @@ const FLAGS_OFFSET = 10;
 const CIADDR_OFFSET = 12;
 const YIADDR_OFFSET = 16;
 const SIADDR_OFFSET = 20;
-const GIADDR_OFFSET = 24;
-const CHADDR_OFFSET = 28;
+export const GIADDR_OFFSET = 24;
+export const CHADDR_OFFSET = 28;
 const SNAME_OFFSET = 44;
 const FILE_OFFSET = 108;
 const COOKIE_OFFSET = 236;

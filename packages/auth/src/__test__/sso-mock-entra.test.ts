@@ -119,10 +119,8 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       const authorizeUrl = new URL((await start.json()).url);
       const authorizeResponse = await fetch(authorizeUrl, { redirect: 'manual' });
       const redirectLocation = new URL(authorizeResponse.headers.get('location') ?? '');
-      // Hit the per-provider callback path (not the shared one the redirect itself targets): only
-      // this path puts the provider id on `ctx.params`, which is what the Entra warning names.
       const callback = await auth.handler(
-        new Request(`${ORIGIN}/api/v1/auth/sso/callback/${PROVIDER_ID}${redirectLocation.search}`, {
+        new Request(`${ORIGIN}/api/v1/auth/sso/callback${redirectLocation.search}`, {
           headers: { cookie: cookieHeader(start), origin: ORIGIN },
         }),
       );
@@ -229,7 +227,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
       const authorizeResponse = await fetch(authorizeUrl, { redirect: 'manual' });
       const redirectLocation = new URL(authorizeResponse.headers.get('location') ?? '');
       return auth.handler(
-        new Request(`${ORIGIN}/api/v1/auth/sso/callback/${ROLE_PROVIDER_ID}${redirectLocation.search}`, {
+        new Request(`${ORIGIN}/api/v1/auth/sso/callback${redirectLocation.search}`, {
           headers: { cookie: cookieHeader(start), origin: ORIGIN },
         }),
       );
@@ -328,7 +326,7 @@ describe('entra provider (microsoft entra id / azure ad, oidc)', () => {
           jwksEndpoint: discovered.jwksEndpoint,
           // No userInfoEndpoint: buildOidcConfig omits it once rolesClaimName is set.
           tokenEndpointAuthentication: discovered.tokenEndpointAuthentication,
-          // Matches buildOidcConfig's mapping once rolesClaimName is set (reads the ID token).
+          // The mapping of a row stored before Better Auth 1.7: sign-in ignores its `id` key.
           mapping: { id: 'sub', email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
         }),
       });

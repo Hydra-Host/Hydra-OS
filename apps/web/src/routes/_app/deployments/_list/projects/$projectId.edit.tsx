@@ -2,9 +2,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate, useRouter } from '@tanstack/react-router';
 import { useForm } from 'react-hook-form';
-import { z } from 'zod';
 
-import { DEPLOYMENT_PROJECT_NAME_MAX, DeploymentProjectNameSchema } from '@repo/api-client';
+import { DEPLOYMENT_PROJECT_NAME_MAX } from '@repo/api-client';
 import { Button } from '@repo/ui/components/button';
 import {
   Dialog,
@@ -18,14 +17,12 @@ import { FormCheckbox } from '@repo/ui/form/form-checkbox';
 import { FormInput } from '@repo/ui/form/form-input';
 import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
 import { tsr } from '~/lib/api';
+import {
+  editProjectFormSchemaFor,
+  editProjectRequestBody,
+  type EditProjectFormData,
+} from '~/lib/deployment-project-form';
 import { DEPLOYMENT_PROJECTS_KEY } from '~/lib/query-keys';
-
-const editProjectSchema = z.object({
-  name: DeploymentProjectNameSchema,
-  isDefault: z.boolean(),
-});
-
-type EditProjectFormData = z.infer<typeof editProjectSchema>;
 
 export const Route = createFileRoute('/_app/deployments/_list/projects/$projectId/edit')({
   loader: async ({ context: { queryClient }, params }) => {
@@ -56,7 +53,7 @@ function EditProjectRoute() {
   });
 
   const form = useForm<EditProjectFormData>({
-    resolver: zodResolver(editProjectSchema),
+    resolver: zodResolver(editProjectFormSchemaFor(project.name)),
     defaultValues: {
       name: project.name,
       isDefault: project.isDefault,
@@ -70,7 +67,7 @@ function EditProjectRoute() {
   const onSubmit = async (data: EditProjectFormData) => {
     await updateProject({
       params: { projectId: project.id },
-      body: { name: data.name, isDefault: data.isDefault },
+      body: editProjectRequestBody(data, project),
     });
 
     queryClient.removeQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });

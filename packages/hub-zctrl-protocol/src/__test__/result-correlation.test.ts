@@ -12,6 +12,7 @@ describe('result job names', () => {
   it('pins the wire strings of the results inbox', () => {
     expect(Object.values(RESULT_JOB_NAME).sort()).toEqual(
       [
+        'agent.session',
         'device.phone_home',
         'device_health',
         'discovery.complete',

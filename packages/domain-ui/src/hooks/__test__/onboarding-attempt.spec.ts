@@ -138,6 +138,24 @@ describe('attemptState', () => {
     });
   });
 
+  it('succeeds with no boot warning when a redfish step attached a bmc identity code', () => {
+    const state = attemptState(
+      input({
+        job: job({ phase: 'COMPLETED', completedAt: '2026-09-22T14:06:00.000Z' }),
+        events: [
+          event({
+            stepName: 'redfish_reliable_boot',
+            operation: 'Prep system for reliable PXE boot via Redfish',
+            status: 'complete',
+            warning: { code: 'noRuleMatched', message: 'redfish identity unresolved' },
+          }),
+        ],
+        enriched: true,
+      }),
+    );
+    expect(state).toEqual({ kind: 'succeeded', warning: null });
+  });
+
   it('reads a completed job with no discovery facts as unknown, never as enriched', () => {
     const state = attemptState(
       input({ job: job({ phase: 'COMPLETED', completedAt: '2026-09-22T14:06:00.000Z' }), enriched: false }),

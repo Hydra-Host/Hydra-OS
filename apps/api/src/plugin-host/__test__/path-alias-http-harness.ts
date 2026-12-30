@@ -198,7 +198,7 @@ export function usePathAliasHttpHarness({
       recordHit,
       logger: { log: vi.fn() },
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer();
   });
 

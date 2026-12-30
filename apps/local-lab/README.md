@@ -9,7 +9,7 @@ The NestJS API behind the **local-dev control center** (the web cockpit is `apps
 Normally you don't start it by hand — `task up` brings it up as the `lab` devenv process. To run it standalone (against an already-running stack):
 
 ```bash
-pnpm --filter local-lab dev    # nest start --watch
+pnpm --filter local-lab dev    # swc watch, restarts on change
 ```
 
 - **Default port**: `3002` (override `LAB_PORT`; the devenv stack sets it from `modules/ports.nix`).

@@ -3,8 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAuthClient, REPLACED_SSO_MANAGEMENT_PATHS } from '../index';
-import { httpEndpointPaths } from '../replaced-built-in-routes';
-import { SSO_PROVIDER_CALLBACK_PATHS } from '../session-provenance';
+import { httpEndpointPaths, UNSERVED_SSO_PROTOCOL_PATHS } from '../replaced-built-in-routes';
 import { buildDatabase, ORIGIN, type Tables } from './sso-fake-database';
 
 const AUTH = `${ORIGIN}/api/v1/auth`;
@@ -44,9 +43,7 @@ describe('the built-in routes that the hub replaces', () => {
 
     expect(auth.options.disabledPaths).toEqual(expect.arrayContaining([...REPLACED_SSO_MANAGEMENT_PATHS]));
     expect(auth.options.disabledPaths).not.toContain('/sign-in/sso');
-    expect(auth.options.disabledPaths?.filter((path) => path.includes('callback') || path.includes('saml2'))).toEqual(
-      [],
-    );
+    expect(auth.options.disabledPaths).not.toContain('/sso/callback');
   });
 
   it.each([
@@ -96,16 +93,7 @@ describe('the built-in routes that the hub replaces', () => {
 });
 
 describe('the routes that the sso plugin registers', () => {
-  const SSO_PROTOCOL_PATHS: [string, string][] = [
-    ['/sign-in/sso', 'starts a sign-in at the identity provider'],
-    ['/sso/callback', 'the OIDC callback that every provider shares'],
-    ['/sso/callback/:providerId', 'the OIDC callback of one provider'],
-    ['/sso/saml2/sp/metadata', 'the SAML metadata of the service provider'],
-    ['/sso/saml2/callback/:providerId', 'the SAML callback of one provider'],
-    ['/sso/saml2/sp/acs/:providerId', 'the SAML assertion consumer service'],
-    ['/sso/saml2/sp/slo/:providerId', 'the SAML single logout service'],
-    ['/sso/saml2/logout/:providerId', 'starts a SAML logout'],
-  ];
+  const SERVED_SSO_PROTOCOL_PATHS = ['/sign-in/sso', '/sso/callback'];
 
   function registeredSsoPaths(): string[] {
     const plugin = setup().options.plugins.find((candidate) => candidate.id === 'sso');
@@ -113,17 +101,58 @@ describe('the routes that the sso plugin registers', () => {
     return httpEndpointPaths(plugin);
   }
 
-  it('registers no route outside the replaced list and the known protocol routes', () => {
-    const unreplaced = registeredSsoPaths().filter((path) => !REPLACED_SSO_MANAGEMENT_PATHS.includes(path));
+  it('registers no route outside the replaced list, the unserved list and the served protocol routes', () => {
+    const unaccounted = registeredSsoPaths().filter(
+      (path) => !REPLACED_SSO_MANAGEMENT_PATHS.includes(path) && !UNSERVED_SSO_PROTOCOL_PATHS.includes(path),
+    );
 
-    expect(unreplaced.sort()).toEqual(SSO_PROTOCOL_PATHS.map(([path]) => path).sort());
+    expect(unaccounted.sort()).toEqual([...SERVED_SSO_PROTOCOL_PATHS].sort());
   });
 
-  it('registers each per-provider callback route that the session stamp reads', () => {
-    expect(registeredSsoPaths()).toEqual(expect.arrayContaining([...SSO_PROVIDER_CALLBACK_PATHS]));
+  it('lists only routes that the sso plugin registers', () => {
+    expect(registeredSsoPaths()).toEqual(expect.arrayContaining([...UNSERVED_SSO_PROTOCOL_PATHS]));
   });
 
-  it.each(SSO_PROTOCOL_PATHS)('leaves %s open: %s', (path) => {
+  it.each(SERVED_SSO_PROTOCOL_PATHS)('leaves %s open', (path) => {
     expect(setup().options.disabledPaths).not.toContain(path);
+    expect(UNSERVED_SSO_PROTOCOL_PATHS).not.toContain(path);
+  });
+
+  const FORM = 'application/x-www-form-urlencoded';
+  it.each([
+    ['GET', '/sso/callback/org-1?code=a&state=b', undefined],
+    ['GET', '/sso/saml2/callback/org-1?code=a&state=b', undefined],
+    ['POST', '/sso/saml2/callback/org-1', FORM],
+    ['POST', '/sso/saml2/sp/acs/org-1', FORM],
+    ['GET', '/sso/saml2/sp/metadata', undefined],
+    ['POST', '/sso/saml2/sp/slo/org-1', FORM],
+    ['GET', '/sso/saml2/sp/slo/org-1', undefined],
+    ['POST', '/sso/saml2/logout/org-1', 'application/json'],
+    ['GET', '/sso/saml2/logout/org-1', undefined],
+  ])('answers %s %s with 404', async (method, path, contentType) => {
+    const auth = setup();
+    const headers = new Headers({ origin: ORIGIN });
+    if (contentType) headers.set('content-type', contentType);
+
+    const response = await auth.handler(
+      new Request(`${AUTH}${path}`, {
+        method,
+        headers,
+        ...(method === 'POST' ? { body: contentType === FORM ? 'SAMLResponse=x&RelayState=y' : '{}' } : {}),
+      }),
+    );
+
+    expect(response.status).toBe(404);
+  });
+
+  it('still routes the shared callback to the plugin', async () => {
+    const auth = setup();
+
+    const response = await auth.handler(
+      new Request(`${AUTH}/sso/callback?code=a&state=b`, { headers: { origin: ORIGIN } }),
+    );
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(`${AUTH}/error?error=state_mismatch`);
   });
 });

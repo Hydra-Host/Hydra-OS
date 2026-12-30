@@ -26,7 +26,8 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 # sim:setup`) OR when the bootstrap scripts changed since the last recorded success. `task up` sets
 # BROKK_SETUP_QUIET=1, so its repeated runs skip apt/brew (no re-prompt) until the bootstrap itself
 # changes — at which point it re-applies once.
-_marker="${XDG_STATE_HOME:-$HOME/.local/state}/brokkr-local/host-bootstrap.sha"
+. "$(dirname "${BASH_SOURCE[0]}")/../../../devenv/lib/local-state.sh"
+_marker="$(local_state_dir)/host-bootstrap.sha"
 _sha_cmd() { if command -v sha256sum >/dev/null 2>&1; then sha256sum; else shasum -a 256; fi; }
 _bootstrap_sha() { cat "$DIR/bootstrap.sh" "$DIR/linux-bootstrap.sh" 2>/dev/null | _sha_cmd | awk '{print $1}'; }
 needs_os_packages() {
@@ -274,6 +275,7 @@ print_next_steps() {
 }
 
 bootstrap_main() {
+  migrate_local_state
   case "$OSTYPE" in
   darwin*)
     ARCH=$(uname -m)

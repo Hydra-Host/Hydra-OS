@@ -14,26 +14,26 @@
     }
   },
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 --watch -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json $TSC_BUILD_FLAGS",
+    "dev": "tsc --watch -p tsconfig.build.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
-    "@better-auth/core": ">=1.6.13 <1.7.0",
-    "@better-auth/sso": ">=1.6.13 <1.7.0",
+    "@better-auth/core": ">=1.7.28 <1.8.0",
+    "@better-auth/sso": ">=1.7.28 <1.8.0",
+    "@repo/api-client": "workspace:*",
     "@repo/database": "workspace:*",
-    "better-auth": "^1.2.0",
+    "better-auth": "^1.7.28",
     "zod": "^3.24.0"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   },
   "peerDependencies": {

@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 
 import { Logger } from '@nestjs/common';
 
+import { ipmitoolEnv } from './command.js';
 import { PRIVILEGE_FALLBACK_LEVEL, hasPrivilegeFlag, isPrivilegeDenied, withPrivilegeLevel } from './privilege.js';
 import type { IPMIResult } from './result.js';
 
@@ -51,14 +52,24 @@ interface SpawnOutcome {
   spawnError: Error | null;
 }
 
-async function spawnLossy(cmd: readonly string[], timeoutSec: number): Promise<SpawnOutcome> {
+interface SpawnOptions {
+  env?: NodeJS.ProcessEnv;
+}
+
+async function spawnLossy(cmd: readonly string[], timeoutSec: number, opts: SpawnOptions = {}): Promise<SpawnOutcome> {
   return new Promise<SpawnOutcome>((resolve) => {
     const [bin, ...args] = cmd;
     if (bin === undefined) {
       resolve({ stdout: '', stderr: '', exitCode: null, timedOut: false, spawnError: new Error('Command is empty') });
       return;
     }
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(
+      bin,
+      args,
+      opts.env === undefined
+        ? { stdio: ['ignore', 'pipe', 'pipe'] }
+        : { stdio: ['ignore', 'pipe', 'pipe'], env: opts.env },
+    );
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     let timedOut = false;
@@ -100,7 +111,7 @@ async function runOnce(
 
   let outcome: SpawnOutcome;
   try {
-    outcome = await spawnLossy(wrapped, timeout + 1);
+    outcome = await spawnLossy(wrapped, timeout + 1, { env: ipmitoolEnv(password) });
   } catch (e) {
     const durationMs = Date.now() - start;
     logger.error(`ipmitool transport error: ${e instanceof Error ? e.message : String(e)}`, jobId);

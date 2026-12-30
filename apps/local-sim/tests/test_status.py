@@ -10,7 +10,7 @@ from local import progress, status
 from local.progress import Step
 from local.status import _ipmi_sim_status, _virsh_domstate, bringup_ready, fleet_ready
 
-_NETWORK = {"name": "brokkr-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
+_NETWORK = {"name": "hydraos-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
 _DEFAULTS = {"cpus": 2, "memory_mb": 4096, "disk_gb": 40, "arch": "x86_64"}
 
 _VM_FLEET = {

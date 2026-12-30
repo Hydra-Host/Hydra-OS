@@ -38,23 +38,22 @@ export function resetIpmitoolBin(): void {
 }
 
 export function buildBaseCommand(device: IPMIDevice, bin: string = ipmitoolBin()): string[] {
-  const cmd = [
-    bin,
-    '-H',
-    device.ip,
-    '-U',
-    device.username,
-    '-P',
-    device.password,
-    '-p',
-    String(device.port),
-    '-I',
-    'lanplus',
-  ];
+  const cmd = [bin, '-H', device.ip, '-U', device.username, '-E', '-p', String(device.port), '-I', 'lanplus'];
   if (device.cipher) {
     cmd.push(`-C${device.cipher}`);
   }
   return cmd;
+}
+
+/**
+ * The child environment for `-E`, which every command built here relies on. `-P` would leave the
+ * password in the process list for as long as the `timeout` wrapper runs. `-E` prefers
+ * `IPMITOOL_PASSWORD`, so an inherited one is dropped.
+ */
+export function ipmitoolEnv(password: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, IPMI_PASSWORD: password };
+  delete env['IPMITOOL_PASSWORD'];
+  return env;
 }
 
 export function withCsvFlag(base: readonly string[]): string[] {

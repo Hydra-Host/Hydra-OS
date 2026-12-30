@@ -1,9 +1,11 @@
 import { PLUGIN_CONTRACTS, PLUGIN_PRISMA_CLIENT, PLUGIN_REQUEST_CONTEXT } from '@hydrahost/plugin-sdk';
+import { createManagedTestRequestContext } from '@hydrahost/plugin-sdk/nest';
 import { BadRequestException, ForbiddenException, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEVICE_MONITORING_ADAPTER, DeviceMonitoringService, LOOKBACK_DELTA_MS } from '../device-monitoring.service';
+import { CONTROL_CHARACTER_SEPARATORS, SECOND_SELECTOR } from './fixtures/thanos-bypass-cases';
 
 const ORG_ID = 'org-caller-1';
 const DEVICE_ID = '11111111-1111-4111-8111-111111111111';
@@ -14,7 +16,10 @@ const INTERNAL_NAME = 'GPU-0001-aaaaa';
 const LEGACY_NETBOX_ID = 123;
 const LABEL_VALUES = `${DEVICE_ID}|${LEGACY_NETBOX_ID}|${INTERNAL_NAME}`;
 
-async function makeService(aliasesByDevice: Record<string, string[]> = {}) {
+async function makeService(
+  aliasesByDevice: Record<string, string[]> = {},
+  permissions: readonly string[] = ['device:read'],
+) {
   const prisma = {
     device: {
       findUnique: vi.fn(),
@@ -27,7 +32,8 @@ async function makeService(aliasesByDevice: Record<string, string[]> = {}) {
     },
     $queryRaw: vi.fn().mockResolvedValue([]),
   };
-  const context = { organizationId: ORG_ID };
+  const context = createManagedTestRequestContext({ organizationId: ORG_ID, permissions: new Set(permissions) });
+  const requirePermission = vi.spyOn(context, 'requirePermission');
   const adapter = {
     isConfigured: vi.fn().mockReturnValue(true),
     proxyPrometheusQuery: vi.fn().mockResolvedValue({ status: 'success', data: { resultType: 'vector', result: [] } }),
@@ -61,7 +67,7 @@ async function makeService(aliasesByDevice: Record<string, string[]> = {}) {
   }).compile();
   const service = moduleRef.get(DeviceMonitoringService);
 
-  return { service, prisma, adapter, aliases, contracts, lender };
+  return { service, prisma, adapter, aliases, contracts, lender, requirePermission };
 }
 
 describe('DeviceMonitoringService.listAvailableDevices (via hostname labels)', () => {
@@ -181,19 +187,15 @@ describe('DeviceMonitoringService.proxyPrometheusQuery ACL and allowed paths', (
     expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
   });
 
-  it('forwards /status/buildinfo after resolving caller identity', async () => {
-    prisma.device.findMany.mockResolvedValue([]);
-    await service.proxyPrometheusQuery('/device-monitoring/prometheus/api/v1/status/buildinfo', {});
-    expect(prisma.device.findMany).toHaveBeenCalled();
-    expect(adapter.proxyPrometheusQuery).toHaveBeenCalledWith('/status/buildinfo', {});
-  });
-
-  it('forwards /metadata after resolving caller identity', async () => {
-    prisma.device.findMany.mockResolvedValue([]);
-    await service.proxyPrometheusQuery('/device-monitoring/prometheus/api/v1/metadata', {});
-    expect(prisma.device.findMany).toHaveBeenCalled();
-    expect(adapter.proxyPrometheusQuery).toHaveBeenCalledWith('/metadata', {});
-  });
+  it.each(['/status/buildinfo', '/metadata'])(
+    'rejects %s with BadRequestException and does not call the adapter',
+    async (path) => {
+      await expect(
+        service.proxyPrometheusQuery(`/device-monitoring/prometheus/api/v1${path}`, {}),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+    },
+  );
 
   it('reads the rental window from the caller own active deployment only', async () => {
     allowlistDevices([{ id: DEVICE_ID, supplierId: 'org-supplier' }]);
@@ -293,6 +295,123 @@ describe('DeviceMonitoringService.proxyPrometheusQuery ACL and allowed paths', (
     await service.proxyPrometheusQuery(QUERY_URL, queryParams);
 
     expect(queryParams.start).toBe(String(Math.floor((end * 1000 - 36 * 60 * 60 * 1000) / 1000)));
+  });
+});
+
+describe('DeviceMonitoringService.proxyPrometheusQuery canonical query text', () => {
+  const BASE_URL = '/device-monitoring/prometheus/api/v1';
+  const ALLOWED = `up{hostname="${DEVICE_ID}"}`;
+
+  let service: DeviceMonitoringService;
+  let prisma: Awaited<ReturnType<typeof makeService>>['prisma'];
+  let adapter: Awaited<ReturnType<typeof makeService>>['adapter'];
+
+  const forwarded = (): Record<string, unknown> => {
+    const call = adapter.proxyPrometheusQuery.mock.calls.at(-1);
+    if (!call) throw new Error('proxyPrometheusQuery was not called');
+    return call[1];
+  };
+
+  beforeEach(async () => {
+    ({ service, prisma, adapter } = await makeService());
+    prisma.device.findMany.mockResolvedValue([
+      { id: DEVICE_ID, supplierId: ORG_ID, internalName: null, server: { deployments: [] } },
+    ]);
+  });
+
+  describe.each(CONTROL_CHARACTER_SEPARATORS)('with $name in the query', ({ separator }) => {
+    const refused = `${ALLOWED} #${separator}${SECOND_SELECTOR}`;
+
+    it.each(['query', 'query_range', 'query_exemplars', 'format_query'])(
+      'refuses control characters on /%s',
+      async (path) => {
+        await expect(service.proxyPrometheusQuery(`${BASE_URL}/${path}`, { query: refused })).rejects.toBeInstanceOf(
+          BadRequestException,
+        );
+        expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['series', 'labels'])('refuses control characters in match[] on /%s', async (path) => {
+      await expect(
+        service.proxyPrometheusQuery(`${BASE_URL}/${path}`, { 'match[]': [ALLOWED, refused] }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        service.proxyPrometheusQuery(`${BASE_URL}/${path}`, { 'match[]': refused }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+    });
+  });
+
+  it('refuses an unterminated string without forwarding', async () => {
+    await expect(
+      service.proxyPrometheusQuery(`${BASE_URL}/query`, { query: `${ALLOWED} + "tail` }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+  });
+
+  it('forwards the canonical query text', async () => {
+    await service.proxyPrometheusQuery(`${BASE_URL}/query`, { query: `${ALLOWED} # note\n` });
+    expect(forwarded()['query']).toBe(ALLOWED);
+
+    await service.proxyPrometheusQuery(`${BASE_URL}/query_range`, {
+      query: `# lead\nsum(${ALLOWED}) # tail`,
+      start: '1700000000',
+      end: '1700003600',
+    });
+    expect(forwarded()['query']).toBe(`sum(${ALLOWED})`);
+  });
+
+  it('forwards a CRLF query as LF', async () => {
+    await service.proxyPrometheusQuery(`${BASE_URL}/query`, { query: `sum(\r\n${ALLOWED}\r\n)` });
+    expect(forwarded()['query']).toBe(`sum(\n${ALLOWED}\n)`);
+  });
+
+  it('forwards the canonical match[] text', async () => {
+    await service.proxyPrometheusQuery(`${BASE_URL}/series`, { 'match[]': [`${ALLOWED} # a\n`, `# b\n${ALLOWED}`] });
+    expect(forwarded()['match[]']).toEqual([ALLOWED, ALLOWED]);
+  });
+
+  describe('rental clamp with a commented range', () => {
+    const rentedFor = (days: number) => {
+      const startDate = new Date(Date.now() - days * DAY_MS);
+      prisma.device.findMany.mockResolvedValue([
+        {
+          id: DEVICE_ID,
+          supplierId: 'org-supplier',
+          internalName: null,
+          server: { deployments: [{ customerId: ORG_ID, endDate: null, startDate }] },
+        },
+      ]);
+      return startDate;
+    };
+    const query = `sum_over_time(${ALLOWED}[7d]) # note\n`;
+
+    it('narrows start by the range the comment sits next to', async () => {
+      const deploymentStart = rentedFor(10);
+      const earliestMs = deploymentStart.getTime() + 7 * DAY_MS;
+      const queryParams = {
+        query,
+        start: String(Math.floor((earliestMs - 20 * HOUR_MS) / 1000)),
+        end: String(Math.floor((earliestMs + 10 * HOUR_MS) / 1000)),
+      };
+      await service.proxyPrometheusQuery(`${BASE_URL}/query_range`, queryParams);
+
+      expect(forwarded()['query']).toBe(`sum_over_time(${ALLOWED}[7d])`);
+      expect(queryParams.start).toBe(String(Math.ceil(earliestMs / 1000)));
+    });
+
+    it('refuses a window that ends before the range fits the rental', async () => {
+      rentedFor(1);
+      await expect(
+        service.proxyPrometheusQuery(`${BASE_URL}/query_range`, {
+          query,
+          start: String(Math.floor((Date.now() - DAY_MS) / 1000)),
+          end: String(Math.floor(Date.now() / 1000)),
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+    });
   });
 });
 
@@ -1270,5 +1389,87 @@ describe('DeviceMonitoringService.proxyPrometheusQuery rental window', () => {
     await service.proxyPrometheusQuery(RANGE_URL, queryParams);
 
     expect(queryParams.start).toBe(earliestEvalSeconds(rentalStart, 0));
+  });
+});
+
+describe('DeviceMonitoringService per-device and per-deployment reads without device:read', () => {
+  const DEPLOYMENT_ID = '33333333-3333-4333-8333-333333333333';
+  const NO_PERMISSION = 'You do not have permission to perform this action';
+  const PAGE = { page: 1, limit: 10 };
+
+  const reads: Array<[string, (service: DeviceMonitoringService) => Promise<unknown>]> = [
+    ['queryDeviceMetrics', (service) => service.queryDeviceMetrics(DEVICE_ID, {})],
+    ['queryDeploymentMetrics', (service) => service.queryDeploymentMetrics(DEPLOYMENT_ID, {})],
+    ['getAvailableMetricsForDevice', (service) => service.getAvailableMetricsForDevice(DEVICE_ID)],
+    ['listDeviceMetricNames', (service) => service.listDeviceMetricNames(DEVICE_ID, PAGE)],
+    ['listDeploymentMetricNames', (service) => service.listDeploymentMetricNames(DEPLOYMENT_ID, PAGE)],
+  ];
+
+  it.each(reads)('%s rejects a caller without device:read before any lookup', async (_name, read) => {
+    const { service, prisma, adapter, contracts } = await makeService({}, ['dcim:read', 'deployment:read']);
+
+    await expect(read(service)).rejects.toThrow(new ForbiddenException(NO_PERMISSION));
+
+    expect(prisma.device.findUnique).not.toHaveBeenCalled();
+    expect(prisma.device.findMany).not.toHaveBeenCalled();
+    expect(prisma.deployment.findUnique).not.toHaveBeenCalled();
+    expect(prisma.deployment.findMany).not.toHaveBeenCalled();
+    expect(contracts.all).not.toHaveBeenCalled();
+    expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+    expect(adapter.getAvailableMetricsForDevice).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeviceMonitoringService device read permission', () => {
+  const PROXY_URL = '/device-monitoring/prometheus/api/v1/query';
+  const reads = [
+    ['listMonitorableDevices', (service: DeviceMonitoringService) => service.listMonitorableDevices()],
+    [
+      'listMonitorableDevicesPage',
+      (service: DeviceMonitoringService) => service.listMonitorableDevicesPage({ page: 1, pageSize: 20 }),
+    ],
+    [
+      'proxyPrometheusQuery',
+      (service: DeviceMonitoringService) => service.proxyPrometheusQuery(PROXY_URL, { query: 'up' }),
+    ],
+    [
+      'proxyPrometheusQuery with an unrecognized path',
+      (service: DeviceMonitoringService) =>
+        service.proxyPrometheusQuery('/device-monitoring/prometheus/api/v1/unknown', {}),
+    ],
+  ] as const;
+
+  it.each(reads)('%s refuses a caller without device:read before reading anything', async (_name, read) => {
+    const { service, prisma, adapter, requirePermission } = await makeService({}, ['ssh-key:read']);
+
+    await expect(read(service)).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(requirePermission).toHaveBeenCalledWith('device', 'read');
+    expect(prisma.device.findMany).not.toHaveBeenCalled();
+    expect(prisma.deployment.findMany).not.toHaveBeenCalled();
+    expect(adapter.proxyPrometheusQuery).not.toHaveBeenCalled();
+  });
+
+  it('lists the monitorable devices for a caller that holds device:read', async () => {
+    const { service, prisma, requirePermission } = await makeService();
+    prisma.device.findMany.mockResolvedValue([{ id: DEVICE_ID, name: 'gpu-1', nickname: null }]);
+
+    await expect(service.listMonitorableDevices()).resolves.toEqual({
+      data: [{ id: DEVICE_ID, name: 'gpu-1', nickname: null }],
+    });
+
+    expect(requirePermission).toHaveBeenCalledWith('device', 'read');
+  });
+
+  it('forwards a proxy query for a caller that holds device:read', async () => {
+    const { service, prisma, adapter, requirePermission } = await makeService();
+    prisma.device.findMany.mockResolvedValue([
+      { id: DEVICE_ID, supplierId: ORG_ID, server: { deployments: [] } },
+    ]);
+
+    await service.proxyPrometheusQuery(PROXY_URL, { query: `up{hostname="${DEVICE_ID}"}` });
+
+    expect(requirePermission).toHaveBeenCalledWith('device', 'read');
+    expect(adapter.proxyPrometheusQuery).toHaveBeenCalledTimes(1);
   });
 });

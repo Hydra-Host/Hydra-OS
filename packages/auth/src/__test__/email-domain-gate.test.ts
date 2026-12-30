@@ -376,23 +376,19 @@ describe('a first SSO sign-in', () => {
     );
   });
 
-  it.each([[false], [true]])(
-    'creates the user when the provider is exempt (shared callback: %s)',
-    async (sharedCallback) => {
-      const isEmailPolicyExemptSsoProvider = vi.fn(async (providerId: string) => providerId === PROVIDER_ID);
-      const { tables } = await signInViaSso(
-        { ...claims, email: 'ada@euploading.com' },
-        {
-          sharedCallback,
-          seed: { ssoProvider: [providerRow({ domain: 'euploading.com' })] },
-          authOptions: { emailDomainPolicy: policy, isEmailPolicyExemptSsoProvider },
-        },
-      );
+  it('creates the user when the provider is exempt', async () => {
+    const isEmailPolicyExemptSsoProvider = vi.fn(async (providerId: string) => providerId === PROVIDER_ID);
+    const { tables } = await signInViaSso(
+      { ...claims, email: 'ada@euploading.com' },
+      {
+        seed: { ssoProvider: [providerRow({ domain: 'euploading.com' })] },
+        authOptions: { emailDomainPolicy: policy, isEmailPolicyExemptSsoProvider },
+      },
+    );
 
-      expect(isEmailPolicyExemptSsoProvider).toHaveBeenCalledWith(PROVIDER_ID);
-      expect(tables['user']).toEqual([expect.objectContaining({ email: 'ada@euploading.com' })]);
-    },
-  );
+    expect(isEmailPolicyExemptSsoProvider).toHaveBeenCalledWith(PROVIDER_ID);
+    expect(tables['user']).toEqual([expect.objectContaining({ email: 'ada@euploading.com' })]);
+  });
 
   it('creates no user for an operator address that a customer provider asserts', async () => {
     const onEmailRejected = vi.fn();

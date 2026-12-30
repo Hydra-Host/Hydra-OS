@@ -44,6 +44,42 @@ A handler error after the check passed is recorded as `FAILED` with a mapped err
 
 Query the log at `GET /api/v1/event-log`. Results are filterable by action key, resource, tier, durability, actor, outcome, target, and time range. The endpoint requires the `event-log:access` permission, which the Owner and Admin roles hold by default. See [Roles and permissions](/organizations/rbac).
 
+Export the log at `GET /api/v1/event-log/export`, as CSV or as JSON pages. Every JSON page and every CSV download writes an `event-log.exported` row that names the user or API key, the format, and whether a cursor was used. The row is `EVIDENCE` tier and `ATOMIC`, so an export that cannot be recorded fails. A refused request or a rejected cursor records no exported row. A JSON pull does not receive the exported rows of its own pages, which its cursor identifies, so a caught-up pull returns an empty page. Those rows stay in the log. Every other exported row reaches a pull, including the rows of another pull by the same user or API key and the rows of its CSV downloads.
+
+## Role detail in membership and role rows
+
+Rows for invitations, role changes and role creation name the roles involved, so a privilege grant can be read from the row alone. The detail holds role ids, role names and permission keys only. It never holds secrets.
+
+| Action key                           | `metadata` fields                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `member.invited`                     | `assignedRoleId` and `assignedRoleName`: the role the invitation grants                                                               |
+| `member.joined` (invitation accept)  | `assignedRoleId` and `assignedRoleName`: the role the new member received                                                             |
+| `member.joined` (SSO sign-in)        | `via`: `sso`. `providerId`: the SSO provider of the sign-in. `assignedRoleId`: the role the new member received                       |
+| `member.role-changed`                | `assignedRoleId`: the new role. `previousRoleId`: the role the member held before the change                                          |
+| `organization.owner-granted`         | `ownerRoleId`: the new role. `previousRoleId`: the role the member held before                                                        |
+| `organization.owner-revoked`         | `replacementRoleId`: the new role. `previousRoleId`: the owner role the member held before                                            |
+| `organization.ownership-transferred` | `previousRoleId`: the role the recipient held before. `sourcePreviousRoleId`: the role the former owner held before                   |
+| `role.created`                       | `grantedKeys`: the sorted permission keys the new role holds, also for a template or a clone. A clone also records `clonedFromRoleId` |
+
+`previousRoleId` is absent when a membership is created with its role, because there is no earlier role. Rows written before this detail was added do not carry it. The `member.invited` and `member.joined` fields are on the `SUCCEEDED` row; a `FAILED` accept row carries an `errorCode` and no role fields.
+
+## Authentication events
+
+Sign-in and password reset events are `EVIDENCE` rows with `BEST_EFFORT` durability. Both password reset rows land in the organization of the user's last session, else their default organization, else their oldest, and a user with no organization gets a server log line and no row. The organization of a `session.signed-in` row is described under Sign-in rows below. A break-glass sign-in writes one row for each strict provider that names the user, in that provider's organization. A failed write is logged and never changes the response of the request.
+
+| `actionKey`                          | Recorded when                                                             | Actor    | Target   |
+| ------------------------------------ | ------------------------------------------------------------------------- | -------- | -------- |
+| `session.signed-in`                  | A password or SSO sign-in completes, after the second factor where needed | The user | The user |
+| `sso-provider.break-glass-signed-in` | A break-glass user signs in, once for each strict provider naming them    | The user | Provider |
+| `user.password-reset-requested`      | A reset link is requested for an existing account                         | None     | The user |
+| `user.password-reset-completed`      | A reset link is redeemed and the new password is stored                   | The user | The user |
+
+A reset request for an address with no account writes no row, and the response is the same for both cases. The request row has no actor because whoever asked for the link is unknown.
+
+## Sign-in rows
+
+Each completed sign-in that can be attributed to an organization writes one `session.signed-in` row with the signed-in user as the actor. The `mechanism` field of the row metadata is `password` for a password sign-in, with or without a second factor, and `sso` for a sign-in through an identity provider. An SSO row also carries the `ssoProviderId` of the provider and goes to the organization of that provider, so the owners of the organization see each sign-in through its provider. A password row goes to the organization in which the session starts. A sign-in through a provider that has no organization, or whose organization cannot be read, is recorded in the organization in which the session starts. A sign-in with neither a provider organization nor a session organization writes no row, and so does a sign-in that is refused or that waits for a second factor. The write is best effort: a failed write does not block the sign-in.
+
 ## Changelog diffs
 
 Alongside the event log, {BRAND_NAME} keeps a changelog of row-level before and after snapshots with a computed per-field diff.

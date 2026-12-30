@@ -32,6 +32,8 @@ Authentication endpoints are rate limited per client IP:
 
 The limiter is keyed on the client IP that the server resolves from the connection, carried on an internal server-stamped header. Client-supplied headers such as `x-forwarded-for` are ignored, so an attacker cannot rotate a spoofed header value to evade the sign-in limit.
 
+The window is fixed and starts with the first request from an address. Every request counts, including requests sent at the same time, and hub replicas share the count through Redis.
+
 ## Two-factor authentication
 
 The {BRAND_NAME} web app requires TOTP two-factor authentication. A signed-in user who has not enrolled is redirected to the enrollment screen and cannot reach the app until enrollment completes. The check lives in the web app. The REST API and the CLI do not require an enrolled second factor.
@@ -55,7 +57,7 @@ After your code verifies, the enrollment screen revokes the account's other sess
 
 Signing in issues a session cookie. Sessions are stored server-side in the database and can be revoked individually.
 
-Operations that act on your identity are session-only and reject API keys: enrolling two-factor authentication, changing your password, creating an organization, switching your active organization, and accepting or rejecting an invitation through the user invitation endpoints (`/api/v1/users/invitations`). A request that presents an API key to these endpoints fails with `401`.
+Operations that act on your identity are session-only and reject API keys: enrolling two-factor authentication, changing your password, updating your profile, choosing your default organization, creating an organization, switching your active organization, and accepting or rejecting an invitation through the user invitation endpoints (`/api/v1/users/invitations`). A request that presents an API key to these endpoints fails with `401`, except profile updates and default organization changes (`PATCH /api/v1/users/profile` and `POST /api/v1/users/default-organization`), which fail with `403`.
 
 The organization-scoped invitation endpoints (`/api/v1/organizations/invitations`) apply weaker checks. Accept rejects an API key with `403` rather than `401`. Reject does not check the credential type, so an API key whose owner's email matches the invitation can reject it.
 

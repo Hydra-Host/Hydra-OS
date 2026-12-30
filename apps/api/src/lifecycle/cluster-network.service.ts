@@ -5,7 +5,12 @@ import {
   type PluginEventBus,
 } from '@hydrahost/plugin-sdk';
 import { BadRequestException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { ZoneEastWestNetworkType, ZoneInfinibandPartitionManager, ZoneNetworkType } from '@repo/database';
+import {
+  isBrokkrInfinibandZone,
+  ZoneEastWestNetworkType,
+  ZoneInfinibandPartitionManager,
+  ZoneNetworkType,
+} from '@repo/database';
 
 import { Logger } from '../common/decorators/logger.decorator';
 import { getErrorMessage } from '../common/error-utils';
@@ -15,7 +20,9 @@ import { PrismaClient } from '../prisma/prisma.client';
 
 const EAST_WEST_FABRIC = 'hydraos/east-west-fabric/v1';
 const SDN_PROVIDER = 'hydraos/sdn-provider/v1';
-const EAST_WEST_KEYS: readonly string[] = Object.values(ZoneEastWestNetworkType);
+
+export const EAST_WEST_FAILED_CUSTOMER_ERROR =
+  'InfiniBand networking could not be set up for this server. Contact support.';
 
 interface ClusterNetworkTarget {
   zoneId: string;
@@ -117,22 +124,33 @@ export class ClusterNetworkService {
   }
 
   // Keyed on the zone's east-west type and only when `BROKKR` is that zone's partition manager, independent of the SDN
-  // provider above. With no fabric provider bound this returns before any query.
+  // provider above.
+  // A refusal can name UFM, an env var or another rental's partition, and the job error reaches the customer.
   private async attachEastWest(deploymentId: string, deviceId: string): Promise<ClusterAttachResult | null> {
-    const target = await this.resolveEastWestTarget(deploymentId, deviceId, true);
+    const target = await this.resolveEastWestTarget(deploymentId, deviceId, 'attach');
     if (!target) return null;
-    return target.provider.attach({
-      deploymentId,
-      deviceId,
-      organizationId: target.organizationId,
-      zoneId: target.zoneId,
-    });
+    try {
+      return await target.provider.attach({
+        deploymentId,
+        deviceId,
+        organizationId: target.organizationId,
+        zoneId: target.zoneId,
+      });
+    } catch (error) {
+      this.logger.error(
+        `East-west fabric attach failed for device ${deviceId} (deployment ${deploymentId}) in zone ` +
+          `${target.zoneId}: ${getErrorMessage(error)}`,
+      );
+      throw new Error(EAST_WEST_FAILED_CUSTOMER_ERROR);
+    }
   }
 
   // Like SDN detach, a fabric failure is logged and never blocks the wipe.
   private async detachEastWest(deploymentId: string, deviceId: string): Promise<void> {
     try {
-      const target = await this.resolveEastWestTarget(deploymentId, deviceId, false);
+      const target =
+        (await this.resolveEastWestTarget(deploymentId, deviceId, 'detach')) ??
+        (await this.recordedEastWestTarget(deploymentId));
       if (!target) return;
       await target.provider.detach({ deploymentId, deviceId, organizationId: target.organizationId });
     } catch (error) {
@@ -145,10 +163,8 @@ export class ClusterNetworkService {
   private async resolveEastWestTarget(
     deploymentId: string,
     deviceId: string,
-    requireDeployment: boolean,
+    operation: 'attach' | 'detach',
   ): Promise<{ provider: ClusterNetworkProvider; zoneId: string; organizationId: string } | null> {
-    if (EAST_WEST_KEYS.every((key) => this.contracts.provider(EAST_WEST_FABRIC, key) === undefined)) return null;
-
     const device = await this.prisma.device.findUnique({
       where: { id: deviceId },
       select: { zoneId: true, zone: { select: { eastWestNetworkType: true, infinibandPartitionManager: true } } },
@@ -156,7 +172,12 @@ export class ClusterNetworkService {
     const eastWestNetworkType = device?.zone?.eastWestNetworkType;
     if (!device?.zoneId || !eastWestNetworkType) return null;
     const provider = this.contracts.get(EAST_WEST_FABRIC, eastWestNetworkType);
-    if (!provider) return null;
+    if (!provider) {
+      if (isBrokkrInfinibandZone(device.zone)) {
+        this.reportUnwritableFabric(deploymentId, deviceId, device.zoneId, operation);
+      }
+      return null;
+    }
     if (device.zone?.infinibandPartitionManager !== ZoneInfinibandPartitionManager.BROKKR) {
       this.logger.log(
         `Zone ${device.zoneId} is ${eastWestNetworkType} but its partitions are managed by ` +
@@ -169,7 +190,7 @@ export class ClusterNetworkService {
       ? await this.prisma.deployment.findUnique({ where: { id: deploymentId }, select: { customerId: true } })
       : null;
     if (!deployment) {
-      if (requireDeployment) {
+      if (operation === 'attach') {
         throw new NotFoundException(
           `No deployment ${deploymentId} found for ${eastWestNetworkType} networking on device ${deviceId}`,
         );
@@ -177,6 +198,46 @@ export class ClusterNetworkService {
       return null;
     }
     return { provider, zoneId: device.zoneId, organizationId: deployment.customerId };
+  }
+
+  // The partition can sit in a zone the device has left, as when a host moves mid-rental. The INFINIBAND provider
+  // releases what it recorded for the deployment, in the zone it recorded it in, and nothing when it recorded nothing.
+  private async recordedEastWestTarget(
+    deploymentId: string,
+  ): Promise<{ provider: ClusterNetworkProvider; organizationId: string } | null> {
+    const provider = this.contracts.get(EAST_WEST_FABRIC, ZoneEastWestNetworkType.INFINIBAND);
+    if (!provider || !deploymentId) return null;
+    const deployment = await this.prisma.deployment.findUnique({
+      where: { id: deploymentId },
+      select: { customerId: true },
+    });
+    return deployment ? { provider, organizationId: deployment.customerId } : null;
+  }
+
+  // Attach throws, or the host would run outside any partition; the job error reaches the customer. Detach warns and
+  // returns, so the wipe goes on.
+  private reportUnwritableFabric(
+    deploymentId: string,
+    deviceId: string,
+    zoneId: string,
+    operation: 'attach' | 'detach',
+  ): void {
+    const state =
+      `Zone ${zoneId} is ${ZoneEastWestNetworkType.INFINIBAND} with partition manager ` +
+      `${ZoneInfinibandPartitionManager.BROKKR}, and no ${EAST_WEST_FABRIC} provider is bound for ` +
+      `${ZoneEastWestNetworkType.INFINIBAND}.`;
+    if (operation === 'detach') {
+      this.logger.warn(
+        `${state} Skipping the partition release of device ${deviceId} (deployment ${deploymentId}); ` +
+          `the host may stay in its partition. The wipe continues.`,
+      );
+      return;
+    }
+    this.logger.error(
+      `${state} Device ${deviceId} (deployment ${deploymentId}) cannot join a partition. Enable the ufm plugin ` +
+        `(HYDRAOS_PLUGIN_UFM_ENABLED=true with UFM_PKEY_RANGES), or change the zone's InfiniBand partition manager.`,
+    );
+    throw new Error('InfiniBand networking is not available for this server. Contact support.');
   }
 
   private async resolveTarget(

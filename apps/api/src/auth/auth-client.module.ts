@@ -3,6 +3,7 @@ import {
   createAuthClient,
   type EmailVerificationOtpType,
   LOCAL_DEV_TRUSTED_ORIGINS,
+  type PasswordResetEvent,
   type SecondaryStorage,
   type SignInEvent,
 } from '@repo/auth';
@@ -155,39 +156,57 @@ export function isUnverifiedSignUpAllowed(env: NodeJS.ProcessEnv = process.env):
   return env.AUTH_ALLOW_UNVERIFIED_SIGNUP === 'true';
 }
 
-/** Best-effort so a logging failure never turns a successful sign-in into a 500. The sign-in row needs an
- *  organization; a break-glass row goes to the organization of each strict provider that names the user. */
+function authEventBase(contextService: ContextService) {
+  return {
+    tier: 'EVIDENCE',
+    durability: 'BEST_EFFORT',
+    actorType: RequestSource.UI,
+    apiKeyId: null,
+    apiKeyLabel: null,
+    ...contextService.requestFields(),
+    requestId: contextService.requestId ?? null,
+  } satisfies Partial<EventLogWrite>;
+}
+
+type SignInSsoProviders = Pick<
+  OrganizationSsoRepository,
+  'findStrictByBreakGlassUser' | 'findOrganizationIdOfProvider'
+>;
+
+/** Best-effort, so a logging failure never fails a sign-in. An SSO row goes to the provider's organization: the
+ *  session may start in another one. A break-glass row goes to each strict provider's organization. */
 export function buildOnSignIn(
   eventLog: EventLogService,
   contextService: ContextService,
-  ssoProviders: Pick<OrganizationSsoRepository, 'findStrictByBreakGlassUser'>,
+  ssoProviders: SignInSsoProviders,
 ) {
   return async (event: SignInEvent): Promise<void> => {
     const shared = {
-      tier: 'EVIDENCE',
-      durability: 'BEST_EFFORT',
-      actorType: RequestSource.UI,
+      ...authEventBase(contextService),
       actorId: event.userId,
       actorLabel: event.email,
-      apiKeyId: null,
-      apiKeyLabel: null,
-      ...contextService.requestFields(),
       targetLabel: event.email,
       outcome: 'SUCCEEDED',
-      requestId: contextService.requestId ?? null,
-      metadata: { mechanism: event.mechanism, twoFactorVerified: event.twoFactorVerified },
+      metadata: {
+        mechanism: event.mechanism,
+        twoFactorVerified: event.twoFactorVerified,
+        ...(event.ssoProviderId ? { ssoProviderId: event.ssoProviderId } : {}),
+      },
     } satisfies Partial<EventLogWrite>;
 
-    if (event.organizationId) {
+    const organizationId = await resolveSignInOrganizationId(event, ssoProviders, shared.requestId);
+    if (organizationId) {
       await eventLog.recordBestEffort({
         ...shared,
-        organizationId: event.organizationId,
+        organizationId,
         resource: 'session',
         action: 'signed-in',
         actionKey: 'session.signed-in',
         targetId: event.userId,
       });
     }
+
+    if (event.mechanism !== 'password') return;
 
     try {
       for (const provider of await ssoProviders.findStrictByBreakGlassUser(event.userId)) {
@@ -209,6 +228,62 @@ export function buildOnSignIn(
       );
     }
   };
+}
+
+async function resolveSignInOrganizationId(
+  event: SignInEvent,
+  ssoProviders: Pick<SignInSsoProviders, 'findOrganizationIdOfProvider'>,
+  requestId: string | null,
+): Promise<string | null> {
+  if (event.mechanism !== 'sso' || !event.ssoProviderId) return event.organizationId;
+  try {
+    return (await ssoProviders.findOrganizationIdOfProvider(event.ssoProviderId)) ?? event.organizationId;
+  } catch (error) {
+    authClientModuleLogger.error(
+      `Failed to read the organization of sso provider=${event.ssoProviderId} user=${event.userId} requestId=${requestId ?? 'none'}: ${getErrorMessage(error)}`,
+    );
+    return event.organizationId;
+  }
+}
+
+async function recordPasswordResetEvent(
+  eventLog: EventLogService,
+  contextService: ContextService,
+  event: PasswordResetEvent,
+  action: 'password-reset-requested' | 'password-reset-completed',
+): Promise<void> {
+  const base = authEventBase(contextService);
+  const actedByUser = action === 'password-reset-completed';
+  if (!event.organizationId) {
+    authClientModuleLogger.warn(
+      `User ${action} user=${event.userId} has no organization to record it in requestId=${base.requestId ?? 'none'}`,
+    );
+    return;
+  }
+  await eventLog.recordBestEffort({
+    ...base,
+    organizationId: event.organizationId,
+    resource: 'user',
+    action,
+    actionKey: `user.${action}`,
+    actorId: actedByUser ? event.userId : null,
+    actorLabel: actedByUser ? event.email : null,
+    targetId: event.userId,
+    targetLabel: event.email,
+    outcome: 'SUCCEEDED',
+  });
+}
+
+/** The actor stays empty: whoever asked for the link is unknown, so the account is the target. */
+export function buildOnPasswordResetRequested(eventLog: EventLogService, contextService: ContextService) {
+  return (event: PasswordResetEvent) =>
+    recordPasswordResetEvent(eventLog, contextService, event, 'password-reset-requested');
+}
+
+/** Redeeming the reset token proves control of the account, so the user is the actor. */
+export function buildOnPasswordResetCompleted(eventLog: EventLogService, contextService: ContextService) {
+  return (event: PasswordResetEvent) =>
+    recordPasswordResetEvent(eventLog, contextService, event, 'password-reset-completed');
 }
 
 function deriveConfiguredOrigins(env: NodeJS.ProcessEnv): string[] {
@@ -263,6 +338,17 @@ AUTH_CLIENT_INJECT_TOKENS.length satisfies Required<Parameters<typeof buildAuthC
 
 export const AUTH_CLIENT_INJECT: InjectionToken[] = [...AUTH_CLIENT_INJECT_TOKENS];
 
+export function buildEmailDomainPolicyOptions(
+  policy: Pick<EmailDomainPolicyService, 'evaluate' | 'report' | 'isOperatorSsoProvider'>,
+) {
+  return {
+    emailDomainPolicy: { evaluate: (email: unknown) => policy.evaluate(email) },
+    onEmailRejected: (event: Parameters<EmailDomainPolicyService['report']>[0]) => policy.report(event),
+    // Staff sign in through the operator organization's own identity provider, which the operator controls.
+    isEmailPolicyExemptSsoProvider: (providerId: string) => policy.isOperatorSsoProvider(providerId),
+  };
+}
+
 export function buildAuthClient(
   prismaClient: PrismaClient,
   emailService: { canDeliver: EmailService['canDeliver'] },
@@ -271,7 +357,7 @@ export function buildAuthClient(
   ssoProvisioning: Pick<SsoProvisioningService, 'provision'>,
   eventLogService: EventLogService,
   contextService: ContextService,
-  ssoProviders: Pick<OrganizationSsoRepository, 'findStrictByBreakGlassUser'>,
+  ssoProviders: SignInSsoProviders,
   staffHost: StaffHost | null = null,
   emailDomainPolicy: Pick<
     EmailDomainPolicyService,
@@ -308,6 +394,8 @@ export function buildAuthClient(
     sendExistingAccountNotice: buildSendExistingAccountNotice(emailQueue),
     sendVerificationOtp: buildSendVerificationOtp(prismaClient, emailQueue),
     onSignIn: buildOnSignIn(eventLogService, contextService, ssoProviders),
+    onPasswordResetRequested: buildOnPasswordResetRequested(eventLogService, contextService),
+    onPasswordResetCompleted: buildOnPasswordResetCompleted(eventLogService, contextService),
     ...(ssoClaimRules
       ? {
           isSsoClaimRefused: async (claim) => {
@@ -321,14 +409,7 @@ export function buildAuthClient(
           },
         }
       : {}),
-    ...(emailDomainPolicy
-      ? {
-          emailDomainPolicy: { evaluate: (email) => emailDomainPolicy.evaluate(email) },
-          onEmailRejected: (event) => emailDomainPolicy.report(event),
-          // Staff sign in through the operator organization's own identity provider, which the operator controls.
-          isEmailPolicyExemptSsoProvider: (providerId) => emailDomainPolicy.isOperatorSsoProvider(providerId),
-        }
-      : {}),
+    ...(emailDomainPolicy ? buildEmailDomainPolicyOptions(emailDomainPolicy) : {}),
     // hub code that the plugin calls back makes its own requests: they are no requests to an identity provider
     wrapHostCallback: outsideSsoEgressScope,
     staffHost:

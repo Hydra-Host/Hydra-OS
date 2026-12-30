@@ -2,6 +2,33 @@ import { envDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { createPaginatedResponseSchema, PaginationQuerySchema } from '@repo/api-client';
 import { z } from 'zod';
 
+// vendor-rated maximum board power (TDP/TGP) per accelerator, keyed by Gpu.model as the GPU inventory reports it
+export const RATED_GPU_WATTS: Readonly<Record<string, number>> = {
+  'NVIDIA B300 SXM6 AC': 1100,
+  'NVIDIA B300 SXM6 PC': 1100,
+  'NVIDIA B200': 1000,
+  'NVIDIA H200': 700,
+  'NVIDIA H100 80GB HBM3': 700,
+  'NVIDIA H100 NVL': 400,
+  'NVIDIA GH200 480GB': 1000,
+  'NVIDIA A100-SXM4-80GB': 400,
+  'NVIDIA RTX PRO 6000 Blackwell Server Edition': 600,
+  'NVIDIA RTX PRO 6000 Blackwell Workstation Edition': 600,
+  'NVIDIA GeForce RTX 5090': 575,
+  'NVIDIA GeForce RTX 4090': 450,
+  'NVIDIA GeForce RTX 3090': 350,
+  'NVIDIA L40S': 350,
+  'NVIDIA A10': 150,
+  'NVIDIA A100-SXM4-40GB': 400,
+  'NVIDIA A100 80GB PCIe': 300,
+  'NVIDIA RTX A6000': 300,
+  'NVIDIA RTX PRO 5000 Blackwell': 300,
+  'NVIDIA RTX PRO 5000 72GB Blackwell': 300,
+  'Quadro RTX 8000': 295,
+  'NVIDIA T1000 8GB': 50,
+  'Intel Gaudi2': 600,
+};
+
 export const DeviceMonitoringConfigSchema = z.object({
   thanosBaseUrl: z
     .string()
@@ -16,6 +43,33 @@ export const DeviceMonitoringConfigSchema = z.object({
   thanosPassword: secretSetting(z.string())
     .default(envDefault('AIVEN_THANOS_PASSWORD'))
     .describe('Basic-auth password for the query endpoint (AIVEN_THANOS_PASSWORD).'),
+  liveGpuPowerAlertGpuFactor: z
+    .number()
+    .positive()
+    .max(1)
+    .default(0.5)
+    .describe(
+      "Share of the summed rated power of a device's GPUs that its BMC chassis power must exceed to raise the live GPU power alert.",
+    ),
+  liveGpuPowerAlertGpuWatts: z
+    .record(z.string().min(1), z.number().int().positive())
+    .default(RATED_GPU_WATTS)
+    .describe(
+      'Rated board power in watts per GPU model, keyed by the exact Gpu.model string. Entries are merged over the built-in table, so a key adds a model or replaces its wattage.',
+    ),
+  liveGpuPowerAlertWattsByModel: z
+    .record(z.string().min(1), z.number().int().positive())
+    .default({})
+    .describe(
+      'Live GPU power alert threshold in watts per device model slug. It replaces the threshold computed from the GPUs.',
+    ),
+  liveGpuPowerAlertMinutes: z
+    .number()
+    .int()
+    .min(1)
+    .max(60)
+    .default(10)
+    .describe('Minutes every BMC power sample must stay above the threshold before the alert is raised.'),
 });
 export type DeviceMonitoringConfig = z.infer<typeof DeviceMonitoringConfigSchema>;
 

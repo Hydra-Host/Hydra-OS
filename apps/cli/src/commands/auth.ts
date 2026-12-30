@@ -1,5 +1,6 @@
 import * as p from '@clack/prompts';
 import { cliName } from '@repo/cli-core/cli-name';
+import { HubRedirectError } from '@repo/cli-core/hub-redirect';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import {
@@ -254,7 +255,9 @@ export function registerAuthCommands(program: Command, opts?: { isBridge?: boole
 
       if (apiKey) {
         const org = await withSpinner('Checking API key...', () => verifyApiKey(baseUrl, apiKey), {
-          onError: () => {
+          onError: (err) => {
+            // A refused redirect checked no credential: the spinner line already says what happened.
+            if (err instanceof HubRedirectError) return;
             clearSession();
             fail(`API key invalid or expired. Run: ${chalk.bold(`${cliName()} login --api-key`)}`);
           },
@@ -276,7 +279,8 @@ export function registerAuthCommands(program: Command, opts?: { isBridge?: boole
       if (!session) fail(`Not logged in. Run: ${chalk.bold(`${cliName()} login`)}`);
 
       const user = await withSpinner('Checking session...', () => fetchSession(baseUrl, session.cookie), {
-        onError: () => {
+        onError: (err) => {
+          if (err instanceof HubRedirectError) return;
           clearSession();
           fail(`Session expired. Run: ${chalk.bold(`${cliName()} login`)}`);
         },

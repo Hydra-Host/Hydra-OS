@@ -2,6 +2,16 @@
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
   "extends": ["./oxlint-base.json", "./oxlint-types.json"],
   "plugins": ["typescript", "unicorn"],
-  "env": { "node": true, "jest": true },
-  "rules": { "typescript/no-explicit-any": "off" }
+  "rules": {
+    "typescript/no-explicit-any": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*"],
+      "env": {
+        "node": true,
+        "jest": true
+      }
+    }
+  ]
 }

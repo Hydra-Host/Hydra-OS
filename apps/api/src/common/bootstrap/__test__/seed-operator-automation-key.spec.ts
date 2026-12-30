@@ -877,7 +877,10 @@ describe('seedOperatorAutomationKey', () => {
         skipDuplicates: true,
       });
       expect(prisma.organizationMemberRole.create).not.toHaveBeenCalled();
-      expect(prisma.organizationMemberRole.update).not.toHaveBeenCalled();
+      expect(prisma.organizationMemberRole.update).toHaveBeenCalledWith({
+        where: { id: ROLE_ID },
+        data: { updatedAt: expect.any(Date) },
+      });
       expect(logLine).toHaveBeenCalledWith(expect.stringContaining('role=hub-automation (changed)'));
     });
 

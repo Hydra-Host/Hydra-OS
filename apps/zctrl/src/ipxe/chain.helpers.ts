@@ -11,12 +11,11 @@ import {
   isLocallyAdministeredMac,
 } from '../device-record/identifier-kinds';
 
+import { STRICT_MAC_PATTERN } from './chain.schema';
 import type { PendingDeviceFacts } from './chain.types';
 
 // job_id from unauthenticated /api/chain renders unescaped into the iPXE script; a newline could inject script lines. Non-conforming values drop to '' (treated as "none").
 const SAFE_JOB_ID_PATTERN = /^[A-Za-z0-9._:-]*$/;
-export const STRICT_MAC_PATTERN =
-  /^([0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}(\.[0-9A-Fa-f]{4}){2}|[0-9A-Fa-f]{12})$/;
 // eslint-disable-next-line no-control-regex -- deliberate: strip C0 control chars + DEL from persisted discovery facts
 const CONTROL_CHARS_PATTERN = new RegExp('[\\u0000-\\u001f\\u007f]');
 const ZERO_MAC = '00:00:00:00:00:00';

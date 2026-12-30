@@ -16,6 +16,7 @@ from typing import Literal
 from local import host_ledger
 from local.config import get_settings
 from local.host_ledger import LedgerEntry
+from local.host_names import bootptab_markers, canonical_data_bridge, legacy_data_bridge
 from local.host_os import host_os
 from local.logger import log
 from local.process_utils import _slot_owns_domain, run, sudo_priv, virsh
@@ -27,8 +28,11 @@ from local.schema import Fleet
 BOOTPTAB_PATH = Path("/etc/bootptab")
 
 
-def bootptab_marker(slot: int) -> str:
-    return f"brokkr-slot-{slot}"
+def _bootptab_has(marker: str) -> bool:
+    try:
+        return f"# >>> {marker}" in BOOTPTAB_PATH.read_text().splitlines()
+    except OSError:
+        return False
 
 
 def write_bootptab(fleet: Fleet) -> None:
@@ -37,13 +41,14 @@ def write_bootptab(fleet: Fleet) -> None:
     Fallback only — normal operation uses the static netplan in ``device.netplan``
     and no DHCP fires; bootpd consults ``/etc/bootptab`` only if one does.
 
-    Writes only this slot's marker section so concurrent stacks share /etc/bootptab.
+    Writes only this slot's marker section so concurrent stacks share /etc/bootptab, and drops
+    the section a pre-rebrand bring-up wrote under the slot's legacy marker.
     """
     settings = get_settings()
+    marker, legacy = bootptab_markers(settings.sim.slot)
     section = render_bootptab_section(fleet, settings.sim.slot)
     log.info(
-        f"write {BOOTPTAB_PATH} section {bootptab_marker(settings.sim.slot)} "
-        f"(data plane {fleet.network.cidr} — static data_mac→IP for sim nodes)"
+        f"write {BOOTPTAB_PATH} section {marker} (data plane {fleet.network.cidr} — static data_mac→IP for sim nodes)"
     )
     # stage under the sim's run dir (inside $HOME) so the helper's bootptab-install passes its
     # under-home check — the system $TMPDIR is outside $HOME (e.g. /var/folders on macOS).
@@ -53,26 +58,25 @@ def write_bootptab(fleet: Fleet) -> None:
         tmp.write(section)
         tmp_path = tmp.name
     try:
-        sudo_priv("bootptab-section-install", bootptab_marker(settings.sim.slot), tmp_path)
+        sudo_priv("bootptab-section-install", marker, tmp_path)
     finally:
         Path(tmp_path).unlink(missing_ok=True)
+    if _bootptab_has(legacy):
+        sudo_priv("bootptab-section-remove", legacy, check=False)
 
 
 def remove_bootptab() -> None:
-    if not BOOTPTAB_PATH.exists():
-        return
-    marker = bootptab_marker(get_settings().sim.slot)
-    log.info(f"remove {BOOTPTAB_PATH} section {marker}")
-    sudo_priv("bootptab-section-remove", marker, check=False)
+    """Remove this slot's section under both its current and its legacy marker."""
+    for marker in bootptab_markers(get_settings().sim.slot):
+        if _bootptab_has(marker):
+            log.info(f"remove {BOOTPTAB_PATH} section {marker}")
+            sudo_priv("bootptab-section-remove", marker, check=False)
 
 
 def bootptab_section_present() -> bool:
     """Whether this slot's marker section is in /etc/bootptab — the file existing is not enough
     once concurrent stacks each own a section of it."""
-    try:
-        return f"# >>> {bootptab_marker(get_settings().sim.slot)}" in BOOTPTAB_PATH.read_text()
-    except OSError:
-        return False
+    return _bootptab_has(bootptab_markers(get_settings().sim.slot)[0])
 
 
 def _priv_delete(entry: LedgerEntry, verb: str, *args: str) -> bool:
@@ -219,16 +223,54 @@ def _data_plane_gateway(cidr: str) -> str:
     return str(ipaddress.ip_network(cidr, strict=False).network_address + 1)
 
 
+SYS_NET = Path("/sys/class/net")
+
+
+def data_plane_bridge_exists(bridge: str) -> bool:
+    return (SYS_NET / bridge / "bridge").is_dir()
+
+
+def delete_bridge(bridge: str, cidrs: list[str]) -> bool:
+    """Linux only — delete ``bridge`` with the NAT rules of ``cidrs``. Their ledger entries go only once
+    the bridge is gone; a failure is logged and keeps them for the next sweep."""
+    res = sudo_priv("bridge-del", bridge, *cidrs, check=False, capture=True)
+    if res.returncode != 0:
+        log_priv_failure("bridge-del", (bridge, *cidrs), res)
+        return False
+    for cidr in cidrs:
+        host_ledger.forget(LedgerEntry("bridge-nat", cidr, bridge))
+    return True
+
+
+def _retire_legacy_bridge(bridge: str, cidr: str) -> list[str]:
+    """Delete ``bridge``'s pre-rebrand namesake, which holds the same gateway address, and return the
+    taps it carried. A bridge's ports outlive it, so the caller re-enslaves them with no power cycle."""
+    legacy = legacy_data_bridge(bridge)
+    if legacy is None or not data_plane_bridge_exists(legacy):
+        return []
+    brif = SYS_NET / legacy / "brif"
+    taps = sorted(p.name for p in brif.iterdir()) if brif.is_dir() else []
+    cidrs = [cidr, *(e.value for e in host_ledger.read() if e.kind == "bridge-nat" and e.bridge == legacy)]
+    cidrs = list(dict.fromkeys(cidrs))
+    log.info(f"retire the pre-rebrand data-plane bridge {legacy} in favour of {bridge}")
+    if not delete_bridge(legacy, cidrs):
+        raise RuntimeError(f"could not delete the pre-rebrand data-plane bridge {legacy}")
+    return taps
+
+
 def ensure_data_plane_bridge(fleet: Fleet) -> None:
-    """Linux only — create the flat L2 data-plane bridge ``br-brokkr``"""
+    """Linux only — create the flat L2 data-plane bridge, taking over from its pre-rebrand namesake."""
     data_bridge = get_settings().paths.data_bridge
     cidr = ipaddress.ip_network(fleet.network.cidr, strict=False)
     gw_ip = _data_plane_gateway(fleet.network.cidr)
+    taps = _retire_legacy_bridge(data_bridge, str(cidr))
     log.info(f"ensure L2 data-plane bridge {data_bridge} ({gw_ip}/{cidr.prefixlen})")
     sudo_priv("bridge-ensure", data_bridge, gw_ip, str(cidr.prefixlen))
     log.info(f"ensure NAT for {cidr} out the host gateway")
     host_ledger.record(LedgerEntry("bridge-nat", str(cidr), data_bridge))
     sudo_priv("bridge-nat", data_bridge, str(cidr))
+    for tap in taps:
+        attach_data_plane_tap(data_bridge, tap)
 
 
 def remove_bridge_nat(bridge: str, cidr: str) -> bool:
@@ -245,12 +287,15 @@ def data_plane_bridge_present(cidr: str) -> bool:
 def detached_data_plane_taps(bridge: str, domains: list[str], sys_net: Path = Path("/sys/class/net")) -> list[str]:
     """Linux only — the taps libvirt wired to ``bridge`` for ``domains`` that the kernel no longer
     enslaves to it. Deleting a bridge frees its ports, and recreating it does not take them back.
-    A shut-off domain lists '-' as its interface and is skipped."""
+    A shut-off domain lists '-' as its interface and is skipped. A domain started before the rebrand
+    still lists the bridge's pre-rebrand name, and its tap belongs on ``bridge`` all the same."""
     detached: list[str] = []
     for dom in domains:
         out = virsh("domiflist", dom, check=False, capture=True).stdout
         for cols in (line.split() for line in out.splitlines()):
-            if len(cols) < 3 or cols[2] != bridge or cols[0] == "-" or not (sys_net / cols[0]).is_dir():
+            if len(cols) < 3 or cols[0] == "-" or not (sys_net / cols[0]).is_dir():
+                continue
+            if canonical_data_bridge(cols[2]) != canonical_data_bridge(bridge):
                 continue
             master = sys_net / cols[0] / "master"
             if not master.exists() or master.resolve().name != bridge:
@@ -303,7 +348,7 @@ _FORWARD_RELATED = re.compile(rf"-A FORWARD -o {_BR} -m conntrack --ctstate RELA
 def parse_nat_rules(text: str) -> list[NatRule]:
     """The bridge-nat shapes in ``iptables -S`` output; every other rule is dropped. A masquerade carries no
     bridge, so a libvirt or host rule of the same shape still parses: the stale check owns it only when a
-    br-brokkr(-sN) forward accept or a ledgered bridge-nat shares its cidr."""
+    sim-bridge forward accept or a ledgered bridge-nat shares its cidr."""
     rules: list[NatRule] = []
     for line in (raw.strip() for raw in text.splitlines()):
         if (m := _MASQUERADE.fullmatch(line)) and _normalized(m.group(1)) == _normalized(m.group(2)):

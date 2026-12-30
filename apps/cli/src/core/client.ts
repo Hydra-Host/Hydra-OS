@@ -1,10 +1,13 @@
 import { contract } from '@repo/api-client/contract';
 import { cliName } from '@repo/cli-core/cli-name';
+import { withHubRedirects } from '@repo/cli-core/hub-redirect';
 import type { ApiFetcherArgs } from '@ts-rest/core';
 import { initClient, tsRestFetchApi, type InitClientArgs, type InitClientReturn } from '@ts-rest/core';
 import { getApiUrl, getConnectionMode, getEnvApiKey, getProcessApiKey, invalidateConfigCache } from '../config/env.js';
 import { getSession, invalidateSessionCaches, requireActiveOrg } from '../config/store.js';
 import { bridgeApiFetcher } from './bridge-transport.js';
+
+const hubApiFetcher = withHubRedirects(tsRestFetchApi);
 
 export type CliApiClient = InitClientReturn<typeof contract, InitClientArgs>;
 
@@ -15,7 +18,7 @@ export function createCliClient(baseUrl: string, auth: { cookie: string } | { ap
     baseUrl,
     baseHeaders,
     api: async (args: ApiFetcherArgs) => {
-      const result = await tsRestFetchApi(args);
+      const result = await hubApiFetcher(args);
       if (result.status === 401) {
         const { fail } = await import('../ui/format.js');
         fail(`Session expired or missing organization context. Run: ${cliName()} login`);
@@ -70,7 +73,7 @@ export function createMcpClient(baseUrl: string, auth: { cookie: string } | { ap
     baseUrl,
     baseHeaders,
     api: async (args: ApiFetcherArgs) => {
-      const result = await tsRestFetchApi(args);
+      const result = await hubApiFetcher(args);
       if (result.status === 401) {
         throw new Error('Unauthorized: session expired or missing organization context');
       }

@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { deviceRecord } from '../../common/redis/redis-keys.js';
+import { deviceRecord } from '../../common/redis/hub-wire-keys.js';
 import { buildDispatchModuleOptions } from '../grpc-server-factory.js';
 
 const REGISTRY_TOKEN = Symbol('registry');

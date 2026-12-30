@@ -1,3 +1,4 @@
+import { targetDeviceSchema } from '@repo/monitoring-common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logWarning } from '../../../logger';
@@ -83,6 +84,13 @@ describe('renderOwnedDevicesConf SNMP v3', () => {
     expect(snmpBlockFor(conf, '10.0.0.9')).toBe('');
     expect(conf).not.toContain('[[secretstores.http]]');
     expect(snmpBlockFor(conf, '10.0.0.8')).toContain('version = 2');
+  });
+
+  it('renders no snmp input for a PDU whose own snmp identity was refused', () => {
+    const conf = renderOwnedDevicesConf([{ ...V2_PDU, snmp_refused: true }], CONFIG);
+
+    expect(snmpBlockFor(conf, '10.0.0.8')).toBe('');
+    expect(conf).not.toContain('PDU_SNMP_COMMUNITY');
   });
 
   it('stops polling a v3 PDU whose credentials are rejected but keeps v2c PDUs in the same tier', () => {
@@ -292,6 +300,28 @@ describe('renderOwnedDevicesConf switches', () => {
   });
 });
 
+describe('renderOwnedDevicesConf unusable management address', () => {
+  const bad: OwnedDevice = { ...V2_PDU, bmc_ip: 'pdu.example.net' };
+  beforeEach(() => {
+    resetTelegrafRendererForTests();
+    vi.mocked(logWarning).mockClear();
+  });
+
+  it('warns once per device, and again after the address was usable or the device left', () => {
+    renderOwnedDevicesConf([bad], CONFIG);
+    renderOwnedDevicesConf([bad], CONFIG);
+    expect(logWarning).toHaveBeenCalledTimes(1);
+
+    renderOwnedDevicesConf([V2_PDU], CONFIG);
+    renderOwnedDevicesConf([bad], CONFIG);
+    expect(logWarning).toHaveBeenCalledTimes(2);
+
+    renderOwnedDevicesConf([], CONFIG);
+    renderOwnedDevicesConf([bad], CONFIG);
+    expect(logWarning).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('SnmpSecretStore', () => {
   const snmpCredentials = vi.fn();
   const make = () => new SnmpSecretStore({ snmpCredentials });
@@ -383,5 +413,55 @@ describe('SnmpSecretStore', () => {
     await store.refresh([]);
 
     expect(store.secrets()).toEqual({});
+  });
+});
+
+describe('renderOwnedDevicesConf variable references', () => {
+  beforeEach(() => resetTelegrafRendererForTests());
+
+  it('holds no variable reference beyond the ones the renderer writes itself, for devices that pass the descriptor schema', () => {
+    const devices = [
+      { ...V2_PDU, snmp_community: 'plain-community' },
+      V2_PDU,
+      V3_PDU,
+      { device_id: 'srv-1', kind: 'server', bmc_ip: '10.0.0.20', internal_name: 'srv-1 "a"\\b' },
+      { device_id: 'srv-2', kind: 'server', bmc_ip: '10.0.0.21', internal_name: 'srv-${REMOTE_WRITE_PASSWORD}' },
+      { ...V2_PDU, device_id: 'pdu-v2b', bmc_ip: '10.0.0.10', snmp_community: '${VAULT_TOKEN}' },
+      { ...V3_PDU, device_id: 'pdu-v3b', bmc_ip: '10.0.0.11', snmp_v3: { ...V3_PDU.snmp_v3, user: '${X}' } },
+    ].map((d) => targetDeviceSchema.parse(d));
+    const conf = renderOwnedDevicesConf(devices, {
+      ...CONFIG,
+      snmp_v3_ready: ['pdu-v3', 'pdu-v3b'],
+      snmp_secrets_revision: 'r1',
+    });
+
+    const references = new Set(
+      [...conf.replaceAll('$$', '').matchAll(/\$\{([A-Za-z_][^}]*)\}/g)].map((m) => m[1]),
+    );
+    expect([...references].sort()).toEqual(['BRIDGE_CREDENTIALS_TOKEN', 'PDU_SNMP_COMMUNITY']);
+  });
+
+  it('refuses a device name and community with a secret reference before they reach the renderer', () => {
+    expect(targetDeviceSchema.safeParse({ ...V2_PDU, internal_name: 'a@{store:secret}' }).success).toBe(false);
+    expect(targetDeviceSchema.safeParse({ ...V2_PDU, snmp_community: 'a@{store:secret}' }).success).toBe(false);
+  });
+
+  it("renders a dollar sign of a device name, community and user as telegraf's literal escape", () => {
+    const devices = [
+      { ...V2_PDU, internal_name: 'pdu-${A}', snmp_community: 'pa$sword${X}' },
+      { ...V3_PDU, snmp_v3: { ...V3_PDU.snmp_v3, user: 'u$${Y}' } },
+    ].map((d) => targetDeviceSchema.parse(d));
+    const conf = renderOwnedDevicesConf(devices, { ...CONFIG, snmp_v3_ready: ['pdu-v3'], snmp_secrets_revision: 'r1' });
+
+    expect(conf).toContain('community = "pa$$sword$${X}"');
+    expect(conf).toContain('hostname = "pdu-$${A}"');
+    expect(conf).toContain('sec_name = "u$$$${Y}"');
+  });
+
+  it('leaves the shared PDU community default for telegraf to expand', () => {
+    const conf = renderOwnedDevicesConf([targetDeviceSchema.parse(V2_PDU)], CONFIG);
+
+    expect(conf).toContain('community = "${PDU_SNMP_COMMUNITY}"');
+    expect(conf).not.toContain('$${PDU_SNMP_COMMUNITY}');
   });
 });

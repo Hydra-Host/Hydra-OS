@@ -66,7 +66,7 @@ async function renderPage(initialSearch = '') {
 }
 
 const lastQuery = () =>
-  (listPrefixListRules.mock.calls.at(-1)?.[0] as { queryData: { query: Record<string, unknown> } }).queryData.query;
+  (listPrefixListRules.mock.calls.at(-1)![0] as { queryData: { query: Record<string, unknown> } }).queryData.query;
 
 describe('PrefixListRulesPage', () => {
   beforeEach(() => {

@@ -59,6 +59,15 @@ export function getErrorMessage(error: unknown): string {
   return String(error);
 }
 
+export function firstSchemaIssue(
+  schema: { safeParse(value: unknown): { success: boolean; error?: { issues: { message: string }[] } } },
+  value: string,
+): string | undefined {
+  const result = schema.safeParse(value);
+  if (result.success) return undefined;
+  return result.error?.issues[0]?.message ?? 'Invalid value';
+}
+
 export function parseToggle(value: string, flagName: string): boolean {
   if (value !== 'on' && value !== 'off') {
     fail(`Invalid ${flagName} value "${value}". Must be: on, off`);

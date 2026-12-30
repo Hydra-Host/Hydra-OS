@@ -93,10 +93,13 @@ describe('PrismaKnownRequestExceptionFilter', () => {
     },
   );
 
-  it('rethrows a raw-query failure (P2010) that is not a client-input error', () => {
-    const { argsHost } = host();
-    expect(() => filter.catch(err('P2010', { code: '40001' }), argsHost)).toThrow();
-    expect(() => filter.catch(err('P2010'), argsHost)).toThrow();
+  it('answers a raw-query failure (P2010) that is not a client-input error as a generic 500', () => {
+    for (const meta of [{ code: '40001' }, undefined]) {
+      const { argsHost, status, json } = host();
+      expect(() => filter.catch(err('P2010', meta), argsHost)).not.toThrow();
+      expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+      expect(json).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500, message: 'Internal server error' }));
+    }
   });
 
   it('maps a prisma validation error to 400', () => {
@@ -123,9 +126,15 @@ describe('PrismaKnownRequestExceptionFilter', () => {
     warn.mockRestore();
   });
 
-  it('rethrows codes it does not map so they stay 500 rather than a misleading 4xx', () => {
-    const { argsHost } = host();
-    expect(() => filter.catch(err('P2034'), argsHost)).toThrow();
+  it('answers codes it does not map as a generic 500 and logs them, never as a misleading 4xx', () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { argsHost, status, json } = host();
+    expect(() => filter.catch(err('P2028'), argsHost)).not.toThrow();
+    expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+    expect(json).toHaveBeenCalledWith(expect.objectContaining({ statusCode: 500, message: 'Internal server error' }));
+    expect(JSON.stringify(json.mock.calls[0][0])).not.toContain('db error');
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 
   describe('database unreachable', () => {
@@ -162,9 +171,11 @@ describe('PrismaKnownRequestExceptionFilter', () => {
       expect(error).not.toHaveBeenCalled();
     });
 
-    it('still rethrows a TLS failure (P1011) so it stays a 500: configuration, not a blip', () => {
-      const { argsHost } = host();
-      expect(() => filter.catch(err('P1011'), argsHost)).toThrow();
+    it('still answers a TLS failure (P1011) as a 500: configuration, not a blip', () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { argsHost, status } = host();
+      filter.catch(err('P1011'), argsHost);
+      expect(status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
     });
   });
 });

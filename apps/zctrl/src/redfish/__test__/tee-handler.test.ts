@@ -102,6 +102,22 @@ describe('applyTeeStage', () => {
 
     expect(result).toEqual({ ok: false, patched: 2 });
   });
+
+  it('counts the keys whose outcome records patchIssued, a dependent refusal included', async () => {
+    const h = build();
+    const target = { key: 'K', resolvedKey: 'K', parentKey: null };
+    vi.spyOn(h.handler, 'writeBiosStage').mockResolvedValue({
+      ok: true,
+      outcomes: [
+        { ...target, status: 'refused', reason: 'dependent', patchIssued: true, messageIds: [] },
+        { ...target, status: 'refused', reason: 'readOnly', patchIssued: false, messageIds: [] },
+        { ...target, status: 'alreadySet', patchIssued: false, current: 'Enabled' },
+      ],
+    });
+
+    await expect(h.handler.applyTeeStage({ K: 'Enabled' })).resolves.toEqual({ ok: true, patched: 1 });
+    expect(h.patches).toEqual([]);
+  });
 });
 
 describe('verifyTee reasons', () => {

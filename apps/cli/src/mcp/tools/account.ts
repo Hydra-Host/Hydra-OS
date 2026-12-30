@@ -1,4 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { CreateSshKeyRequestSchema } from '@repo/api-client';
 import { z } from 'zod';
 import { getProfile, updateProfile } from '../../core/account/profile.js';
 import { createSshKey, deleteSshKey, getSshKey, listSshKeys } from '../../core/account/ssh-keys.js';
@@ -14,7 +15,7 @@ export function registerAccountTools(server: McpServer) {
 
   server.tool(
     'update_profile',
-    'Update the current user profile. Only provided fields are changed.',
+    'Update the current user profile. Only provided fields are changed. Requires an email/password session login (hydraos login without -k or --api-key); API keys are refused, including a key saved by an earlier API-key login.',
     {
       firstName: z.string().min(1).optional().describe('Updated first name'),
       lastName: z.string().min(1).optional().describe('Updated last name'),
@@ -40,7 +41,7 @@ export function registerAccountTools(server: McpServer) {
     'create_ssh_key',
     'Register a new SSH public key for the current user. The key will be available for future deployments.',
     {
-      name: z.string().min(1).describe('Display name for the key (e.g. "My Laptop")'),
+      name: CreateSshKeyRequestSchema.shape.name,
       key: z.string().min(1).describe('SSH public key in OpenSSH format (e.g. "ssh-ed25519 AAAA... user@host")'),
     },
     (args) => withClient((client) => createSshKey(client, args)),

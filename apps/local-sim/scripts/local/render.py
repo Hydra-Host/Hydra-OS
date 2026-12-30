@@ -14,6 +14,7 @@ from local.derived import (
     node_uuid,
     node_wwn,
 )
+from local.host_names import DOMAIN_NS, bootptab_markers
 from local.host_os import domain_type, host_os
 from local.pxe import kernel_ipxe_path
 from local.schema import Fleet, Node
@@ -135,7 +136,7 @@ def render_domain(
                     "ssd": d.type == "ssd",
                 }
             )
-    # Extra data NICs (Linux-only): plain virtio ports on br-brokkr with no <address> so libvirt
+    # Extra data NICs (Linux-only): plain virtio ports on the data-plane bridge with no <address> so libvirt
     # auto-allocates a free slot (avoids the nvme pcie.0 0x10+ pins). Blank L2 for guest bonds/VLANs.
     extra_nics = [{"mac": nic.mac, "model": nic.model, "mtu": nic.mtu, "link": nic.link} for nic in node.nics]
     ctx = {
@@ -143,6 +144,7 @@ def render_domain(
         "data_mtu": node.data_mtu,
         "data_bridge": s.paths.data_bridge,
         "managed_tag": managed_tag_for_slot(s.sim.slot),
+        "domain_ns": DOMAIN_NS,
         "extra_nics": extra_nics,
         "uuid": node_uuid(node.ipmi_mac),
         "overlay_path": overlay_path,
@@ -188,10 +190,11 @@ def _detect_accel() -> str:
 
 def render_bootptab_section(fleet: Fleet, slot: int) -> str:
     """One stack's marker-wrapped slice of ``/etc/bootptab`` — install/remove touches only the
-    lines between its own ``# >>> brokkr-slot-<S>`` / ``# <<< brokkr-slot-<S>`` pair."""
-    lines = [f"# >>> brokkr-slot-{slot}"]
+    lines between its own ``# >>> <marker>`` / ``# <<< <marker>`` pair."""
+    marker = bootptab_markers(slot)[0]
+    lines = [f"# >>> {marker}"]
     for index, node in enumerate(fleet.nodes):
         ip = effective_node_ip(node, fleet.network.cidr, index)
         lines.append(f"{node.name}\t1\t{node.data_mac}\t{ip}")
-    lines.append(f"# <<< brokkr-slot-{slot}")
+    lines.append(f"# <<< {marker}")
     return "\n".join(lines) + "\n"

@@ -110,7 +110,7 @@ function extLines(ext: Readonly<Record<string, TelegrafExtValue>> | null | undef
   const lines: string[] = [];
   const entries = Object.entries(ext ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [key, value] of entries) {
-    const valid = EXT_AGENT_KEYS[key];
+    const valid = Object.hasOwn(EXT_AGENT_KEYS, key) ? EXT_AGENT_KEYS[key] : undefined;
     if (valid === undefined) {
       warnings.push(`ignoring unknown ext key ${JSON.stringify(key)}`);
       continue;

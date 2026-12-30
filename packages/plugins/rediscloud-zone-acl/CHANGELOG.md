@@ -19,6 +19,19 @@ All notable changes to `@hydrahost/plugin-rediscloud-zone-acl` are documented in
   with on a managed hub, where `isInstanceOperator` is false for every organization. Empty keeps the instance-operator
   designation as the only grant.
 
+### Security
+
+- The zone rule covers only the zone's own keys and channels:
+  `+@all -@admin -@dangerous +info resetchannels ~<zoneId>:* &<zoneId>:*`. It no longer grants `~results:*` or `KEYS`,
+  and `resetchannels` closes the pub/sub channels that RedisCloud leaves open by default. A zone controller must run
+  `hydra-os/1.11.0-patch1` or later, which publishes results to `<zoneId>:inbox`.
+- Every apply-mode reconcile pass (the nightly run, "reconcile every zone", and a single-zone provision for its zone)
+  rewrites an outdated rule with `PUT /acl/redisRules/{id}`, and `zone.registration-approved` and
+  `organization.unsuspended` do so for the zone they provision. The rewrite comes before any user is created, adopted
+  or given a password, and a failed rewrite stops that zone's provisioning. The result lists the rewritten zones in
+  `ruleUpdatedZoneIds` (in plan mode, the zones it would have rewritten) and reports each outdated rule the pass handles
+  as the drift kind `rule_outdated`, as found at the start of the pass.
+
 ### Changed
 
 - A reconcile that stops because the progress callback threw now carries the original error as the `cause` of
@@ -28,6 +41,13 @@ All notable changes to `@hydrahost/plugin-rediscloud-zone-acl` are documented in
   through the SDK's `PluginOperatorGuard`, as netbird-zone-access does. Each route still needs its `rediscloud`
   permission. The credential reveal stays instance-operator only, so the admin organization never reads a plaintext ACL
   password.
+- The routes check the operator and the `rediscloud` permission in `ZoneAclOperatorService`, and the controller only
+  passes each request through. A member of a customer organization, its Owner and Admin included, gets a 403 on every
+  route, by session or API key. A reconcile logs its result with the caller.
+- The sidebar entry moved to the operator view, under Operations, and shows only to a caller that holds
+  `rediscloud:status`. The page takes the shared page header and title "RedisCloud", shows the hub's message when the
+  status fails to load, and shows Reconcile, Provision, Cancel run and Credential only to a caller that holds
+  `rediscloud:reconcile`, `rediscloud:provision`, `rediscloud:cancel` and `rediscloud:reveal-credential`.
 
 - Role and user create/delete now wait for the target RedisCloud database to report `active`
   before changing it, up to 3 hours, and raise a dedicated error if it never does. A reconcile

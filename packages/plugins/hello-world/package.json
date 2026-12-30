@@ -62,11 +62,11 @@
     "frontend"
   ],
   "scripts": {
-    "build": "sh -c 'tsc6 --build tsconfig.backend.json & tsc6 --build tsconfig.frontend.json; v=$?; wait $! && exit $v'",
-    "dev": "tsc6 --build --watch",
-    "typecheck": "tsc6 --build",
+    "build": "sh -c 'tsc --build tsconfig.backend.json & tsc --build tsconfig.frontend.json; v=$?; wait $! && exit $v'",
+    "dev": "tsc --build --watch",
+    "typecheck": "tsc --build",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*",
@@ -89,8 +89,8 @@
     "@ts-rest/nest": "^3.51.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "react": "^19.2.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.0.0"
   }

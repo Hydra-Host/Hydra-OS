@@ -1,8 +1,8 @@
 import { ipInCidr, isValidIpv4Cidr } from '@repo/utils';
 
 import { discoverIpv4Interfaces } from '../zctrl-network/zctrl-ip-resolution.service';
+import type { DnsPrefixOverrideAtomValue } from './dns-atom-value.schema.js';
 
-import type { DnsPrefixOverrideAtomValue } from './dns-atom-value.schema';
 import type { InterfaceIp } from './interfaces';
 
 type LocalInterfaceSource = () => ReadonlyArray<{ name: string; ip: string }>;

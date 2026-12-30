@@ -8,6 +8,7 @@ import { OverlayStoreService } from '../../services/overlay-store';
 import { FleetOpRegistry } from '../fleet-op-registry';
 import { FleetPowerService } from '../fleet-power.service';
 import { FleetTopologyService } from '../fleet-topology.service';
+import { SIM_DOMAIN_NAMESPACES } from '../managed-tag';
 import { fakeVirshChild } from './virsh-spawn-harness';
 
 const { spawnMock, slot } = vi.hoisted(() => ({ spawnMock: vi.fn(), slot: { value: 0 } }));
@@ -43,15 +44,16 @@ function wireVirsh(tagByDomain: Record<string, string>) {
     if (args.includes('metadata')) {
       const name = args[args.indexOf('metadata') + 1];
       const tag = tagByDomain[name];
-      return fakeVirshChild(
-        tag ? `<brokkr:managed xmlns:brokkr='https://brokkr.local/sim/v1'>${tag}</brokkr:managed>` : '',
-      );
+      const ns = args[args.indexOf('--uri') + 1];
+      const [current, legacy] = SIM_DOMAIN_NAMESPACES;
+      const owner = tag?.startsWith('hydraos-') ? current : legacy;
+      return fakeVirshChild(tag && ns === owner ? `<sim:managed xmlns:sim='${ns}'>${tag}</sim:managed>` : '');
     }
     throw new Error(`unexpected virsh call: ${args.join(' ')}`);
   });
 }
 
-const TAGGED = { ghost: 'brokkr-local', 's1-ghost': 'brokkr-local-s1' };
+const TAGGED = { ghost: 'hydraos-local', 's1-ghost': 'hydraos-local-s1' };
 
 async function listMachines(names: string[], seeds: Record<string, FleetNodeSeed> = {}): Promise<Machine[]> {
   const moduleRef = await Test.createTestingModule({
@@ -119,7 +121,7 @@ describe('FleetPowerService.machines', () => {
   });
 
   it('leaves an unconfigured domain without a device id, since it has no fleet index', async () => {
-    wireVirsh({ ghost: 'brokkr-local' });
+    wireVirsh({ ghost: 'hydraos-local' });
     const machines = await listMachines(['cpu-1', 'cpu-2']);
     expect(machines.find((m) => m.name === 'ghost')).toEqual({
       name: 'ghost',
@@ -138,7 +140,7 @@ describe('FleetPowerService.machines', () => {
     expect(machines[2].deviceId).toBe('00000000-0000-0000-0000-000000000003');
   });
 
-  it('adopts only the legacy-tagged orphan on slot 0', async () => {
+  it('adopts only the slot-0-tagged orphan on slot 0', async () => {
     wireVirsh(TAGGED);
     const machines = await listMachines(['cpu-1', 'cpu-2']);
     expect(machines.map((m) => m.name)).toEqual(['cpu-1', 'cpu-2', 'ghost']);
@@ -161,8 +163,15 @@ describe('FleetPowerService.machines', () => {
       'metadata',
       'ghost',
       '--uri',
-      'https://brokkr.local/sim/v1',
+      'https://hydraos.local/sim/v1',
     ]);
+  });
+
+  it('adopts an orphan defined before the rebrand under the legacy namespace and tag', async () => {
+    slot.value = 1;
+    wireVirsh({ ghost: 'brokkr-local', 's1-ghost': 'brokkr-local-s1' });
+    const machines = await listMachines(['cpu-1', 'cpu-2']);
+    expect(machines.map((m) => m.name)).toEqual(['cpu-1', 'cpu-2', 's1-ghost']);
   });
 
   it('bounds every virsh call with a kill timer', async () => {

@@ -104,4 +104,6 @@ The verdict column shows the reason text exactly as Hydra OS stores it in the jo
 
 A step that waits a long time, such as the boot wait, records a deadline on its timeline event. While that event is the newest one of a `RUNNING` job, the sweep uses the deadline and not the 2-hour rule: it leaves the job alone until 15 minutes past the deadline, and then it fails the job. The next event of the job decides again: an event without a deadline puts the 2-hour rule back, and an event with its own deadline replaces the deadline. The phone-home event of the hub does not count here. A deadline counts for at most 24 hours after the hub recorded its event: the sweep reads a later deadline as that limit, so a wrong deadline cannot keep a job out of the sweep for longer than 24 hours and 15 minutes.
 
+A provision that waits for an interruptible deployment to be evicted stays in `REQUESTED`. The sweep leaves it alone while the eviction is scheduled or running, and the 15 minutes start when the eviction ends.
+
 `DEFERRED` jobs are exempt. They wait indefinitely for their out-of-band resolution. Every sweep verdict lands in the job's event timeline with its reason, so the timeline shows what a swept job was waiting for. To disable the sweep on a hub instance, set `LIFECYCLE_STUCK_SWEEP_ENABLED=false`.

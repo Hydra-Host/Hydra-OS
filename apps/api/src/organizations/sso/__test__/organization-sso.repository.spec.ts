@@ -354,6 +354,29 @@ describe('findOperatorOrganizationId', () => {
   });
 });
 
+describe('findOrganizationIdOfProvider', () => {
+  it('reads only the organization of the provider', async () => {
+    const { prisma, repository } = build();
+    prisma.ssoProvider.findUnique.mockResolvedValue({ organizationId: 'org-acme-id' });
+
+    await expect(repository.findOrganizationIdOfProvider(PROVIDER_ID)).resolves.toBe('org-acme-id');
+    expect(prisma.ssoProvider.findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: { providerId: PROVIDER_ID },
+      select: { organizationId: true },
+    });
+  });
+
+  it.each([[null], [{ organizationId: null }]])(
+    'is null for an unknown provider and for one with no organization (%j)',
+    async (row) => {
+      const { prisma, repository } = build();
+      prisma.ssoProvider.findUnique.mockResolvedValue(row);
+
+      await expect(repository.findOrganizationIdOfProvider(PROVIDER_ID)).resolves.toBeNull();
+    },
+  );
+});
+
 describe('isProviderOfOrganization', () => {
   it('compares the organization of the provider and reads nothing else', async () => {
     const { prisma, repository } = build();

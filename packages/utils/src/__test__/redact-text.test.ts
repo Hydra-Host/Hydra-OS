@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { redactSecretText } from '../redact-text';
+import { maskKnownSecrets, redactSecretText } from '../redact-text';
 
 describe('redactSecretText', () => {
   it.each([
@@ -42,5 +42,21 @@ describe('redactSecretText', () => {
     const start = performance.now();
     expect(redactSecretText(text)).toBe(text);
     expect(performance.now() - start).toBeLessThan(1000);
+  });
+});
+
+describe('maskKnownSecrets', () => {
+  it('masks every occurrence of each needle with the replacement the caller names', () => {
+    expect(maskKnownSecrets('a Top-Pw-1 b Top-Pw-1 c Other-Pw-2', ['Top-Pw-1', 'Other-Pw-2'], '[x]')).toBe(
+      'a [x] b [x] c [x]',
+    );
+  });
+
+  it('masks the longer of two overlapping needles whole, whatever their order', () => {
+    expect(maskKnownSecrets('got Top-Pw-1-extended', ['Top-Pw-1', 'Top-Pw-1-extended'], '[x]')).toBe('got [x]');
+  });
+
+  it('reads a needle as literal text, not as a pattern', () => {
+    expect(maskKnownSecrets('a.c abc a$&c', ['a.c', 'a$&c'], '$&')).toBe('$& abc $&');
   });
 });

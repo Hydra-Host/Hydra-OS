@@ -18,32 +18,30 @@
     "src/"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 -p tsconfig.build.json --watch",
+    "build": "tsc -p tsconfig.build.json $TSC_BUILD_FLAGS",
+    "dev": "tsc -p tsconfig.build.json --watch",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf dist *.tsbuildinfo",
-    "lint": "eslint ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.12.4",
-    "@grpc/proto-loader": "^0.7.13",
+    "@grpc/proto-loader": "^0.8.1",
     "@opentelemetry/api": "1.9.1",
     "@repo/utils": "workspace:*",
     "@repo/zctrl-agent-protocol": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@opentelemetry/context-async-hooks": "2.9.0",
-    "@opentelemetry/core": "2.9.0",
-    "@opentelemetry/sdk-trace-base": "2.9.0",
+    "@opentelemetry/context-async-hooks": "2.12.2",
+    "@opentelemetry/core": "2.12.2",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.10.5",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "eslint": "^9.31.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   }
 }

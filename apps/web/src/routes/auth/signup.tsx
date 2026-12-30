@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { rejectDisallowedPersonName } from '@repo/api-client';
 import {
   completeSignUp,
   getSignUpMode,
@@ -41,8 +42,8 @@ class SignUpError extends Error {
 }
 
 const signupSchema = z.object({
-  firstName: z.string().min(1, 'First Name is required'),
-  lastName: z.string().min(1, 'Last Name is required'),
+  firstName: z.string().min(1, 'First Name is required').superRefine(rejectDisallowedPersonName('First name')),
+  lastName: z.string().min(1, 'Last Name is required').superRefine(rejectDisallowedPersonName('Last name')),
   email: z.string().min(1, 'Email is required').email('Invalid email address'),
   password: z
     .string()

@@ -72,7 +72,10 @@ describe('ZctrlResultsConsumer — deploy_os complete', () => {
 
   async function buildConsumer(): Promise<void> {
     prisma = {
-      device: { update: vi.fn().mockResolvedValue({}), findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID }) },
+      device: {
+        update: vi.fn().mockResolvedValue({}),
+        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1' }),
+      },
       job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }) },
       deployment: {
         findFirst: vi.fn().mockResolvedValue({ id: 'deployment-1' }),

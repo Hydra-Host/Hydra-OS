@@ -41,7 +41,7 @@ const cpu2 = (over: Partial<FleetNode> = {}): FleetNode =>
   node({ name: 'cpu-2', ipmi_mac: '52:54:00:bc:00:02', data_mac: '52:54:00:da:00:02', ...over });
 
 const network = (over: Partial<FleetNetwork> = {}): FleetNetwork => ({
-  name: 'brokkr-net',
+  name: 'hydraos-net',
   cidr: '192.168.200.0/24',
   bmcCidr: '192.168.105.0/24',
   domain: 'sim.local',
@@ -50,7 +50,7 @@ const network = (over: Partial<FleetNetwork> = {}): FleetNetwork => ({
   ...over,
 });
 
-const SAVED_NETWORK = { name: 'brokkr-net', cidr: '192.168.200.0/24', bmc_cidr: '192.168.105.0/24', domain: 'sim.local' };
+const SAVED_NETWORK = { name: 'hydraos-net', cidr: '192.168.200.0/24', bmc_cidr: '192.168.105.0/24', domain: 'sim.local' };
 
 const svcFor = (
   tombstones: FleetTombstone[] = [],

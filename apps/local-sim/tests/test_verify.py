@@ -15,7 +15,7 @@ from local.host_ledger import LedgerEntry
 from local.network import NatRule
 from local.schema import Fleet
 
-_NETWORK = {"name": "brokkr-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
+_NETWORK = {"name": "hydraos-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
 
 
 def _manifest(nodes: list[AppliedNode], bm_nodes: list[AppliedBmNode] | None = None) -> AppliedManifest:
@@ -53,7 +53,7 @@ def _lnode(name, domstate="running", ipmi=True, sushy=True, lo=True, vmnet=None)
 
 
 def _binding(slot: int, bmc: str, data: str, present: bool = True, ledger=()) -> verify.SlotBindings:
-    bridge = "br-brokkr" if slot == 0 else f"br-brokkr-s{slot}"
+    bridge = "br-hydraos" if slot == 0 else f"br-hydraos-s{slot}"
     return verify.SlotBindings(
         slot=slot, bmc_cidr=bmc, data_cidr=data, bridge=bridge, manifest_present=present, ledger=tuple(ledger)
     )
@@ -338,7 +338,7 @@ def test_stale_host_state_a_siblings_ledger_records_is_not_this_slots_finding():
         tagged=["gpu-1"],
         lo=["192.168.105.10", "192.168.145.10", "192.168.146.10", "10.20.0.10"],
         routes=["192.168.147.0/24"],
-        rules=[NatRule("forward-accept", "br-brokkr-s3", "192.168.233.0/24")],
+        rules=[NatRule("forward-accept", "br-hydraos-s3", "192.168.233.0/24")],
         siblings=[
             _binding(
                 3,
@@ -347,7 +347,7 @@ def test_stale_host_state_a_siblings_ledger_records_is_not_this_slots_finding():
                 ledger=[
                     LedgerEntry("lo-alias", "192.168.146.10"),
                     LedgerEntry("bmc-route", "192.168.147.0/24"),
-                    LedgerEntry("bridge-nat", "192.168.233.0/24", "br-brokkr-s3"),
+                    LedgerEntry("bridge-nat", "192.168.233.0/24", "br-hydraos-s3"),
                 ],
             )
         ],
@@ -380,7 +380,7 @@ def test_stale_host_state_only_a_siblings_ledger_records_leaves_verify_healthy()
 
 def test_a_rule_with_this_slots_bridge_and_a_siblings_cidr_is_stale(monkeypatch):
     monkeypatch.setenv("SIM_SLOT", "2")
-    monkeypatch.setenv("LOCAL_DATA_BRIDGE", "br-brokkr-s2")
+    monkeypatch.setenv("LOCAL_DATA_BRIDGE", "br-hydraos-s2")
     manifest = _manifest([_anode("gpu-1")])
     live = _live(
         [_lnode("gpu-1")],
@@ -388,22 +388,43 @@ def test_a_rule_with_this_slots_bridge_and_a_siblings_cidr_is_stale(monkeypatch)
         lo=["192.168.105.10"],
         siblings=[_binding(0, "192.168.160.0/24", "192.168.230.0/24")],
         rules=[
-            NatRule("forward-accept", "br-brokkr-s2", "192.168.230.0/24"),
-            NatRule("forward-accept", "br-brokkr", "192.168.230.0/24"),
-            NatRule("forward-accept", "br-brokkr-s2", "192.168.200.0/24"),
+            NatRule("forward-accept", "br-hydraos-s2", "192.168.230.0/24"),
+            NatRule("forward-accept", "br-hydraos", "192.168.230.0/24"),
+            NatRule("forward-accept", "br-hydraos-s2", "192.168.200.0/24"),
             NatRule("masquerade", None, "192.168.230.0/24"),
-            NatRule("forward-related", "br-brokkr", None),
+            NatRule("forward-related", "br-hydraos", None),
         ],
     )
 
     report = verify.build_verify_report(manifest, live, "linux")
 
     (stale,) = report.findings
-    assert "br-brokkr-s2 192.168.230.0/24" in stale.detail
-    assert "br-brokkr 192.168.230.0/24" not in stale.detail
+    assert "br-hydraos-s2 192.168.230.0/24" in stale.detail
+    assert "br-hydraos 192.168.230.0/24" not in stale.detail
     assert "192.168.200.0/24" not in stale.detail
     assert "MASQUERADE" not in stale.detail
     assert "related" not in stale.detail
+
+
+def test_a_sibling_still_on_the_pre_rebrand_bridge_keeps_its_rules():
+    manifest = _manifest([_anode("gpu-1")])
+    live = _live(
+        [_lnode("gpu-1")],
+        tagged=["gpu-1"],
+        siblings=[_binding(3, "192.168.163.0/24", "192.168.233.0/24")],
+        rules=[
+            NatRule("forward-accept", "br-brokkr-s3", "192.168.233.0/24"),
+            NatRule("forward-related", "br-brokkr-s3", None),
+            NatRule("forward-accept", "br-brokkr-s9", "172.30.0.0/24"),
+            NatRule("forward-related", "br-brokkr-s9", None),
+        ],
+    )
+
+    (stale,) = verify.build_verify_report(manifest, live, "linux").findings
+
+    assert "br-brokkr-s3" not in stale.detail
+    assert "br-brokkr-s9 172.30.0.0/24" in stale.detail
+    assert "related br-brokkr-s9" in stale.detail
 
 
 def test_a_masquerade_and_a_related_rule_outside_every_binding_are_stale():
@@ -412,16 +433,16 @@ def test_a_masquerade_and_a_related_rule_outside_every_binding_are_stale():
         [_lnode("gpu-1")],
         tagged=["gpu-1"],
         rules=[
-            NatRule("forward-accept", "br-brokkr-s9", "172.30.0.0/24"),
+            NatRule("forward-accept", "br-hydraos-s9", "172.30.0.0/24"),
             NatRule("masquerade", None, "172.30.0.0/24"),
-            NatRule("forward-related", "br-brokkr-s9", None),
+            NatRule("forward-related", "br-hydraos-s9", None),
         ],
     )
 
     (stale,) = verify.build_verify_report(manifest, live, "linux").findings
 
     assert "MASQUERADE 172.30.0.0/24" in stale.detail
-    assert "related br-brokkr-s9" in stale.detail
+    assert "related br-hydraos-s9" in stale.detail
 
 
 def test_a_ledgered_masquerade_without_its_forward_accept_is_stale():
@@ -430,7 +451,7 @@ def test_a_ledgered_masquerade_without_its_forward_accept_is_stale():
         [_lnode("gpu-1")],
         tagged=["gpu-1"],
         rules=[NatRule("masquerade", None, "192.168.245.0/24")],
-        ledger=[LedgerEntry("bridge-nat", "192.168.245.0/24", "br-brokkr")],
+        ledger=[LedgerEntry("bridge-nat", "192.168.245.0/24", "br-hydraos")],
     )
 
     (stale,) = verify.build_verify_report(manifest, live, "linux").findings
@@ -459,22 +480,22 @@ def test_a_masquerade_no_sim_rule_or_ledger_pairs_is_not_sim_state():
     ("rules", "ledger", "pairs"),
     [
         (
-            [NatRule("forward-accept", "br-brokkr", "172.30.0.0/24"), NatRule("masquerade", None, "172.30.0.0/24")],
+            [NatRule("forward-accept", "br-hydraos", "172.30.0.0/24"), NatRule("masquerade", None, "172.30.0.0/24")],
             [],
-            [("br-brokkr", "172.30.0.0/24")],
+            [("br-hydraos", "172.30.0.0/24")],
         ),
-        ([NatRule("masquerade", None, "172.30.0.0/24")], [], [("br-brokkr", "172.30.0.0/24")]),
+        ([NatRule("masquerade", None, "172.30.0.0/24")], [], [("br-hydraos", "172.30.0.0/24")]),
         (
             [NatRule("masquerade", None, "172.30.0.0/24")],
-            [LedgerEntry("bridge-nat", "172.30.0.0/24", "br-brokkr-s2")],
-            [("br-brokkr-s2", "172.30.0.0/24")],
+            [LedgerEntry("bridge-nat", "172.30.0.0/24", "br-hydraos-s2")],
+            [("br-hydraos-s2", "172.30.0.0/24")],
         ),
         (
             [NatRule("forward-accept", "br-x", "172.30.0.0/24"), NatRule("masquerade", None, "172.30.0.0/24")],
             [LedgerEntry("bridge-nat", "172.30.0.0/24", "br-y")],
             [("br-x", "172.30.0.0/24"), ("br-y", "172.30.0.0/24")],
         ),
-        ([NatRule("forward-related", "br-brokkr-s9", None)], [], []),
+        ([NatRule("forward-related", "br-hydraos-s9", None)], [], []),
     ],
 )
 def test_nat_del_pairs_address_each_rule_once(rules, ledger, pairs):
@@ -576,11 +597,11 @@ def test_an_unreadable_stack_registry_reports_no_stale_host_state():
     assert report.status == verify.VerifyStatus.HEALTHY
 
 
-def _registry(monkeypatch, tmp_path, entries: dict[int, object]) -> Path:
+def _registry(monkeypatch, tmp_path, entries: dict[int, object], folder: str = "hydraos-local") -> Path:
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    registry = tmp_path / "state/brokkr-local/stacks"
+    registry = tmp_path / "state" / folder / "stacks"
     registry.mkdir(parents=True)
     for slot, entry in entries.items():
         (registry / f"stack-{slot}.json").write_text(entry if isinstance(entry, str) else json.dumps(entry))
@@ -610,9 +631,9 @@ def test_sibling_bindings_come_from_each_siblings_manifest_else_its_slot_default
 
     assert bindings == [
         verify.SlotBindings(
-            3, "10.31.0.0/24", "10.30.0.0/24", "br-brokkr-s3", True, (LedgerEntry("lo-alias", "10.9.0.10"),)
+            3, "10.31.0.0/24", "10.30.0.0/24", "br-hydraos-s3", True, (LedgerEntry("lo-alias", "10.9.0.10"),)
         ),
-        verify.SlotBindings(5, "192.168.110.0/24", "192.168.205.0/24", "br-brokkr-s5", False),
+        verify.SlotBindings(5, "192.168.110.0/24", "192.168.205.0/24", "br-hydraos-s5", False),
     ]
 
 
@@ -621,7 +642,7 @@ def test_slot_zero_keeps_the_unsuffixed_state_root_and_bridge(monkeypatch, tmp_p
 
     assert verify.slot_state_root(0) == tmp_path / ".local/share/local"
     assert verify.slot_state_root(4) == tmp_path / ".local/share/local-s4"
-    assert verify._slot_bindings(0).bridge == "br-brokkr"
+    assert verify._slot_bindings(0).bridge == "br-hydraos"
 
 
 @pytest.mark.parametrize(
@@ -632,6 +653,13 @@ def test_a_corrupt_registry_entry_makes_the_registry_unreadable(monkeypatch, tmp
     _registry(monkeypatch, tmp_path, {0: {"slot": 0, "checkout": "/a"}, 3: entry})
 
     assert verify._sibling_stack_bindings(0) is None
+
+
+@pytest.mark.parametrize("folder", ["hydraos-local", "brokkr-local"])
+def test_the_registry_is_read_from_the_only_state_folder_present(monkeypatch, tmp_path, folder):
+    _registry(monkeypatch, tmp_path, {0: {"slot": 0, "checkout": "/a"}, 2: {"slot": 2, "checkout": "/b"}}, folder)
+
+    assert sorted(verify._registered_slots() or []) == [0, 2]
 
 
 def test_a_missing_registry_is_unreadable(monkeypatch, tmp_path):
@@ -696,8 +724,8 @@ def test_collect_live_state_keeps_a_registered_siblings_bindings_out_of_stale_ho
         verify,
         "nat_rules",
         lambda: [
-            NatRule("forward-accept", "br-brokkr-s4", "192.168.204.0/24"),
-            NatRule("forward-accept", "br-brokkr-s7", "192.168.207.0/24"),
+            NatRule("forward-accept", "br-hydraos-s4", "192.168.204.0/24"),
+            NatRule("forward-accept", "br-hydraos-s7", "192.168.207.0/24"),
         ],
     )
     manifest = _manifest([_anode("gpu-1")])
@@ -707,7 +735,7 @@ def test_collect_live_state_keeps_a_registered_siblings_bindings_out_of_stale_ho
     (stale,) = [f for f in report.findings if f.kind == verify.FindingKind.STALE_HOST_STATE]
     assert "10.20.0.10" in stale.detail
     assert "192.168.109" not in stale.detail
-    assert "br-brokkr-s7 192.168.207.0/24" in stale.detail
+    assert "br-hydraos-s7 192.168.207.0/24" in stale.detail
     assert "192.168.204" not in stale.detail
 
 
@@ -796,7 +824,7 @@ def test_collect_live_state_reads_the_taps_of_running_domains_only(monkeypatch):
 
     live = verify.collect_live_state(_manifest([_anode("gpu-1"), _anode("gpu-2", bmc_ip="192.168.105.11", index=1)]))
 
-    assert ("taps", "br-brokkr", "gpu-1") in reads
+    assert ("taps", "br-hydraos", "gpu-1") in reads
     assert live.detached_taps == []
 
 
@@ -838,8 +866,8 @@ def test_reject_routes_parse_bsd_netstat_abbreviations(monkeypatch):
 @pytest.mark.parametrize(
     ("stdout", "present"),
     [
-        ("    inet 192.168.200.1/24 scope global br-brokkr\n", True),
-        ("    inet 10.0.0.1/24 scope global br-brokkr\n", False),
+        ("    inet 192.168.200.1/24 scope global br-hydraos\n", True),
+        ("    inet 10.0.0.1/24 scope global br-hydraos\n", False),
         ("", False),
     ],
 )
@@ -847,7 +875,7 @@ def test_data_plane_bridge_present_reads_the_gateway_on_the_bridge(monkeypatch, 
     calls = _network_host(monkeypatch, "linux", stdout)
 
     assert network_mod.data_plane_bridge_present("192.168.200.0/24") is present
-    assert calls == [("ip", "-4", "addr", "show", "dev", "br-brokkr")]
+    assert calls == [("ip", "-4", "addr", "show", "dev", "br-hydraos")]
 
 
 @pytest.mark.parametrize(("rc", "present"), [(0, True), (network_mod.NAT_CHECK_ABSENT, False), (1, None), (70, None)])
@@ -864,16 +892,16 @@ def test_data_plane_nat_present_maps_the_helper_exit_code(monkeypatch, rc, prese
 _DOMIFLIST = {
     "gpu-1": """ Interface   Type     Source         Model    MAC
 -----------------------------------------------------------------
- vnet161     bridge   br-brokkr-s2   virtio   52:54:00:da:00:01
+ vnet161     bridge   br-hydraos-s2   virtio   52:54:00:da:00:01
  vnet170     bridge   virbr0         virtio   52:54:00:bc:00:01
 """,
     "gpu-2": """ Interface   Type     Source         Model    MAC
 -----------------------------------------------------------------
- vnet162     bridge   br-brokkr-s2   virtio   52:54:00:da:00:02
+ vnet162     bridge   br-hydraos-s2   virtio   52:54:00:da:00:02
 """,
     "gpu-3": """ Interface   Type     Source         Model    MAC
 -----------------------------------------------------------------
- -           bridge   br-brokkr-s2   virtio   52:54:00:da:00:03
+ -           bridge   br-hydraos-s2   virtio   52:54:00:da:00:03
 """,
 }
 
@@ -885,12 +913,12 @@ def test_detached_taps_reads_domiflist_and_the_sys_master(monkeypatch, tmp_path)
         "virsh",
         lambda *a, **k: calls.append(a) or types.SimpleNamespace(returncode=0, stdout=_DOMIFLIST[a[1]]),
     )
-    (tmp_path / "br-brokkr-s2").mkdir()
+    (tmp_path / "br-hydraos-s2").mkdir()
     (tmp_path / "vnet161").mkdir()
     (tmp_path / "vnet162").mkdir()
-    (tmp_path / "vnet162" / "master").symlink_to(tmp_path / "br-brokkr-s2")
+    (tmp_path / "vnet162" / "master").symlink_to(tmp_path / "br-hydraos-s2")
 
-    taps = network_mod.detached_data_plane_taps("br-brokkr-s2", ["gpu-1", "gpu-2", "gpu-3"], sys_net=tmp_path)
+    taps = network_mod.detached_data_plane_taps("br-hydraos-s2", ["gpu-1", "gpu-2", "gpu-3"], sys_net=tmp_path)
 
     assert taps == ["vnet161"]
     assert calls == [("domiflist", "gpu-1"), ("domiflist", "gpu-2"), ("domiflist", "gpu-3")]
@@ -904,7 +932,15 @@ def test_a_tap_enslaved_to_another_bridge_is_detached(monkeypatch, tmp_path):
     (tmp_path / "vnet162").mkdir()
     (tmp_path / "vnet162" / "master").symlink_to(tmp_path / "br-other")
 
-    assert network_mod.detached_data_plane_taps("br-brokkr-s2", ["gpu-2"], sys_net=tmp_path) == ["vnet162"]
+    assert network_mod.detached_data_plane_taps("br-hydraos-s2", ["gpu-2"], sys_net=tmp_path) == ["vnet162"]
+
+
+def test_a_tap_of_a_domain_started_on_the_pre_rebrand_bridge_is_detached(monkeypatch, tmp_path):
+    domiflist = _DOMIFLIST["gpu-2"].replace("br-hydraos-s2", "br-brokkr-s2")
+    monkeypatch.setattr(network_mod, "virsh", lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=domiflist))
+    (tmp_path / "vnet162").mkdir()
+
+    assert network_mod.detached_data_plane_taps("br-hydraos-s2", ["gpu-2"], sys_net=tmp_path) == ["vnet162"]
 
 
 _NAT_LIST = """-P POSTROUTING ACCEPT
@@ -912,9 +948,9 @@ _NAT_LIST = """-P POSTROUTING ACCEPT
 -A POSTROUTING -s 172.17.0.0/16 ! -o docker0 -j MASQUERADE
 -A POSTROUTING -s 192.168.122.0/24 ! -d 192.168.122.0/24 -j LIBVIRT_PRT
 -P FORWARD DROP
--A FORWARD -s 192.168.200.0/24 -i br-brokkr -j ACCEPT
--A FORWARD -i br-brokkr-s2 -s 192.168.202.0/24 -j ACCEPT
--A FORWARD -o br-brokkr -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -s 192.168.200.0/24 -i br-hydraos -j ACCEPT
+-A FORWARD -i br-hydraos-s2 -s 192.168.202.0/24 -j ACCEPT
+-A FORWARD -o br-hydraos -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 -A FORWARD -o docker0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 -A FORWARD -i virbr0 -s 192.168.122.0/24 -j ACCEPT
 """
@@ -923,9 +959,9 @@ _NAT_LIST = """-P POSTROUTING ACCEPT
 def test_nat_rule_parse_keeps_only_bridge_nat_shapes():
     assert network_mod.parse_nat_rules(_NAT_LIST) == [
         NatRule("masquerade", None, "192.168.200.0/24"),
-        NatRule("forward-accept", "br-brokkr", "192.168.200.0/24"),
-        NatRule("forward-accept", "br-brokkr-s2", "192.168.202.0/24"),
-        NatRule("forward-related", "br-brokkr", None),
+        NatRule("forward-accept", "br-hydraos", "192.168.200.0/24"),
+        NatRule("forward-accept", "br-hydraos-s2", "192.168.202.0/24"),
+        NatRule("forward-related", "br-hydraos", None),
     ]
 
 
@@ -1113,15 +1149,15 @@ def test_heal_removes_ledgered_stale_aliases_routes_and_nat_rules(monkeypatch):
         lo=["192.168.105.10", "192.168.145.10", "10.20.0.10"],
         routes=["192.168.105.0/24", "192.168.145.0/24"],
         rules=[
-            NatRule("forward-accept", "br-brokkr", "192.168.245.0/24"),
+            NatRule("forward-accept", "br-hydraos", "192.168.245.0/24"),
             NatRule("masquerade", None, "192.168.245.0/24"),
-            NatRule("forward-accept", "br-brokkr-s9", "172.30.0.0/24"),
+            NatRule("forward-accept", "br-hydraos-s9", "172.30.0.0/24"),
         ],
     )
     for entry in (
         LedgerEntry("lo-alias", "192.168.145.10"),
         LedgerEntry("bmc-route", "192.168.145.0/24"),
-        LedgerEntry("bridge-nat", "192.168.245.0/24", "br-brokkr"),
+        LedgerEntry("bridge-nat", "192.168.245.0/24", "br-hydraos"),
     ):
         host_ledger.record(entry)
     report = _report([_finding(verify.FindingKind.STALE_HOST_STATE, None)])
@@ -1131,7 +1167,7 @@ def test_heal_removes_ledgered_stale_aliases_routes_and_nat_rules(monkeypatch):
     assert calls == [
         ("lo-del", "192.168.145.10"),
         ("route-del", "192.168.145.0/24"),
-        ("nat-del", "br-brokkr", "192.168.245.0/24"),
+        ("nat-del", "br-hydraos", "192.168.245.0/24"),
     ]
 
 
@@ -1344,7 +1380,7 @@ def test_heal_reattaches_running_domain_taps_after_recreating_the_data_bridge(mo
     )
     verify.heal_findings(_fleet(), object(), report, "linux")
 
-    assert calls == [("bridge", "192.168.200.0/24"), ("attach", "br-brokkr", "vnet161"), ("lo", "192.168.105.10")]
+    assert calls == [("bridge", "192.168.200.0/24"), ("attach", "br-hydraos", "vnet161"), ("lo", "192.168.105.10")]
 
 
 def test_heal_reattaches_a_detached_tap_without_recreating_the_bridge(monkeypatch):
@@ -1355,7 +1391,7 @@ def test_heal_reattaches_a_detached_tap_without_recreating_the_bridge(monkeypatc
         _fleet(), object(), _report([_finding(verify.FindingKind.DATA_BRIDGE_TAP_DETACHED, None)]), "linux"
     )
 
-    assert calls == [("attach", "br-brokkr", "vnet161")]
+    assert calls == [("attach", "br-hydraos", "vnet161")]
 
 
 def test_heal_restores_bridge_and_nat_with_one_ensure_before_node_repairs(monkeypatch):

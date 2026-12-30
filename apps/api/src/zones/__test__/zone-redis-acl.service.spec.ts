@@ -61,7 +61,7 @@ describe('zone-redis-acl.util', () => {
     }
   });
 
-  it('builds SETUSER args mirroring the zone-service terraform rule', () => {
+  it('builds SETUSER args that grant only the keys and channels of the zone', () => {
     const hash = sha256Hex('secret');
     expect(zoneAclSetUserArgs(ZONE_ID, hash)).toEqual([
       'SETUSER',
@@ -70,13 +70,10 @@ describe('zone-redis-acl.util', () => {
       'on',
       `#${hash}`,
       `~${ZONE_ID}:*`,
-      '~results:*',
       `&${ZONE_ID}:*`,
-      '&results:*',
       '+@all',
       '-@admin',
       '-@dangerous',
-      '+keys',
       '+info',
     ]);
   });

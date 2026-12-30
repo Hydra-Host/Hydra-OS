@@ -159,7 +159,7 @@ ssh-keygen -t ed25519 -N '' -f id_ed25519
 nomad var put -force nomad/jobs/brokkr-bridge/bridge/bridge id_ed25519=@id_ed25519 id_ed25519_pub=@id_ed25519.pub
 ```
 
-The Variable `nomad/jobs/brokkr-bridge/bridge/bridge` holds the zone controller's own SSH keypair. The task renders it read-only under `/secrets/keys` (the `SSH_KEY_PATH` and `BRIDGE_SSH_PRIVKEY_PATH` variables in the job point at it). The zone controller bakes the public key into the discovery and rescue images it PXE-boots, so machines running those images accept SSH from the holder of the private key. That is how it (and an operator debugging a boot) reaches a machine in the discovery OS. These are not customer SSH keys, and they never reach a deployed customer OS. Generate the pair once per zone and back it up with `bridge.env`. The task waits until the Variable exists, so put the keypair before the first run.
+The Variable `nomad/jobs/brokkr-bridge/bridge/bridge` holds the zone controller's own SSH keypair. The task renders it read-only under `/secrets/keys` (the `SSH_KEY_PATH` and `BRIDGE_SSH_PRIVKEY_PATH` variables in the job point at it). The zone controller bakes the public key into the discovery and rescue images it PXE-boots, so machines running those images accept SSH from the holder of the private key. The holder of the private key can reach those machines from a host that has an SSH client. These are not customer SSH keys, and they never reach a deployed customer OS. Generate the pair once per zone and back it up with `bridge.env`. The task waits until the Variable exists, so put the keypair before the first run.
 
 Edit `bridge.nomadvars` and set `zone` to the datacenter of the site host. Then set these in `bridge.env` before loading it:
 

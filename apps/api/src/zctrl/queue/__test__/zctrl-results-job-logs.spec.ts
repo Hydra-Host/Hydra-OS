@@ -302,16 +302,10 @@ describe('ZctrlResultsConsumer — job log writes', () => {
   });
 
   describe('zone/plan trust derivation', () => {
-    it('writes under the hub-resolved zone, ignoring the zone-controller-supplied zone_prefix', async () => {
+    it('writes no line for a result whose zone_prefix is not the zone of the device', async () => {
       await processResult(makeStepResultJob({ zone_prefix: 'forged-zone' }));
 
-      expect(jobLogWriter.write).toHaveBeenCalledWith(
-        ZONE,
-        PLAN,
-        'info',
-        'Step deploy_os: running',
-        'ZctrlResultsConsumer',
-      );
+      expect(jobLogWriter.write).not.toHaveBeenCalled();
     });
 
     it('writes the step line for a lifecycle plan id that has no legacy Job row', async () => {

@@ -26,6 +26,12 @@ class InMemoryRedis implements RedisLike {
     return 'OK';
   }
 
+  async setIfUnchanged(key: string, expected: string | null, value: string): Promise<boolean> {
+    if ((this.store.get(key) ?? null) !== expected) return false;
+    this.store.set(key, value);
+    return true;
+  }
+
   async scan(pattern: string): Promise<string[]> {
     const prefix = pattern.slice(0, -1);
     return [...this.store.keys()].filter((key) => key.startsWith(prefix));

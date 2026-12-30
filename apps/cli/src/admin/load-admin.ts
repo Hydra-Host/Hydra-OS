@@ -1,3 +1,4 @@
+import { envFallback } from '@repo/utils/env-fallback';
 import type { Command } from 'commander';
 
 const ADMIN_MODULE = '@hydrahost/admin-cli';
@@ -11,7 +12,7 @@ interface AdminCliModule {
 }
 
 export async function loadAdminCommands(program: Command): Promise<void> {
-  if (process.env.BROKKR_NO_ADMIN === '1') return;
+  if (envFallback('HYDRAOS_NO_ADMIN', 'BROKKR_NO_ADMIN', process.env) === '1') return;
   try {
     // sync-sentinel: dynamic import — absence must be a caught runtime miss. Do not statically import.
     const mod: AdminCliModule = await import(ADMIN_MODULE);

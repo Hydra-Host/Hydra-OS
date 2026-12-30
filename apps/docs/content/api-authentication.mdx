@@ -57,10 +57,10 @@ A request authenticates only while the whole chain is valid. The API returns `40
 
 A key runs in one of two scope modes:
 
-| Mode              | Behavior                                                                                                           |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Inherit (default) | The key mirrors the owner's live role permissions. Change the owner's role and the key's access changes with it.   |
-| Explicit          | The key is restricted to the selected permissions, intersected with the owner's live permissions on every request. |
+| Mode              | Behavior                                                                                                                                                              |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inherit (default) | The key mirrors the owner's live role permissions, including the ones an explicit scope can never hold. Change the owner's role and the key's access changes with it. |
+| Explicit          | The key is restricted to the selected permissions, intersected with the owner's live permissions on every request.                                                    |
 
 An explicit scope is capped twice. At grant time, the API accepts only permissions that are delegable and that the key owner holds. It rejects anything else. When you create a key, you are its owner, so a key you mint cannot exceed your own permissions. At request time, the scope is intersected again with the owner's current permissions. If the owner's access is reduced, the key narrows automatically with no rotation or update step.
 
@@ -88,7 +88,7 @@ A service user is a non-interactive identity for automation. It has no password,
 
 Open the Service Users page under your organization to manage them. Viewing service users requires `service-user:read`. Every change requires `service-user:manage` and a browser session, and API keys are rejected.
 
-- **Create**: enter a name and pick a role. The page offers only roles whose permissions you hold, so an owner-capable role needs an owner-capable actor.
+- **Create**: enter a name and pick a role. The list of roles needs `member:read`, and the page offers only roles whose permissions you hold, so an owner-capable role needs an owner-capable actor.
 - **Mint a key**: enter a name, an expiration between 1 and 365 days, and at least one permission. A service user's key always has an explicit scope. Each permission must be one you hold, one the service user's role holds, and delegable. The key value appears once. Editing the key's scope or deleting it on the API Keys page follows the same rules and also needs `service-user:manage` and a browser session, so a service user's own keys cannot edit or delete one another. The key cannot be switched to inherit its role.
 - **Revoke a key**: requests using the key fail immediately.
 - **Disable**: requests made with any of the service user's keys fail until the service user is enabled again.
@@ -99,17 +99,17 @@ Service users do not appear on the Members page, and a service user never counts
 
 ### Rate limits
 
-Each key is limited to 100 requests per minute. Beyond that, the API responds `429 Too Many Requests`. Back off and retry after the window resets. The limit is per key, so separate integrations should use separate keys.
+Each key is limited to 100 requests per minute. Beyond that, the API responds `429 Too Many Requests` with a `Retry-After` header that holds the number of seconds until the key can be used again (the body repeats it as `retryAfter`). Wait that long before the next request. The monitoring proxy (`/api/v1/device-monitoring/prometheus/*`) also answers `429`, but without a retry time: wait a minute before trying again. The limit is per key, so separate integrations should use separate keys.
 
 ### Automation API key from the environment
 
 A self-hosted hub can take one API key for automation from its environment, so that a tool such as Terraform can call the API before any person signs in. The hub reads the variables on each start, directly after it prepares the operator organization.
 
-| Variable                                | Required          | Meaning                                                                                                     |
-| --------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| `HYDRAOS_BOOTSTRAP_API_KEY`             | turns the seed on | The key. It must start with `brk_`, hold only letters, digits, `-` and `_`, and have 40 or more characters. |
-| `HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS` | with the key      | The explicit scope of the key: permissions separated by commas, for example `organization:configure-sso`.   |
-| `HYDRAOS_BOOTSTRAP_API_KEY_ROLE`        | no                | The slug of a role for the service user. If it is unset, the hub manages the role (see below).              |
+| Variable                                | Required          | Meaning                                                                                                                                                     |
+| --------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HYDRAOS_BOOTSTRAP_API_KEY`             | turns the seed on | The key. It must start with `brk_`, hold only letters, digits, `-` and `_`, and have 40 or more characters.                                                 |
+| `HYDRAOS_BOOTSTRAP_API_KEY_PERMISSIONS` | with the key      | The explicit scope of the key: permissions separated by commas, for example `organization:configure-sso`. A call that reads roles also needs `member:read`. |
+| `HYDRAOS_BOOTSTRAP_API_KEY_ROLE`        | no                | The slug of a role for the service user. If it is unset, the hub manages the role (see below).                                                              |
 
 The organization is the one that `HYDRAOS_OPERATOR_ORG_ID` names. That variable is also required when the key is set.
 
@@ -163,5 +163,6 @@ Endpoints that change your identity or your organization's ownership reject API 
 - Managing organization owners fails with `403`. Owner management requires a browser session.
 - Creating or disabling a service user and minting or revoking its keys fail with `403`.
 - Two-factor enrollment and password changes are session-only.
+- Updating your own profile (`PATCH /users/profile`) and choosing your default organization (`POST /users/default-organization`) fail with `403` under API-key authentication.
 
 Use a browser session for these operations. Use API keys for everything else.

@@ -6,8 +6,9 @@ import {
   type LiveContactMarker,
   type LiveSessionMarker,
 } from '../common/redis/boot-markers.schema.js';
-import { ipxeChainHit, liveContact, liveKernelIp, liveSession } from '../common/redis/redis-keys.js';
+import { liveKernelIp } from '../common/redis/redis-keys.js';
 import type { RedisService } from '../common/redis/redis.service.js';
+import { ipxeChainHit, liveContact, liveSession } from '../wire/index.js';
 
 export const LIVE_CONTACT_RECORDER = Symbol('LiveContactRecorder');
 

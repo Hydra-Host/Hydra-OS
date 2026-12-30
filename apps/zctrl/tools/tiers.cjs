@@ -10,8 +10,9 @@ const T = {
     '^constants\\.ts$',
     '^core/lifecycle\\.port\\.ts$',
     '\\.schema\\.ts$',
-    '^common/(error-utils|bmc\\.types|async/(run-exclusive|abortable)|redis/redis-(keys|handle-label)|middleware/client-ip)\\.ts$',
-    '^saga-framework/(truthiness|dispatch-payload|hydraos-live-skip|state\\.service|(saga|plan|state)\\.types)\\.ts$',
+    '^monitoring/(ssrf-ipv4-ranges|prometheus/scrape-target-ranges)\\.ts$',
+    '^common/(error-utils|bmc\\.types|async/(run-exclusive|abortable)|redis/(redis-(keys|handle-label)|hub-wire-keys)|middleware/client-ip)\\.ts$',
+    '^saga-framework/(dispatch-payload|hydraos-live-skip|state\\.service|(saga|plan|state)\\.types)\\.ts$',
     '^bullmq/(results\\.payloads|redact|saga-payload-validate|job-id|seal-outbound-payload|zctrl-local-sig)\\.ts$',
     '^device-record/(identifier-kinds|atom/atom-envelope)\\.ts$',
     '^lifecycle-deploy/curtin/',
@@ -21,6 +22,7 @@ const T = {
     '^zone-crypto/(device-secret-open|auth-dh\\.types|sealed-envelope\\.types)\\.ts$',
     '^dhcp/(protocol|dhcp-options|dhcp-option-encoders|subnet|dhcp-pool-validation|pxe-decision|hostname|dhcp\\.config|l2/frame|lease-store/lease-(record|store))\\.ts$',
     '^dns/(protocol|tcp-framing|interfaces|dns-label)\\.ts$',
+    '^wire/index\\.ts$',
   ],
   app: [
     '^(main|dev|app\\.module|plugins\\.config)\\.ts$',
@@ -107,8 +109,17 @@ function scanZctrlFiles({ skipUnclassified = false } = {}) {
   scan(src);
   return files;
 }
+// Modules behind wire/index.ts: outside its own directory, a caller imports them through the seam.
+const WIRE_MEMBERS = [
+  'common/redis/hub-wire-keys.ts',
+  'device-record/atom/atom-envelope.ts',
+  'dhcp/dhcp-atom-value.schema.ts',
+  'dhcp/lease-store/lease-record.ts',
+  'dhcp/lease-store/lease-record.schema.ts',
+  'dns/dns-atom-value.schema.ts',
+];
 // Export the tier map and classifier for dependency-cruiser.
-module.exports = { T, tier, scanZctrlFiles };
+module.exports = { T, tier, scanZctrlFiles, WIRE_MEMBERS };
 // Run the scanner only when this file is executed directly.
 if (require.main === module) {
   const fs = require('node:fs');

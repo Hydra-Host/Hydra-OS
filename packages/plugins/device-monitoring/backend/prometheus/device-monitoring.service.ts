@@ -39,6 +39,7 @@ import {
 import { deviceLabelValues, HostnameIndex } from './hostname-aliases';
 import {
   assertPromqlQueryAllowed,
+  canonicalizePromql,
   extractHostnamesFromQuery,
   maxQueryLookbackMs,
   PromqlAccessError,
@@ -98,6 +99,7 @@ export class DeviceMonitoringService {
   ) {}
 
   async proxyPrometheusQuery(requestUrl: string, queryParams: PrometheusQueryParams): Promise<PrometheusResponse> {
+    this.ctx.requirePermission('device', 'read');
     const prometheusPath = extractPrometheusPath(requestUrl);
     if (prometheusPath === null || !isAllowedPrometheusPath(prometheusPath)) {
       throw new BadRequestException('Unrecognized Prometheus path');
@@ -111,27 +113,32 @@ export class DeviceMonitoringService {
   }
 
   async queryDeviceMetrics(deviceRef: string, options: DeviceMetricsOptions): Promise<PrometheusResponse> {
+    this.ctx.requirePermission('device', 'read');
     const { deviceId, access } = await this.requireDevice(deviceRef);
     return this.queryResolvedDevice(deviceId, access, deviceRef, options);
   }
 
   async queryDeploymentMetrics(deploymentId: string, options: DeviceMetricsOptions): Promise<PrometheusResponse> {
+    this.ctx.requirePermission('device', 'read');
     const { deviceId, access } = await this.requireDeployment(deploymentId);
     return this.queryResolvedDevice(deviceId, access, deviceId, options);
   }
 
   async getAvailableMetricsForDevice(deviceRef: string): Promise<AvailableMetricsResponse> {
+    this.ctx.requirePermission('device', 'read');
     const { deviceId, access } = await this.requireDevice(deviceRef);
     const data = await this.adapter.getAvailableMetricsForDevice(access.hostnames.labelValuesOf(deviceId));
     return { data };
   }
 
   async listDeviceMetricNames(deviceRef: string, query: PaginationQuery): Promise<PaginatedResult<string>> {
+    this.ctx.requirePermission('device', 'read');
     const { data } = await this.getAvailableMetricsForDevice(deviceRef);
     return paginateArray(data, query, METRIC_NAMES_PAGINATION);
   }
 
   async listDeploymentMetricNames(deploymentId: string, query: PaginationQuery): Promise<PaginatedResult<string>> {
+    this.ctx.requirePermission('device', 'read');
     const { deviceId, access } = await this.requireDeployment(deploymentId);
     const data = await this.adapter.getAvailableMetricsForDevice(access.hostnames.labelValuesOf(deviceId));
     return paginateArray(data, query, METRIC_NAMES_PAGINATION);
@@ -161,6 +168,7 @@ export class DeviceMonitoringService {
   }
 
   async listMonitorableDevices(): Promise<MonitorableDevicesResponse> {
+    this.ctx.requirePermission('device', 'read');
     const devices = await this.db.device.findMany({
       where: await this.monitorableDevicesWhere(),
       select: MONITORABLE_DEVICE_SELECT,
@@ -170,6 +178,7 @@ export class DeviceMonitoringService {
   }
 
   async listMonitorableDevicesPage(query: PaginationQuery): Promise<PaginatedResult<MonitorableDevice>> {
+    this.ctx.requirePermission('device', 'read');
     return paginateQuery<MonitorableDevice>(this.db.device, query, MONITORABLE_DEVICES_PAGINATION, {
       where: await this.monitorableDevicesWhere(),
       select: MONITORABLE_DEVICE_SELECT,
@@ -195,7 +204,8 @@ export class DeviceMonitoringService {
       if (selectors.length === 0) {
         throw new BadRequestException('no match[] parameter provided');
       }
-      const resolved = selectors.map((selector) => hostnames.resolve(selector));
+      const canonicalSelectors = selectors.map((selector) => this.runAccessCheck(() => canonicalizePromql(selector)));
+      const resolved = canonicalSelectors.map((selector) => hostnames.resolve(selector));
       const resolvedSelectors = resolved.map((r) => r.selector);
       queryParams['match[]'] = Array.isArray(raw) ? resolvedSelectors : resolvedSelectors[0];
       for (const { selector, aliasByDeviceId: aliases } of resolved) {
@@ -220,7 +230,8 @@ export class DeviceMonitoringService {
         throw new BadRequestException('duplicate query parameter is not allowed');
       }
 
-      const resolved = hostnames.resolve(query);
+      const canonical = this.runAccessCheck(() => canonicalizePromql(query));
+      const resolved = hostnames.resolve(canonical);
       queryParams.query = resolved.selector;
       this.runAccessCheck(() => assertPromqlQueryAllowed(resolved.selector, policy));
       this.logProvidedAliases([...resolved.providedAliases]);

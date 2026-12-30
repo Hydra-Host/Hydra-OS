@@ -21,7 +21,7 @@ export const ApiKeySchema = z.object({
   lastRequest: z.coerce.date().nullable().describe('Timestamp of the most recent request using this key'),
   metadata: z.string().nullable().describe('JSON metadata associated with the key'),
   permissions: ApiKeyScopePermissionsSchema.describe(
-    'Permission keys (resource:action) this key is scoped to. A legacy null scope inherits the owner’s live permissions; malformed non-null scope fails closed; explicit scopes are intersected with the owner’s live permissions.',
+    'Permission keys (resource:action) this key is scoped to. A legacy null scope inherits the full live role of the owner, including permissions that an explicit scope can never hold; malformed non-null scope fails closed; explicit scopes are intersected with the owner’s live permissions.',
   ),
 });
 
@@ -80,7 +80,7 @@ export const CreateApiKeyRequestSchema = z.object({
     .min(1, API_KEY_EMPTY_PERMISSIONS_CREATE_MESSAGE)
     .optional()
     .describe(
-      'Permission keys (resource:action) that explicitly restrict this key. Omit the field to inherit the owner’s live delegable permissions; an empty array is rejected, so a key cannot be flagged as restricted and still inherit everything.',
+      'Permission keys (resource:action) that explicitly restrict this key. Omit the field to inherit: the key then carries the full live role of its owner, including permissions that an explicit scope can never hold. An explicit scope limits the key; an empty array is rejected, so a key cannot be flagged as restricted and still inherit everything.',
     ),
 });
 
@@ -92,7 +92,7 @@ export const UpdateApiKeyRequestSchema = z.object({
     .min(1, API_KEY_EMPTY_PERMISSIONS_UPDATE_MESSAGE)
     .nullable()
     .describe(
-      'New explicit permission restriction for the key (resource:action keys). Null restores inheritance from the owner’s live delegable permissions; an empty array is rejected, so a key cannot be flagged as restricted and still inherit everything.',
+      'New explicit permission restriction for the key (resource:action keys). Null restores inheritance: the key then carries the full live role of its owner, including permissions that an explicit scope can never hold. An explicit scope limits the key; an empty array is rejected, so a key cannot be flagged as restricted and still inherit everything.',
     ),
 });
 

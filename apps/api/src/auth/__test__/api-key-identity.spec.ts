@@ -1,4 +1,4 @@
-// proves buildApiKeyIdentityContext refuses a disabled key and a suspended organization, with stubbed repo and resolvers
+// proves buildApiKeyIdentityContext refuses a disabled or expired key and a suspended organization, with stubbed repo and resolvers
 import { UnauthorizedException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 import { buildApiKeyIdentityContext } from '../api-key-identity';
@@ -7,7 +7,9 @@ const ORG_ID = 'org-1';
 const USER_ID = 'user-1';
 const KEY = { id: 'key-1', referenceId: USER_ID, name: 'key' };
 
-type KeyRow = { organizationId: string; permissions: string | null; operatorScopeGranted: boolean; enabled?: boolean };
+type KeyRow = { organizationId: string; permissions: string | null; operatorScopeGranted: boolean; enabled?: boolean;
+  expiresAt?: Date | null;
+};
 
 function build(keyRow: KeyRow, organization: { deletedAt: Date | null; suspendedAt: Date | null } = active()) {
   const logger = { error: vi.fn(), warn: vi.fn() };
@@ -59,5 +61,20 @@ describe('buildApiKeyIdentityContext', () => {
     const { result } = build(withoutEnabled);
 
     await expect(result()).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('rejects a key whose expiry has passed', async () => {
+    const { result, logger } = build({ ...enabledKey, expiresAt: new Date(Date.now() - 1000) });
+
+    await expect(result()).rejects.toThrow(UnauthorizedException);
+    expect(logger.warn).toHaveBeenCalledWith('API key is expired');
+  });
+
+  it('accepts a key with a future expiry and a key with none', async () => {
+    const future = build({ ...enabledKey, expiresAt: new Date(Date.now() + 60_000) });
+    const unlimited = build({ ...enabledKey, expiresAt: null });
+
+    await expect(future.result()).resolves.toMatchObject({ organizationId: ORG_ID });
+    await expect(unlimited.result()).resolves.toMatchObject({ organizationId: ORG_ID });
   });
 });

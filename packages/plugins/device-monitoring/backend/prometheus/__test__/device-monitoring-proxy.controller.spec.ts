@@ -1,6 +1,7 @@
 import type { Server } from 'node:http';
 
 import { PLUGIN_CONTRACTS, PLUGIN_PRISMA_CLIENT, PLUGIN_REQUEST_CONTEXT } from '@hydrahost/plugin-sdk';
+import { createManagedTestRequestContext } from '@hydrahost/plugin-sdk/nest';
 import { HttpException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import express, { type NextFunction, type Request, type Response } from 'express';
@@ -43,7 +44,13 @@ describe('DeviceMonitoringProxyController match[] selectors through the hub pars
         DeviceMonitoringService,
         { provide: DEVICE_MONITORING_ADAPTER, useValue: adapter },
         { provide: PLUGIN_PRISMA_CLIENT, useValue: prisma },
-        { provide: PLUGIN_REQUEST_CONTEXT, useValue: { organizationId: 'org-caller-1' } },
+        {
+          provide: PLUGIN_REQUEST_CONTEXT,
+          useValue: createManagedTestRequestContext({
+            organizationId: 'org-caller-1',
+            permissions: new Set(['device:read']),
+          }),
+        },
         { provide: PLUGIN_CONTRACTS, useValue: contracts },
       ],
     }).compile();

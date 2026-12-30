@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConfigAtomWriter } from '../../../common/redis';
 import type { LoggerService } from '../../../logger/logger.service';
-import type { DhcpAtom } from '../dhcp-atom.schema';
+import { withoutSeal, type DhcpAtom, type DhcpAtomSeal } from '../dhcp-atom.schema';
 import { DhcpConfigReconcilerService } from '../dhcp-config-reconciler.service';
-import type { DhcpConfigRedisWriterService } from '../dhcp-config-redis-writer.service';
+import type { DhcpConfigRedisWriterService, DhcpSealer } from '../dhcp-config-redis-writer.service';
 import type { DhcpDerivationService } from '../dhcp-derivation.service';
 
 const ZONE = 'deca8b4c-2e65-4f75-96e5-67bdcdc9d79a';
@@ -42,6 +42,7 @@ function buildService(opts: {
   enabledKeys?: string[];
   scanKeys?: string[];
   atomValues?: Record<string, DhcpAtom | null | Error>;
+  sealer?: DhcpSealer | null;
 }) {
   const desired = opts.desired ?? [];
   const scanKeys = opts.scanKeys ?? [];
@@ -55,7 +56,8 @@ function buildService(opts: {
 
   const set = vi.fn().mockResolvedValue({ written: true });
   const clear = vi.fn().mockResolvedValue(undefined);
-  const dhcpWriter = { set, clear } as unknown as DhcpConfigRedisWriterService;
+  const sealerFor = vi.fn().mockResolvedValue(opts.sealer ?? null);
+  const dhcpWriter = { set, clear, sealerFor } as unknown as DhcpConfigRedisWriterService;
 
   const readAtom = vi.fn().mockImplementation(async (zoneId: string, unprefixedKey: string) => {
     const key = `${zoneId}:${unprefixedKey}`;
@@ -76,11 +78,175 @@ function buildService(opts: {
   } as unknown as LoggerService;
 
   const service = new DhcpConfigReconcilerService(derivation, dhcpWriter, atomWriter, redis, logger);
-  return { service, set, clear, readAtom, scan, logger, deriveAll };
+  return { service, set, clear, readAtom, scan, logger, deriveAll, sealerFor };
+}
+
+const ENROLLMENT_ID = '00000000-0000-0000-0000-0000000000e1';
+
+const SEALER: DhcpSealer = {
+  zoneKeyId: ENROLLMENT_ID,
+  keyGen: 2,
+  seal: (prefixId, plain) => ({
+    zoneKeyId: ENROLLMENT_ID,
+    keyGen: 2,
+    ephPub: Buffer.from(prefixId).toString('base64'),
+    ciphertext: Buffer.from(JSON.stringify(plain)).toString('base64'),
+    tag: 'CCCC',
+  }),
+};
+
+function sealed(atom: DhcpAtom, overrides: Partial<DhcpAtomSeal> = {}): DhcpAtom {
+  return { ...atom, seal: { ...SEALER.seal(PREFIX_ID, withoutSeal(atom)), ...overrides } };
 }
 
 describe('DhcpConfigReconcilerService', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  describe('sealed records of an enrolled zone', () => {
+    const key = keyFor(ZONE, PREFIX_ID);
+
+    function run(published: DhcpAtom | null, atom = makeAtom()) {
+      return buildService({
+        desired: [{ prefixId: PREFIX_ID, zoneId: ZONE, atom }],
+        scanKeys: published ? [key] : [],
+        atomValues: published ? { [key]: published } : {},
+        sealer: SEALER,
+      });
+    }
+
+    it('rewrites a record that carries no seal', async () => {
+      const { service, set } = run(makeAtom());
+      await service.handleCron();
+      expect(set).toHaveBeenCalledWith(ZONE, PREFIX_ID, makeAtom());
+    });
+
+    it('rewrites a record sealed under another key generation', async () => {
+      const { service, set } = run(sealed(makeAtom(), { keyGen: 1 }));
+      await service.handleCron();
+      expect(set).toHaveBeenCalledTimes(1);
+    });
+
+    it('rewrites a record sealed under another enrollment', async () => {
+      const { service, set } = run(sealed(makeAtom(), { zoneKeyId: '00000000-0000-0000-0000-0000000000e2' }));
+      await service.handleCron();
+      expect(set).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(['ephPub', 'ciphertext', 'tag'] as const)(
+      'rewrites a record whose seal has other %s bytes under the current enrollment',
+      async (field) => {
+        const { service, set } = run(sealed(makeAtom(), { [field]: 'ZZZZ' }));
+        await service.handleCron();
+        expect(set).toHaveBeenCalledWith(ZONE, PREFIX_ID, makeAtom());
+      },
+    );
+
+    it('rewrites a record whose seal carries a member the hub does not write', async () => {
+      const seal = { ...SEALER.seal(PREFIX_ID, withoutSeal(makeAtom())), aadV: 1 };
+      const { service, set } = run({ ...makeAtom(), seal });
+      await service.handleCron();
+      expect(set).toHaveBeenCalledTimes(1);
+    });
+
+    it('rewrites a record whose seal carries the fields of an earlier value', async () => {
+      const { service, set } = run(
+        { ...makeAtom({ leaseTtlSeconds: 1800 }), seal: sealed(makeAtom({ leaseTtlSeconds: 600 })).seal },
+        makeAtom({ leaseTtlSeconds: 1800 }),
+      );
+      await service.handleCron();
+      expect(set).toHaveBeenCalledTimes(1);
+    });
+
+    it('rewrites a sealed record whose plain fields diverge', async () => {
+      const { service, set } = run(sealed(makeAtom({ leaseTtlSeconds: 600 })), makeAtom({ leaseTtlSeconds: 1800 }));
+      await service.handleCron();
+      expect(set).toHaveBeenCalledWith(ZONE, PREFIX_ID, makeAtom({ leaseTtlSeconds: 1800 }));
+    });
+
+    it('leaves a record that carries the seal the hub would write now alone, on every tick', async () => {
+      const { service, set } = run(sealed(makeAtom()));
+      await service.handleCron();
+      await service.handleCron();
+      expect(set).not.toHaveBeenCalled();
+    });
+
+    it('looks the sealer up once per zone and tick', async () => {
+      const other = '33333333-3333-3333-3333-333333333333';
+      const { service, sealerFor } = buildService({
+        desired: [
+          { prefixId: PREFIX_ID, zoneId: ZONE, atom: makeAtom() },
+          { prefixId: other, zoneId: ZONE, atom: makeAtom() },
+        ],
+        scanKeys: [key, keyFor(ZONE, other)],
+        atomValues: { [key]: sealed(makeAtom()), [keyFor(ZONE, other)]: sealed(makeAtom()) },
+        sealer: SEALER,
+      });
+      await service.handleCron();
+      expect(sealerFor).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps going with the other prefixes when the enrollment lookup fails', async () => {
+      const otherPrefix = '33333333-3333-3333-3333-333333333333';
+      const otherKey = keyFor(OTHER_ZONE, otherPrefix);
+      const { service, set, sealerFor, logger } = buildService({
+        desired: [
+          { prefixId: PREFIX_ID, zoneId: ZONE, atom: makeAtom() },
+          { prefixId: otherPrefix, zoneId: OTHER_ZONE, atom: makeAtom() },
+        ],
+        scanKeys: [key, otherKey],
+        atomValues: { [key]: makeAtom(), [otherKey]: makeAtom() },
+        sealer: SEALER,
+      });
+      sealerFor.mockImplementation(async (zoneId: string) => {
+        if (zoneId === ZONE) throw new Error('db down');
+        return SEALER;
+      });
+      await service.handleCron();
+      expect(sealerFor).toHaveBeenCalledWith(ZONE);
+      expect(sealerFor).toHaveBeenCalledWith(OTHER_ZONE);
+      expect(set).not.toHaveBeenCalledWith(ZONE, PREFIX_ID, expect.anything());
+      expect(set).toHaveBeenCalledWith(OTHER_ZONE, otherPrefix, makeAtom());
+      expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('db down'));
+    });
+
+    it('warns when a kept record, whose derivation failed this tick, carries no current seal', async () => {
+      const { service, set, logger } = buildService({
+        desired: [],
+        enabledKeys: [`${ZONE}:${PREFIX_ID}`],
+        scanKeys: [key],
+        atomValues: { [key]: makeAtom() },
+        sealer: SEALER,
+      });
+      await service.handleCron();
+      expect(set).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('carries no seal of the current enrollment'));
+    });
+
+    it('does not warn when a kept record carries a seal of the current enrollment', async () => {
+      const { service, logger } = buildService({
+        desired: [],
+        enabledKeys: [`${ZONE}:${PREFIX_ID}`],
+        scanKeys: [key],
+        atomValues: { [key]: sealed(makeAtom()) },
+        sealer: SEALER,
+      });
+      await service.handleCron();
+      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining('carries no seal'));
+    });
+  });
+
+  it('does not require a seal for a zone without an enrollment', async () => {
+    const key = keyFor(ZONE, PREFIX_ID);
+    const atom = makeAtom();
+    const { service, set } = buildService({
+      desired: [{ prefixId: PREFIX_ID, zoneId: ZONE, atom }],
+      scanKeys: [key],
+      atomValues: { [key]: atom },
+      sealer: null,
+    });
+    await service.handleCron();
+    expect(set).not.toHaveBeenCalled();
+  });
 
   it('reads Redis (scan) before the DB (deriveAll) — reverse of write order', async () => {
     const key = keyFor(ZONE, PREFIX_ID);

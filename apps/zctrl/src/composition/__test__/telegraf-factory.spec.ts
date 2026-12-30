@@ -77,7 +77,7 @@ describe('telegraf factory composition', () => {
     const getRegisteredInstances = vi.fn(async () => [{ instance_id: 'zctrl-a' }]);
     const handle = buildTelegrafFactory({
       cacheProvider: () => new EmptyCache(),
-      leaderServiceProvider: () => ({ instanceId: 'zctrl-a', getRegisteredInstances }),
+      leaderServiceProvider: () => ({ instanceId: 'zctrl-a', maintenanceIds: new Set<string>(), getRegisteredInstances }),
       env: { TELEGRAF_OWNED_CONF_PATH: join(tmpDir, 'owned.conf') },
     });
     const { partitioner } = handle.moduleOptions;

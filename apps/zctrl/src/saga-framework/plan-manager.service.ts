@@ -1,5 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { ENRICH_PLAN_TTL_S, isRecord } from '@repo/utils';
+import { ENRICH_PLAN_TTL_S, NULL_LOGGER, isRecord } from '@repo/utils';
 import { getErrorMessage } from '../common/error-utils';
 
 import type { AtRestEncryptor } from '@repo/crypto';
@@ -14,6 +13,7 @@ import { JobStatus, TERMINAL_STATUSES } from './state.types';
 export interface RedisLike {
   get(key: string): Promise<string | Buffer | null>;
   set(key: string, value: string, opts?: { ex?: number }): Promise<unknown>;
+  setIfUnchanged(key: string, expected: string | null, value: string, opts: { ex: number }): Promise<boolean>;
   scan(pattern: string): Promise<string[]>;
 }
 
@@ -25,20 +25,13 @@ export interface ResumablePlan {
   jobId?: string;
 }
 
-function defaultLogger(name: string): SagaLoggerLike {
-  const nest = new Logger(name);
-  return {
-    info: (message: string) => nest.log(message),
-    warn: (message: string) => nest.warn(message),
-    error: (message: string) => nest.error(message),
-  };
-}
-
 const PLAN_TTL_OVERRIDES: Record<string, number> = {
   device_health_check: 60,
   inventory_collection: 3300,
   enrich_via_pxe: ENRICH_PLAN_TTL_S,
 };
+
+const PLAN_WRITE_ATTEMPTS = 5;
 
 const ENCRYPTED_PAYLOAD_KEY = '_enc_original_payload';
 const ENCRYPTED_RESULT_KEY = '_enc_result';
@@ -389,7 +382,6 @@ class BoundedPlanCache {
   }
 }
 
-@Injectable()
 export class PlanManagerService {
   private readonly plans = new BoundedPlanCache(PLAN_CACHE_MAX);
   private readonly logger: SagaLoggerLike;
@@ -409,7 +401,7 @@ export class PlanManagerService {
     }
     this.config = config;
     this.redis = redis;
-    this.logger = logger ?? defaultLogger(PlanManagerService.name);
+    this.logger = logger ?? NULL_LOGGER;
   }
 
   private redisKey(planId: string): string {
@@ -418,24 +410,31 @@ export class PlanManagerService {
 
   async start(): Promise<void> {}
 
+  private planTtl(plan: LifecyclePlan): number {
+    return PLAN_TTL_OVERRIDES[plan.job_class] ?? this.config.defaultJobTtlSeconds;
+  }
+
+  private serializeForRedis(plan: LifecyclePlan): string {
+    const serialized = serializeLifecyclePlan(plan);
+    const metadata = { ...plan.metadata };
+    if (Object.prototype.hasOwnProperty.call(metadata, 'original_payload')) {
+      if (this.encryptor !== undefined) {
+        metadata[ENCRYPTED_PAYLOAD_KEY] = this.encryptor.encrypt(JSON.stringify(metadata.original_payload));
+        delete metadata.original_payload;
+      } else {
+        this.warnMissingEncryptor();
+      }
+    }
+    serialized.metadata = metadata;
+    serialized.steps = this.encryptStepResults(plan.job_class, serialized.steps);
+    return JSON.stringify(serialized);
+  }
+
   private async persistPlan(plan: LifecyclePlan): Promise<void> {
     this.plans.set(plan.plan_id, plan);
-    const ttl = PLAN_TTL_OVERRIDES[plan.job_class] ?? this.config.defaultJobTtlSeconds;
     const key = this.redisKey(plan.plan_id);
     try {
-      const serialized = serializeLifecyclePlan(plan);
-      const metadata = { ...plan.metadata };
-      if (Object.prototype.hasOwnProperty.call(metadata, 'original_payload')) {
-        if (this.encryptor !== undefined) {
-          metadata[ENCRYPTED_PAYLOAD_KEY] = this.encryptor.encrypt(JSON.stringify(metadata.original_payload));
-          delete metadata.original_payload;
-        } else {
-          this.warnMissingEncryptor();
-        }
-      }
-      serialized.metadata = metadata;
-      serialized.steps = this.encryptStepResults(plan.job_class, serialized.steps);
-      await this.redis.set(key, JSON.stringify(serialized), { ex: ttl });
+      await this.redis.set(key, this.serializeForRedis(plan), { ex: this.planTtl(plan) });
     } catch (error) {
       this.logger.warn(
         `Failed to persist lifecycle plan ${plan.plan_id} to Redis: ${getErrorMessage(error)} (key=${key})`,
@@ -443,18 +442,59 @@ export class PlanManagerService {
     }
   }
 
-  async getPlan(planId: string): Promise<LifecyclePlan | null> {
-    const raw = await this.redis.get(this.redisKey(planId));
-    if (raw) {
+  private async readPlan(planId: string): Promise<{ raw: string | null; plan: LifecyclePlan | null }> {
+    const stored = await this.redis.get(this.redisKey(planId));
+    const raw = stored ? (typeof stored === 'string' ? stored : stored.toString('utf8')) : null;
+    if (raw !== null) {
       try {
         const plan = this.deserializeFromRedis(raw);
         this.plans.set(plan.plan_id, plan);
-        return plan;
+        return { raw, plan };
       } catch (error) {
         this.logger.warn(`Failed to decode lifecycle plan ${planId} from Redis: ${getErrorMessage(error)}`);
       }
     }
-    return this.plans.get(planId) ?? null;
+    return { raw, plan: this.plans.get(planId) ?? null };
+  }
+
+  // Writes only while the stored plan is still the one that was read: a concurrent writer (the hub cancel, a
+  // phone-home step write) makes the write miss, and the change is applied again to a fresh read.
+  private async mutatePlan(
+    planId: string,
+    change: (plan: LifecyclePlan) => LifecyclePlan | null,
+  ): Promise<LifecyclePlan | null> {
+    const key = this.redisKey(planId);
+    let lastWritten: string | null = null;
+    for (let attempt = 1; attempt <= PLAN_WRITE_ATTEMPTS; attempt++) {
+      const { raw, plan } = await this.readPlan(planId);
+      if (plan === null) return null;
+      // a replayed command whose first reply was lost reports a miss for a write that applied: applying the change
+      // again would count a recovery attempt twice
+      if (lastWritten !== null && raw === lastWritten) return plan;
+      const next = change(plan);
+      if (next === null || next === plan) return plan;
+      let applied: boolean;
+      try {
+        lastWritten = this.serializeForRedis(next);
+        applied = await this.redis.setIfUnchanged(key, raw, lastWritten, { ex: this.planTtl(next) });
+      } catch (error) {
+        this.plans.set(next.plan_id, next);
+        this.logger.warn(`Failed to persist lifecycle plan ${planId} to Redis: ${getErrorMessage(error)} (key=${key})`);
+        return next;
+      }
+      if (applied) {
+        this.plans.set(next.plan_id, next);
+        return next;
+      }
+    }
+    this.logger.error(
+      `Gave up writing lifecycle plan ${planId} after ${PLAN_WRITE_ATTEMPTS} attempts: the plan kept changing (key=${key})`,
+    );
+    return null;
+  }
+
+  async getPlan(planId: string): Promise<LifecyclePlan | null> {
+    return (await this.readPlan(planId)).plan;
   }
 
   async scanResumablePlans(args: {
@@ -504,12 +544,11 @@ export class PlanManagerService {
   }
 
   async backfillOriginalPayload(planId: string, payload: Record<string, unknown>): Promise<void> {
-    const plan = await this.getPlan(planId);
-    if (plan === null || Object.prototype.hasOwnProperty.call(plan.metadata, 'original_payload')) return;
-    await this.persistPlan({
-      ...plan,
-      metadata: { ...plan.metadata, original_payload: payload },
-    });
+    await this.mutatePlan(planId, (plan) =>
+      Object.prototype.hasOwnProperty.call(plan.metadata, 'original_payload')
+        ? null
+        : { ...plan, metadata: { ...plan.metadata, original_payload: payload } },
+    );
   }
 
   private deserializeFromRedis(raw: string | Buffer): LifecyclePlan {
@@ -653,73 +692,62 @@ export class PlanManagerService {
     jobId?: string | null;
     hardwareTouched?: boolean;
   }): Promise<void> {
-    const current = await this.getPlan(args.planId);
-    if (!current) return;
-
-    const updated = transitionPlanStep(current, {
-      stepName: args.stepName,
-      status: args.status,
-      error: args.error ?? null,
-      result: args.result ?? null,
-      queueName: args.queueName ?? null,
-      jobId: args.jobId ?? null,
-      ...(args.hardwareTouched === true ? { hardwareTouched: true } : {}),
-    });
-    await this.persistPlan(updated);
+    await this.mutatePlan(args.planId, (current) =>
+      transitionPlanStep(current, {
+        stepName: args.stepName,
+        status: args.status,
+        error: args.error ?? null,
+        result: args.result ?? null,
+        queueName: args.queueName ?? null,
+        jobId: args.jobId ?? null,
+        ...(args.hardwareTouched === true ? { hardwareTouched: true } : {}),
+      }),
+    );
   }
 
   async recordHostReset(args: { planId: string; stepName: string; record: HostResetRecord }): Promise<void> {
-    const current = await this.getPlan(args.planId);
-    if (!current) return;
-    const metadata = mergePlanHostReset(current.metadata, args.stepName, args.record);
-    if (metadata === null) return;
-    await this.persistPlan({ ...current, metadata });
+    await this.mutatePlan(args.planId, (current) => {
+      const metadata = mergePlanHostReset(current.metadata, args.stepName, args.record);
+      return metadata === null ? null : { ...current, metadata };
+    });
   }
 
   async failPlan(planId: string, error: string): Promise<void> {
-    const current = await this.getPlan(planId);
-    if (!current) return;
+    await this.mutatePlan(planId, (current) => {
+      const now = nowSec();
+      const steps = current.steps.map((step) => {
+        if (TERMINAL_STATUSES.has(step.status)) return step;
 
-    const now = nowSec();
-    const steps = current.steps.map((step) => {
-      if (TERMINAL_STATUSES.has(step.status)) return step;
-
-      const { completedAt } = transitionTimestamps({
-        status: JobStatus.CANCELLED,
-        startedAt: step.started_at,
-        completedAt: step.completed_at,
-        now,
+        const { completedAt } = transitionTimestamps({
+          status: JobStatus.CANCELLED,
+          startedAt: step.started_at,
+          completedAt: step.completed_at,
+          now,
+        });
+        return {
+          ...step,
+          status: JobStatus.CANCELLED,
+          completed_at: completedAt,
+        };
       });
       return {
-        ...step,
-        status: JobStatus.CANCELLED,
-        completed_at: completedAt,
+        ...current,
+        status: current.status === JobStatus.CANCELLED ? JobStatus.CANCELLED : JobStatus.FAILED,
+        error,
+        completed_at: now,
+        steps,
       };
-    });
-    await this.persistPlan({
-      ...current,
-      status: JobStatus.FAILED,
-      error,
-      completed_at: now,
-      steps,
     });
   }
 
   async rewindPlan(args: { planId: string; rewindTo: string; failedStep: string }): Promise<LifecyclePlan | null> {
-    const current = await this.getPlan(args.planId);
-    if (!current) return null;
-
-    if (!current.steps.some((step) => step.step_name === args.rewindTo)) {
-      this.logger.error(
-        `Cannot rewind plan ${args.planId}: rewindTo '${args.rewindTo}' (from failed step '${args.failedStep}') matches no plan step; rollback skipped`,
-      );
-    }
-
-    const updated = rewindStepsFrom(current, {
-      rewindTo: args.rewindTo,
-      failedStep: args.failedStep,
+    return this.mutatePlan(args.planId, (current) => {
+      if (!current.steps.some((step) => step.step_name === args.rewindTo)) {
+        this.logger.error(
+          `Cannot rewind plan ${args.planId}: rewindTo '${args.rewindTo}' (from failed step '${args.failedStep}') matches no plan step; rollback skipped`,
+        );
+      }
+      return rewindStepsFrom(current, { rewindTo: args.rewindTo, failedStep: args.failedStep });
     });
-    await this.persistPlan(updated);
-    return updated;
   }
 }

@@ -1,9 +1,5 @@
-import { isRecord } from '@repo/utils';
+import { isRecord, SECRET_KEY_RE } from '@repo/utils';
 import { createHash } from 'node:crypto';
-
-// `pass$` stays anchored so the fleet schema's `passthrough`/`passthroughSupported` keep their diagnostic value
-export const SECRET_KEY_RE =
-  /(secret|token|password|passwd|private|credential|api[_-]?key|authorization|passphrase|user[_-]?data|cloud[_-]?init|pub[_-]?keys?|pass$|_keys?$)/i;
 
 export const isSecretKey = (key: string): boolean => SECRET_KEY_RE.test(key);
 
