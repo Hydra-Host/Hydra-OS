@@ -65,11 +65,11 @@ function editDistance(a: string, b: string): number {
   for (let i = 1; i <= a.length; i++) {
     const next = [i];
     for (let j = 1; j <= b.length; j++) {
-      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + Number(a[i - 1] !== b[j - 1]));
+      next[j] = Math.min((row[j] ?? 0) + 1, (next[j - 1] ?? 0) + 1, (row[j - 1] ?? 0) + Number(a[i - 1] !== b[j - 1]));
     }
     row = next;
   }
-  return row[b.length];
+  return row[b.length] ?? 0;
 }
 
 function isMisspelledTitle(field: PasteField, cell: string): boolean {
@@ -107,18 +107,19 @@ export function matchPastedRows(
     lines.map((line) => {
       if (typeof separator !== 'string') return line.trim().split(separator);
       // CSV quoting: a cell that opens with a quote keeps its separators, and a doubled quote in it is one quote
-      const cells = [''];
+      const cells: string[] = [];
+      let cell = '';
       let quoted = false;
       for (let at = 0; at < line.length; at++) {
-        const last = cells.length - 1;
-        if (line[at] === '"' && quoted && line[at + 1] === '"') cells[last] += line[at++];
-        else if (line[at] === '"' && (quoted || cells[last].trim() === '')) quoted = !quoted;
+        if (line[at] === '"' && quoted && line[at + 1] === '"') cell += line.charAt(at++);
+        else if (line[at] === '"' && (quoted || cell.trim() === '')) quoted = !quoted;
         else if (line.startsWith(separator, at) && !quoted) {
-          cells.push('');
+          cells.push(cell);
+          cell = '';
           at += separator.length - 1;
-        } else cells[last] += line[at];
+        } else cell += line.charAt(at);
       }
-      return cells;
+      return [...cells, cell];
     }),
   );
   // the separator of the sheet is the one that cuts the most lines into the same number of columns
@@ -219,8 +220,9 @@ export function matchPastedRows(
         ? dataRows.filter((row) => COMMON_USERNAMES.has((row[index] ?? '').toLowerCase())).length
         : 0,
     );
-    if (!columnOf.has('bmcUsername') && !columnOf.has('bmcPassword') && free.length === 2) {
-      columnOf.set('bmcUsername', free[0]);
+    const [firstFree] = free;
+    if (!columnOf.has('bmcUsername') && !columnOf.has('bmcPassword') && free.length === 2 && firstFree !== undefined) {
+      columnOf.set('bmcUsername', firstFree);
     }
     if (columnOf.has('bmcUsername')) guessed.push('bmcUsername');
   }

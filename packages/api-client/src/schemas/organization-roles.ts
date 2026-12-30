@@ -69,8 +69,15 @@ export const UpdateRolePermissionsRequestSchema = z
       .min(1)
       .optional()
       .describe('New complete set of permission keys (resource:action) for the role, replacing the existing set'),
+    expectedUpdatedAt: z
+      .string()
+      .datetime()
+      .optional()
+      .describe(
+        'The updatedAt of the role as the client last read it; when set and the role changed since, the update is refused with 409',
+      ),
   })
-  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+  .refine((body) => body.name !== undefined || body.description !== undefined || body.permissions !== undefined, {
     message: 'At least one updatable field must be provided',
   });
 export type UpdateRolePermissionsRequest = z.infer<typeof UpdateRolePermissionsRequestSchema>;

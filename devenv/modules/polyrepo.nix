@@ -170,7 +170,9 @@ let
     # that fleet's data plane). advisory only, never part of the preflight gate.
     check_subnet_overlaps() {
       local registry s slots routes
-      registry="''${XDG_STATE_HOME:-$HOME/.local/state}/brokkr-local/stacks"
+      . "${config.devenv.root}/devenv/lib/local-state.sh"
+      migrate_local_state
+      registry="$(local_state_dir)/stacks"
       [ -d "$registry" ] || return 0
       slots=""
       for f in "$registry"/stack-*.json; do

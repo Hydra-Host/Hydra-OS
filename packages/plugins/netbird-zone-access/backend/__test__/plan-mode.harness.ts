@@ -23,6 +23,7 @@ export const PLANNING: NetbirdZoneAccessConfig = {
   sharedGroupSupport: 'Support Agents',
   mode: 'plan',
   adminOrganizationId: '',
+  routerMasquerade: true,
 };
 
 export const ACTIVE_ZONE_ID = '11111111-1111-4111-8111-111111111111';
@@ -30,13 +31,14 @@ export const DELETED_ZONE_ID = '44444444-4444-4444-8444-444444444444';
 export const ACTIVE_ZCTRL_ID = '55555555-5555-4555-8555-555555555555';
 
 const ZONES = [
-  { id: ACTIVE_ZONE_ID, name: 'zone-a', uuidSuffix: 'a1b2c3', networkType: 'FLAT', deletedAt: null },
+  { id: ACTIVE_ZONE_ID, name: 'zone-a', uuidSuffix: 'a1b2c3', networkType: 'FLAT', deletedAt: null, approvalState: 'APPROVED' },
   {
     id: DELETED_ZONE_ID,
     name: 'zone-d',
     uuidSuffix: 'd4d4d4',
     networkType: 'FLAT',
     deletedAt: '2026-11-01T00:00:00.000Z',
+    approvalState: 'APPROVED',
   },
 ];
 
@@ -104,10 +106,14 @@ function includesValue(list: unknown, value: string): boolean {
 function zoneRows(query: string, values: unknown[]): unknown[] {
   if (query.includes('= ANY($1')) return ZONES.filter((zone) => includesValue(values[0], zone.id));
   if (query.includes('id = $1 AND "deletedAt" IS NULL')) {
-    return ZONES.filter((zone) => zone.id === values[0] && zone.deletedAt === null);
+    return ZONES.filter(
+      (zone) => zone.id === values[0] && zone.deletedAt === null && zone.approvalState === 'APPROVED',
+    );
   }
   if (query.includes('id = $1')) return ZONES.filter((zone) => zone.id === values[0]);
-  if (query.includes('WHERE "deletedAt" IS NULL')) return ZONES.filter((zone) => zone.deletedAt === null);
+  if (query.includes('WHERE "deletedAt" IS NULL')) {
+    return ZONES.filter((zone) => zone.deletedAt === null && zone.approvalState === 'APPROVED');
+  }
   throw new Error(`no Zone fixture for ${query}`);
 }
 
@@ -131,7 +137,7 @@ function zctrlKeyRows(query: string, values: unknown[]): unknown[] {
 }
 
 function dbRead(query: string, values: unknown[]): unknown[] {
-  if (query.includes('"BridgeHeartbeat"')) return [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }];
+  if (query.includes('"BridgeHeartbeat"')) return [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }];
   if (query.includes("pr.slug = 'common'")) return [];
   if (query.includes('occupant')) return [{ cidr: '10.0.0.0/24', label: 'BMC Management' }];
   if (query.includes('"Zone"')) return zoneRows(query, values);

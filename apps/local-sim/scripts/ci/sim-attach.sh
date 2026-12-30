@@ -48,11 +48,11 @@ TELEGRAF_MANAGER_PORT=$((8090 + SLOT))
 DATA_CIDR="192.168.$((200 + SLOT)).0/24"
 BMC_CIDR="192.168.$((105 + SLOT)).0/24"
 DATA_GW="192.168.$((200 + SLOT)).1"
-DATA_BRIDGE="br-brokkr"
-[ "${SLOT}" -gt 0 ] && DATA_BRIDGE="br-brokkr-s${SLOT}"
+DATA_BRIDGE="br-hydraos"
+[ "${SLOT}" -gt 0 ] && DATA_BRIDGE="br-hydraos-s${SLOT}"
 # A bridge with no port has no carrier, and the VMs of an attach stay off until the hub
 # powers them on. The dummy port holds the carrier, so the zone controller serves DHCP there.
-CARRIER_LINK="dmy-brokkr-s${SLOT}"
+CARRIER_LINK="dmy-hydraos-s${SLOT}"
 FLEET_LOG="${REPO}/sim-fleet-s${SLOT}.log"
 FLEET_PID="${REPO}/sim-fleet-s${SLOT}.pid"
 DOM_RE="^s${SLOT}-"

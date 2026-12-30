@@ -13,6 +13,7 @@ import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { NotificationPublisherService } from 'src/notifications/notification-publisher.service';
 import { PrismaClient as InjectedPrismaClient } from 'src/prisma/prisma.client';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { createFreshDatabase, type FreshDatabase } from '../../__test__/fresh-database';
@@ -70,6 +71,8 @@ const CASES = {
 
 type CaseName = keyof typeof CASES;
 
+const lifecyclePrep = { revertRescueBootTarget: vi.fn() };
+
 describe('LifecycleInboundService.sweepStuckJobs deadline read (real migrated Postgres)', () => {
   const jobIds = new Map<string, string>();
   const queries: string[] = [];
@@ -126,6 +129,7 @@ describe('LifecycleInboundService.sweepStuckJobs deadline read (real migrated Po
       providers: [
         LifecycleInboundService,
         { provide: DeviceTelemetrySync, useValue: createDeviceTelemetrySyncMock() },
+        { provide: LifecyclePreparationService, useValue: lifecyclePrep },
         { provide: PLUGIN_EVENT_BUS, useValue: { emit: vi.fn(), on: vi.fn(), off: vi.fn() } },
         { provide: InjectedPrismaClient, useValue: prisma },
         { provide: getQueueToken(LIFECYCLE_WATCHDOG_QUEUE), useValue: { add: vi.fn() } },

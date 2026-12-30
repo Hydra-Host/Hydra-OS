@@ -13,7 +13,7 @@ def _fleet(arch: str = "aarch64", dhcp: bool = False) -> Fleet:
     return Fleet.model_validate(
         {
             "network": {
-                "name": "brokkr-net",
+                "name": "hydraos-net",
                 "cidr": "192.168.200.0/24",
                 "domain": "sim.local",
                 "bmc_cidr": "192.168.105.0/24",

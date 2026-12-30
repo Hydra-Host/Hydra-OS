@@ -74,6 +74,18 @@ describe('toLifecycleJobSummary', () => {
     expect(completed.completedAt).toBe('2026-08-28T10:05:00.000Z');
     expect(failed).toMatchObject({ completedAt: '2026-08-28T10:05:00.000Z', error: 'ipmi timeout' });
   });
+
+  it('marks a reboot that carries a rescue target, by the target direction', () => {
+    const rescue = { deploymentId: 'dep-1', layerId: 'layer-rescue', priorLayerId: null };
+    const enter = toLifecycleJobSummary(jobRow({ jobType: JobType.Reboot, payload: { rescue } }));
+    const exit = toLifecycleJobSummary(
+      jobRow({ jobType: JobType.Reboot, payload: { rescue: { ...rescue, layerId: null, priorLayerId: 'layer-rescue' } } }),
+    );
+    const plain = toLifecycleJobSummary(jobRow({ jobType: JobType.Reboot, payload: {} }));
+    expect(enter.rescue).toBe('enter');
+    expect(exit.rescue).toBe('exit');
+    expect(plain.rescue).toBeUndefined();
+  });
 });
 
 describe('toLifecycleJobEvent', () => {

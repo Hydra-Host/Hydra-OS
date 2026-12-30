@@ -90,11 +90,18 @@ export interface PluginDeprovisionRequest extends PluginLifecycleActor {
   organizationId: string;
   /** Privileged: force past plugin gate vetoes (operator override). */
   gateOverride?: boolean;
+  /** Id of the deployment the caller means to end. The host refuses with 409, before any job or side effect, when
+   * another deployment or none is active. Omitted: ends the active deployment of `organizationId`, whichever it is. */
+  expectedDeploymentId?: string;
 }
 
 /** Lifecycle-only deprovision for a device with NO active deployment — resets a stuck
  * device (wipe + return to inventory). No organization/billing context applies. */
-export type PluginLifecycleDeprovisionRequest = PluginLifecycleActor;
+export interface PluginLifecycleDeprovisionRequest extends PluginLifecycleActor {
+  /** `null` says the caller expects no active deployment: the host refuses with 409, before any job or side effect,
+   * when one exists. Omitted: the host refuses an active deployment with 400, as before. */
+  expectedDeploymentId?: null;
+}
 
 export interface PluginRebootRequest extends PluginLifecycleActor {
   /** Organization the job is attributed to, or null when none applies. */

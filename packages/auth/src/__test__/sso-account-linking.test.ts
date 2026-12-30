@@ -23,7 +23,7 @@ const unexpectedResponse = (): never => {
 
 const endpointContext = (context: AuthContext): Parameters<typeof handleOAuthUserInfo>[0] => ({
   method: 'GET',
-  path: '/sso/callback/acme-oidc',
+  path: '/sso/callback',
   body: undefined,
   query: undefined,
   params: {},
@@ -76,7 +76,8 @@ const stubAdapter = async (localEmailVerified = false) => {
   const linkAccount = vi.fn().mockResolvedValue({ id: 'account-1' });
   const updateUser = vi.fn().mockResolvedValue({ ...localUser, emailVerified: true });
   Object.assign(context.internalAdapter, {
-    findOAuthUser: vi.fn().mockResolvedValue({ user: localUser, accounts: [] }),
+    findAccountOwnerByKey: vi.fn().mockResolvedValue(null),
+    findUserByEmail: vi.fn().mockResolvedValue({ user: localUser, accounts: [] }),
     linkAccount,
     updateUser,
     createSession: vi.fn().mockResolvedValue(sessionFixture),
@@ -84,11 +85,18 @@ const stubAdapter = async (localEmailVerified = false) => {
   return { context, linkAccount, updateUser };
 };
 
-const blockedLinkGatePrisma = () => {
+const blockedLinkGatePrisma = (options: { invitation?: Record<string, unknown>; verified?: boolean } = {}) => {
   const prismaClient = createPrismaClient({ connectionString: 'postgresql://test:test@127.0.0.1:5432/test' });
   Object.defineProperty(prismaClient, 'ssoProvider', {
     value: {
-      findUnique: vi.fn().mockResolvedValue({ providerId: 'acme-oidc', organizationId: 'org-1', domain: 'acme.test' }),
+      findUnique: vi.fn().mockResolvedValue({
+        providerId: 'acme-oidc',
+        organizationId: 'org-1',
+        domain: 'acme.test',
+        enabled: options.verified === true,
+        domainVerifiedAt: options.verified === true ? new Date() : null,
+        exactDomain: false,
+      }),
     },
   });
   Object.defineProperty(prismaClient, 'user', {
@@ -101,7 +109,7 @@ const blockedLinkGatePrisma = () => {
     value: { findUnique: vi.fn().mockResolvedValue(null) },
   });
   Object.defineProperty(prismaClient, 'invitation', {
-    value: { findMany: vi.fn().mockResolvedValue([]) },
+    value: { findMany: vi.fn().mockResolvedValue([]), findFirst: vi.fn().mockResolvedValue(options.invitation ?? null) },
   });
   return prismaClient;
 };
@@ -135,7 +143,7 @@ describe('sso account linking', () => {
     expect(linkAccount).not.toHaveBeenCalled();
   });
 
-  it('delivers a non-member auto-link rejection from the account gate as the fixed unable-to-link-account wire value', async () => {
+  it('raises a non-member auto-link rejection from the account gate with a code the callback can redirect with', async () => {
     const { context } = await stubAdapter(true);
     const gatePrisma = blockedLinkGatePrisma();
     const gatedLinkAccount = vi.fn().mockImplementation(async (account: { userId: string; providerId: string }) => {
@@ -143,8 +151,23 @@ describe('sso account linking', () => {
       return { id: 'account-1' };
     });
     Object.assign(context.internalAdapter, { linkAccount: gatedLinkAccount });
-    const result = await handleOAuthUserInfo(endpointContext(context), linkInput(true));
+    await expect(handleOAuthUserInfo(endpointContext(context), linkInput(true))).rejects.toMatchObject({
+      body: { code: 'SSO_LINK_REFUSED' },
+    });
     expect(gatedLinkAccount).toHaveBeenCalled();
-    expect(result).toMatchObject({ error: 'unable to link account', data: null });
+  });
+
+  it('refuses to auto-link an existing user who holds only a pending invitation to the organization', async () => {
+    const { context } = await stubAdapter(true);
+    const gatePrisma = blockedLinkGatePrisma({ invitation: { id: 'invite-1' }, verified: true });
+    const gatedLinkAccount = vi.fn().mockImplementation(async (account: { userId: string; providerId: string }) => {
+      await assertSsoAccountCreationAllowed(gatePrisma, account);
+      return { id: 'account-1' };
+    });
+    Object.assign(context.internalAdapter, { linkAccount: gatedLinkAccount });
+    await expect(handleOAuthUserInfo(endpointContext(context), linkInput(true))).rejects.toMatchObject({
+      body: { code: 'SSO_LINK_REFUSED' },
+    });
+    expect(gatedLinkAccount).toHaveBeenCalled();
   });
 });

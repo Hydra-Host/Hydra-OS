@@ -10,7 +10,7 @@ import {
 } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { DeviceSecretKind, ZoneSecretPurpose } from '@repo/database';
-import { getErrorMessage, zoneIdFromAclUsername } from '@repo/utils';
+import { getErrorMessage, zoneAclRedisCloudRuleTokens, zoneIdFromAclUsername } from '@repo/utils';
 
 import type { RedisCloudZoneAclConfig, ZoneAclCredential } from '../schemas';
 import {
@@ -46,7 +46,16 @@ export interface ExistingZoneAcl {
   userId?: number;
   roleId?: number;
   ruleId?: number;
+  ruleAcl?: string;
   roleDatabases?: { subscriptionId: number; databaseId: number }[];
+}
+
+/** Token order and spacing of the rule text are not drift; a rule with no known text counts as outdated. */
+export function isZoneAclRuleOutdated(zoneId: string, existing: ExistingZoneAcl | undefined): boolean {
+  if (existing?.ruleId === undefined) return false;
+  const actual = new Set((existing.ruleAcl ?? '').split(/\s+/).filter((token) => token !== ''));
+  const expected = new Set(zoneAclRedisCloudRuleTokens(zoneId));
+  return actual.size !== expected.size || [...expected].some((token) => !actual.has(token));
 }
 
 function optionalId(id: string | null): number | undefined {
@@ -139,7 +148,7 @@ export class ZoneAclProvisionerService {
         rule.databases.map(({ subscriptionId, databaseId }) => ({ subscriptionId, databaseId })),
       ),
     }));
-    collect(rules, (rule) => ({ ruleId: rule.id }));
+    collect(rules, (rule) => ({ ruleId: rule.id, ruleAcl: rule.acl }));
     return existing;
   }
 
@@ -147,6 +156,7 @@ export class ZoneAclProvisionerService {
     zoneId: string,
     existing: ExistingZoneAcl = {},
     signal?: AbortSignal,
+    onRuleUpdated?: (zoneId: string) => void,
   ): Promise<ZoneAclProvisionOutcome> {
     try {
       const row = await this.ledger.findByZoneId(zoneId);
@@ -158,6 +168,7 @@ export class ZoneAclProvisionerService {
       if (existing.roleId !== undefined) {
         this.assertRoleBoundToTarget(zoneId, existing.roleDatabases ?? [], target);
       }
+      await this.updateOutdatedRule(zoneId, existing, signal, onRuleUpdated);
       if (
         row !== null &&
         (row.state === 'pending' || (row.state === 'failed' && (await this.hasStoredCredential(row))))
@@ -176,6 +187,27 @@ export class ZoneAclProvisionerService {
       const message = getErrorMessage(error);
       throw new Error(`Failed to provision RedisCloud ACL for zone ${zoneId}: ${message}`);
     }
+  }
+
+  /** The only code that rewrites a rule. `onRuleUpdated` also fires in plan mode, for the rewrite it would have sent. */
+  async updateOutdatedRule(
+    zoneId: string,
+    existing: ExistingZoneAcl = {},
+    signal?: AbortSignal,
+    onRuleUpdated?: (zoneId: string) => void,
+  ): Promise<void> {
+    if (existing.ruleId === undefined || !isZoneAclRuleOutdated(zoneId, existing)) return;
+    // Resolved here, not passed in: a pass with no pending zone has no target.
+    const target = await this.resolveTarget();
+    if (existing.roleId !== undefined) {
+      this.assertRoleBoundToTarget(zoneId, existing.roleDatabases ?? [], target);
+    }
+    if (!this.planned(`rewrite the outdated RedisCloud ACL rule of zone ${zoneId}`)) {
+      const name = aclUserName(zoneId);
+      await this.client.updateAclRule(existing.ruleId, name, zoneAclRuleCommands(zoneId), target, signal);
+      this.logger.log(`Rewrote the outdated RedisCloud ACL rule ${name} of zone ${zoneId}`);
+    }
+    onRuleUpdated?.(zoneId);
   }
 
   private assertRoleBoundToTarget(

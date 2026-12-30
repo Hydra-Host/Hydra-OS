@@ -35,7 +35,11 @@ const PluginReprovisionRequestSchema = z.object({
   source: z.nativeEnum(RequestSource),
 });
 
-const RequestSourceSchema = z.nativeEnum(RequestSource);
+export const RequestSourceSchema = z.nativeEnum(RequestSource);
+
+// Parsed, so a value of the wrong kind fails here and never reads as "omitted".
+const ExpectedDeploymentIdSchema = z.string().min(1).optional();
+const ExpectedNoDeploymentSchema = z.null().optional();
 
 const OPERATOR_OPTIONS: LifecycleRequestOptions = { bypassMaintenanceGate: true };
 
@@ -60,9 +64,8 @@ function takeAudit(input: {
   return audit;
 }
 
-// No authz here by design: plugins gate their own callers (operator-only) — the
-// trust boundary is documented on the `PLUGIN_LIFECYCLE_REQUESTS` SDK token.
-// This is the operator surface, so maintenance windows do not refuse it.
+// No authz and no maintenance gate by design: this is the operator surface, and plugins gate their own
+// callers. The trust boundary is documented on the `PLUGIN_LIFECYCLE_REQUESTS` SDK token.
 @Injectable()
 export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
   constructor(private readonly lifecycle: LifecycleService) {}
@@ -110,6 +113,7 @@ export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
         source: RequestSourceSchema.parse(input.source),
         triggeredByEmail: input.triggeredByEmail,
         gateOverride: input.gateOverride,
+        expectedDeploymentId: ExpectedDeploymentIdSchema.parse(input.expectedDeploymentId),
       }),
     );
   }
@@ -121,6 +125,7 @@ export class HostPluginLifecycleRequests implements PluginLifecycleRequests {
         userId: input.userId,
         source: RequestSourceSchema.parse(input.source),
         triggeredByEmail: input.triggeredByEmail,
+        expectedDeploymentId: ExpectedNoDeploymentSchema.parse(input.expectedDeploymentId),
       }),
     );
   }

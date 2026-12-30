@@ -51,8 +51,11 @@ describe('HydraOsStateReader against Postgres', () => {
   const otherZone = randomUUID();
   const deletedZone = randomUUID();
   const clearedZone = randomUUID();
+  const pendingZone = randomUUID();
   const roleIds = new Map<string, string>();
   let reader: HydraOsStateReader;
+  let bridgeA: string;
+  let bridgeB: string;
 
   async function prefix(cidr: string, fields: PrefixFields = {}): Promise<string> {
     const id = randomUUID();
@@ -103,7 +106,7 @@ describe('HydraOsStateReader against Postgres', () => {
     );
   }
 
-  async function device(name: string, nics: Record<string, string[]>, fields: NicFields = {}): Promise<void> {
+  async function device(name: string, nics: Record<string, string[]>, fields: NicFields = {}): Promise<string> {
     const deviceId = randomUUID();
     await client.query(
       `INSERT INTO "Device" (id, name, role, "zoneId", "updatedAt") VALUES ($1, $2, $3::"DeviceRole", $4, now())`,
@@ -122,6 +125,15 @@ describe('HydraOsStateReader against Postgres', () => {
         );
       }
     }
+    return deviceId;
+  }
+
+  async function maintenance(deviceId: string, open: boolean): Promise<void> {
+    await client.query(
+      `INSERT INTO "DeviceMaintenance" (id, "deviceId", reason, "enabledBy", "disabledAt", "updatedAt")
+       VALUES ($1, $2, 'upgrade', 'admin-1', $3, now())`,
+      [randomUUID(), deviceId, open ? null : new Date()],
+    );
   }
 
   beforeAll(async () => {
@@ -138,6 +150,11 @@ describe('HydraOsStateReader against Postgres', () => {
       `INSERT INTO "Zone" (id, name, "organizationId", "deletedAt", "updatedAt")
        VALUES ($1, 'z-gone', $3, now(), now()), ($2, 'z-cleared', $3, now(), now())`,
       [deletedZone, clearedZone, org],
+    );
+    await client.query(
+      `INSERT INTO "Zone" (id, name, "organizationId", "approvalState", "updatedAt")
+       VALUES ($1, 'z-pending', $2, 'PENDING', now())`,
+      [pendingZone, org],
     );
     await resetPluginSchema(client);
     await client.query(
@@ -211,8 +228,11 @@ describe('HydraOsStateReader against Postgres', () => {
     await heartbeat('bridge-h', 15);
     await heartbeat('bridge-i', 15);
 
-    await device('bridge-a', { wt0: ['100.64.0.5/16'] });
-    await device('bridge-b', { eno1: ['10.30.0.6/24'], wt0: ['fd00:64::6/64', '100.64.0.6/16'] });
+    bridgeA = await device('bridge-a', { wt0: ['100.64.0.5/16'] });
+    bridgeB = await device('bridge-b', { eno1: ['10.30.0.6/24'], wt0: ['fd00:64::6/64', '100.64.0.6/16'] });
+    await maintenance(bridgeA, true);
+    await maintenance(bridgeA, false);
+    await maintenance(bridgeB, false);
     await device('bridge-c', { wt0: ['100.64.0.7/16'] });
     await device('bridge-d', { wt0: ['100.64.0.8/16'] });
     await device('bridge-e', { wt0: ['100.64.0.9/16'] }, { zoneId: otherZone });
@@ -275,6 +295,28 @@ describe('HydraOsStateReader against Postgres', () => {
     ]);
   });
 
+  it('leaves a pending zone out of the active zones and the zone read by id, and reads an approved zone', async () => {
+    const active = (await reader.getActiveZones()).map((row) => row.id);
+
+    expect(active).toContain(zone);
+    expect(active).not.toContain(pendingZone);
+    await expect(reader.getZoneById(zone)).resolves.toEqual(expect.objectContaining({ approvalState: 'APPROVED' }));
+    await expect(reader.getZoneById(pendingZone)).resolves.toBeNull();
+  });
+
+  it('still reads a pending zone with the soft-deleted reads, with its approval state', async () => {
+    await expect(reader.getZoneByIdWithDeleted(pendingZone)).resolves.toEqual(
+      expect.objectContaining({ id: pendingZone, approvalState: 'PENDING' }),
+    );
+    const zones = await reader.getZonesByIdWithDeleted([pendingZone, zone]);
+    expect(new Map(zones.map(({ id, approvalState }) => [id, approvalState]))).toEqual(
+      new Map([
+        [zone, 'APPROVED'],
+        [pendingZone, 'PENDING'],
+      ]),
+    );
+  });
+
   it('lists every active zone with its organization, and a soft-deleted zone only while the ledger holds it', async () => {
     const ours: string[] = [zone, otherZone, deletedZone, clearedZone];
     const zones = (await reader.listManagedZones()).filter((row) => ours.includes(row.id));
@@ -294,13 +336,26 @@ describe('HydraOsStateReader against Postgres', () => {
 
   it('names each zone controller of the zone seen in the last 24 hours once, with the wt0 ipv4 of its zone controller device', async () => {
     await expect(reader.getZoneZctrlIdentities(zone)).resolves.toEqual([
-      { instanceId: 'bridge-a', netbirdIp: '100.64.0.5' },
-      { instanceId: 'bridge-b', netbirdIp: '100.64.0.6' },
-      { instanceId: 'bridge-d', netbirdIp: '100.64.0.8' },
-      { instanceId: 'bridge-f', netbirdIp: null },
-      { instanceId: 'bridge-g', netbirdIp: null },
-      { instanceId: 'bridge-h', netbirdIp: null },
-      { instanceId: 'bridge-i', netbirdIp: null },
+      { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: true },
+      { instanceId: 'bridge-b', netbirdIp: '100.64.0.6', inMaintenance: false },
+      { instanceId: 'bridge-d', netbirdIp: '100.64.0.8', inMaintenance: false },
+      { instanceId: 'bridge-f', netbirdIp: null, inMaintenance: false },
+      { instanceId: 'bridge-g', netbirdIp: null, inMaintenance: false },
+      { instanceId: 'bridge-h', netbirdIp: null, inMaintenance: false },
+      { instanceId: 'bridge-i', netbirdIp: null, inMaintenance: false },
     ]);
+  });
+
+  it('reports a zone controller in maintenance only while one of its windows is open', async () => {
+    await expect(reader.getZoneZctrl(zone, bridgeA)).resolves.toEqual({
+      id: bridgeA,
+      name: 'bridge-a',
+      inMaintenance: true,
+    });
+    await expect(reader.getZoneZctrl(zone, bridgeB)).resolves.toEqual({
+      id: bridgeB,
+      name: 'bridge-b',
+      inMaintenance: false,
+    });
   });
 });

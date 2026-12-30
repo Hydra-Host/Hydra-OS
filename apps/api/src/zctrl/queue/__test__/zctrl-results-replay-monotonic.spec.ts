@@ -139,7 +139,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('skips a lifecycle write whose plan predates the device’s last applied job (stale replay)', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: 'plan-new' });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: 'plan-new' });
     prisma.job.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
       if (where.id === 'plan-old')
         return Promise.resolve({ deviceId: DEVICE_UUID, createdAt: new Date('2026-01-01T00:00:00Z') });
@@ -156,7 +156,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
   });
 
   it('treats an engine-written lastJobId (LifecycleJob id, no Job row) as newer — replayed legacy write is skipped', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: 'lj-new' });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: 'lj-new' });
     prisma.job.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
       if (where.id === 'plan-old')
         return Promise.resolve({ deviceId: DEVICE_UUID, createdAt: new Date('2026-01-01T00:00:00Z') });
@@ -174,7 +174,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
   });
 
   it('applies a lifecycle write whose plan is the latest (forward transition)', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: 'plan-old' });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: 'plan-old' });
     prisma.job.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
       if (where.id === 'plan-old')
         return Promise.resolve({ deviceId: DEVICE_UUID, createdAt: new Date('2026-01-01T00:00:00Z') });
@@ -191,7 +191,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
   });
 
   it('applies the first lifecycle write when the device has no prior applied job', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: null });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: null });
     prisma.job.findUnique.mockResolvedValue({ deviceId: DEVICE_UUID, createdAt: new Date('2026-01-01T00:00:00Z') });
 
     await processResult(makeDeprovisionFailed('plan-1'));
@@ -217,7 +217,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
   }
 
   it('ignores a superseded commission failure once qualify has advanced the reused device (PROVISIONING)', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: null });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: null });
     prisma.server.updateMany.mockResolvedValue({ count: 0 });
     prisma.server.findUnique.mockResolvedValue({ lifecycleStatus: ServerLifecycleStatus.PROVISIONING });
 
@@ -232,7 +232,7 @@ describe('ZctrlResultsConsumer — monotonic lifecycle application', () => {
   });
 
   it('applies an commission failure when the device has not advanced past FAILED (genuine failure)', async () => {
-    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, lastJobId: null });
+    prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: null });
     prisma.server.updateMany.mockResolvedValue({ count: 1 });
 
     await processResult(makeCommissionFailed());

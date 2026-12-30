@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import type { JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
+import type { AgentSessionForwardArgs } from '@repo/agent-channel-server';
+import type { AgentSessionResult, JobResultEnvelopeInput } from '@repo/hub-zctrl-protocol';
 import type { StepDeadline, StepWarning } from '../saga-framework/saga.types';
 
 import { isRecord } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils';
-import { deviceDiscoveryCollector, deviceDiscoveryPattern, resultsWorkData } from '../common/redis/redis-keys';
+import { deviceDiscoveryCollector, deviceDiscoveryPattern, resultsWorkData } from '../wire';
 import type { ZoneCryptoSnapshot } from '../zone-crypto/zone-crypto.service';
 
 import { getBullmqConfig } from './bullmq.config';
@@ -294,6 +295,40 @@ export class ResultsService {
       await this.queueProvider.resetSharedOpsStateOnConnectionError(exc);
       await this.logger.warning(
         `Failed to enqueue device.phone_home for device ${args.deviceId}: ${getErrorMessage(exc)}`,
+      );
+      return false;
+    }
+  }
+
+  async enqueueAgentSession(args: AgentSessionForwardArgs): Promise<boolean> {
+    const queue = await this.queueProvider.getResultsQueue();
+    if (queue === null) {
+      await this.logger.warning(`Results queue unavailable, cannot send agent.session for device ${args.device_id}`);
+      return false;
+    }
+
+    try {
+      const payload: AgentSessionResult = {
+        device_id: args.device_id,
+        zone_prefix: this.getZonePrefix(),
+        zctrl_instance_id: args.zctrl_instance_id,
+        kind: args.kind,
+        peer_ip: args.peer_ip,
+        boot_id: args.boot_id,
+        plan_id: args.plan_id,
+        reason: args.reason,
+        timestamp: args.atMs / 1000,
+      };
+      await queue.add(
+        RESULT_JOB_NAME.AGENT_SESSION,
+        this.seal({ ...payload }, queue.name, args.device_id),
+        REMOVE_OPTS,
+      );
+      return true;
+    } catch (exc) {
+      await this.queueProvider.resetSharedOpsStateOnConnectionError(exc);
+      await this.logger.warning(
+        `Failed to enqueue agent.session for device ${args.device_id}: ${getErrorMessage(exc)}`,
       );
       return false;
     }

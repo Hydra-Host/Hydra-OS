@@ -28,7 +28,7 @@ import {
   TeeCapability,
 } from '@repo/database';
 import type { PaginatedResult, PaginationQuery } from '@repo/database/pagination';
-import { buildPaginatedResponse, paginateQuery } from '@repo/database/pagination';
+import { paginateQuery } from '@repo/database/pagination';
 import {
   attachDevicePrimaryIps,
   attachLatestHealthRuns,
@@ -41,6 +41,9 @@ import {
   isDiagnosticLogsFilterValue,
   loadDeviceIdsByDiagnosticLogsState,
   narrowsByDeviceFilters,
+  orderDeviceIdsByDisplayIpv4,
+  orderedPageDelegate,
+  parseIpSortDirection,
   type PrimaryIpSlotFks,
   ServerSpecHelper,
   withoutPrimaryIpSlots,
@@ -169,16 +172,6 @@ export function looksLikeIpSearch(value: string): boolean {
 /** One text[] bind — Prisma.join() per IN-list hits PG's 65535-param ceiling. */
 function deviceIdArraySql(ids: string[]) {
   return Prisma.sql`${ids}::text[]`;
-}
-
-export function parseIpSortDirection(sort: unknown): 'asc' | 'desc' | undefined {
-  if (typeof sort !== 'string' || sort.length === 0) return undefined;
-  const first = sort.split(',')[0]?.trim() ?? '';
-  const colon = first.indexOf(':');
-  const field = colon === -1 ? first : first.slice(0, colon);
-  if (field !== 'ip' && field !== 'ipv4') return undefined;
-  const dir = colon === -1 ? '' : first.slice(colon + 1);
-  return dir === 'desc' ? 'desc' : 'asc';
 }
 
 export function parseGpuModelSortDirection(sort: unknown): 'asc' | 'desc' | undefined {
@@ -478,27 +471,42 @@ export class BaremetalRecord extends createActiveRecord(BaremetalPersistenceSche
   ): Promise<PaginatedResult<BaremetalAggregate>> {
     const where: Prisma.DeviceWhereInput = opts.decommissioned ? { ...baseWhere, deletedAt: { not: null } } : baseWhere;
 
-    const ipDirection = parseIpSortDirection(query.sort);
-    if (ipDirection) {
-      return BaremetalRecord.paginateByOrderedIds(where, query, opts, (ids, skip, take) =>
-        BaremetalRecord.orderDeviceIdsByDisplayIpv4(ids, ipDirection, skip, take),
-      );
-    }
-    const gpuModelDirection = parseGpuModelSortDirection(query.sort);
-    if (gpuModelDirection) {
-      return BaremetalRecord.paginateByOrderedIds(where, query, opts, (ids, skip, take) =>
-        BaremetalRecord.orderDeviceIdsByDisplayGpuModel(ids, gpuModelDirection, skip, take),
-      );
-    }
-
+    const delegate = BaremetalRecord.listDelegate(opts.decommissioned);
+    const orderPage = BaremetalRecord.computedPageOrder(query.sort);
     const result = await paginateQuery<BaremetalAggregate>(
-      BaremetalRecord.listDelegate(opts.decommissioned),
+      orderPage
+        ? orderedPageDelegate(
+            delegate,
+            (idWhere) =>
+              this._delegate(undefined, { includeDeleted: opts.decommissioned }).findMany({
+                where: idWhere,
+                select: { id: true },
+              }),
+            orderPage,
+          )
+        : delegate,
       query,
       devicesPaginationConfig,
       { where },
     );
     await BaremetalRecord.hydrate(result.data);
     return result;
+  }
+
+  /** Page order of the sorts whose nested to-many scalars can't live in `sortableFields`. */
+  private static computedPageOrder(
+    sort: unknown,
+  ): ((ids: string[], skip: number, take: number) => Promise<string[]>) | undefined {
+    const ipDirection = parseIpSortDirection(sort);
+    if (ipDirection) {
+      return (ids, skip, take) =>
+        orderDeviceIdsByDisplayIpv4(ActiveRecordRegistry.client, ids, ipDirection, skip, take);
+    }
+    const gpuModelDirection = parseGpuModelSortDirection(sort);
+    if (gpuModelDirection) {
+      return (ids, skip, take) => BaremetalRecord.orderDeviceIdsByDisplayGpuModel(ids, gpuModelDirection, skip, take);
+    }
+    return undefined;
   }
 
   /** The list's pagination delegate: the page's primary-IP slots load in one batch, not a nested include per slot. */
@@ -519,76 +527,6 @@ export class BaremetalRecord extends createActiveRecord(BaremetalPersistenceSche
       },
       count: async (args) => (await delegate.count(args)) as number,
     };
-  }
-
-  /** SQL-order the filtered ids, then hydrate — nested to-many scalars can't live in `sortableFields`. */
-  private static async paginateByOrderedIds(
-    where: Prisma.DeviceWhereInput,
-    query: PaginationQuery,
-    opts: { decommissioned: boolean },
-    orderPageIds: (ids: string[], skip: number, take: number) => Promise<string[]>,
-  ): Promise<PaginatedResult<BaremetalAggregate>> {
-    const page = query.page ?? 1;
-    const pageSize = query.pageSize ?? devicesPaginationConfig.defaultPageSize ?? 20;
-    const skip = (page - 1) * pageSize;
-
-    const idRows = await this._delegate(undefined, { includeDeleted: opts.decommissioned }).findMany({
-      where,
-      select: { id: true },
-    });
-    const ids = idRows.map((row) => row.id);
-    if (ids.length === 0) {
-      return buildPaginatedResponse([], 0, query, devicesPaginationConfig.defaultPageSize);
-    }
-
-    const pageIds = await orderPageIds(ids, skip, pageSize);
-    if (pageIds.length === 0) {
-      return buildPaginatedResponse([], ids.length, query, devicesPaginationConfig.defaultPageSize);
-    }
-
-    const rows = await BaremetalRecord.listDelegate(opts.decommissioned).findMany({ where: { id: { in: pageIds } } });
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const data: BaremetalAggregate[] = [];
-    for (const id of pageIds) {
-      const row = byId.get(id);
-      if (row) data.push(row);
-    }
-    await attachLatestHealthRuns(data);
-    return buildPaginatedResponse(data, ids.length, query, devicesPaginationConfig.defaultPageSize);
-  }
-
-  /** The displayed IPv4 is slot-first, so the slot address outranks the interface MIN(COALESCE(nat, ip)); NAT hosts sort by the public address. */
-  private static async orderDeviceIdsByDisplayIpv4(
-    ids: string[],
-    direction: 'asc' | 'desc',
-    skip: number,
-    take: number,
-  ): Promise<string[]> {
-    if (ids.length === 0) return [];
-    const idArray = deviceIdArraySql(ids);
-    const order = Prisma.raw(direction === 'desc' ? 'DESC' : 'ASC');
-    const client = ActiveRecordRegistry.client;
-    const rows = await client.$queryRaw<{ id: string }[]>`
-      WITH ids AS (SELECT unnest(${idArray}) AS id)
-      SELECT d.id
-      FROM "Device" d
-      LEFT JOIN (
-        SELECT i."deviceId", MIN(COALESCE(nat.address, ip.address)) AS sort_ip
-        FROM "Interface" i
-        JOIN "IpAddress" ip ON ip."interfaceId" = i.id AND ip."deletedAt" IS NULL
-        LEFT JOIN "IpAddress" nat ON nat."natInsideId" = ip.id AND nat."deletedAt" IS NULL
-        WHERE i."deletedAt" IS NULL
-          AND i."mgmtOnly" = false
-          AND family(COALESCE(nat.address, ip.address)) = 4
-          AND i."deviceId" IN (SELECT id FROM ids)
-        GROUP BY i."deviceId"
-      ) ips ON ips."deviceId" = d.id
-      LEFT JOIN "IpAddress" slot4 ON slot4.id = d."primaryIp4Id" AND slot4."deletedAt" IS NULL
-      WHERE d.id IN (SELECT id FROM ids)
-      ORDER BY COALESCE(slot4.address, ips.sort_ip) ${order} NULLS LAST, d.name ASC, d.id ASC
-      LIMIT ${take} OFFSET ${skip}
-    `;
-    return rows.map((row) => row.id);
   }
 
   /** Displayed GPU/CPU name: first Gpu.model by index, else first Cpu.model by socketIndex. */

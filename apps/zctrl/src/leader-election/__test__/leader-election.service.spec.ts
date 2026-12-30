@@ -103,7 +103,7 @@ const versions: () => VersionInfo = () => ({
 
 function makeService(cache: LeaderCache, interfaces: InterfaceEnumerator = emptyInterfaces) {
   const config = buildLeaderConfig({ BRIDGE_HOSTNAME: 'test-instance' });
-  return new LeaderElectionService(cache, interfaces, versions, new ContextLogger(), config, 'pattern-b');
+  return new LeaderElectionService(cache, interfaces, versions, new ContextLogger(), config);
 }
 
 beforeEach(() => {
@@ -808,6 +808,7 @@ describe('LeaderElectionService — initial-tick observability', () => {
 
   it('records a successful bootstrap heartbeat', async () => {
     const { cache } = scriptedCache([
+      { op: 'get', returns: null },
       { op: 'setNx', returns: true },
       { op: 'hset', returns: 1 },
       { op: 'get', returns: 'test-instance' },
@@ -824,6 +825,7 @@ describe('LeaderElectionService — initial-tick observability', () => {
 
   it('records a failed bootstrap heartbeat without throwing (swallow preserved)', async () => {
     const { cache } = scriptedCache([
+      { op: 'get', returns: null },
       { op: 'setNx', raises: new Error('redis down') },
       { op: 'get', returns: null },
       { op: 'scan', returns: [] },

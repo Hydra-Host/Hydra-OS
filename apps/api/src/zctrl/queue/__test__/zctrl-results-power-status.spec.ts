@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { ServerPowerStatus } from '@repo/database';
+import { JobStatus, LifecycleJobPhase, ServerPowerStatus } from '@repo/database';
 import { DeviceTelemetrySync, LifecycleJobRecord } from '@repo/lifecycle';
 import { createDeviceTelemetrySyncMock } from '@repo/lifecycle/testing';
 import { REDIS_CLIENT, REDIS_CONFIG } from 'src/common/redis';
@@ -23,7 +23,7 @@ import { ZctrlNetworkScanService } from '../../lifecycle/network-scan.service';
 import { QualifyOrchestrationService } from '../../lifecycle/qualify-orchestration.service';
 import { RenderRequestDispatcher } from '../../render-request/render-request-dispatcher.service';
 import { ZctrlResultsConsumer } from '../zctrl-results.consumer';
-import { zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
+import { provisionJob, zctrlQueueServiceProvider } from './zctrl-results-test-helpers';
 
 const DEVICE_UUID = '550e8400-e29b-41d4-a716-446655440042';
 
@@ -90,10 +90,13 @@ describe('ZctrlResultsConsumer — power status updates', () => {
   let processResult: (job: unknown) => Promise<void>;
   let publish: Mock;
   let applyJobCompleted: Mock;
+  let loggerWarn: Mock;
+  let findByIdUnscoped: ReturnType<typeof vi.spyOn>;
 
   beforeEach(async () => {
     publish = vi.fn().mockResolvedValue(undefined);
     applyJobCompleted = vi.fn().mockResolvedValue(false);
+    loggerWarn = vi.fn();
     prisma = {
       device: {
         update: vi.fn().mockResolvedValue({}),
@@ -109,7 +112,7 @@ describe('ZctrlResultsConsumer — power status updates', () => {
       deviceHealthCheck: { create: vi.fn().mockResolvedValue({}) },
       deployment: { findFirst: vi.fn().mockResolvedValue(null) },
     };
-    vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
+    findByIdUnscoped = vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(null);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -165,7 +168,7 @@ describe('ZctrlResultsConsumer — power status updates', () => {
           provide: 'LoggerServiceZctrlResultsConsumer',
           useValue: {
             log: vi.fn(),
-            warn: vi.fn(),
+            warn: loggerWarn,
             error: vi.fn(),
             debug: vi.fn(),
             verbose: vi.fn(),
@@ -240,6 +243,33 @@ describe('ZctrlResultsConsumer — power status updates', () => {
         where: { deviceId: DEVICE_UUID, device: { deletedAt: null } },
         data: { powerStatus: ServerPowerStatus.PoweringOn },
       });
+    });
+
+    it('updates powerStatus to On on verify_power_on step complete for power_on saga', async () => {
+      await processResult(
+        makeStepResultJob({
+          action_type: 'power_on',
+          step_name: 'verify_power_on',
+          status: 'complete',
+        }),
+      );
+
+      expect(prisma.server.updateMany).toHaveBeenCalledWith({
+        where: { deviceId: DEVICE_UUID, device: { deletedAt: null } },
+        data: { powerStatus: ServerPowerStatus.On },
+      });
+    });
+
+    it('does not update powerStatus on verify_power_on step complete for reboot saga', async () => {
+      await processResult(
+        makeStepResultJob({
+          action_type: 'reboot',
+          step_name: 'verify_power_on',
+          status: 'complete',
+        }),
+      );
+
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
     });
 
     it('updates for power_off saga', async () => {
@@ -335,7 +365,7 @@ describe('ZctrlResultsConsumer — power status updates', () => {
       expect(prisma.server.updateMany).not.toHaveBeenCalled();
     });
 
-    it('does NOT update powerStatus on successful power_on (relies on phone-home)', async () => {
+    it('sets On on successful power_on', async () => {
       await processResult(
         makeJobCompletedJob({
           saga_name: 'power_on',
@@ -343,7 +373,10 @@ describe('ZctrlResultsConsumer — power status updates', () => {
         }),
       );
 
-      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+      expect(prisma.server.updateMany).toHaveBeenCalledWith({
+        where: { deviceId: DEVICE_UUID, device: { deletedAt: null } },
+        data: { powerStatus: ServerPowerStatus.On },
+      });
     });
 
     it('sets Off on successful power_off', async () => {
@@ -545,6 +578,7 @@ describe('ZctrlResultsConsumer — power status updates', () => {
     it('publishes the health event to the supplier and the active customer', async () => {
       prisma.device.findUnique.mockResolvedValue({
         id: DEVICE_UUID,
+        zoneId: '1-1-1',
         supplierId: 'org-supplier',
         server: { deployments: [{ customerId: 'org-customer' }] },
       });
@@ -611,6 +645,227 @@ describe('ZctrlResultsConsumer — power status updates', () => {
 
       expect(prisma.deviceHealthCheck.create).toHaveBeenCalled();
       expect(prisma.server.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('stale and superseded plan guard', () => {
+    const OLD_PLAN = 'plan-old';
+    const NEW_PLAN = 'plan-new';
+    const OLD_AT = new Date('2026-09-17T10:00:00Z');
+    const NEW_AT = new Date('2026-09-17T11:00:00Z');
+
+    function seedLifecyclePlans(phases: Record<string, LifecycleJobPhase> = {}) {
+      prisma.job.findUnique.mockResolvedValue(null);
+      findByIdUnscoped.mockImplementation((id: string) =>
+        Promise.resolve(id === OLD_PLAN || id === NEW_PLAN ? provisionJob(id, DEVICE_UUID) : null),
+      );
+      prisma.lifecycleJob.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+        if (where.id === OLD_PLAN) {
+          return Promise.resolve({ createdAt: OLD_AT, phase: phases[OLD_PLAN] ?? LifecycleJobPhase.RUNNING });
+        }
+        if (where.id === NEW_PLAN) {
+          return Promise.resolve({ createdAt: NEW_AT, phase: phases[NEW_PLAN] ?? LifecycleJobPhase.RUNNING });
+        }
+        return Promise.resolve(null);
+      });
+    }
+
+    function seedLegacyPlans(statuses: Record<string, JobStatus> = {}) {
+      prisma.job.findUnique.mockImplementation(({ where }: { where: { id: string } }) => {
+        if (where.id === OLD_PLAN) {
+          return Promise.resolve({
+            deviceId: DEVICE_UUID,
+            createdAt: OLD_AT,
+            status: statuses[OLD_PLAN] ?? JobStatus.InProgress,
+          });
+        }
+        if (where.id === NEW_PLAN) {
+          return Promise.resolve({
+            deviceId: DEVICE_UUID,
+            createdAt: NEW_AT,
+            status: statuses[NEW_PLAN] ?? JobStatus.InProgress,
+          });
+        }
+        return Promise.resolve(null);
+      });
+    }
+
+    it('skips a stale provision power_off stage event superseded by a newer deprovision LifecycleJob', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: NEW_PLAN });
+      seedLifecyclePlans({ [OLD_PLAN]: LifecycleJobPhase.RUNNING, [NEW_PLAN]: LifecycleJobPhase.COMPLETED });
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: OLD_PLAN,
+          action_type: 'provision',
+          step_name: 'power_off',
+          status: 'running',
+        }),
+      );
+
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+      expect(loggerWarn).toHaveBeenCalledWith(expect.stringContaining('Skipping stale powerStatus write'), OLD_PLAN);
+    });
+
+    it('skips a stale reboot power_on stage event superseded by a newer power_off LifecycleJob', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: NEW_PLAN });
+      seedLifecyclePlans();
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: OLD_PLAN,
+          action_type: 'reboot',
+          step_name: 'power_on',
+          status: 'running',
+        }),
+      );
+
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+      expect(loggerWarn).toHaveBeenCalledWith(expect.stringContaining('Skipping stale powerStatus write'), OLD_PLAN);
+    });
+
+    it('skips a stale power_off stage event when a newer legacy Job owns lastJobId', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: NEW_PLAN });
+      seedLegacyPlans();
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: OLD_PLAN,
+          action_type: 'power_off',
+          step_name: 'power_off',
+          status: 'running',
+        }),
+      );
+
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('writes powerStatus when the incoming stage event belongs to the current active plan', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: OLD_PLAN });
+      seedLifecyclePlans({ [OLD_PLAN]: LifecycleJobPhase.RUNNING });
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: OLD_PLAN,
+          action_type: 'power_off',
+          step_name: 'power_off',
+          status: 'running',
+        }),
+      );
+
+      expect(prisma.server.updateMany).toHaveBeenCalledWith({
+        where: { deviceId: DEVICE_UUID, device: { deletedAt: null } },
+        data: { powerStatus: ServerPowerStatus.PoweringOff },
+      });
+    });
+
+    it('writes powerStatus for a forward plan newer than lastJobId', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: OLD_PLAN });
+      seedLifecyclePlans({ [OLD_PLAN]: LifecycleJobPhase.COMPLETED, [NEW_PLAN]: LifecycleJobPhase.RUNNING });
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: NEW_PLAN,
+          action_type: 'power_off',
+          step_name: 'verify_power_off',
+          status: 'complete',
+        }),
+      );
+
+      expect(prisma.server.updateMany).toHaveBeenCalledWith({
+        where: { deviceId: DEVICE_UUID, device: { deletedAt: null } },
+        data: { powerStatus: ServerPowerStatus.Off },
+      });
+    });
+
+    it.each([LifecycleJobPhase.COMPLETED, LifecycleJobPhase.FAILED, LifecycleJobPhase.ABORTED])(
+      'skips an out-of-order stage event for the current plan once its LifecycleJob is terminal (%s)',
+      async (phase) => {
+        prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: OLD_PLAN });
+        seedLifecyclePlans({ [OLD_PLAN]: phase });
+
+        await processResult(
+          makeStepResultJob({
+            plan_id: OLD_PLAN,
+            action_type: 'power_off',
+            step_name: 'power_off',
+            status: 'running',
+          }),
+        );
+
+        expect(prisma.server.updateMany).not.toHaveBeenCalled();
+        expect(loggerWarn).toHaveBeenCalledWith(expect.stringContaining('is already terminal'), OLD_PLAN);
+      },
+    );
+
+    it.each([JobStatus.Completed, JobStatus.Failed])(
+      'skips an out-of-order stage event for the current plan once its legacy Job is terminal (%s)',
+      async (status) => {
+        prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: OLD_PLAN });
+        seedLegacyPlans({ [OLD_PLAN]: status });
+
+        await processResult(
+          makeStepResultJob({
+            plan_id: OLD_PLAN,
+            action_type: 'power_off',
+            step_name: 'power_off',
+            status: 'running',
+          }),
+        );
+
+        expect(prisma.server.updateMany).not.toHaveBeenCalled();
+        expect(loggerWarn).toHaveBeenCalledWith(expect.stringContaining('is already terminal'), OLD_PLAN);
+      },
+    );
+
+    it('still writes powerStatus while a LifecycleJob is in non-terminal AWAITING_PHONE_HOME', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: OLD_PLAN });
+      seedLifecyclePlans({ [OLD_PLAN]: LifecycleJobPhase.AWAITING_PHONE_HOME });
+
+      await processResult(
+        makeStepResultJob({
+          plan_id: OLD_PLAN,
+          action_type: 'provision',
+          step_name: 'power_on',
+          status: 'running',
+        }),
+      );
+
+      expect(prisma.server.updateMany).toHaveBeenCalledWith({
+        where: { deviceId: DEVICE_UUID, device: { deletedAt: null } },
+        data: { powerStatus: ServerPowerStatus.PoweringOn },
+      });
+    });
+
+    it.each([
+      ['power_on', 'complete'],
+      ['power_on', 'failed'],
+      ['power_off', 'complete'],
+      ['power_off', 'failed'],
+      ['reboot', 'failed'],
+    ] as const)('skips a superseded legacy job.completed power write (%s %s)', async (sagaName, status) => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: NEW_PLAN });
+      seedLegacyPlans();
+
+      await processResult(makeJobCompletedJob({ plan_id: OLD_PLAN, saga_name: sagaName, status }));
+
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+      expect(loggerWarn).toHaveBeenCalledWith(expect.stringContaining('Skipping stale powerStatus write'), OLD_PLAN);
+    });
+
+    it('skips a superseded reboot live-OS rescue power settle when a newer plan owns lastJobId', async () => {
+      prisma.device.findUnique.mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1', lastJobId: NEW_PLAN });
+      seedLifecyclePlans();
+      prisma.deployment.findFirst.mockResolvedValue({ rescueLayer: { slug: 'brokkr-live' } });
+
+      await processResult(makeJobCompletedJob({ plan_id: OLD_PLAN, saga_name: 'reboot', status: 'complete' }));
+
+      expect(prisma.deployment.findFirst).not.toHaveBeenCalled();
+      expect(prisma.server.updateMany).not.toHaveBeenCalled();
+      expect(loggerWarn).toHaveBeenCalledWith(
+        expect.stringContaining('Skipping stale rescue powerStatus settle'),
+        OLD_PLAN,
+      );
     });
   });
 });

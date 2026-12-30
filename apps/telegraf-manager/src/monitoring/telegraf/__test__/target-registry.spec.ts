@@ -59,4 +59,14 @@ describe('TargetRegistry', () => {
     expect(registry.tierOf('b')).toBeNull();
     expect(registry.tierOf('missing')).toBeNull();
   });
+
+  it('keeps out a descriptor whose address is not an IP literal, on upsert and on replaceAll', () => {
+    const registry = new TargetRegistry();
+    registry.upsert({ device_id: 'a', bmc_ip: 'host.example.com' });
+    registry.replaceAll([
+      { device_id: 'b', bmc_ip: '10.0.0.2' },
+      { device_id: 'c', icmp_addresses: { ipmi: 'x"y' } },
+    ]);
+    expect(registry.list()).toEqual([{ device_id: 'b', bmc_ip: '10.0.0.2' }]);
+  });
 });

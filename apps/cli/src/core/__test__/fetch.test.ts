@@ -61,6 +61,73 @@ describe('authedFetch credential resolution', () => {
     expect(sentHeaders()).toEqual({ Origin: API_URL, 'x-api-key': ENV_KEY });
   });
 
+  const callers: [string, () => Promise<unknown>][] = [
+    ['authedFetch', async () => (await import('../fetch.js')).authedFetch('/api/v1/organizations')],
+    [
+      'authedFetchWithBody',
+      async () => (await import('../fetch.js')).authedFetchWithBody('/api/v1/organizations', 'POST', {}),
+    ],
+    ['the CLI client', async () => (await import('../client.js')).getAuthenticatedClient().getMe()],
+    ['the MCP client', async () => (await import('../client.js')).getAuthenticatedMcpClient().getMe()],
+  ];
+
+  function redirectOnce(): void {
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: 'https://login.example.net/' } }),
+    );
+  }
+
+  const REFUSED = `The hub at ${API_URL}, or something in front of it, redirected to another address (https://login.example.net); the request was not sent there`;
+
+  function sentHosts(): string[] {
+    return fetchMock.mock.calls.map(([url]) => new URL(String(url)).host);
+  }
+
+  it.each([
+    ...callers,
+    [
+      'verifyApiKey',
+      async () => (await import('../auth.js')).verifyApiKey(API_URL, ENV_KEY),
+    ] satisfies [string, () => Promise<unknown>],
+  ])('does not request another host that the hub redirects to, with an API key: %s', async (_caller, send) => {
+    vi.stubEnv('HYDRAOS_API_KEY', ENV_KEY);
+    redirectOnce();
+
+    await expect(send()).rejects.toThrow(REFUSED);
+
+    expect(sentHosts()).toEqual([new URL(API_URL).host]);
+  });
+
+  it.each([
+    ...callers,
+    [
+      'logout',
+      async () => (await import('../auth.js')).logout(API_URL, 'better-auth.session_token=stored'),
+    ] satisfies [string, () => Promise<unknown>],
+  ])('does not request another host that the hub redirects to, with a session cookie: %s', async (_caller, send) => {
+    writeCookieSession();
+    (await import('../../config/store.js')).saveActiveOrg({ id: 'org-1', name: 'Org', tenantType: 'CUSTOMER' });
+    redirectOnce();
+
+    await expect(send()).rejects.toThrow(REFUSED);
+
+    expect(sentHosts()).toEqual([new URL(API_URL).host]);
+  });
+
+  it.each([302, 307])('does not follow a %i with the one-time code', async (status) => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(null, { status, headers: { location: 'https://login.example.net/' } }),
+    );
+    const { verifyTotp } = await import('../auth.js');
+
+    await expect(verifyTotp(API_URL, '123456', 'better-auth.two_factor=1')).rejects.toThrow(
+      `2FA verification failed (${status})`,
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
+  });
+
   it('prefers HYDRAOS_API_KEY over a stored session cookie, as the MCP client does', async () => {
     vi.stubEnv('HYDRAOS_API_KEY', ENV_KEY);
     writeCookieSession();

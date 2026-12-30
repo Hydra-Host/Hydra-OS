@@ -1,37 +1,42 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { managedTagForSlot } from '../managed-tag';
+import { managedTagsForSlot, SIM_DOMAIN_NAMESPACES } from '../managed-tag';
 
 const SIM = join(__dirname, '..', '..', '..', '..', 'local-sim', 'scripts', 'local');
-const DERIVED_PY = join(SIM, 'derived.py');
+const HOST_NAMES_PY = readFileSync(join(SIM, 'host_names.py'), 'utf8');
 const FLEET_PY = join(SIM, 'fleet.py');
 
-function pythonReturnExpression(): string {
-  const src = readFileSync(DERIVED_PY, 'utf8');
-  const match = src.match(/def managed_tag_for_slot\(slot: int\) -> str:[\s\S]*?\n {4}return (.+)\n/);
-  if (!match) throw new Error(`managed_tag_for_slot not found in ${DERIVED_PY}`);
-  return match[1].trim();
+function pythonConstant(name: string): string {
+  const match = HOST_NAMES_PY.match(new RegExp(`^${name} = "([^"]*)"$`, 'm'));
+  if (!match) throw new Error(`${name} not found in host_names.py`);
+  return match[1];
 }
 
-function pythonTagForSlot(slot: number): string {
-  const expr = pythonReturnExpression();
-  const match = expr.match(/^"([^"]*)" if slot == 0 else f"([^"{]*)\{slot\}"$/);
-  if (!match) throw new Error(`unrecognised managed_tag_for_slot expression: ${expr}`);
-  return slot === 0 ? match[1] : `${match[2]}${slot}`;
+function pythonSlotName(base: string, slot: number): string {
+  if (!HOST_NAMES_PY.includes('return base if slot == 0 else f"{base}-s{slot}"')) {
+    throw new Error('unrecognised slot_name in host_names.py');
+  }
+  return slot === 0 ? base : `${base}-s${slot}`;
 }
 
-describe('managedTagForSlot parity with the python simulator engine', () => {
-  it('returns the same tag as derived.py for every slot', () => {
-    for (const slot of [0, 1, 2, 3, 9, 17]) {
-      expect(managedTagForSlot(slot)).toBe(pythonTagForSlot(slot));
+describe('managed tag parity with the python simulator engine', () => {
+  it('returns the same current and legacy tags as host_names.py for every slot', () => {
+    for (const slot of [0, 1, 2, 3, 9, 17, 46]) {
+      expect(managedTagsForSlot(slot)).toEqual([
+        pythonSlotName(pythonConstant('MANAGED_TAG'), slot),
+        pythonSlotName(pythonConstant('LEGACY_MANAGED_TAG'), slot),
+      ]);
     }
   });
 
-  it('keeps the legacy untagged value on slot 0 and a distinct suffix elsewhere', () => {
-    expect(managedTagForSlot(0)).toBe('brokkr-local');
-    expect(managedTagForSlot(1)).toBe('brokkr-local-s1');
-    expect(managedTagForSlot(1).startsWith(managedTagForSlot(0))).toBe(true);
+  it('reads the same current and legacy namespaces as host_names.py', () => {
+    expect(SIM_DOMAIN_NAMESPACES).toEqual([pythonConstant('DOMAIN_NS'), pythonConstant('LEGACY_DOMAIN_NS')]);
+  });
+
+  it('keeps the unsuffixed tag on slot 0 and a distinct suffix elsewhere', () => {
+    expect(managedTagsForSlot(0)[0]).toBe('hydraos-local');
+    expect(managedTagsForSlot(1)[0]).toBe('hydraos-local-s1');
   });
 
   it('matches the angle-bracket framing fleet.py disambiguates sibling slots with', () => {

@@ -1,30 +1,7 @@
 // Field numbers + wire types must match proto/brokkr/agent/v1/{agent,work}.proto; hand-rolled to avoid pulling in @bufbuild/protobuf.
 
-import type { CancelWorkEncoder } from './dispatcher.service';
-
 const TEXT_ENCODER = new TextEncoder();
 const TEXT_DECODER = new TextDecoder();
-
-// Canonical CancelWork encoder shared by every Dispatcher host, including apps/zctrl:
-// field 1 = work_id, field 2 = reason, both length-delimited strings per work.proto.
-export function buildCancelWorkEncoder(): CancelWorkEncoder {
-  return {
-    encode(workId: string, reason: string): Uint8Array {
-      const w = TEXT_ENCODER.encode(workId);
-      const r = TEXT_ENCODER.encode(reason);
-      const out = new Uint8Array(2 + w.length + 2 + r.length);
-      let off = 0;
-      out[off++] = (1 << 3) | 2;
-      out[off++] = w.length;
-      out.set(w, off);
-      off += w.length;
-      out[off++] = (2 << 3) | 2;
-      out[off++] = r.length;
-      out.set(r, off);
-      return out;
-    },
-  };
-}
 
 export interface DurationFields {
   seconds: number;

@@ -68,6 +68,33 @@ describe('selectIntents', () => {
 
     expect(intents).toEqual([]);
   });
+
+  it('deduplicates identical mutating intents recorded twice in the same request', () => {
+    const intents = inRequest((svc) => {
+      svc.pushIntent('zone', 'delete', false);
+      svc.pushIntent('zone', 'delete', false);
+      return selectIntents(svc, undefined);
+    });
+
+    expect(intents).toHaveLength(1);
+    expect(intents[0]).toEqual(expect.objectContaining({ resource: 'zone', action: 'delete', denied: false }));
+  });
+
+  it('keeps distinct intents and distinct outcomes within the same request', () => {
+    const intents = inRequest((svc) => {
+      svc.pushIntent('zone', 'delete', false);
+      svc.pushIntent('zone', 'delete', false);
+      svc.pushIntent('device', 'update', false);
+      svc.pushIntent('zone', 'delete', true);
+      return selectIntents(svc, undefined);
+    });
+
+    expect(intents).toEqual([
+      expect.objectContaining({ resource: 'zone', action: 'delete', denied: false }),
+      expect.objectContaining({ resource: 'device', action: 'update', denied: false }),
+      expect.objectContaining({ resource: 'zone', action: 'delete', denied: true }),
+    ]);
+  });
 });
 
 describe('selectIntents operator-scope plugin keys', () => {

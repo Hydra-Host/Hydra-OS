@@ -7,7 +7,7 @@ from local.schema import Fleet
 
 BM_NODE = {"name": "bm-1", "pxe_mac": "00:00:5e:00:53:a1", "bmc_ip": "10.0.0.20", "bmc_mac": "00:00:5e:00:53:c1"}
 VM_NODE = {"name": "cpu-1", "ipmi_mac": "52:54:00:bc:00:01", "data_mac": "52:54:00:da:00:01"}
-NETWORK = {"name": "brokkr-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
+NETWORK = {"name": "hydraos-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
 DEFAULTS = {"cpus": 2, "memory_mb": 4096, "disk_gb": 40, "arch": "x86_64"}
 BAREMETAL = {"iface": "eno1", "iface_ip": "10.0.0.5", "arch": "amd64", "nodes": [dict(BM_NODE)]}
 
@@ -106,7 +106,7 @@ def test_cmd_node_refuses_a_bare_metal_name(monkeypatch):
 def test_cmd_ensure_bridge_skips_without_a_vm_node(monkeypatch):
     monkeypatch.setattr(fleetmod, "host_os", lambda: "linux")
     monkeypatch.setattr(fleetmod, "load_fleet", _bm)
-    monkeypatch.setattr(fleetmod, "ensure_data_plane_bridge", lambda f: pytest.fail("no VM plane, no br-brokkr"))
+    monkeypatch.setattr(fleetmod, "ensure_data_plane_bridge", lambda f: pytest.fail("no VM plane, no br-hydraos"))
     assert fleetmod.cmd_ensure_bridge(__import__("argparse").Namespace()) == 0
 
 

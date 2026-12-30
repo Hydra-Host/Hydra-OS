@@ -34,6 +34,7 @@ DeploymentHeaderActionsContribution
 DeploymentOverviewCardsContribution
 DeploymentSlotProps
 DetailTabEntity
+EMAIL_ADDRESS_NOT_ALLOWED_MESSAGE
 EMAIL_SEND_TIMEOUT_MS
 ENTITY_DETAIL_TAB_APPLIES_QUERY_KEY
 EmailMessage
@@ -88,6 +89,7 @@ PLUGIN_DEVICE_OPS_REQUESTS
 PLUGIN_DHCP_REQUESTS
 PLUGIN_DNS_REQUESTS
 PLUGIN_EMAIL
+PLUGIN_EMAIL_ADDRESS_POLICY
 PLUGIN_EVENT_BUS
 PLUGIN_FIREWALL_RENDERER
 PLUGIN_GATE_BUS
@@ -140,6 +142,7 @@ PluginDhcpRequests
 PluginDnsRepublishResult
 PluginDnsRequests
 PluginEmail
+PluginEmailAddressPolicy
 PluginEntry
 PluginEventBus
 PluginFirewallBlock
@@ -282,6 +285,7 @@ PluginOperatorGuard
 PluginRateLimit
 PluginRateLimitGuard
 PublicRoute
+assertEmailAddressAllowed
 logPluginMutation
 requireOperatorPermission
 
@@ -349,25 +353,25 @@ export interface ClusterNetworkProvider {
 
 export declare const PLUGIN_COMMISSIONING_REQUESTS: unique symbol;
 export declare const PLUGIN_COMMISSIONING_OPERATIONS: readonly [
-    "scanZoneManagementSubnets",
-    "listZoneManagementSubnets",
-    "pollCommissioningScan",
-    "enrichCommissioningDevice",
-    "pollCommissioningEnrichment",
-    "cancelCommissioningEnrichment",
-    "refreshCommissioningEnrichment",
-    "validateCommissioning",
-    "commissionDevices",
-    "getCommissioningProgress",
-    "acknowledgeCommissioning",
-    "retryCommissioning",
-    "retryCommissioningStep",
-    "cancelCommissioning",
-    "getCommissioningPreflight",
-    "getCommissioningBootTrail",
-    "listCommissioningAttempts",
-    "listCommissioningAttemptEvents",
-    "getCommissioningAttemptLogs"
+    'scanZoneManagementSubnets',
+    'listZoneManagementSubnets',
+    'pollCommissioningScan',
+    'enrichCommissioningDevice',
+    'pollCommissioningEnrichment',
+    'cancelCommissioningEnrichment',
+    'refreshCommissioningEnrichment',
+    'validateCommissioning',
+    'commissionDevices',
+    'getCommissioningProgress',
+    'acknowledgeCommissioning',
+    'retryCommissioning',
+    'retryCommissioningStep',
+    'cancelCommissioning',
+    'getCommissioningPreflight',
+    'getCommissioningBootTrail',
+    'listCommissioningAttempts',
+    'listCommissioningAttemptEvents',
+    'getCommissioningAttemptLogs'
 ];
 export type PluginCommissioningOperation = (typeof PLUGIN_COMMISSIONING_OPERATIONS)[number];
 export interface PluginCommissioningRequest {
@@ -422,16 +426,16 @@ export interface PluginForceDiscoveryResult {
     jobId: string;
 }
 export declare const GPU_VALIDATION_PROFILES: readonly [
-    "quick",
-    "standard",
-    "full"
+    'quick',
+    'standard',
+    'full'
 ];
 export type GpuValidationProfile = (typeof GPU_VALIDATION_PROFILES)[number];
 export declare const GPU_VALIDATION_TIERS: readonly [
-    "health",
-    "primitives",
-    "burnin",
-    "inference"
+    'health',
+    'primitives',
+    'burnin',
+    'inference'
 ];
 export type GpuValidationTier = (typeof GPU_VALIDATION_TIERS)[number];
 export interface PluginRunGpuValidationRequest {
@@ -447,13 +451,10 @@ export type PluginRunGpuValidationResult = {
     enqueued: false;
     skipped: true;
 };
-export interface PluginActivateRescueModeRequest {
-    deviceId: string;
+export interface PluginActivateRescueModeRequest extends PluginLifecycleActor {
     rescueOsSlug?: string;
 }
-export interface PluginDeactivateRescueModeRequest {
-    deviceId: string;
-}
+export type PluginDeactivateRescueModeRequest = PluginLifecycleActor;
 export interface PluginRequestDeviceHealthCheckRequest {
     deviceId: string;
 }
@@ -758,8 +759,11 @@ export interface PluginReprovisionRequest extends PluginLifecycleActor, Partial<
 export interface PluginDeprovisionRequest extends PluginLifecycleActor {
     organizationId: string;
     gateOverride?: boolean;
+    expectedDeploymentId?: string;
 }
-export type PluginLifecycleDeprovisionRequest = PluginLifecycleActor;
+export interface PluginLifecycleDeprovisionRequest extends PluginLifecycleActor {
+    expectedDeploymentId?: null;
+}
 export interface PluginRebootRequest extends PluginLifecycleActor {
     organizationId: string | null;
 }
@@ -821,6 +825,7 @@ export interface PluginLiveOsSettings {
 
 ## dist/nest.d.ts
 
+export declare function assertEmailAddressAllowed(policy: PluginEmailAddressPolicy | undefined, email: string): Promise<void>;
 export declare const PublicRoute: () => import("@nestjs/common").CustomDecorator<string>;
 export declare class PluginRateLimitGuard implements CanActivate {
     private readonly rateLimiter;
@@ -950,7 +955,6 @@ export declare const hydraosPackageMetaSchema: z.ZodEffects<z.ZodObject<{
     }>>;
 }, "strict", z.ZodTypeAny, {
     id: string;
-    enable: boolean | "when-configured";
     backend?: string | undefined;
     frontend?: {
         kind: "bundled";
@@ -962,6 +966,7 @@ export declare const hydraosPackageMetaSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
     bridge?: string | undefined;
     agent?: string | undefined;
+    enable: "when-configured" | boolean;
     rank?: number | undefined;
     brand?: {
         name: string;
@@ -985,7 +990,7 @@ export declare const hydraosPackageMetaSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
     bridge?: string | undefined;
     agent?: string | undefined;
-    enable?: boolean | "when-configured" | undefined;
+    enable?: "when-configured" | boolean | undefined;
     rank?: number | undefined;
     brand?: {
         name: string;
@@ -998,7 +1003,6 @@ export declare const hydraosPackageMetaSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
 }>, {
     id: string;
-    enable: boolean | "when-configured";
     backend?: string | undefined;
     frontend?: {
         kind: "bundled";
@@ -1010,6 +1014,7 @@ export declare const hydraosPackageMetaSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
     bridge?: string | undefined;
     agent?: string | undefined;
+    enable: "when-configured" | boolean;
     rank?: number | undefined;
     brand?: {
         name: string;
@@ -1033,7 +1038,7 @@ export declare const hydraosPackageMetaSchema: z.ZodEffects<z.ZodObject<{
     } | undefined;
     bridge?: string | undefined;
     agent?: string | undefined;
-    enable?: boolean | "when-configured" | undefined;
+    enable?: "when-configured" | boolean | undefined;
     rank?: number | undefined;
     brand?: {
         name: string;
@@ -1090,13 +1095,13 @@ export declare function getPluginConfigToken(pluginId: string): symbol;
 ## dist/plugin-csp.d.ts
 
 export declare const PLUGIN_CSP_DIRECTIVES: readonly [
-    "scriptSrc",
-    "workerSrc",
-    "imgSrc",
-    "connectSrc",
-    "styleSrc",
-    "fontSrc",
-    "frameSrc"
+    'scriptSrc',
+    'workerSrc',
+    'imgSrc',
+    'connectSrc',
+    'styleSrc',
+    'fontSrc',
+    'frameSrc'
 ];
 export type PluginCspDirective = (typeof PLUGIN_CSP_DIRECTIVES)[number];
 export type PluginCspContribution = {
@@ -1122,6 +1127,14 @@ interface PluginTransactionOptions {
 export type PluginTransactionalDb = PluginDb & {
     $transaction<T>(fn: (tx: PluginDb) => Promise<T>, options?: PluginTransactionOptions): Promise<T>;
 };
+
+## dist/plugin-email-address-policy.d.ts
+
+export declare const PLUGIN_EMAIL_ADDRESS_POLICY: unique symbol;
+export declare const EMAIL_ADDRESS_NOT_ALLOWED_MESSAGE = "This email address cannot be used to register. Contact support.";
+export interface PluginEmailAddressPolicy {
+    check(email: string): Promise<boolean>;
+}
 
 ## dist/plugin-email.d.ts
 

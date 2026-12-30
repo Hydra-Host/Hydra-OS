@@ -14,6 +14,7 @@ from pathlib import Path
 
 from local.config import get_settings
 from local.derived import managed_tag_for_slot
+from local.host_names import DOMAIN_NS, LEGACY_DOMAIN_NS, LEGACY_MANAGED_TAG, slot_name
 from local.logger import log
 
 # Bare command names handed to sudo() resolve against these system dirs (not the user's PATH) so
@@ -143,12 +144,6 @@ def virsh(*args, check: bool = True, capture: bool = False) -> subprocess.Comple
     return run(paths.virsh_bin, "--connect", paths.libvirt_uri, *args, check=check, capture=capture)
 
 
-# Namespace tagging every sim domain (templates/domain.xml.j2) so teardown finds all
-# app-managed VMs by tag — including orphans removed from the config. The tag VALUE is
-# per-slot (managed_tag_for_slot) so one stack's sweep never matches a sibling's domains.
-HYDRAOS_DOMAIN_NS = "https://brokkr.local/sim/v1"
-
-
 class SlotConflictError(RuntimeError):
     """A libvirt domain this stack needs belongs to another stack slot, or to none.
 
@@ -165,12 +160,20 @@ class SlotConflictError(RuntimeError):
         self.owner_tag = owner_tag
 
 
-def _own_tag() -> str:
-    return managed_tag_for_slot(get_settings().sim.slot)
+def _own_tags() -> tuple[str, str]:
+    """This slot's managed tag under its current and its pre-rebrand name: a domain carrying either is ours."""
+    slot = get_settings().sim.slot
+    return managed_tag_for_slot(slot), slot_name(LEGACY_MANAGED_TAG, slot)
 
 
 def _domain_metadata(name: str) -> str:
-    return virsh("metadata", name, "--uri", HYDRAOS_DOMAIN_NS, capture=True, check=False).stdout
+    """The domain's sim metadata element (templates/domain.xml.j2), read under the current namespace
+    first and the pre-rebrand one second; '' when it carries neither."""
+    for ns in (DOMAIN_NS, LEGACY_DOMAIN_NS):
+        out = virsh("metadata", name, "--uri", ns, capture=True, check=False).stdout
+        if out.strip():
+            return out
+    return ""
 
 
 def _domain_tag(name: str) -> str | None:
@@ -189,9 +192,9 @@ def _require_slot_owned(name: str) -> bool:
     tag = _domain_tag(name)
     if tag is None:
         return False
-    own = _own_tag()
-    if tag != own:
-        raise SlotConflictError(name, tag, own)
+    own = _own_tags()
+    if tag not in own:
+        raise SlotConflictError(name, tag, own[0])
     return True
 
 
@@ -214,7 +217,7 @@ def sudo(*cmd, check: bool = True, capture: bool = False) -> subprocess.Complete
 
 
 def sudo_priv(verb: str, *args, check: bool = True, capture: bool = False) -> subprocess.CompletedProcess:
-    """Run a verb of the privileged sim helper (``brokkr-sim-priv``) under sudo — the single root
+    """Run a verb of the privileged sim helper (``hydraos-sim-priv``) under sudo — the single root
     entry point for scoped privileged ops. It validates every argument in code, so the sudoers drop-in
     needs no argument wildcards (sudo-rs-safe)."""
     return sudo(str(get_settings().paths.sim_priv_bin), verb, *args, check=check, capture=capture)

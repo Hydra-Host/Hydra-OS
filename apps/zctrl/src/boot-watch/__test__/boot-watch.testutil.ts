@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
 
-import { deviceRecord } from '../../common/redis/redis-keys';
+import { deviceRecord } from '../../common/redis/hub-wire-keys';
 import { lookupKey } from '../../device-record/device-record.service';
 import { sealedBmcPayload } from '../../oob/steps/__test__/sealed-bmc.testutil';
 import { makePlan } from '../../saga-framework/__test__/saga-harness';

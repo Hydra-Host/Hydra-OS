@@ -99,3 +99,22 @@ describe('event-log filter compilation', () => {
     expect(valuesOf(query)).toHaveLength(13);
   });
 });
+
+describe('event-log filter pull exclusion', () => {
+  const base: EventLogFilter = { organizationId: ORGANIZATION_ID };
+
+  it('compiles an exclusion of one action recorded by one pull in the keyset path', () => {
+    const conditions = toEventLogSqlConditions({
+      ...base,
+      excludePull: { actionKey: 'event-log.exported', pullHash: 'abc' },
+    });
+    const joined = Prisma.join(conditions, ' AND ');
+
+    expect(joined.sql).toContain(`NOT ("actionKey" = ? AND "metadata"->>'pullHash' IS NOT DISTINCT FROM ?::text)`);
+    expect(joined.values).toEqual([ORGANIZATION_ID, 'event-log.exported', 'abc']);
+  });
+
+  it('adds nothing when no exclusion is set', () => {
+    expect(Prisma.join(toEventLogSqlConditions(base), ' AND ').sql).not.toContain('IS NOT DISTINCT FROM');
+  });
+});

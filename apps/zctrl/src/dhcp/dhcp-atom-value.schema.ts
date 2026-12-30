@@ -3,6 +3,8 @@
 
 import { z } from 'zod';
 
+import { sealedZoneConfigAtomSchema } from '../zone-crypto/sealed-zone-config-atom.schema';
+
 import { isIpv4, isRoutableUnicastIpv4, isValidIpv4Cidr } from '@repo/utils';
 
 const ipv4 = z.string().refine(isIpv4, 'must be a valid IPv4 address');
@@ -16,6 +18,12 @@ const mac = z
 
 // Matches the DB IpxeBuildTarget enum (uppercase); resolveIpxeTarget() lowercases it downstream.
 const ipxeBuildTarget = z.enum(['IPXE', 'SNP', 'SNPONLY']);
+
+// Mirrors the hub's DhcpAtomSealSchema: the record's plain fields, sealed to this zone's key. The opened JSON is parsed with DhcpAtomValueSchema.
+export const DhcpAtomSealSchema = sealedZoneConfigAtomSchema;
+
+// The only part of a sealed record a zone controller that requires zone crypto trusts before opening it.
+export const DhcpAtomSealCarrierSchema = z.object({ seal: z.unknown().optional() });
 
 export const DhcpAtomValueSchema = z.object({
   mode: z.enum(['AUTHORITATIVE', 'PROXY', 'OFF']),

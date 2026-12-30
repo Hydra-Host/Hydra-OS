@@ -6,10 +6,19 @@ import { LiveCauseDiagnosticFactory } from '../hydraos-live/live-cause.diagnosti
 import { ContextLogger } from '../logger/logger.service';
 import { getPlanReader } from '../saga-framework/plan-manager-holder';
 
-import { RedfishBootHandler, RedfishDevice, RedfishDiscoveryHandler, RedfishTeeHandler } from '../redfish/index.js';
-import { disableOsBootOptions, disableTee, enableTee, redfishStandardize, verifyTee } from './redfish-operations.js';
+import { RedfishSessionFactory } from '../redfish/index.js';
+import {
+  disableOsBootOptions,
+  disableTee,
+  enableTee,
+  redfishStandardize,
+  verifyTee,
+  type RedfishOperationsDeps,
+} from './redfish-operations.js';
 
 import { RedisService } from '../common/redis/redis.service';
+import { LiveAgentSignalCollector, setLiveAgentSignalCollector } from '../hydraos-live/live-agent-signals';
+import { createIcmpService } from '../monitoring/icmp/icmp.service';
 
 import { createIpmiDevice, withCipher, type IPMIDevice as AdapterIpmiDevice } from '@repo/ipmi';
 import { sleep } from '@repo/utils';
@@ -19,12 +28,19 @@ import { mcReset } from './ipmi/handlers/mc';
 import { getBootParam, power, powerStatus } from './ipmi/handlers/power';
 import { ipmiPing, ipmiPingWithRetry } from './ipmi/ping';
 import { repairLanplusAccess } from './ipmi/rmcp-plus';
+import { buildLiveAgentSignalProbes } from './live-agent-signal-probes';
 import {
   PowerManagementServiceFactory,
   type IpmiDeviceLike,
   type PowerManagementDeps,
 } from './power/power-management.service';
 import { createRedfishService } from './redfish.service';
+import { IdentityWarningLedger } from './redfish/identity-warning-ledger';
+import {
+  REDFISH_SESSION_PROVIDERS,
+  sessionRedfishOperations,
+  sessionRedfishServiceOptions,
+} from './redfish/redfish-session.providers';
 import { DisableOsBootStep } from './redfish/steps/disable-os-boot.step';
 import { RedfishStandardizeStep } from './redfish/steps/redfish-standardize.step';
 import { TeeConfigStep } from './redfish/steps/tee-config.step';
@@ -126,53 +142,28 @@ export function buildPowerManagementDeps(redis: RedisService, logger: ContextLog
   };
 }
 
-const redfishOpsDeps = {
-  createRedfishService: async (jobId: string) => ({
-    reliableBoot: async (device: RedfishDevice): Promise<void> => {
-      const handler = new RedfishBootHandler(device, device.jobId ?? jobId);
-      await handler.discover();
-      await handler.reliableBoot();
-    },
-    setTee: async (device: RedfishDevice, newSetting: boolean): Promise<boolean> => {
-      const handler = new RedfishTeeHandler(device, device.jobId ?? jobId);
-      await handler.discover();
-      return handler.setTee(newSetting);
-    },
-    verifyTee: async (device: RedfishDevice) => {
-      const handler = new RedfishTeeHandler(device, device.jobId ?? jobId);
-      await handler.discover();
-      return handler.verifyTee();
-    },
-  }),
-};
-
-const redfishOpsForDisableOsBoot = {
+const redfishOpsForDisableOsBoot = (deps: RedfishOperationsDeps) => ({
   disableOsBootOptions: (deviceId: string, bmcIp: string, username: string, password: string, jobId: string) =>
-    disableOsBootOptions(deviceId, bmcIp, username, password, jobId, redfishOpsDeps),
-};
+    disableOsBootOptions(deviceId, bmcIp, username, password, jobId, deps),
+});
 
-const redfishOpsForStandardize = {
+const redfishOpsForStandardize = (deps: RedfishOperationsDeps) => ({
   redfishStandardize: (deviceId: string, bmcIp: string, username: string, password: string, jobId: string) =>
-    redfishStandardize(deviceId, bmcIp, username, password, jobId, redfishOpsDeps),
-};
+    redfishStandardize(deviceId, bmcIp, username, password, jobId, deps),
+});
 
-const redfishOpsForTee = {
+const redfishOpsForTee = (deps: RedfishOperationsDeps) => ({
   enableTee: (deviceId: string, bmcIp: string, username: string, password: string, jobId: string) =>
-    enableTee(deviceId, bmcIp, username, password, jobId, redfishOpsDeps),
+    enableTee(deviceId, bmcIp, username, password, jobId, deps),
   disableTee: (deviceId: string, bmcIp: string, username: string, password: string, jobId: string) =>
-    disableTee(deviceId, bmcIp, username, password, jobId, redfishOpsDeps),
+    disableTee(deviceId, bmcIp, username, password, jobId, deps),
   verifyTee: (deviceId: string, bmcIp: string, username: string, password: string, jobId: string) =>
-    verifyTee(deviceId, bmcIp, username, password, jobId, redfishOpsDeps),
-};
+    verifyTee(deviceId, bmcIp, username, password, jobId, deps),
+});
 
-const redfishCommandFactory = {
-  create: async ({ jobId }: { jobId: string }) =>
-    createRedfishService(jobId, {
-      bootHandlerFactory: (device, handlerJobId) => new RedfishBootHandler(device, handlerJobId),
-      discoveryHandlerFactory: (device, handlerJobId) => new RedfishDiscoveryHandler(device, handlerJobId),
-      teeHandlerFactory: (device, handlerJobId) => new RedfishTeeHandler(device, handlerJobId),
-    }),
-};
+const redfishCommandFactory = (sessions: RedfishSessionFactory) => ({
+  create: async ({ jobId }: { jobId: string }) => createRedfishService(jobId, sessionRedfishServiceOptions(sessions)),
+});
 
 const ipmiDeviceFactory = {
   create: (args: { ip: string; username: string; password: string; port: number; jobId: string }) =>
@@ -229,18 +220,35 @@ const lanplusRepair = {
         new PowerManagementServiceFactory(buildPowerManagementDeps(redis, logger)),
       inject: [RedisService, ContextLogger],
     },
+    ...REDFISH_SESSION_PROVIDERS,
+    {
+      provide: LiveAgentSignalCollector,
+      useFactory: (power: PowerManagementServiceFactory, redis: RedisService) => {
+        const collector = new LiveAgentSignalCollector(
+          buildLiveAgentSignalProbes({ create: createIcmpService }, power, redis),
+        );
+        setLiveAgentSignalCollector(collector);
+        return collector;
+      },
+      inject: [PowerManagementServiceFactory, RedisService],
+    },
     {
       provide: DisableOsBootStep,
-      useFactory: () => new DisableOsBootStep(redfishOpsForDisableOsBoot),
+      useFactory: (sessions: RedfishSessionFactory, warnings: IdentityWarningLedger) =>
+        new DisableOsBootStep(redfishOpsForDisableOsBoot(sessionRedfishOperations(sessions)), warnings),
+      inject: [RedfishSessionFactory, IdentityWarningLedger],
     },
     {
       provide: RedfishStandardizeStep,
-      useFactory: () => new RedfishStandardizeStep(redfishOpsForStandardize),
+      useFactory: (sessions: RedfishSessionFactory, warnings: IdentityWarningLedger) =>
+        new RedfishStandardizeStep(redfishOpsForStandardize(sessionRedfishOperations(sessions)), warnings),
+      inject: [RedfishSessionFactory, IdentityWarningLedger],
     },
     {
       provide: TeeConfigStep,
-      useFactory: (logger: ContextLogger) => new TeeConfigStep(redfishOpsForTee, logger),
-      inject: [ContextLogger],
+      useFactory: (logger: ContextLogger, sessions: RedfishSessionFactory, warnings: IdentityWarningLedger) =>
+        new TeeConfigStep(redfishOpsForTee(sessionRedfishOperations(sessions)), logger, warnings),
+      inject: [ContextLogger, RedfishSessionFactory, IdentityWarningLedger],
     },
     {
       provide: DeactivateSolStep,
@@ -332,8 +340,9 @@ const lanplusRepair = {
     },
     {
       provide: RedfishCommandStep,
-      useFactory: (logger: ContextLogger) => new RedfishCommandStep(redfishCommandFactory, logger),
-      inject: [ContextLogger],
+      useFactory: (logger: ContextLogger, sessions: RedfishSessionFactory, warnings: IdentityWarningLedger) =>
+        new RedfishCommandStep(redfishCommandFactory(sessions), logger, warnings),
+      inject: [ContextLogger, RedfishSessionFactory, IdentityWarningLedger],
     },
   ],
   exports: [

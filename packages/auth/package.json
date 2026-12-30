@@ -39,24 +39,23 @@
     }
   },
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json && tsc6 -p tsconfig.rbac.json && tsc6 -p tsconfig.role-evidence.json && echo '{\"type\":\"commonjs\"}' > dist/rbac/package.json && echo '{\"type\":\"commonjs\"}' > dist/role-evidence/package.json",
-    "dev": "tsc6 --watch -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json --checkers 1 && tsc -p tsconfig.rbac.json --checkers 1 && tsc -p tsconfig.role-evidence.json --checkers 1 && echo '{\"type\":\"commonjs\"}' > dist/rbac/package.json && echo '{\"type\":\"commonjs\"}' > dist/role-evidence/package.json",
+    "dev": "tsc --watch --checkers 1 -p tsconfig.build.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit --checkers 1 && tsc --noEmit -p tsconfig.rbac.json && tsc --noEmit -p tsconfig.role-evidence.json",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
-    "@better-auth/api-key": ">=1.6.13 <1.7.0",
-    "@better-auth/core": ">=1.6.13 <1.7.0",
-    "@better-auth/sso": ">=1.6.13 <1.7.0",
+    "@better-auth/api-key": ">=1.7.28 <1.8.0",
+    "@better-auth/core": ">=1.7.28 <1.8.0",
+    "@better-auth/sso": ">=1.7.28 <1.8.0",
     "@nestjs/common": "^11.0.0",
-    "@nestjs/core": "^11.0.0",
     "@repo/api-client": "workspace:*",
     "@repo/database": "workspace:*",
     "@repo/sso": "workspace:*",
     "bcrypt": "^6.0.0",
-    "better-auth": "^1.2.0",
+    "better-auth": "^1.7.28",
     "zod": "^3.24.0"
   },
   "peerDependencies": {
@@ -75,8 +74,7 @@
     "@repo/typescript-config": "workspace:*",
     "@types/bcrypt": "^6.0.0",
     "@types/node": "^22.0.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   }
 }

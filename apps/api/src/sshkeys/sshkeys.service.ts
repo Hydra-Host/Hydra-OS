@@ -143,24 +143,20 @@ export class SshKeysService {
   async deleteSshKey(id: string) {
     const handle = this.contextService.requirePermission('ssh-key', 'delete');
     const userId = this.contextService.userId;
-    const existing = await this.prismaService.sshKeys.findUnique({
-      where: { id, userId, dateDeleted: null },
-    });
-    if (!existing) {
-      throw new NotFoundException('SSH key not found');
-    }
     const deleted = await this.prismaService.$transaction(async (tx) => {
-      const key = await tx.sshKeys.update({
-        where: { id, userId },
-        data: {
-          dateDeleted: new Date(),
-        },
+      // Conditional UPDATE RETURNING closes the check-then-update TOCTOU so concurrent deletes cannot double-succeed or emit duplicate audit rows.
+      const [key] = await tx.sshKeys.updateManyAndReturn({
+        where: { id, userId, dateDeleted: null },
+        data: { dateDeleted: new Date() },
       });
+      if (!key) {
+        throw new NotFoundException('SSH key not found');
+      }
       await this.emitKeyEvent(tx, {
         action: 'deleted',
         actionKey: 'ssh-key.deleted',
         targetId: key.id,
-        targetLabel: existing.name,
+        targetLabel: key.name,
       });
       return key;
     });

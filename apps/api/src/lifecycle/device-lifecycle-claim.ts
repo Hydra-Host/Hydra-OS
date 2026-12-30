@@ -1,4 +1,5 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
+import { sleep } from '@repo/utils';
 import type { Redis } from 'ioredis';
 import { randomUUID } from 'node:crypto';
 import { Logger } from 'src/common/decorators/logger.decorator';
@@ -9,6 +10,9 @@ import { LoggerService } from 'src/logger/logger.service';
 
 // Bounds the hold left by a crashed request; a request that outlives it simply loses exclusivity.
 export const DEVICE_LIFECYCLE_CLAIM_TTL_MS = 60_000;
+// Longer than the claim lives, so the claim of a crashed request cannot fail work that nothing retries.
+const OUTLIVE_CLAIM_WAIT_MS = DEVICE_LIFECYCLE_CLAIM_TTL_MS + 15_000;
+const CLAIM_POLL_MS = 500;
 
 const RELEASE_IF_OWNER_LUA = `
 if redis.call('get', KEYS[1]) == ARGV[1] then
@@ -36,6 +40,25 @@ export class DeviceLifecycleClaim {
       'NX',
     );
     return claimed === 'OK' ? token : null;
+  }
+
+  async acquireWithin(deviceId: string, waitMs: number): Promise<string | null> {
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      const token = await this.acquire(deviceId);
+      if (token || Date.now() >= deadline) return token;
+      await sleep(CLAIM_POLL_MS);
+    }
+  }
+
+  async runExclusive<T>(deviceId: string, work: () => Promise<T>): Promise<T> {
+    const token = await this.acquireWithin(deviceId, OUTLIVE_CLAIM_WAIT_MS);
+    if (!token) throw new ConflictException(`Device ${deviceId} is still held by another lifecycle request`);
+    try {
+      return await work();
+    } finally {
+      await this.release(deviceId, token);
+    }
   }
 
   // The TTL frees a claim whose release failed, so a release error must not fail a request that already dispatched.

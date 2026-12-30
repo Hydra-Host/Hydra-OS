@@ -349,7 +349,7 @@ Rebuild the web app after that command. Turbo hashes the `hydraos.config.*` file
 
 ## SDK versions
 
-A plugin names the plugin SDK versions it supports as a peer dependency, for example `"@hydrahost/plugin-sdk": "^1.0.0"`. The hub reads that range from the installed `package.json` before it loads the plugin. When the range excludes the hub's SDK version, or is not a semver range, `pnpm build` and startup both fail. The message names the plugin, its range and the hub's SDK version. No setting skips the check. A package that declares no SDK peer passes it.
+A plugin names the plugin SDK versions it supports as a peer dependency, for example `"@hydrahost/plugin-sdk": "^2.0.0"`. The hub reads that range from the installed `package.json` before it loads the plugin. When the range excludes the hub's SDK version, or is not a semver range, `pnpm build` and startup both fail. The message names the plugin, its range and the hub's SDK version. No setting skips the check. A package that declares no SDK peer passes it.
 
 ## When boot fails
 

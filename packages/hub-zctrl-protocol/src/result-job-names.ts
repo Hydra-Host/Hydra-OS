@@ -6,6 +6,7 @@ export const RESULT_JOB_NAME = {
   DEVICE_PHONE_HOME: 'device.phone_home',
   RENDER_REQUEST: 'render.request',
   SECRET_REVEALED: 'secret.revealed',
+  AGENT_SESSION: 'agent.session',
 } as const;
 
 export type ResultJobName = (typeof RESULT_JOB_NAME)[keyof typeof RESULT_JOB_NAME];

@@ -8,7 +8,7 @@
 # .git/hooks dispatcher on shell entry, so `direnv allow` is the only bootstrap — this
 # replaces husky (whose hooks only landed on `pnpm install`, outside the Nix entry point).
 # The whole pre-commit surface is declarative here (no lint-staged): treefmt is the
-# format/lint authority (config in devenv/treefmt-module.nix), eslint --fix + prisma format
+# format/lint authority (config in devenv/treefmt-module.nix), oxlint --fix + prisma format
 # run as native hooks on the staged file set, the commit-msg rules live in
 # commitlint.config.mjs, and the secret-scan allowlist in .gitleaks.toml/.gitleaksignore.
 # gitleaks is the Nix-pinned pkgs.gitleaks (not an optional brew binary), so the scan always runs.
@@ -117,13 +117,12 @@ in
     # file set; fail-on-change (default) makes it a gate — re-stage & recommit after a fix.
     treefmt.enable = true;
 
-    # eslint --fix on staged JS/TS (linting; treefmt owns formatting). prek passes the staged
+    # oxlint --fix on staged JS/TS (linting; treefmt owns formatting). prek passes the staged
     # matching files. Same fail-on-change model as treefmt, so the whole pre-commit surface is
-    # one consistent gate. The cache only pays off on a retried commit whose staged files had no
-    # messages; CI lint stays the gate for type results that cross files.
-    eslint-fix = {
+    # one consistent gate. CI lint stays the gate for the type-aware rules.
+    oxlint-fix = {
       enable = true;
-      entry = "node_modules/.bin/eslint --fix --cache --cache-strategy content --cache-location node_modules/.cache/eslint/";
+      entry = "node_modules/.bin/oxlint --fix";
       files = "\\.(ts|tsx|js|mjs|cjs)$";
       pass_filenames = true;
       stages = [ "pre-commit" ];

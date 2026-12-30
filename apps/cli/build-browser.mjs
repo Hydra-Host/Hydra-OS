@@ -32,7 +32,7 @@ await build({
   define: {
     'process.env.NODE_ENV': '"production"',
     'process.env.DEV': '""',
-    'process.env.BROKKR_BRIDGE': '"1"',
+    'process.env.HYDRAOS_BRIDGE': '"1"',
     BROWSER_DOCS_CONTENT: JSON.stringify(docsContent),
     BROKKR_CLI_VERSION: JSON.stringify(version),
   },

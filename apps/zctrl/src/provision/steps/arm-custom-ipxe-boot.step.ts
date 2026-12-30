@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { isIpxeCustomOs, isRecord } from '@repo/utils';
 
-import { deviceIpxeUrl } from '../../common/redis/redis-keys';
 import { NonRetryableSagaError } from '../../saga-framework/saga-runner.service';
 import type { SagaContext } from '../../saga-framework/saga.types';
+import { deviceIpxeUrl } from '../../wire';
 
 const CUSTOM_IPXE_BOOT_TTL_SECONDS = 21_600;
 

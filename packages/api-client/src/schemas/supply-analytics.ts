@@ -1,9 +1,25 @@
 import { z } from 'zod';
 import { PaginationMetaSchema, PaginationQuerySchema } from './pagination';
 
+const CALENDAR_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isCalendarDate(value: string): boolean {
+  const match = CALENDAR_DATE_PATTERN.exec(value);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+const OptionalCalendarDateSchema = z
+  .string()
+  .refine((value) => value === '' || isCalendarDate(value), 'Must be a real calendar date in YYYY-MM-DD form')
+  .transform((value) => (value === '' ? undefined : value))
+  .optional();
+
 export const AnalyticsDateRangeQuerySchema = z.object({
-  startDate: z.string().optional().describe('Start of the date range (ISO 8601)'),
-  endDate: z.string().optional().describe('End of the date range (ISO 8601)'),
+  startDate: OptionalCalendarDateSchema.describe('Start of the date range (YYYY-MM-DD)'),
+  endDate: OptionalCalendarDateSchema.describe('End of the date range (YYYY-MM-DD)'),
 });
 
 export type AnalyticsDateRangeQuery = z.infer<typeof AnalyticsDateRangeQuerySchema>;
@@ -57,8 +73,8 @@ export const RentalInvoicesResponseSchema = z.object({
 export type RentalInvoicesResponse = z.infer<typeof RentalInvoicesResponseSchema>;
 
 export const RentalInvoicesPaginatedQuerySchema = PaginationQuerySchema.extend({
-  startDate: z.string().optional().describe('Filter invoices from this date'),
-  endDate: z.string().optional().describe('Filter invoices until this date'),
+  startDate: OptionalCalendarDateSchema.describe('Filter invoices from this date (YYYY-MM-DD)'),
+  endDate: OptionalCalendarDateSchema.describe('Filter invoices until this date (YYYY-MM-DD)'),
   status: z.string().optional().describe('Filter invoices by status'),
 });
 

@@ -35,14 +35,17 @@ export type DeviceEvent = z.infer<typeof DeviceEventSchema>;
 
 export interface EventViewer {
   organizationId: string | null;
-  /** job:read on the instance operator organization; a renting organization sees only the job frames it requested. */
+  /** job:read in the operator audience; a renting organization sees only the job frames it requested. */
   canReadJobs: boolean;
+  /** device:read, or the operator staff reader: without it the viewer sees no metadata or health frames. */
+  canReadDevices: boolean;
 }
 
 export function eventVisibleTo(event: DeviceEvent, viewer: EventViewer): boolean {
   if (event.type === JOB_EVENT_RECORDED) {
     return viewer.canReadJobs || (event.organizationId !== null && event.organizationId === viewer.organizationId);
   }
+  if (!viewer.canReadDevices) return false;
   if (viewer.organizationId === null) return true;
   return event.organizationId === viewer.organizationId || event.supplierId === viewer.organizationId;
 }

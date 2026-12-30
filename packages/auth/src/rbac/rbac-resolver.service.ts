@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { PrismaClient } from '@repo/database';
+import { PrismaClient, type Prisma } from '@repo/database';
 import { RBAC_CONFIG } from './constants';
 import type { PermissionAudienceOptions, RbacConfig } from './types';
 import { audienceCatalog, isOwnerCapable, normalizePermissionSet, operatorScopeKeys, permissionKey } from './types';
@@ -13,9 +13,13 @@ export class RbacResolverService {
     @Inject(RBAC_CONFIG) private readonly config: RbacConfig,
   ) {}
 
-  async resolveEffectivePermissions(roleId: string, options?: PermissionAudienceOptions): Promise<Set<string>> {
+  async resolveEffectivePermissions(
+    roleId: string,
+    options?: PermissionAudienceOptions,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Set<string>> {
     const catalog = this.config.permissions;
-    const held = await this.heldKeys(roleId);
+    const held = await this.heldKeys(roleId, tx);
     // an owner-capable role holds every operator-scope key with no row for it; the audience view still decides who gets them
     const keys = isOwnerCapable(catalog, held) ? [...held, ...operatorScopeKeys(catalog)] : held;
 
@@ -30,8 +34,8 @@ export class RbacResolverService {
     return held.some((key) => operatorKeys.has(key)) || isOwnerCapable(catalog, held);
   }
 
-  private async heldKeys(roleId: string): Promise<string[]> {
-    const rolePermissions = await this.prisma.rolePermission.findMany({
+  private async heldKeys(roleId: string, tx?: Prisma.TransactionClient): Promise<string[]> {
+    const rolePermissions = await (tx ?? this.prisma).rolePermission.findMany({
       where: { roleId, role: { archivedAt: null } },
       include: { permission: true },
     });

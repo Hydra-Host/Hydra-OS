@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 
-import { ConnectionRegistry } from '@repo/agent-channel-server';
+import { ConnectionRegistry, Dispatcher } from '@repo/agent-channel-server';
 
 import { RedisService } from '../common/redis/redis.service';
 import { ContextLogger } from '../logger/logger.service';
@@ -47,9 +47,20 @@ function buildReadinessLogger(contextLogger: ContextLogger): HydraOsLiveReadines
     },
     {
       provide: HydraOsLiveCheckStep,
-      useFactory: (factory: HydraOsLiveServiceFactory, logger: ContextLogger, registry: ConnectionRegistry) =>
-        new HydraOsLiveCheckStep(factory, logger, registrySessionBootReader(registry), resolveResultTrustMode()),
-      inject: [HydraOsLiveServiceFactory, ContextLogger, ConnectionRegistry],
+      useFactory: (
+        factory: HydraOsLiveServiceFactory,
+        logger: ContextLogger,
+        registry: ConnectionRegistry,
+        dispatcher: Dispatcher,
+      ) =>
+        new HydraOsLiveCheckStep(
+          factory,
+          logger,
+          registrySessionBootReader(registry),
+          resolveResultTrustMode(),
+          dispatcher,
+        ),
+      inject: [HydraOsLiveServiceFactory, ContextLogger, ConnectionRegistry, Dispatcher],
     },
   ],
   exports: [

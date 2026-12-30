@@ -17,7 +17,7 @@ describe('redfish chassis tasks', () => {
     expect(sensorsTask('')).toBeUndefined();
   });
 
-  // members as captured from an idrac9 r760xa and an xcc3 sr680a
+  // members as captured from an idrac9 r760xa, an xcc3 sr680a and an idrac10 xe9780
   it('maps readings by type and units, ignoring xcc watts labelled Current and fan rpm labelled AirFlow', () => {
     const points = sensorsTask('dell')?.parse({
       Members: [
@@ -25,6 +25,7 @@ describe('redfish chassis tasks', () => {
         { Name: 'System Board CPU Usage', ReadingType: 'Percent', ReadingUnits: '%', Reading: 140 },
         { Name: 'Sys Power', ReadingType: 'Current', ReadingUnits: 'Watts', Reading: 1800 },
         { Name: 'System Air Flow', ReadingType: 'AirFlow', ReadingUnits: 'CFM', Reading: 450 },
+        { Name: 'SystemAirFlow', ReadingType: 'AirFlow', ReadingUnits: '[ft_i]3/min', Reading: 1913 },
         { Name: 'Fan 1 Tach', ReadingType: 'AirFlow', ReadingUnits: 'RPM', Reading: 9000 },
         { Name: 'Inlet Temp', ReadingType: 'Temperature', Reading: 22, Status: { Health: 'Warning' } },
       ],
@@ -36,7 +37,10 @@ describe('redfish chassis tasks', () => {
       bmc_utilization_percent: [
         { component: 'bmc', metric_type: 'utilization', sensor: 'System Board CPU Usage', value: 100 },
       ],
-      bmc_airflow_cfm: [{ component: 'bmc', metric_type: 'airflow', sensor: 'System Air Flow', value: 450 }],
+      bmc_airflow_cfm: [
+        { component: 'bmc', metric_type: 'airflow', sensor: 'System Air Flow', value: 450 },
+        { component: 'bmc', metric_type: 'airflow', sensor: 'SystemAirFlow', value: 1913 },
+      ],
       bmc_temperature_status: [
         { component: 'bmc', metric_type: 'temperature_status', sensor: 'Inlet Temp', value: 0.5 },
       ],

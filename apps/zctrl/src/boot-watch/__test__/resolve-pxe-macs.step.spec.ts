@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { discoveryPending, ipxeChainHit } from '../../common/redis/redis-keys';
+import { discoveryPending, ipxeChainHit } from '../../common/redis/hub-wire-keys';
 import { lookupKey } from '../../device-record/device-record.service';
 import { clearZoneCrypto, installZoneCrypto } from '../../oob/steps/__test__/sealed-bmc.testutil';
 import { BootMarkerReader } from '../boot-marker-reader';

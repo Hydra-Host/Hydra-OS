@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LoggerLike } from '../../../logger/logger.service';
 import {
-  gatherAsyncio,
   readTelegrafRuntimeConfigFromEnv,
   TelegrafRuntimeService,
   type TelegrafBmcCredentialsLookupLike,
@@ -88,6 +87,36 @@ describe('TelegrafRuntimeService', () => {
     expect(credsLookup.close).toHaveBeenCalledTimes(1);
   });
 
+  it('logs a partitioner start failure and closes the creds lookup', async () => {
+    const partitioner: TelegrafPartitionerLike = {
+      start: vi.fn().mockRejectedValue(new Error('partitioner boom')),
+      stop: vi.fn().mockResolvedValue(undefined),
+    };
+    const credsLookup: TelegrafBmcCredentialsLookupLike = {
+      close: vi.fn().mockResolvedValue(undefined),
+    };
+    const logger: LoggerLike = {
+      debug: vi.fn().mockResolvedValue(undefined),
+      info: vi.fn().mockResolvedValue(undefined),
+      warning: vi.fn().mockResolvedValue(undefined),
+      error: vi.fn().mockResolvedValue(undefined),
+    };
+    const service = new TelegrafRuntimeService(partitioner, credsLookup, defaultConfig(), 'job-1', logger);
+
+    await service.onApplicationBootstrap();
+    await service.onApplicationShutdown();
+
+    expect(logger.error).toHaveBeenCalledWith('telegraf runtime startup failed: partitioner boom', {
+      appClassName: 'telegraf-runtime',
+      jobId: 'job-1',
+    });
+    expect(logger.debug).toHaveBeenCalledWith('telegraf runtime exit error during shutdown: partitioner boom', {
+      appClassName: 'telegraf-runtime',
+      jobId: 'job-1',
+    });
+    expect(credsLookup.close).toHaveBeenCalledTimes(1);
+  });
+
   it('tolerates a creds lookup without a close method', async () => {
     const partitioner: TelegrafPartitionerLike = {
       start: vi.fn().mockResolvedValue(undefined),
@@ -99,33 +128,6 @@ describe('TelegrafRuntimeService', () => {
 
     await service.onApplicationBootstrap();
     await service.onApplicationShutdown();
-  });
-});
-
-describe('gatherAsyncio', () => {
-  it('returns all values when every promise resolves', async () => {
-    expect(await gatherAsyncio([Promise.resolve(1), Promise.resolve(2)])).toEqual([1, 2]);
-  });
-
-  it('returns immediately on empty input', async () => {
-    expect(await gatherAsyncio<number>([])).toEqual([]);
-  });
-
-  it('re-raises first rejection without waiting for siblings', async () => {
-    const slowResolved = { value: false };
-    const slow = new Promise<number>((resolve) =>
-      setTimeout(() => {
-        slowResolved.value = true;
-        resolve(42);
-      }, 50),
-    );
-    const fastFail = new Promise<number>((_, reject) => setTimeout(() => reject(new Error('fail fast')), 5));
-
-    const t0 = Date.now();
-    await expect(gatherAsyncio([slow, fastFail])).rejects.toThrow('fail fast');
-    const elapsed = Date.now() - t0;
-    expect(elapsed).toBeLessThan(40);
-    expect(slowResolved.value).toBe(false);
   });
 });
 

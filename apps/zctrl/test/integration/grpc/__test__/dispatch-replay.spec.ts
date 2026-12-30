@@ -9,7 +9,6 @@ import {
   WorkResponseStatus,
   type AgentVersionGate,
   type CancelSignal,
-  type CancelWorkEncoder,
   type DispatchLogger,
   type SessionHandle,
 } from '@repo/agent-channel-server';
@@ -229,16 +228,10 @@ function noopVersionGate(): AgentVersionGate {
   };
 }
 
-function noopCancelEncoder(): CancelWorkEncoder {
-  return {
-    encode: () => new Uint8Array(),
-  };
-}
-
 function makeRig(): Rig {
   const registry = new ConnectionRegistry();
   const publisher = new ResultPublisherService(new InMemoryRedis());
-  const dispatcher = new Dispatcher(registry, publisher, silentLogger(), noopVersionGate(), noopCancelEncoder());
+  const dispatcher = new Dispatcher(registry, publisher, silentLogger(), noopVersionGate());
   return { registry, publisher, dispatcher, fakeRecords: [], bgTasks: [] };
 }
 

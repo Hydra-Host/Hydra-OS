@@ -1,3 +1,5 @@
+import { envFallback } from './env-fallback';
+
 export const SANDBOX_REFUSED_KEYS = [
   'CLICKHOUSE_PASSWORD',
   'AIVEN_THANOS_PASSWORD',
@@ -31,9 +33,13 @@ export const SANDBOX_REQUIRED_KEYS = ['DATABASE_URL', 'REDIS_URL'] as const;
 
 export type SandboxEnv = Readonly<Record<string, string | undefined>>;
 
-/** True when the process runs as a sandbox instance: no billing, no live third-party call. */
+/**
+ * True when the process runs as a sandbox instance: no billing, no live third-party call. Either name set to
+ * 'true' is a sandbox, so a new name set to anything else never turns off a sandbox the old name turns on.
+ */
 export function isSandbox(env: SandboxEnv): boolean {
-  return env.BROKKR_SANDBOX === 'true';
+  if (env.HYDRAOS_SANDBOX === 'true') return true;
+  return envFallback('HYDRAOS_SANDBOX', 'BROKKR_SANDBOX', { BROKKR_SANDBOX: env.BROKKR_SANDBOX }) === 'true';
 }
 
 /** The rules a sandbox env breaks, one line per key. Names keys only, never a value. */
@@ -53,7 +59,7 @@ export function sandboxEnvIssues(env: SandboxEnv): string[] {
 export function assertSandboxEnvSafe(env: SandboxEnv): void {
   const issues = sandboxEnvIssues(env);
   if (issues.length === 0) return;
-  throw new Error(`BROKKR_SANDBOX=true refuses this environment:\n${issues.map((line) => `  ${line}`).join('\n')}`);
+  throw new Error(`HYDRAOS_SANDBOX=true refuses this environment:\n${issues.map((line) => `  ${line}`).join('\n')}`);
 }
 
 /** The host of a URL for a log line, never its credentials. */

@@ -53,6 +53,17 @@ afterEach(() => {
 });
 
 describe('useDeviceEventInvalidation', () => {
+  it('opens no stream while disabled', () => {
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+
+    renderHook(() => useDeviceEventInvalidation({ enabled: false }), { wrapper });
+
+    expect(FakeEventSource.instances).toHaveLength(0);
+  });
+
   it('collapses job frames for one job into a single trailing invalidation per key', () => {
     const { invalidateQueries, source } = renderInvalidation({ deviceId: 'dev-1' });
 

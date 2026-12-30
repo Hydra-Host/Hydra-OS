@@ -12,6 +12,7 @@ import type {
 import { Inject, Injectable } from '@nestjs/common';
 import { HealthCheckDispatcher } from 'src/heartbeat-monitor/health-check-dispatcher';
 
+import { RequestSourceSchema } from './host-plugin-lifecycle-requests';
 import { OperatorDeviceOpsService } from './operator-device-ops.service';
 
 // No authz here by design: plugins gate their own callers (operator-only) — the
@@ -39,11 +40,23 @@ export class HostPluginDeviceOpsRequests implements PluginDeviceOpsRequests {
   }
 
   async requestActivateRescueMode(input: PluginActivateRescueModeRequest): Promise<void> {
-    await this.deviceOps.activateRescueMode(input.deviceId, input.rescueOsSlug);
+    await this.deviceOps.activateRescueMode(
+      input.deviceId,
+      {
+        userId: input.userId,
+        source: RequestSourceSchema.parse(input.source),
+        triggeredByEmail: input.triggeredByEmail,
+      },
+      input.rescueOsSlug,
+    );
   }
 
   async requestDeactivateRescueMode(input: PluginDeactivateRescueModeRequest): Promise<void> {
-    await this.deviceOps.deactivateRescueMode(input.deviceId);
+    await this.deviceOps.deactivateRescueMode(input.deviceId, {
+      userId: input.userId,
+      source: RequestSourceSchema.parse(input.source),
+      triggeredByEmail: input.triggeredByEmail,
+    });
   }
 
   async requestDeviceHealthCheck(

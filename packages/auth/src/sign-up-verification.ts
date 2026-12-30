@@ -180,7 +180,10 @@ export const signUpVerification = (options: SignUpVerificationOptions) => {
           return runWithTransaction(ctx.context.adapter, async () => {
             const existing = await adapter.findUserByEmail(email);
             if (existing?.user) throw invalidCodeError();
-            const user = await adapter.createUser({ email, name, firstName, lastName, emailVerified: true });
+            const user = await adapter.createUser(
+              { email, name, firstName, lastName, emailVerified: true },
+              { method: 'email-password' },
+            );
             await adapter.linkAccount({
               userId: user.id,
               providerId: 'credential',

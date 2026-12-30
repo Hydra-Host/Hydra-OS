@@ -19,6 +19,11 @@ describe('FactGrid', () => {
     expect(screen.getByText('Identity').parentElement).toHaveClass('sm:grid-cols-2', '2xl:grid-cols-3');
   });
 
+  it('lets its phone column shrink below the width of its cards', () => {
+    render(<FactGrid>{card('Identity')}</FactGrid>);
+    expect(screen.getByText('Identity').parentElement).toHaveClass('grid-cols-1');
+  });
+
   it.each([
     ['one card', [card('A')], 2],
     ['two cards', [card('A'), card('B')], 2],

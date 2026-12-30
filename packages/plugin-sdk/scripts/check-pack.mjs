@@ -19,7 +19,7 @@ import { stableApiReport } from './stable-api.mjs';
 
 const PACKAGE_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const fromPackage = createRequire(join(PACKAGE_DIR, 'package.json'));
-const TSC6 = fromPackage.resolve('typescript/bin/tsc6');
+const TSC = join(dirname(fromPackage.resolve('@typescript/native/package.json')), 'bin', 'tsc');
 const REPOSITORY_URL = 'git+https://github.com/Hydra-Host/Hydra-OS.git';
 const REPOSITORY_DIRECTORY = 'packages/plugin-sdk';
 const SOURCE_MANIFEST = JSON.parse(readFileSync(join(PACKAGE_DIR, 'package.json'), 'utf8'));
@@ -245,8 +245,6 @@ const TYPE_PACKAGES = ['@types/node', '@types/react'];
 const CONSUMERS = {
   'esm-nodenext': { type: 'module', module: 'nodenext', moduleResolution: 'nodenext' },
   'cjs-node16': { type: 'commonjs', module: 'node16', moduleResolution: 'node16' },
-  // TypeScript 6 deprecates node10: typesVersions is in the manifest for the consumers that still set it
-  'cjs-node10': { type: 'commonjs', module: 'commonjs', moduleResolution: 'node10', ignoreDeprecations: '6.0' },
   'esm-bundler': { type: 'module', module: 'esnext', moduleResolution: 'bundler' },
 };
 const CONSUMER_SOURCE = `import { definePlugin, defineRoutes, defineSlot, pluginPath } from '@hydrahost/plugin-sdk';
@@ -515,7 +513,7 @@ function run(command, args, cwd) {
 
 function typeErrors(dir) {
   try {
-    run(process.execPath, [TSC6, '-p', dir], dir);
+    run(process.execPath, [TSC, '-p', dir], dir);
     return [];
   } catch (error) {
     return String(error.stdout)
@@ -673,7 +671,7 @@ function checkSourceConsumer(root) {
     }),
   );
   writeFileSync(join(dir, 'consumer.ts'), SOURCE_CONSUMER_SOURCE);
-  const program = run(process.execPath, [TSC6, '-p', dir, '--listFilesOnly'], dir);
+  const program = run(process.execPath, [TSC, '-p', dir, '--listFilesOnly'], dir);
   expect(
     program.split('\n').some((file) => file.endsWith('/plugin-sdk/src/router.ts')),
     'source-router: the program does not hold src/router.ts, so the consumer compiled no router source',

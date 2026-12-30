@@ -29,7 +29,6 @@ export interface LeaderElectionModuleOptions {
   interfacesToken: Type<InterfaceEnumerator> | symbol | string;
   versionInfo: () => VersionInfo;
   config?: LeaderConfig;
-  jobId?: string;
 }
 
 @Module({})
@@ -44,7 +43,7 @@ export class LeaderElectionModule implements OnModuleInit, OnApplicationBootstra
     const serviceProvider: Provider = {
       provide: LeaderElectionService,
       useFactory: (cache: LeaderCache, interfaces: InterfaceEnumerator, logger: ContextLogger) =>
-        new LeaderElectionService(cache, interfaces, options.versionInfo, logger, options.config, options.jobId),
+        new LeaderElectionService(cache, interfaces, options.versionInfo, logger, options.config),
       inject: [options.cacheToken, options.interfacesToken, ContextLogger],
     };
     const cronProvider: Provider = {
@@ -65,6 +64,12 @@ export class LeaderElectionModule implements OnModuleInit, OnApplicationBootstra
       name: 'leader_heartbeat',
       intervalMs: cfg.leaderRenewIntervalSeconds * 1000,
       run: (signal) => this.cron.tick(signal),
+      timeoutMs: cfg.leaderHeartbeatTimeoutSeconds * 1000,
+    });
+    register({
+      name: 'zctrl_maintenance_refresh',
+      intervalMs: cfg.leaderRenewIntervalSeconds * 1000,
+      run: () => this.service.refreshMaintenance(),
       timeoutMs: cfg.leaderHeartbeatTimeoutSeconds * 1000,
     });
   }

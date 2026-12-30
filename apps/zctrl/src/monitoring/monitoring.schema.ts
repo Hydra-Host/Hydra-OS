@@ -5,6 +5,9 @@ import { z } from 'zod';
 
 import { isIpv4, isIpv6 } from '@repo/utils';
 
+import { isRefusedScrapeTargetIpv4 } from './prometheus/scrape-target-ranges';
+import { ipv4IsBlockedForSsrf } from './ssrf-ipv4-ranges';
+
 export function rejectPathTraversal(value: string, fieldName: string): string | null {
   if (value.includes('..') || value.toLowerCase().includes('%2e')) {
     return `Path traversal sequences are not allowed in ${fieldName}`;
@@ -48,44 +51,6 @@ export function validateRegexPattern(pattern: string): string | null {
     return `Unsupported regex pattern '${pattern}': ${message}`;
   }
   return null;
-}
-
-function ipv4OctetsToNumber(ip: string): number | null {
-  const parts = ip.split('.');
-  if (parts.length !== 4) return null;
-  let result = 0;
-  for (const part of parts) {
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    result = result * 256 + n;
-  }
-  return result;
-}
-
-const IPV4_BLOCKED_EXCEPTIONS = new Set(['192.0.0.9', '192.0.0.10']);
-
-function ipv4IsBlocked(ip: string): boolean {
-  if (IPV4_BLOCKED_EXCEPTIONS.has(ip)) return false;
-  const n = ipv4OctetsToNumber(ip);
-  if (n === null) return false;
-  const inRange = (start: string, end: string) => {
-    const s = ipv4OctetsToNumber(start)!;
-    const e = ipv4OctetsToNumber(end)!;
-    return n >= s && n <= e;
-  };
-  if (inRange('127.0.0.0', '127.255.255.255')) return true;
-  if (inRange('10.0.0.0', '10.255.255.255')) return true;
-  if (inRange('172.16.0.0', '172.31.255.255')) return true;
-  if (inRange('192.168.0.0', '192.168.255.255')) return true;
-  if (inRange('169.254.0.0', '169.254.255.255')) return true;
-  if (inRange('0.0.0.0', '0.255.255.255')) return true;
-  if (inRange('192.0.0.0', '192.0.0.255')) return true;
-  if (inRange('192.0.2.0', '192.0.2.255')) return true;
-  if (inRange('198.18.0.0', '198.19.255.255')) return true;
-  if (inRange('198.51.100.0', '198.51.100.255')) return true;
-  if (inRange('203.0.113.0', '203.0.113.255')) return true;
-  if (inRange('240.0.0.0', '255.255.255.255')) return true;
-  return false;
 }
 
 function ipv6ToBigInt(ip: string): bigint | null {
@@ -168,7 +133,7 @@ function ipv6IsBlocked(ip: string): boolean {
   if (addr >> 32n === 0xffffn) {
     const v4 = Number(addr & 0xffffffffn);
     const dotted = `${(v4 >>> 24) & 0xff}.${(v4 >>> 16) & 0xff}.${(v4 >>> 8) & 0xff}.${v4 & 0xff}`;
-    return ipv4IsBlocked(dotted);
+    return ipv4IsBlockedForSsrf(dotted);
   }
   if (IPV6_BLOCKED_EXCEPTIONS.some(([net, plen]) => ipv6InNetwork(addr, net, plen))) return false;
   return IPV6_BLOCKED_NETWORKS.some(([net, plen]) => ipv6InNetwork(addr, net, plen));
@@ -241,7 +206,7 @@ function validateRemoteWriteUrl(value: string): string | null {
     }
   }
   if (isIpv4(host)) {
-    if (ipv4IsBlocked(host)) {
+    if (ipv4IsBlockedForSsrf(host)) {
       return 'remote_write_url must not target loopback, private, link-local, or reserved IP addresses';
     }
   } else if (isIpv6(host)) {
@@ -399,11 +364,13 @@ export const snmpResponseSchema = z.object({
 
 export type SnmpResponse = z.infer<typeof snmpResponseSchema>;
 
-const ipv4Pattern = /^(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)$/;
 const PROM_LABEL_NAME_RE = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 export const prometheusMetricsRequestSchema = z.object({
-  target_ip: z.string().regex(ipv4Pattern),
+  target_ip: z
+    .string()
+    .refine(isIpv4, { message: 'target_ip must be a valid IPv4 address' })
+    .refine((ip) => !isRefusedScrapeTargetIpv4(ip), { message: 'target_ip must be a unicast device address' }),
   port: z.number().int().min(1).max(65535).default(9100),
   metrics_path: z
     .string()

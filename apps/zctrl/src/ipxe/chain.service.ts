@@ -9,7 +9,7 @@ import type { TokenBearingQuery } from '../device-record/token-bearing-guard';
 import { getDiscoveryFileConfig } from '../download/discovery.config';
 import { logWarning } from '../logger/logger.service';
 
-import { renderForRecord } from './chain-decision';
+import { renderDiskBootOnly, renderForRecord } from './chain-decision';
 import type { InventoryTriggerLogger, KernelNetworkPlan, RendererSpy, RenderForRecordContext } from './chain.types';
 import { validateRenderRequest, type RenderRequest } from './ipxe-renderer.helpers';
 import { getIpxeConfig } from './ipxe.config';
@@ -121,13 +121,34 @@ export class ChainService {
     pendingRegistered = false,
     onHandoff?: (handoff: BootHandoff) => void,
     clientIp = '',
+    inventoryAllowed = false,
   ): Promise<string> {
+    return renderForRecord(
+      this.renderContext(record, request, jobId, clientIp, inventoryAllowed, pendingRegistered, onHandoff),
+    );
+  }
+
+  /** The disk-boot script for a device that boots its installed OS; null for any other boot, which needs a bound caller. */
+  async renderDiskBootOnly(record: ResolveResult, request: RenderRequest, jobId: string): Promise<string | null> {
+    return renderDiskBootOnly(this.renderContext(record, request, jobId, '', false, false));
+  }
+
+  private renderContext(
+    record: ResolveResult,
+    request: RenderRequest,
+    jobId: string,
+    clientIp: string,
+    inventoryAllowed: boolean,
+    pendingRegistered: boolean,
+    onHandoff?: (handoff: BootHandoff) => void,
+  ): RenderForRecordContext {
     const config = getIpxeConfig();
-    const ctx: RenderForRecordContext = {
+    return {
       record,
       request,
       jobId,
       clientIp,
+      inventoryAllowed,
       pendingRegistered,
       discoveryPlatformSlug: config.discoveryPlatformSlug,
       discoveryFlavors: getDiscoveryFileConfig().flavors,
@@ -140,7 +161,6 @@ export class ChainService {
       ...(this.tokenGuard ? { mayServeToken: this.tokenGuard } : {}),
       ...(onHandoff ? { onHandoff } : {}),
     };
-    return renderForRecord(ctx);
   }
 
   validateRequest(request: RenderRequest): void {

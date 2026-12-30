@@ -1,5 +1,5 @@
-import { ipInCidr, ipv4ToInt } from '@repo/utils';
-
+import { isDeviceNetworkSource } from '../common/device-network-source.js';
+import type { DropLogLatch } from '../common/drop-log-latch.js';
 import { getErrorMessage } from '../common/error-utils.js';
 
 import type { DnsCache } from './cache.js';
@@ -10,7 +10,6 @@ import { type ForwardOptions, type UpstreamAffinity, ForwardError } from './forw
 import {
   DnsParseError,
   FLAG_QR_RESPONSE,
-  FLAG_TC,
   QCLASS_IN,
   QTYPE_A,
   QTYPE_AAAA,
@@ -30,18 +29,7 @@ import {
 
 const HEADER_LEN = 12;
 
-const PRIVATE_IPV4_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x0a000000, 0x0affffff],
-  [0xac100000, 0xac1fffff],
-  [0xc0a80000, 0xc0a8ffff],
-  [0x7f000000, 0x7fffffff],
-];
-
-export function isPrivateIpv4(address: string): boolean {
-  const value = ipv4ToInt(address);
-  if (value === null) return false;
-  return PRIVATE_IPV4_RANGES.some(([lo, hi]) => value >= lo && value <= hi);
-}
+export { isPrivateIpv4 } from '../common/device-network-source.js';
 
 // Served name: booting machines resolve `brokkr.<domain>`.
 export const BOOT_HOST_LABEL = 'brokkr';
@@ -78,6 +66,7 @@ export interface ResolveDeps {
   recordsLookup: DnsRecordsLookup | null;
   recordsDomains?: ReadonlySet<string>;
   servedCidrs?: () => readonly string[];
+  dropLog?: DropLogLatch;
 }
 
 function qnameUnderDomain(qname: string, domains: ReadonlySet<string>): boolean {
@@ -93,6 +82,13 @@ export async function resolveQuery(
   deps: ResolveDeps,
   sourceAddress?: string,
 ): Promise<Buffer | null> {
+  if (sourceAddress !== undefined && !isDeviceNetworkSource(sourceAddress, deps.servedCidrs?.() ?? [])) {
+    if (deps.dropLog?.shouldLog(sourceAddress) ?? true) {
+      deps.logger.warn(`DNS dropping query from non-device-network source ${sourceAddress}`, { jobId: deps.jobId });
+    }
+    return null;
+  }
+
   let parsed;
   try {
     parsed = parseQuery(query);
@@ -150,16 +146,6 @@ export async function resolveQuery(
     }
   }
 
-  if (sourceAddress !== undefined && !isPrivateIpv4(sourceAddress)) {
-    const servedSource = deps.servedCidrs?.().some((cidr) => ipInCidr(sourceAddress, cidr)) ?? false;
-    if (!servedSource) {
-      deps.logger.warn(`DNS dropping recursion for ${qname} from non-private, non-served source ${sourceAddress}`, {
-        jobId: deps.jobId,
-      });
-      return null;
-    }
-  }
-
   const cacheable = qclass === QCLASS_IN;
   const cached = cacheable ? deps.cache?.get(qname, qtype, parsed.txnId) : undefined;
   if (cached) {
@@ -172,19 +158,28 @@ export async function resolveQuery(
       timeoutMs: deps.timeoutMs,
       affinity: deps.affinity,
     };
-    let upstreamBytes = await deps.forward(query, forwardOpts);
-    if (deps.forwardTcp && upstreamBytes.length >= HEADER_LEN && (upstreamBytes.readUInt16BE(2) & FLAG_TC) !== 0) {
+    let upstreamBytes: Buffer;
+    let viaUdpFallback = false;
+    if (deps.forwardTcp) {
+      // TCP first: a reply has to come back on the connection the query opened.
       try {
         upstreamBytes = await deps.forwardTcp(query, forwardOpts);
       } catch (error) {
         if (!(error instanceof ForwardError)) {
           throw error;
         }
-        deps.logger.warn(`DNS TCP retry failed for ${qname}: ${getErrorMessage(error)}`, { jobId: deps.jobId });
+        deps.logger.warn(`DNS upstream TCP failed for ${qname}, falling back to UDP: ${getErrorMessage(error)}`, {
+          jobId: deps.jobId,
+        });
+        viaUdpFallback = true;
+        upstreamBytes = await deps.forward(query, forwardOpts);
       }
+    } else {
+      upstreamBytes = await deps.forward(query, forwardOpts);
     }
     const outBytes = clampAnswerTtls(upstreamBytes, { min: 0, max: deps.maxTtlSeconds ?? 0 });
-    if (cacheable) deps.cache?.maybeStore(qname, qtype, outBytes);
+    // A UDP fallback answer reaches only the client that asked; it is never shared through the cache.
+    if (cacheable && !viaUdpFallback) deps.cache?.maybeStore(qname, qtype, outBytes);
     return outBytes;
   } catch (error) {
     if (error instanceof ForwardError) {

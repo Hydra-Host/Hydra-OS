@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import { netplanConfig } from '../common/redis/redis-keys';
 import type { NetplanAtom } from '../device-record/netplan/netplan.schema';
 import { netplanAtomSchema } from '../device-record/netplan/netplan.schema';
+import { netplanConfig } from '../wire';
 
 export const DEFAULT_TIMEOUT_S = 300;
 

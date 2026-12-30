@@ -139,6 +139,13 @@ export {
   rejectDisallowedPlainTextUnlessUnchanged,
 } from './schemas/plain-text';
 
+export {
+  PERSON_NAME_RULES,
+  personNameInputSchema,
+  personNameViolationMessage,
+  rejectDisallowedPersonName,
+} from './schemas/person-name';
+
 export { createApiClient, type ApiClient, type ApiClientOptions } from './core';
 
 export {
@@ -246,11 +253,13 @@ export {
   HelloResponseSchema,
   MemberSchema,
   OrganizationSchema,
+  RateLimitedResponseSchema,
   UserSchema,
   type ErrorResponse,
   type HelloResponse,
   type Member,
   type Organization,
+  type RateLimitedResponse,
   type User,
 } from './schemas/index';
 
@@ -321,6 +330,13 @@ export {
 } from './schemas/organizations';
 
 export { EMAIL_LOCAL_PART_MAX_LENGTH, EMAIL_MAX_LENGTH, EmailSchema } from './schemas/email';
+export {
+  MULTI_LINE_PATTERN,
+  SINGLE_LINE_PATTERN,
+  multiLineText,
+  singleLineText,
+  type LineTextMessages,
+} from './schemas/line-text';
 
 export {
   OrganizationMemberRoleSummarySchema,
@@ -341,7 +357,10 @@ export {
   LOWERCASE_HOSTNAME_REGEX,
   OrganizationSsoProviderSchema,
   SSO_CALLBACK_PATH,
+  SSO_CLAIM_REFUSED_CODE,
+  SSO_LINK_REFUSED_CODE,
   SSO_SESSION_REQUIRED_ERROR,
+  SSO_SIGN_UP_REFUSED_CODE,
   SsoDomainVerificationBlockSchema,
   SsoRoleMappingIdParamSchema,
   SsoRoleMappingSchema,
@@ -523,6 +542,7 @@ export {
   DeploymentProjectSchema,
   MoveDeploymentsToProjectRequestSchema,
   UpdateDeploymentProjectRequestSchema,
+  deploymentProjectNameInputSchema,
   type CreateDeploymentProjectRequest,
   type DeploymentProject,
   type MoveDeploymentsToProjectRequest,
@@ -698,6 +718,14 @@ export {
   type DeviceBootTrail,
   type TrailPxeOutcome,
 } from './schemas/boot-trail';
+export {
+  BULK_UPSERT_TABLE_NAMES,
+  BulkUpsertErrorSchema,
+  BulkUpsertResponseSchema,
+  type BulkUpsertError,
+  type BulkUpsertResponse,
+  type BulkUpsertTableName,
+} from './schemas/bulk-upsert';
 export {
   DEVICE_HEALTH_RECORDED,
   DEVICE_METADATA_UPDATED,
@@ -926,8 +954,12 @@ export {
   VrrpBindingsSchema,
   dhcpOptionRefusal,
   firstDhcpOptionRefusal,
+  prefixDescriptionInputSchema,
   routeDistinguisherInputSchema,
   vlanDescriptionInputSchema,
+  vlanNameInputSchema,
+  vrfDescriptionInputSchema,
+  vrfNameInputSchema,
   type AllocateNextPrefixRequest,
   type BootReadinessSeverity,
   type CreateIpAddressRequest,

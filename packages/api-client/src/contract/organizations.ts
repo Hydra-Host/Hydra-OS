@@ -142,9 +142,9 @@ export const organizationRoutes = c.router({
       200: SetActiveResponseSchema,
       404: ErrorResponseSchema,
     },
-    summary: 'Set the active organization for the current user',
+    summary: 'Set the active organization for the current session',
     description:
-      "Switches the user's active organization to the specified one. The user must be a member of that organization.",
+      'Switches the active organization of the session that sends the request to the specified one. The user must be a member of that organization, otherwise the route returns 404.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 
@@ -317,12 +317,12 @@ export const organizationRoutes = c.router({
     method: 'GET',
     path: '/organizations/roles',
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       200: z.array(OrganizationMemberRoleSchema),
     },
     summary: 'List all roles available to the active organization',
     description:
-      'Returns system roles and any custom roles defined for the active organization, including permission details and member counts.',
+      'Returns system roles and any custom roles defined for the active organization, including permission details and member counts. Requires member:read.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -331,12 +331,13 @@ export const organizationRoutes = c.router({
     path: '/organizations/roles/:roleId',
     pathParams: z.object({ roleId: z.string().describe('ID of the role to retrieve') }),
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       200: OrganizationMemberRoleSchema,
       404: ErrorResponseSchema,
     },
     summary: 'Get a specific role by ID',
-    description: 'Returns the full details of a role including all granted permissions and member count.',
+    description:
+      'Returns the full details of a role including all granted permissions and member count. Requires member:read.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -381,10 +382,11 @@ export const organizationRoutes = c.router({
       200: OrganizationMemberRoleSchema,
       400: ErrorResponseSchema,
       404: ErrorResponseSchema,
+      409: ErrorResponseSchema,
     },
     summary: 'Update a custom role',
     description:
-      'Updates the name, description and/or permission set of a custom role; at least one of the three must be provided. A provided permission list replaces the entire set, a new name must not match another active role or a system role, and the slug is immutable. System roles cannot be modified.',
+      'Updates the name, description and/or permission set of a custom role; at least one of the three must be provided. A provided permission list replaces the entire set, a new name must not match another active role or a system role, and the slug is immutable. System roles cannot be modified. Removing permissions from a role that other members hold requires strictly dominating the role. When expectedUpdatedAt is sent and the role changed since that time, the update is refused with 409 and nothing is written.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

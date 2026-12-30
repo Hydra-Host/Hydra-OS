@@ -48,7 +48,7 @@ describe('SupplyOrganizationGuard (HTTP)', () => {
     app.use((_req: unknown, _res: unknown, next: () => void) => {
       contextService.run({ requestId: 'test-req', identity: currentIdentity }, next);
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 

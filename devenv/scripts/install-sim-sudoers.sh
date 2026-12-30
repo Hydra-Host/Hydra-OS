@@ -10,14 +10,15 @@
 # macOS and Linux; the no-op guard below keeps re-runs silent.
 #
 # The sudoers *content* is generated declaratively by devenv (`files` in modules/sudo.nix) at
-# $DEVENV_ROOT/.sudoers/brokkr-sim with a __USER__ placeholder — this only renders + installs it.
+# $DEVENV_ROOT/.sudoers/hydraos-sim with a __USER__ placeholder — this only renders + installs it.
 set -eu
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/sim-host-names.sh"
 
 : "${DEVENV_ROOT:?run inside the devenv shell (direnv allow / devenv shell)}"
 : "${DEVENV_STATE:?run inside the devenv shell (direnv allow / devenv shell)}"
 : "${LOCAL_SIM_PRIV_BIN:?run inside the devenv shell (direnv allow / devenv shell)}"
 
-src="$DEVENV_ROOT/.sudoers/brokkr-sim"
+src="$DEVENV_ROOT/.sudoers/$SIM_SUDOERS_PREFIX"
 
 # The installed file is named for the helper it authorises, so a sibling checkout at another
 # revision installs its own file instead of deauthorising this one. Derivation duplicated in
@@ -28,7 +29,9 @@ if ! [[ $suffix =~ ^[0-9a-z]{12}$ ]]; then
   echo "✗ \$LOCAL_SIM_PRIV_BIN is not a /nix/store path ($LOCAL_SIM_PRIV_BIN) — not installing" >&2
   exit 1
 fi
-name="brokkr-sim-$suffix"
+name="$SIM_SUDOERS_PREFIX-$suffix"
+helper=$(basename "$LOCAL_SIM_PRIV_BIN")
+legacy_helper="$LEGACY_SIM_SUDOERS_PREFIX-priv"
 # Seam so a spec can seed a drop-in it cannot create root-owned. Grants nothing (it only moves
 # where a still-prompting `sudo install` writes); the `noop` probes below stay unseamed.
 sudoers_d="${BROKKR_SUDOERS_D:-/etc/sudoers.d}"
@@ -36,7 +39,9 @@ dst="$sudoers_d/$name"
 # Host-global like the file it mirrors: under $DEVENV_STATE every fresh worktree pinning an
 # already-authorised helper missed the fast path and re-prompted. $HOME-scoped, not /var — the
 # render substitutes __USER__, so a shared marker would `cmp`-mismatch forever on a multi-user host.
-marker_dir="${XDG_STATE_HOME:-$HOME/.local/state}/brokkr-local/sudoers"
+. "$(dirname "${BASH_SOURCE[0]}")/../lib/local-state.sh"
+migrate_local_state
+marker_dir="$(local_state_dir)/sudoers"
 marker="$marker_dir/$name.rev"
 grp=$([ "$(uname)" = Darwin ] && echo wheel || echo root)
 
@@ -68,31 +73,36 @@ case ", ${grant#*NOPASSWD: }," in
   ;;
 esac
 
-# Any OTHER brokkr-sim* drop-in is collected once it can no longer be a live, non-conflicting
+# Any OTHER drop-in of the sim is collected once it can no longer be a live, non-conflicting
 # grant:
+#   · it is the unhashed pre-rebrand drop-in, which shadows every hashed one.
 #   · it declares a Cmnd_Alias — the pre-content-addressing format. Alias names are a single
 #     namespace across all of /etc/sudoers.d, so such a file shadows (or is shadowed by) every
 #     other drop-in and makes sudo warn on every call. Collecting it can deauthorise a sibling
 #     checkout still on that format; its own `task sudo:setup` restores it. Deliberate one-way
 #     migration, not a regression.
-#   · its pinned helper has left /nix/store — the path is unexecutable, so the grant is dead.
-# Anything unparseable is left alone rather than guessed at. The glob is unprivileged, so on hosts
-# where /etc/sudoers.d is 0750 (Fedora, Arch) it matches nothing and the sweep is a no-op — as it was
-# before this rule existed. The post-install check below still catches a drop-in that shadows ours.
+#   · its pinned helper, under either name, has left /nix/store — the path is unexecutable, so the
+#     grant is dead. A hashed pre-rebrand drop-in whose helper is still there is a sibling
+#     checkout's live grant and stays.
+# Anything else unparseable is left alone rather than guessed at. The listing runs under sudo, so it
+# also sees into an /etc/sudoers.d that is 0750 (Fedora, Arch).
 gc_colliding_dropins() {
   local f pinned
-  for f in "$sudoers_d"/brokkr-sim*; do
-    [ -f "$f" ] || continue
+  while IFS= read -r f; do
     [ "$f" = "$dst" ] && continue
+    if [ "$(basename "$f")" = "$LEGACY_SIM_SUDOERS_PREFIX" ]; then
+      sudo rm -f "$f" && echo "  · removed $f (the unhashed pre-rebrand drop-in shadows $dst)"
+      continue
+    fi
     if sudo grep -q '^[[:space:]]*Cmnd_Alias' "$f"; then
       sudo rm -f "$f" && echo "  · removed $f (legacy Cmnd_Alias format — it collides with every other drop-in)"
       continue
     fi
-    pinned=$(sudo grep -oE '/nix/store/[a-z0-9]+-brokkr-sim-priv/bin/brokkr-sim-priv' "$f" | head -n 1)
+    pinned=$(sudo grep -oE "/nix/store/[a-z0-9]+-($helper|$legacy_helper)/bin/($helper|$legacy_helper)" "$f" | head -n 1)
     case "$pinned" in /nix/store/*) ;; *) continue ;; esac
     [ -e "$pinned" ] && continue
     sudo rm -f "$f" && echo "  · removed stale $f (its helper is no longer in /nix/store)"
-  done
+  done < <(sudo find "$sudoers_d" -maxdepth 1 -type f \( -name "$SIM_SUDOERS_PREFIX*" -o -name "$LEGACY_SIM_SUDOERS_PREFIX*" \))
 }
 
 # Asks the helper, which as root can read a drop-in the caller cannot stat at 0750. Only exit 3 is
@@ -116,7 +126,7 @@ dropin_current() {
 # Arch. There this is constant-false — harmlessly, because `[ -e "$dst" ]` below needs the same bit,
 # so the fast path is unreachable and every run reinstalls and verifies instead.
 has_legacy_dropin() {
-  [ -e "$sudoers_d/brokkr-sim" ] && [ "$dst" != "$sudoers_d/brokkr-sim" ]
+  [ -e "$sudoers_d/$LEGACY_SIM_SUDOERS_PREFIX" ]
 }
 
 # Already installed, unchanged, and unshadowed → silent no-op (no prompt). The `noop` probe asks
@@ -159,7 +169,7 @@ gc_colliding_dropins
 # into a prompt.
 if ! sudo -k -n "$LOCAL_SIM_PRIV_BIN" noop 2>/dev/null; then
   echo "✗ installed $dst but the live policy still does not authorise $LOCAL_SIM_PRIV_BIN." >&2
-  echo "  Another file in /etc/sudoers.d is overriding it. Inspect: sudo -n -l | grep brokkr-sim-priv" >&2
+  echo "  Another file in /etc/sudoers.d is overriding it. Inspect: sudo -n -l | grep $helper" >&2
   exit 1
 fi
 

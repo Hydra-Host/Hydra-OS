@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
+import { type PluginPermissions, PluginPermissionsContext } from '@hydrahost/plugin-sdk/react';
 import { unwrapErrorMessage } from '@repo/utils';
 import { MutationCache, QueryClient, QueryClientProvider, useMutation } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { REDISCLOUD_ACTIONS, REDISCLOUD_RESOURCE } from '../../permissions';
 import type { LastRun, Run, Status, ZoneAclCredential, ZoneRow } from '../../schemas';
 
 const useStatusQuery = vi.fn();
@@ -123,6 +125,7 @@ const LAST_RUN: LastRun = {
     createdZoneIds: ['a'],
     adoptedZoneIds: ['b'],
     deactivatedZoneIds: [],
+    ruleUpdatedZoneIds: [],
     mode: 'apply',
     errors: [{ zoneId: ZONE_ERRORED.zoneId, message: ZONE_ERRORED.lastError! }],
     drift: [{ zoneId: 'zone-drifted', kind: 'active_without_user' }],
@@ -156,10 +159,28 @@ function hostQueryClient(): QueryClient {
   });
 }
 
+const ALL_KEYS = Object.values(REDISCLOUD_ACTIONS).map((action) => `${REDISCLOUD_RESOURCE}:${action}`);
+let grantedKeys: string[] = ALL_KEYS;
+let permissionsLoading = false;
+
+function hostPermissions(): PluginPermissions {
+  const can = (resource: string, action: string) => grantedKeys.includes(`${resource}:${action}`);
+  return {
+    can,
+    gate: (resource, action) =>
+      permissionsLoading
+        ? { visible: true, disabled: true }
+        : { visible: can(resource, action), disabled: !can(resource, action) },
+    isLoading: permissionsLoading,
+  };
+}
+
 function page(queryClient: QueryClient) {
   return (
     <QueryClientProvider client={queryClient}>
-      <RediscloudZoneAclPage pluginId="rediscloud-zone-acl" splat="" />
+      <PluginPermissionsContext.Provider value={hostPermissions}>
+        <RediscloudZoneAclPage pluginId="rediscloud-zone-acl" splat="" />
+      </PluginPermissionsContext.Provider>
     </QueryClientProvider>
   );
 }
@@ -178,11 +199,21 @@ function zonesTable(): HTMLElement {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  grantedKeys = ALL_KEYS;
+  permissionsLoading = false;
   useStatusQuery.mockReturnValue({ data: { status: 200, body: statusBody() }, isPending: false });
   useZonesQuery.mockReturnValue({ data: { status: 200, body: { zones: ZONES } }, isPending: false });
   mutateReconcile.mockReturnValue({
     status: 200,
-    body: { createdZoneIds: [], adoptedZoneIds: ['x'], deactivatedZoneIds: [], mode: 'apply', errors: [], drift: [] },
+    body: {
+      createdZoneIds: [],
+      adoptedZoneIds: ['x'],
+      deactivatedZoneIds: [],
+      ruleUpdatedZoneIds: [],
+      mode: 'apply',
+      errors: [],
+      drift: [],
+    },
   });
   mutateCancel.mockReturnValue({ status: 202, body: { message: 'Cancellation requested.' } });
   mutateProvision.mockReturnValue({ status: 202, body: { run: RUNNING } });
@@ -359,7 +390,7 @@ describe('RediscloudZoneAclPage last run summary', () => {
   it('summarizes the last run and lists its per-zone errors', () => {
     renderPage();
 
-    expect(screen.getByText('Created 1, adopted 1, torn down 0, errors 1, drift 1.')).toBeDefined();
+    expect(screen.getByText('Created 1, adopted 1, torn down 0, rules updated 0, errors 1, drift 1.')).toBeDefined();
     const errorTable = screen.getAllByRole('table').find((table) => within(table).queryByText('Error'));
     expect(errorTable).toBeDefined();
     expect(within(errorTable!).getByText('zone-errored')).toBeDefined();
@@ -389,7 +420,7 @@ describe('RediscloudZoneAclPage actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reconcile all zones' }));
 
-    expect(await screen.findByText('Created 0, adopted 1, torn down 0, errors 0, drift 0.')).toBeDefined();
+    expect(await screen.findByText('Created 0, adopted 1, torn down 0, rules updated 0, errors 0, drift 0.')).toBeDefined();
     expect(mutateReconcile).toHaveBeenCalledExactlyOnceWith({ body: {} });
   });
 
@@ -460,5 +491,74 @@ describe('RediscloudZoneAclPage actions', () => {
     renderPage();
 
     expect(screen.getAllByRole('button', { name: /Credential/ })).toHaveLength(2);
+  });
+});
+
+describe('RediscloudZoneAclPage header and status', () => {
+  it('titles the page RedisCloud', () => {
+    renderPage();
+
+    expect(screen.getByRole('heading', { level: 1, name: 'RedisCloud' })).toBeDefined();
+  });
+
+  it('shows the hub error when the status fetch fails', () => {
+    useStatusQuery.mockReturnValue({
+      data: undefined,
+      isPending: false,
+      isError: true,
+      error: { status: 403, body: { message: 'This action is restricted to the instance operator' }, headers: new Headers() },
+    });
+    renderPage();
+
+    expect(screen.getByText('This action is restricted to the instance operator')).toBeDefined();
+  });
+});
+
+describe('RediscloudZoneAclPage permission gates', () => {
+  it('shows a read-only view to a caller with only the status and zone list keys', () => {
+    grantedKeys = ['rediscloud:status', 'rediscloud:list-zones'];
+    useStatusQuery.mockReturnValue({ data: { status: 200, body: statusBody({ running: RUNNING }) }, isPending: false });
+    renderPage();
+
+    expect(within(zonesTable()).getByText('zone-a')).toBeDefined();
+    expect(screen.getByText('Run in progress')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Reconcile all zones' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel run' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Provision$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Credential/ })).toBeNull();
+    expect(within(zonesTable()).getAllByRole('columnheader')).toHaveLength(7);
+  });
+
+  it('gives a zone with a stored credential both its Provision and Credential actions', () => {
+    renderPage();
+
+    const row = within(zonesTable()).getByText('zone-a').closest('tr')!;
+    expect(within(row).getByRole('button', { name: /^Provision$/ })).toBeDefined();
+    expect(within(row).getByRole('button', { name: /Credential/ })).toBeDefined();
+    expect(within(zonesTable()).getAllByRole('columnheader')).toHaveLength(8);
+  });
+
+  it('offers reconcile, provision and cancel but not the credential without the reveal key', () => {
+    grantedKeys = ALL_KEYS.filter((key) => key !== 'rediscloud:reveal-credential');
+    useStatusQuery.mockReturnValue({ data: { status: 200, body: statusBody({ running: RUNNING }) }, isPending: false });
+    renderPage();
+
+    expect(screen.getByRole('button', { name: 'Reconcile all zones' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Cancel run' })).toBeDefined();
+    expect(screen.getAllByRole('button', { name: /^Provision$/ })).toHaveLength(ZONES.length);
+    expect(screen.queryByRole('button', { name: /Credential/ })).toBeNull();
+  });
+
+  it('shows each action disabled while the permissions load', () => {
+    permissionsLoading = true;
+    renderPage();
+
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reconcile all zones' }).disabled).toBe(true);
+    for (const button of screen.getAllByRole<HTMLButtonElement>('button', { name: /^Provision$/ })) {
+      expect(button.disabled).toBe(true);
+    }
+    for (const button of screen.getAllByRole<HTMLButtonElement>('button', { name: /Credential/ })) {
+      expect(button.disabled).toBe(true);
+    }
   });
 });

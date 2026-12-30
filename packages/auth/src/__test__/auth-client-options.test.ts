@@ -1,4 +1,5 @@
 import { createPrismaClient, type PrismaClient } from '@repo/database';
+import type { BetterAuthPlugin } from 'better-auth';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -57,7 +58,8 @@ describe('breach-check plugin', () => {
 describe('two-factor plugin', () => {
   it('labels new authenticator enrollments Hydra OS', () => {
     const auth = createAuthClient({ prismaClient: {} as PrismaClient });
-    const twoFactor = auth.options.plugins?.find((candidate) => candidate.id === 'two-factor');
+    const plugins: BetterAuthPlugin[] = auth.options.plugins;
+    const twoFactor = plugins.find((candidate) => candidate.id === 'two-factor');
     expect(twoFactor?.options).toMatchObject({ issuer: 'Hydra OS' });
   });
 });
@@ -144,5 +146,17 @@ describe('verify-first sign-up wiring', () => {
       '/sign-up/complete': { window: 60, max: 5 },
       '/sign-up/mode': { window: 60, max: 30 },
     });
+  });
+});
+
+describe('signing secret', () => {
+  it('uses the secret that the host passes', () => {
+    const auth = createAuthClient({ prismaClient: {} as PrismaClient, secret: 'host-passed-secret-0123456789abcdef' });
+    expect(auth.options.secret).toBe('host-passed-secret-0123456789abcdef');
+  });
+
+  it('leaves the secret to the environment when the host passes none', () => {
+    const auth = createAuthClient({ prismaClient: {} as PrismaClient });
+    expect(auth.options.secret).toBeUndefined();
   });
 });

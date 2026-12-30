@@ -1,8 +1,9 @@
+import type { BmcIdentityWarningCode } from '@repo/redfish-identity';
 import type { BootCode, StepGroupId } from '@repo/utils';
 import type { ZodTypeAny } from 'zod';
 
 export interface StepWarning {
-  code: BootCode;
+  code: BootCode | BmcIdentityWarningCode;
   message: string;
 }
 

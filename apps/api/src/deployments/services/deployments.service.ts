@@ -280,17 +280,16 @@ export class DeploymentsService {
     if (!aggregate) {
       throw new NotFoundException('Deployment not found');
     }
-    const record = await DeploymentRecord.findActiveById(deploymentId);
-    if (!record) {
-      throw new NotFoundException('Deployment not found');
-    }
     await this.maintenanceGate.assertDeviceNotUnderMaintenance(aggregate.server.device.id);
     return this.rescueModeService.activate({
       deviceId: aggregate.server.device.id,
       aggregate,
-      record,
       access: 'renter',
-      opLabel: 'rescue activate',
+      actor: {
+        userId: this.contextService.userId,
+        organizationId: this.contextService.organizationId,
+        source: this.contextService.requestSource,
+      },
     });
   }
 
@@ -300,16 +299,15 @@ export class DeploymentsService {
     if (!aggregate) {
       throw new NotFoundException('Deployment not found');
     }
-    const record = await DeploymentRecord.findActiveById(deploymentId);
-    if (!record) {
-      throw new NotFoundException('Deployment not found');
-    }
     await this.maintenanceGate.assertDeviceNotUnderMaintenance(aggregate.server.device.id);
     return this.rescueModeService.deactivate({
       deviceId: aggregate.server.device.id,
       aggregate,
-      record,
-      opLabel: 'rescue deactivate',
+      actor: {
+        userId: this.contextService.userId,
+        organizationId: this.contextService.organizationId,
+        source: this.contextService.requestSource,
+      },
     });
   }
 
@@ -399,6 +397,7 @@ export class DeploymentsService {
   }
 
   async getInterruptibleClaims(status: InterruptibleClaimStatus | undefined, query: PaginationQuery) {
+    this.contextService.requirePermission('deployment', 'read');
     const organizationId = this.contextService.organizationId;
     const claims = await this.prisma.interruptibleClaim.findMany({
       where: {

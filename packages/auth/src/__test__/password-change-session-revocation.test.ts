@@ -1,6 +1,7 @@
 // Pins that the hub auth instance forces revokeOtherSessions on /change-password, whatever the body says.
 // Inspects the registered plugin on a DB-less createAuthClient; the int spec in apps/api covers the HTTP path.
 import type { PrismaClient } from '@repo/database';
+import type { BetterAuthPlugin } from 'better-auth';
 import { describe, expect, it } from 'vitest';
 
 import { createAuthClient } from '../index';
@@ -9,7 +10,8 @@ const PLUGIN_ID = 'revoke-sessions-on-password-change';
 
 function revocationPlugin(options: Partial<Parameters<typeof createAuthClient>[0]> = {}) {
   const auth = createAuthClient({ prismaClient: {} as PrismaClient, ...options });
-  return auth.options.plugins?.find((candidate) => candidate.id === PLUGIN_ID);
+  const plugins: BetterAuthPlugin[] = auth.options.plugins;
+  return plugins.find((candidate) => candidate.id === PLUGIN_ID);
 }
 
 function beforeHook() {

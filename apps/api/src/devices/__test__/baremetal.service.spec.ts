@@ -1262,6 +1262,19 @@ describe('BaremetalService', () => {
   describe('getServerFilterOptions', () => {
     const ORG_ID = 'org-1';
 
+    it('requires device:read and reads nothing when it is denied', async () => {
+      mockContextService.requirePermission.mockImplementation(() => {
+        throw new ForbiddenException();
+      });
+      const raw = vi.spyOn(BaremetalRecord, 'getServerFilterOptionsRaw');
+
+      await expect(service.getServerFilterOptions(ORG_ID)).rejects.toThrow(ForbiddenException);
+
+      expect(mockContextService.requirePermission).toHaveBeenCalledExactlyOnceWith('device', 'read');
+      expect(mockOrganizationsService.getOrganization).not.toHaveBeenCalled();
+      expect(raw).not.toHaveBeenCalled();
+    });
+
     it('throws when organization is missing', async () => {
       mockOrganizationsService.getOrganization.mockResolvedValue(null);
 

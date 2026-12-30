@@ -3,13 +3,15 @@ import { getBullmqConfig } from '../../bullmq/bullmq.config';
 import { sealOutboundPayload, type SealedEnvelope, type ZoneCryptoState } from '../../bullmq/seal-outbound-payload';
 import { getErrorMessage } from '../../common/error-utils';
 import type { RedisClient } from '../../common/redis/redis-client';
-import { NIL_DEVICE_ID, deviceHealth, pxeTransfer } from '../../common/redis/redis-keys';
+import { NIL_DEVICE_ID, pxeTransfer } from '../../common/redis/redis-keys';
 import { logDebug, logError, logInfo } from '../../logger/logger.service';
 import { getCipherForDevice } from '../../oob/ipmi/cipher';
 import { power } from '../../oob/ipmi/handlers/power';
 import { ipmiPing } from '../../oob/ipmi/ping';
 import { pxeTransferMarkerSchema } from '../../tftp/tftp-link-health';
+import { deviceHealth } from '../../wire';
 import { getActiveZoneCryptoSnapshot } from '../../zone-crypto/zone-crypto.service';
+import { pingOnce } from '../icmp/ping-once';
 import { probeRedfishServiceRoot } from './redfish-ping';
 
 export const RESULT_TTL_SECONDS = 600;
@@ -214,7 +216,7 @@ export class DeviceHealthService {
       const previousRaw = await redis.get(redisKey);
       const previous = previousRaw ? (JSON.parse(previousRaw) as Record<string, unknown>) : null;
 
-      // Notify BEFORE persisting: if the enqueue throws, the stale snapshot keeps the diff detectable next check (persist-first would mask the change forever); re-sends are harmless — device_health is idempotent on the hub.
+      // Notify BEFORE persisting: if the enqueue throws, the stale snapshot keeps the diff detectable next check (persist-first would mask the change forever); re-sends are harmless — the hub keeps one row per device and health check job.
       if (DeviceHealthService.healthChanged(previous, result as unknown as Record<string, unknown>)) {
         await this.sendStateChange(zonePrefix, deviceId, result);
       } else {
@@ -266,13 +268,9 @@ export class DeviceHealthService {
     });
   }
 
-  // null means the probe could not run (no ping binary, spawn error); false means it ran and every packet was lost
   private async checkPing(ip: string): Promise<boolean | null> {
     try {
-      const service = this.deps.icmpFactory.create(this.jobId);
-      const result = await service.executePingTest({ ip, count: 1, timeout: 3 });
-      if (result.result === 'failure') return null;
-      return (result.metrics?.icmpping ?? 0) === 1;
+      return await pingOnce(this.deps.icmpFactory.create(this.jobId), ip);
     } catch (error) {
       await logDebug(`ICMP probe for ${ip} could not run: ${getErrorMessage(error)}`, { jobId: this.jobId });
       return null;

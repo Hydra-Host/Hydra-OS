@@ -45,10 +45,12 @@ describe('event-log export (HTTP)', () => {
   let server: Server;
   let findAfterKey: ReturnType<typeof vi.fn>;
   let countAfterKey: ReturnType<typeof vi.fn>;
+  let recordExport: ReturnType<typeof vi.fn>;
 
   beforeAll(async () => {
     findAfterKey = vi.fn();
     countAfterKey = vi.fn().mockResolvedValue(2);
+    recordExport = vi.fn().mockResolvedValue(undefined);
 
     const moduleRef = await Test.createTestingModule({
       controllers: [EventLogController],
@@ -56,7 +58,7 @@ describe('event-log export (HTTP)', () => {
         ContextService,
         { provide: OPERATOR_POLICY, useClass: DesignationOperatorPolicy },
         { provide: EventLogRepository, useValue: { findAfterKey, countAfterKey, findOldestKey: vi.fn() } },
-        { provide: EventLogService, useValue: { list: vi.fn(), recordExport: vi.fn().mockResolvedValue(undefined) } },
+        { provide: EventLogService, useValue: { list: vi.fn(), recordExport } },
         {
           provide: EventLogExportService,
           inject: [EventLogRepository, EventLogService, ContextService],
@@ -89,7 +91,7 @@ describe('event-log export (HTTP)', () => {
         next,
       );
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 
@@ -131,6 +133,26 @@ describe('event-log export (HTTP)', () => {
 
     expect(response.status).toBe(500);
     expect(response.headers['content-type']).toContain('application/json');
+    expect(response.body).toEqual({ statusCode: 500, message: 'Event log export failed' });
+  });
+
+  it('records one export row for each json page pulled', async () => {
+    recordExport.mockClear();
+    findAfterKey.mockResolvedValue([entry('a')]);
+
+    await request(server).get(EXPORT_PATH).query({ format: 'json', pageSize: '1' });
+    await request(server).get(EXPORT_PATH).query({ format: 'json', pageSize: '1' });
+
+    expect(recordExport).toHaveBeenCalledTimes(2);
+    expect(recordExport).toHaveBeenCalledWith({ format: 'json', cursor: false, pullHash: expect.any(String) });
+  });
+
+  it('answers a json page with an error when the export row cannot be recorded', async () => {
+    recordExport.mockRejectedValueOnce(new Error('insert failed'));
+
+    const response = await request(server).get(EXPORT_PATH).query({ format: 'json' });
+
+    expect(response.status).toBe(500);
     expect(response.body).toEqual({ statusCode: 500, message: 'Event log export failed' });
   });
 

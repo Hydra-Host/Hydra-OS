@@ -106,6 +106,13 @@ describe('DhcpEngine message telemetry', () => {
 
   it('counts a SELECTING REQUEST and the ACK it produces', () => {
     const engine = buildEngine();
+    engine.handle(
+      request(DHCPDISCOVER, { options: new Map([[OPT_REQUESTED_IP, encodeIp('10.0.1.100')]]) }),
+      '10.0.1.1',
+      false,
+      INGRESS,
+    );
+    telemetryFake.reset();
     const req = request(DHCPREQUEST, {
       options: new Map([
         [OPT_SERVER_ID, encodeIp('10.0.1.1')],

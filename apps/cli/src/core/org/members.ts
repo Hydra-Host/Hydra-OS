@@ -89,10 +89,9 @@ export async function updateMemberRole(client: CliApiClient, memberId: string, r
   });
 
   if (result.status === 404) {
-    // The requested role is always a system role, so this 404 means the member exists but its current
-    // role is outside the hub's catalog (assignedRoleId is null); reporting it as a missing member is false.
+    // Managed-role targets now return 403; a 404 'Role not found' means the requested role is not visible in the hub catalog.
     if (result.body.message === 'Role not found') {
-      throw new Error(`Member ${memberId} has a managed role that cannot be changed here (hub: Role not found)`);
+      throw new Error(`Role not found: ${role}`);
     }
     throw new Error(`Member not found: ${memberId}`);
   }

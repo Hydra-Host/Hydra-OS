@@ -749,7 +749,7 @@ in
             # no watcher and no `node --watch`: a dist rewrite reloads nothing, so build both outright.
             "pnpm exec turbo run build --filter=zctrl --filter=live-agent"
         }
-        # Build the native afpacket addon (BSD BPF/AF_PACKET) the DHCP server loads; `nest build` skips
+        # Build the native afpacket addon (BSD BPF/AF_PACKET) the DHCP server loads; the swc build skips
         # it, so macOS DHCP silently falls back to the unusable dgram :67 path. pnpm exec keeps it hermetic.
         # build/.stamp records what the binary was compiled against: a node upgrade (ABI), an arch switch
         # or an edit to binding.gyp or any src/ file each leave a .node the bridge cannot load, so any
@@ -799,7 +799,7 @@ in
   # leaves the wrapper absent, so the spoke runs plain node without DHCP instead of not starting.
   // lib.optionalAttrs pkgs.stdenv.isLinux {
     "spoke:cap" = {
-      description = "Linux: write the ambient-cap node wrapper the spoke runs under (setpriv + setcap via brokkr-sim-priv), so DHCP can bind :67.";
+      description = "Linux: write the ambient-cap node wrapper the spoke runs under (setpriv + setcap via the privileged sim helper), so DHCP can bind :67.";
       exec = ''
         . "${config.devenv.root}/devenv/lib/with-task-log.sh"
         begin_task_log "spoke:cap"
@@ -948,6 +948,9 @@ in
         begin_task_log "zone-crypto:seed-bmc"
         ${cdRepo "HUB_REPO_PATH"}
         ${exportSimTaskEnv}
+        # The seal needs the hub key, and only the runners of the hub processes inherit it. Without
+        # this line the one keyed run can end before the zone enrolls, and no later run can seal.
+        export HYDRAOS_HUB_PRIVATE_KEY=${lib.escapeShellArg config.zoneCrypto.hubPrivateKey}
         # Both seals self-skip when their plane's roster in LOCAL_FLEET_PATH is empty, so this body
         # needs no plane branch — an eval-time one churns the tasks.json path every command embeds.
         pnpm --filter api seed:sim-bmc
@@ -974,7 +977,7 @@ in
       ++ lib.optionals telegrafEnabled (map mkTelegrafManager bridgeRoster)
     )
     // lib.optionalAttrs config.spoke.watch {
-      # ONE watch compiler for all bridges (they share apps/zctrl/dist; per-bridge nest --watch
+      # ONE watch compiler for all bridges (they share apps/zctrl/dist; per-bridge watch
       # would race N compilers on one outDir). build:watch skips the outDir clean so the initial
       # pass never rips dist out from under the already-running bridges.
       spoke-watch = {

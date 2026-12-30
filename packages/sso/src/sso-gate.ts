@@ -1,3 +1,5 @@
+import { getAuthStateVerificationIdentifier } from '@better-auth/core/utils/state';
+import { SSO_CLAIM_REFUSED_CODE } from '@repo/api-client';
 import type { PrismaClient, SsoProvider } from '@repo/database';
 import { APIError } from 'better-auth/api';
 import { z } from 'zod';
@@ -14,20 +16,30 @@ const SignInSsoBodySchema = z.object({
 
 const RequestBodySchema = z.record(z.unknown());
 
-const SsoCallbackParamsSchema = z.object({
-  providerId: z.string(),
-});
-
 const SharedCallbackQuerySchema = z.object({
   state: z.string().optional(),
 });
 
 /** Only the one field this gate reads; better-auth's own state payload carries more (callbackURL, codeVerifier, …). */
-const SsoStateValueSchema = z
-  .object({
-    ssoProviderId: z.string().optional(),
-  })
-  .passthrough();
+const SsoStateValueSchema = z.object({
+  serverContext: z.object({
+    ssoProviderReference: z.object({ providerId: z.string().min(1) }),
+  }),
+});
+
+const readStateProviderId = (value: string): string => {
+  let stateValue: unknown;
+  try {
+    stateValue = JSON.parse(value);
+  } catch {
+    stateValue = undefined;
+  }
+  const state = SsoStateValueSchema.safeParse(stateValue);
+  if (!state.success) {
+    throw new APIError('BAD_REQUEST', { message: 'The SSO sign-in could not be read. Start the sign-in again.' });
+  }
+  return state.data.serverContext.ssoProviderReference.providerId;
+};
 
 export interface SsoDomainRule {
   domain: string;
@@ -90,6 +102,9 @@ export const ssoClaimIsRefused = async (
 
 export const SSO_CLAIM_REFUSED_MESSAGE = 'SSO sign-in is not available for this provider';
 
+export const ssoClaimRefusedError = () =>
+  new APIError('FORBIDDEN', { code: SSO_CLAIM_REFUSED_CODE, message: SSO_CLAIM_REFUSED_MESSAGE });
+
 const rejectUnavailable = async (
   provider: SsoProvider | null,
   isClaimRefused?: SsoClaimRefusedCheck,
@@ -102,7 +117,7 @@ const rejectUnavailable = async (
     throw new APIError('FORBIDDEN', { message: 'SSO sign-in is disabled for this provider' });
   }
   if (await ssoClaimIsRefused(provider, isClaimRefused)) {
-    throw new APIError('FORBIDDEN', { message: SSO_CLAIM_REFUSED_MESSAGE });
+    throw ssoClaimRefusedError();
   }
 };
 
@@ -139,21 +154,8 @@ export const rejectUnavailableSsoSignIn = async (
   return null;
 };
 
-export const rejectUnavailableSsoCallback = async (
-  prismaClient: PrismaClient,
-  params: unknown,
-  isClaimRefused?: SsoClaimRefusedCheck,
-): Promise<void> => {
-  const parsed = SsoCallbackParamsSchema.safeParse(params);
-  if (!parsed.success) return;
-  await rejectUnavailable(
-    await prismaClient.ssoProvider.findUnique({ where: { providerId: parsed.data.providerId } }),
-    isClaimRefused,
-  );
-};
-
-/** `state` is a signed, single-use, server-stored lookup key, not client content — peeking its ssoProviderId
- * here (non-destructive) is as safe as the per-provider path param. Security: the returned id stamps the session. */
+/** `state` is a signed, single-use, server-stored lookup key, not client content, so peeking its provider
+ * here (non-destructive) is safe. Security: the returned id stamps the session. */
 export const rejectUnavailableSharedSsoCallback = async (
   prismaClient: PrismaClient,
   query: unknown,
@@ -163,20 +165,12 @@ export const rejectUnavailableSharedSsoCallback = async (
   const parsed = SharedCallbackQuerySchema.safeParse(query);
   if (!parsed.success || !parsed.data.state) return null;
 
-  const verification = await findVerificationValue(parsed.data.state);
+  const verification = await findVerificationValue(getAuthStateVerificationIdentifier(parsed.data.state));
   if (!verification) return null;
 
-  let stateValue: unknown;
-  try {
-    stateValue = JSON.parse(verification.value);
-  } catch {
-    return null;
-  }
-
-  const state = SsoStateValueSchema.safeParse(stateValue);
-  if (!state.success || !state.data.ssoProviderId) return null;
-  await rejectUnavailableSsoCallback(prismaClient, { providerId: state.data.ssoProviderId }, isClaimRefused);
-  return state.data.ssoProviderId;
+  const providerId = readStateProviderId(verification.value);
+  await rejectUnavailable(await prismaClient.ssoProvider.findUnique({ where: { providerId } }), isClaimRefused);
+  return providerId;
 };
 
 export const pinSsoSignInProvider = (body: unknown, providerId: string): Record<string, unknown> => ({

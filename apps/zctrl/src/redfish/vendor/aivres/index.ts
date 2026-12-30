@@ -18,6 +18,8 @@ import { BaseVendorProfile } from '../base/vendor-profile.js';
 
 const APP_CLASS = 'adapters-redfish';
 
+export const AIVRES_OPENBMC_TAG = /^aivres\.openbmc\..*/;
+
 /** Aivres (AST2600 / OpenBMC) vendor profile. */
 export class AivresVendorProfile extends BaseVendorProfile {
   readonly tagPattern = /^aivres\..*/;
@@ -81,7 +83,7 @@ export class AivresVendorProfile extends BaseVendorProfile {
       return;
     }
 
-    if (/^aivres\.openbmc\..*/.test(tag)) {
+    if (AIVRES_OPENBMC_TAG.test(tag)) {
       const aivresOpenbmcModelRaw = 'Model' in response ? response['Model'] : '';
       if (typeof aivresOpenbmcModelRaw !== 'string') {
         throw new PropertyAccessError(
@@ -224,7 +226,7 @@ export class AivresVendorProfile extends BaseVendorProfile {
       return true;
     }
 
-    if (/^aivres\.openbmc\..*/.test(tag)) {
+    if (AIVRES_OPENBMC_TAG.test(tag)) {
       if (newSetting) {
         await handler.setBiosParam('VMX', 'Enabled', 'SocketProcessorCoreConfig');
         await handler.setBiosParam('VTdSupport', 'Enabled', 'SocketIioConfig');
@@ -286,7 +288,7 @@ export class AivresVendorProfile extends BaseVendorProfile {
         ]),
       );
     }
-    if (/^aivres\.openbmc\..*/.test(tag)) {
+    if (AIVRES_OPENBMC_TAG.test(tag)) {
       return Promise.resolve(
         handler.verifyBiosSettings([
           ['SocketSecurityConfig', 'Memory Encryption (TME)', ['Enabled']],
@@ -351,7 +353,7 @@ export class AivresVendorProfile extends BaseVendorProfile {
       return;
     }
 
-    if (/^aivres\.openbmc\..*/.test(tag)) {
+    if (AIVRES_OPENBMC_TAG.test(tag)) {
       await handler.setBiosParam('IPv4 PXE Support', 'Enabled', 'NetworkStackVar');
       await handler.setBiosParam('IPv4 HTTP Support', 'Disabled', 'NetworkStackVar');
       await handler.setBiosParam('IPv6 PXE Support', 'Disabled', 'NetworkStackVar');

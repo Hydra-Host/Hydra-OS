@@ -106,6 +106,9 @@ export function GrafanaSetupPage() {
                         </Button>
                       </div>
                     </div>
+                    <p className="text-muted-foreground mt-3 text-sm">
+                      The API key must hold the device:read permission.
+                    </p>
                   </div>
                 </div>
 

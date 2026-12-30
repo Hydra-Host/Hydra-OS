@@ -98,9 +98,22 @@ describe('SetupTwoFactorPage enrollment', () => {
     expect(shownSecret()).toBe('PENDINGSECRET');
   });
 
+  it('shows an error and no code when the enrollment is not TOTP', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    getTotpUri.mockResolvedValue({ data: null, error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP not enabled' } });
+    enable.mockResolvedValue({ data: { method: 'otp', totpURI: FRESH_URI }, error: null });
+    render(<SetupTwoFactorPage />);
+    await submitPassword();
+
+    expect(screen.getByText('Failed to enable two-factor authentication')).toBeDefined();
+    expect(screen.queryByTestId('qr-code')).toBeNull();
+    expect(warn).toHaveBeenCalledWith('Unexpected two-factor method', 'otp');
+    warn.mockRestore();
+  });
+
   it('enrolls when there is no pending enrollment', async () => {
     getTotpUri.mockResolvedValue({ data: null, error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP not enabled' } });
-    enable.mockResolvedValue({ data: { totpURI: FRESH_URI, backupCodes: ['from-enable'] }, error: null });
+    enable.mockResolvedValue({ data: { method: 'totp', totpURI: FRESH_URI, backupCodes: ['from-enable'] }, error: null });
     render(<SetupTwoFactorPage />);
     await submitPassword();
 
@@ -122,7 +135,7 @@ describe('SetupTwoFactorPage enrollment', () => {
 describe('SetupTwoFactorPage backup codes', () => {
   it('shows the codes minted after verification, not the ones from enrollment', async () => {
     getTotpUri.mockResolvedValue({ data: null, error: { code: 'TOTP_NOT_ENABLED', message: 'TOTP not enabled' } });
-    enable.mockResolvedValue({ data: { totpURI: FRESH_URI, backupCodes: ['stale-code'] }, error: null });
+    enable.mockResolvedValue({ data: { method: 'totp', totpURI: FRESH_URI, backupCodes: ['stale-code'] }, error: null });
     verifyTotp.mockResolvedValue({ data: {}, error: null });
     generateBackupCodes.mockResolvedValue({ data: { backupCodes: ['live-code-1', 'live-code-2'] }, error: null });
     render(<SetupTwoFactorPage />);

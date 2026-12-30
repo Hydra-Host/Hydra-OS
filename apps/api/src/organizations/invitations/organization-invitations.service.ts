@@ -1,35 +1,35 @@
 import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
-import { HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { Invitation } from '@repo/api-client';
 import { InvitationStatusSchema } from '@repo/api-client';
 import { RbacService } from '@repo/auth/rbac';
 import { OrganizationMembershipRole, type Prisma } from '@repo/database';
 import { PaginatedResult, PaginationQuery } from '@repo/database/pagination';
 import { EmailDomainPolicyService } from 'src/auth/email-domain-policy.service';
-import { AuthType } from 'src/auth/identity-context';
+import { requireSessionAuth } from 'src/auth/require-session-auth';
 import { ContextService, type PermissionIntentHandle } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
 import { EmailQueueService } from 'src/email/email-queue.service';
 import { resolveErrorCode } from 'src/event-log/event-log-status-mapper';
 import { EventLogService } from 'src/event-log/event-log.service';
-import type { EventLogWrite } from 'src/event-log/event-log.types';
+import type { EventLogMetadata, EventLogWrite } from 'src/event-log/event-log.types';
 import { LoggerService } from 'src/logger/logger.service';
 import { roleVisibleToTenant } from 'src/permissions/permissions.constants';
 import { OrganizationMembershipsRepository } from '../members/organization-members.repository';
+import { InviterGrantPolicy } from './inviter-grant-policy';
 import {
   OrganizationInvitationsRepository,
   type InvitationWithAssignedRole,
 } from './organization-invitations.repository';
 
-const API_KEY_UNSUPPORTED_MESSAGE =
-  'This operation requires a browser session and cannot be performed with an API key. Sign in with your email and password.';
-
 const INVITATION_EXPIRES_MS = 48 * 60 * 60 * 1000;
 const PENDING_INVITATION_LIMIT = 100;
+const INVITATION_NO_LONGER_VALID_MESSAGE =
+  'This invitation is no longer valid. Ask an administrator to cancel it and send a new one.';
 
 const MEMBER_INVITED = { resource: 'member', action: 'invited', actionKey: 'member.invited' };
-const MEMBER_JOINED = { resource: 'member', action: 'joined', actionKey: 'member.joined' };
+export const MEMBER_JOINED = { resource: 'member', action: 'joined', actionKey: 'member.joined' };
 const INVITATION_REJECTED = { resource: 'invitation', action: 'rejected', actionKey: 'invitation.rejected' };
 // Double-l deliberately: the stored status literal is 'canceled', but action keys are their own namespace.
 const INVITATION_CANCELLED = { resource: 'invitation', action: 'cancelled', actionKey: 'invitation.cancelled' };
@@ -41,6 +41,11 @@ interface InvitationEvent {
   actionKey: string;
   invitationId: string;
   email: string;
+  metadata?: EventLogMetadata;
+}
+
+function grantedRole(invitation: InvitationWithAssignedRole): EventLogMetadata {
+  return { assignedRoleId: invitation.assignedRoleId, assignedRoleName: invitation.assignedRole.name };
 }
 
 function eventTarget(invitation: InvitationWithAssignedRole): { organizationId: string; email: string } {
@@ -60,6 +65,7 @@ export class OrganizationInvitationsService {
     private readonly eventLog: EventLogService,
     @Logger(OrganizationInvitationsService.name) private readonly logger: LoggerService,
     private readonly emailDomainPolicy: EmailDomainPolicyService,
+    private readonly inviterGrantPolicy: InviterGrantPolicy,
   ) {}
 
   private mapInvitation(inv: InvitationWithAssignedRole): Invitation {
@@ -80,13 +86,6 @@ export class OrganizationInvitationsService {
     };
   }
 
-  private requireSessionAuth(): void {
-    // Session-only routes leave `identity` unset, and the guard proved a real session there — absence is never an API key.
-    if (this.contextService.identity?.authType === AuthType.ApiKey) {
-      throw new HttpException(API_KEY_UNSUPPORTED_MESSAGE, HttpStatus.FORBIDDEN);
-    }
-  }
-
   /** The organization is a required argument, never read from the request context: an invitee accepting or
    *  rejecting is not yet a member, so the ambient organization is a different tenant. */
   private baseWrite(event: InvitationEvent): Omit<EventLogWrite, 'durability' | 'outcome'> {
@@ -101,6 +100,7 @@ export class OrganizationInvitationsService {
       targetId: event.invitationId,
       targetLabel: event.email,
       requestId: this.contextService.requestId ?? null,
+      ...(event.metadata ? { metadata: event.metadata } : {}),
     };
   }
 
@@ -143,7 +143,7 @@ export class OrganizationInvitationsService {
   }
 
   async createInvitation(data: { email: string; roleId: string }): Promise<Invitation> {
-    this.requireSessionAuth();
+    requireSessionAuth(this.contextService);
 
     const handle = this.contextService.requirePermission('invitation', 'create');
 
@@ -187,7 +187,13 @@ export class OrganizationInvitationsService {
       );
       // Inside the transaction, so it precedes the enqueue below: a row without a job is
       // recoverable, a job without a row is not.
-      await this.recordEvent(tx, { ...MEMBER_INVITED, organizationId, invitationId: created.id, email });
+      await this.recordEvent(tx, {
+        ...MEMBER_INVITED,
+        organizationId,
+        invitationId: created.id,
+        email,
+        metadata: grantedRole(created),
+      });
       return created;
     });
     this.supersede(handle);
@@ -231,7 +237,7 @@ export class OrganizationInvitationsService {
   }
 
   async acceptInvitation(invitationId: string): Promise<Invitation> {
-    this.requireSessionAuth();
+    requireSessionAuth(this.contextService);
 
     const user = this.contextService.actingUser;
     const email = user.email.trim().toLowerCase();
@@ -266,7 +272,10 @@ export class OrganizationInvitationsService {
             throw new HttpException('Invitation has expired', HttpStatus.BAD_REQUEST);
           }
 
-          await this.rbacService.getRoleById(existing.assignedRoleId, existing.organizationId, tx);
+          const role = await this.rbacService.getRoleById(existing.assignedRoleId, existing.organizationId, tx);
+          if (!(await this.inviterGrantPolicy.canStillGrant(existing, role, tx))) {
+            throw new ForbiddenException(INVITATION_NO_LONGER_VALID_MESSAGE);
+          }
           const liveMember = await this.repository.findLiveMemberByEmail(email, existing.organizationId, tx);
           if (liveMember) {
             throw new HttpException('User is already a member of this organization', HttpStatus.BAD_REQUEST);
@@ -282,7 +291,7 @@ export class OrganizationInvitationsService {
             existing.assignedRoleId,
             tx,
           );
-          await this.recordEvent(tx, { ...MEMBER_JOINED, ...target, invitationId });
+          await this.recordEvent(tx, { ...MEMBER_JOINED, ...target, invitationId, metadata: grantedRole(existing) });
           return { ...existing, status: 'accepted' };
         }),
     );

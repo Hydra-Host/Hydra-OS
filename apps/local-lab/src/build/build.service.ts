@@ -66,7 +66,9 @@ export class BuildService {
       label: 'netboot grub (bootx64.efi + bootaa64.efi + core.img)',
     });
     this.runner.emit(run, '[build] python -m local.grub_build\n\n');
-    void this.runner.spawn(run, 'python', ['-m', 'local.grub_build'], stackEnv()).then((code) => this.runner.finalize(run, code));
+    void this.runner
+      .spawn(run, 'python', ['-m', 'local.grub_build'], stackEnv())
+      .then((code) => this.runner.finalize(run, code));
     return run.runId;
   }
 

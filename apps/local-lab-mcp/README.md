@@ -26,7 +26,7 @@ One host runs one stack per checkout, each on its own **slot**, so the server ha
 5. The host slot-registry entry that owns the process working directory's repository toplevel.
 6. Otherwise the server refuses.
 
-The registry is `${XDG_STATE_HOME:-~/.local/state}/brokkr-local/stacks/stack-<slot>.json`, one entry per claimed slot. The lab port comes off the entry's `ports.lab`, so the port map keeps one source and the server never recomputes the slot formula.
+The registry is `${XDG_STATE_HOME:-~/.local/state}/hydraos-local/stacks/stack-<slot>.json`, one entry per claimed slot. The lab port comes off the entry's `ports.lab`, so the port map keeps one source and the server never recomputes the slot formula.
 
 Resolution is **lazy** — it runs on first use, not at module load. A server started before `task up` therefore works once the stack comes up, with no MCP restart.
 

@@ -1,0 +1,13 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../packages/eslint-config/oxlint-nest.json"],
+  "ignorePatterns": ["scripts/**"],
+  "rules": {
+    "typescript/consistent-type-assertions": [
+      "warn",
+      {
+        "assertionStyle": "never"
+      }
+    ]
+  }
+}

@@ -11,12 +11,15 @@ import { Skeleton } from '@repo/ui/components/skeleton';
 import { Switch } from '@repo/ui/components/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@repo/ui/components/tooltip';
 
+import { isForbiddenError } from '../../hooks/api-errors';
+import { QueryError } from '../query-error';
 import { dhcpInvalidationKeys, dhcpKeys, useDhcpApi } from './dhcp-api';
 
 export function ZoneDhcpCard({ zoneId, canEdit }: { zoneId: string; canEdit: boolean }) {
   const api = useDhcpApi();
   const {
     data: prefixes,
+    error,
     isPending,
     isError,
   } = useQuery({
@@ -42,6 +45,8 @@ export function ZoneDhcpCard({ zoneId, canEdit }: { zoneId: string; canEdit: boo
               <Skeleton key={i} className="h-10 w-full" />
             ))}
           </div>
+        ) : isForbiddenError(error) ? (
+          <QueryError error={error} resource="DHCP prefixes for this zone" />
         ) : isError ? (
           <p className="text-destructive text-sm">Failed to load DHCP prefixes. Try refreshing the page.</p>
         ) : prefixes.length === 0 ? (

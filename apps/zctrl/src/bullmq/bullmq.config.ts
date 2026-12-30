@@ -62,6 +62,8 @@ const envSchema = z
     LOCK_WAIT_WARNING_SECONDS: envInt(60),
     LOCK_WAIT_HARD_CAP_SECONDS: envInt(LOCK_WAIT_HARD_CAP_SECONDS),
     AGENT_WAIT_HARD_CAP_SECONDS: envInt(3_600),
+    // how long a saga waits for its device's agent to come back after that agent's session closed; 0 waits to the hard cap
+    AGENT_LOSS_GRACE_SECONDS: envInt(120),
     // MUST stay well below the 300s zone-crypto envelope freshness window (failover re-opens the same hub envelope after lock expiry) and above lockRenewTime so long sagas never stall.
     BULLMQ_LOCK_DURATION_MS: envInt(120_000),
     BULLMQ_LOCK_RENEW_TIME_MS: envInt(60_000),
@@ -75,6 +77,8 @@ const envSchema = z
     COLLECTION_WORKER_CONCURRENCY: envInt(1),
     BROKKR_LIVE_INITIAL_DELAY_SECONDS: envInt(90),
     BROKKR_LIVE_WAIT_SECONDS: envInt(1800),
+    // agent silence allowed after live contact, 0 waits the full window; the iso marker is stamped at download start
+    BROKKR_LIVE_AGENT_SILENCE_SECONDS: envInt(600),
     STRANDED_PLAN_RESUME_INTERVAL_SECONDS: envInt(30),
     STRANDED_PLAN_GRACE_SECONDS: envInt(60),
     STRANDED_PLAN_RESUME_BATCH_SIZE: envInt(10),
@@ -125,6 +129,14 @@ const envSchema = z
         code: z.ZodIssueCode.custom,
         message: `AGENT_WAIT_HARD_CAP_SECONDS (${env.AGENT_WAIT_HARD_CAP_SECONDS}) must be non-negative`,
       });
+    }
+    for (const [name, value] of [
+      ['AGENT_LOSS_GRACE_SECONDS', env.AGENT_LOSS_GRACE_SECONDS],
+      ['BROKKR_LIVE_AGENT_SILENCE_SECONDS', env.BROKKR_LIVE_AGENT_SILENCE_SECONDS],
+    ] as const) {
+      if (value < 0) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `${name} (${value}) must be non-negative` });
+      }
     }
     const hydraOsLiveBootWindowSeconds = env.BROKKR_LIVE_INITIAL_DELAY_SECONDS + env.BROKKR_LIVE_WAIT_SECONDS;
     if (env.AGENT_WAIT_HARD_CAP_SECONDS > 0 && env.AGENT_WAIT_HARD_CAP_SECONDS <= hydraOsLiveBootWindowSeconds) {
@@ -228,12 +240,14 @@ export interface BullmqLockPolicyConfig {
   lockWaitHardCapSeconds: number;
   lockWaitRedisTtlSeconds: number;
   agentWaitHardCapSeconds: number;
+  agentLossGraceSeconds: number;
 }
 
 export interface BullmqTimingConfig {
   delayedPromoteIntervalSeconds: number;
   hydraOsLiveInitialDelaySeconds: number;
   hydraOsLiveWaitSeconds: number;
+  hydraOsLiveAgentSilenceSeconds: number;
 }
 
 export type ResolvedBullmqConfig = BullmqConfig & BullmqLockPolicyConfig & BullmqTimingConfig;
@@ -268,6 +282,7 @@ export function buildBullmqConfig(env: NodeJS.ProcessEnv = process.env): Resolve
       parsed.LOCK_WAIT_HARD_CAP_SECONDS + LOCK_WAIT_REDIS_TTL_BUFFER_SECONDS,
     ),
     agentWaitHardCapSeconds: parsed.AGENT_WAIT_HARD_CAP_SECONDS,
+    agentLossGraceSeconds: parsed.AGENT_LOSS_GRACE_SECONDS,
     bullmqLockDurationMs: parsed.BULLMQ_LOCK_DURATION_MS,
     bullmqLockRenewTimeMs: parsed.BULLMQ_LOCK_RENEW_TIME_MS,
     bullmqMaxStalledCount: parsed.BULLMQ_MAX_STALLED_COUNT,
@@ -279,6 +294,7 @@ export function buildBullmqConfig(env: NodeJS.ProcessEnv = process.env): Resolve
     collectionWorkerConcurrency: parsed.COLLECTION_WORKER_CONCURRENCY,
     hydraOsLiveInitialDelaySeconds: parsed.BROKKR_LIVE_INITIAL_DELAY_SECONDS,
     hydraOsLiveWaitSeconds: parsed.BROKKR_LIVE_WAIT_SECONDS,
+    hydraOsLiveAgentSilenceSeconds: parsed.BROKKR_LIVE_AGENT_SILENCE_SECONDS,
     strandedPlanResumeIntervalSeconds: parsed.STRANDED_PLAN_RESUME_INTERVAL_SECONDS,
     strandedPlanGraceSeconds: parsed.STRANDED_PLAN_GRACE_SECONDS,
     strandedPlanResumeBatchSize: parsed.STRANDED_PLAN_RESUME_BATCH_SIZE,

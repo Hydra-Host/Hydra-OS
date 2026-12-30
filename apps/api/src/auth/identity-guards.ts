@@ -20,9 +20,13 @@ export function assertOrganizationNotSuspended(organization: { suspendedAt: Date
   throw new HttpException('This organization is suspended, please contact support.', HttpStatus.FORBIDDEN);
 }
 
+export function isUserBanned(user: { banned: boolean; banExpires: Date | null }, now: Date = new Date()): boolean {
+  if (!user.banned) return false;
+  return !user.banExpires || user.banExpires > now;
+}
+
 export function assertUserNotBanned(user: { banned: boolean; banExpires: Date | null }): void {
-  if (!user.banned) return;
-  if (user.banExpires && user.banExpires <= new Date()) return;
+  if (!isUserBanned(user)) return;
   throw new HttpException('There is an issue with your account, please contact support.', HttpStatus.FORBIDDEN);
 }
 

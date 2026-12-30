@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HostnameIndex, deviceLabelValues } from '../hostname-aliases';
+import { canonicalizePromql } from '../promql-access-validator';
 
 const UUID_A = '6f1c2a0e-1111-4a5b-9c0d-000000000001';
 const UUID_B = '6f1c2a0e-2222-4a5b-9c0d-000000000002';
@@ -47,6 +48,14 @@ describe('HostnameIndex.resolve', () => {
     ],
   ])('rewrites %s', (input, expected) => {
     expect(index.resolve(input).selector).toBe(expected);
+  });
+
+  it('rewrites an alias in a canonical query that had comments', () => {
+    const canonical = canonicalizePromql('# lead\nsum(up{hostname="123"}) # tail\n+ up{hostname="456"} # end');
+    const { selector, deviceIds } = index.resolve(canonical);
+
+    expect(selector).toBe(`sum(up{hostname=~"${A_VALUES}"})  \n+ up{hostname=~"${B_VALUES}"}`);
+    expect(deviceIds).toEqual(new Set([UUID_A, UUID_B]));
   });
 
   it('reports the devices a selector names and the alias used for each', () => {

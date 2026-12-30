@@ -259,6 +259,12 @@ export function skipQuestion(packet: Buffer): number | null {
   return afterFixed;
 }
 
+export function withTxnId(bytes: Buffer, txnId: number): Buffer {
+  const out = Buffer.from(bytes);
+  out.writeUInt16BE(txnId & 0xffff, 0);
+  return out;
+}
+
 export function clampTtl(ttl: number, min: number, max: number): number {
   let t = ttl;
   if (max !== 0 && t > max) t = max;

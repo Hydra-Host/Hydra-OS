@@ -9,7 +9,7 @@ const ISSUER = 'https://mock-zitadel.example.com';
 const PROVIDER_ID = 'org-zitadel';
 const CLIENT_ID = 'mock-zitadel-client-id';
 const CLIENT_SECRET = 'mock-zitadel-client-secret';
-const REDIRECT_URI = `${ORIGIN}/api/v1/auth/sso/callback/${PROVIDER_ID}`;
+const REDIRECT_URI = `${ORIGIN}/api/v1/auth/sso/callback`;
 
 // Zitadel omits email/profile claims from the ID token unless "ID Token User Info Assertion" is
 // enabled (verified live). better-auth falls back to /userinfo for them by itself, no app code change.

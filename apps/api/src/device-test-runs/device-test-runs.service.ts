@@ -96,6 +96,7 @@ export class DeviceTestRunsService {
   }
 
   async findAllByOrganization(query: PaginationQuery, options: FindByOrganizationOptions = {}) {
+    this.contextService.requirePermission('device', 'read');
     const organizationId = this.contextService.organizationId;
     const whereClause: Prisma.DeviceTestRunWhereInput = {};
 

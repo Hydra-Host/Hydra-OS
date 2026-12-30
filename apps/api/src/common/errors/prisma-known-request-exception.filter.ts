@@ -1,10 +1,13 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpStatus, Logger } from '@nestjs/common';
 import { DATABASE_UNREACHABLE_CODES, Prisma } from '@repo/database';
 import { Request, Response } from 'express';
+import { getErrorMessage } from '../error-utils';
 
 type MappedPrismaError = { status: HttpStatus; message: string };
 
 const INVALID_INPUT: MappedPrismaError = { status: HttpStatus.BAD_REQUEST, message: 'Invalid request parameters' };
+
+const UNMAPPED: MappedPrismaError = { status: HttpStatus.INTERNAL_SERVER_ERROR, message: 'Internal server error' };
 
 const CODE_STATUS: Record<string, MappedPrismaError> = {
   P2000: { status: HttpStatus.BAD_REQUEST, message: 'A value is too long for its field' },
@@ -42,15 +45,22 @@ export class PrismaKnownRequestExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    const mapped = resolvePrismaError(exception);
-    if (!mapped) throw exception;
-
-    const detail =
-      exception instanceof Prisma.PrismaClientKnownRequestError
-        ? `${exception.code}: ${JSON.stringify(exception.meta ?? {})}`
-        : exception.name;
-    // Offending model/column stays server-side only, never echoed to the client.
-    this.logger.warn(`Prisma ${detail} on ${request.method} ${request.url} → ${mapped.status}`);
+    const resolved = resolvePrismaError(exception);
+    const mapped = resolved ?? UNMAPPED;
+    if (!resolved) {
+      // A rethrow leaves Nest and is answered by Express as an HTML page, so the 500 is answered here.
+      this.logger.error(
+        `Prisma error on ${request.method} ${request.url}: ${getErrorMessage(exception)}`,
+        exception.stack,
+      );
+    } else {
+      const detail =
+        exception instanceof Prisma.PrismaClientKnownRequestError
+          ? `${exception.code}: ${JSON.stringify(exception.meta ?? {})}`
+          : exception.name;
+      // Offending model/column stays server-side only, never echoed to the client.
+      this.logger.warn(`Prisma ${detail} on ${request.method} ${request.url} → ${mapped.status}`);
+    }
 
     response.status(mapped.status).json({
       statusCode: mapped.status,

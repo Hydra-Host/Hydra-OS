@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import type { z } from 'zod';
 import { getErrorMessage } from '../common/error-utils';
 
-import { NIL_DEVICE_ID, deviceRecord } from '../common/redis/redis-keys';
+import { NIL_DEVICE_ID } from '../common/redis/redis-keys';
 import { deviceRecordSchema, type DeviceRecord } from '../device-record/device-record.schema';
+import { deviceRecord } from '../wire';
 
 export const COOLDOWN_BOOTSTRAP_S = 60;
 export const COOLDOWN_REFRESH_S = 3600;

@@ -6,11 +6,14 @@ import { join } from 'node:path';
 import {
   BRIDGE_CREDENTIALS_TOKEN_HEADER,
   CHASSIS_STATUS_MEASUREMENTS,
+  ICMP_ADDRESS_FAMILIES,
   KIND_PDU,
   KIND_SWITCH,
   TELEGRAF_DEFAULT_PING_COUNT,
   TELEGRAF_DEFAULT_SCRAPE_TIMEOUT_SECONDS,
   TELEGRAF_DEFAULT_SNMP_TIMEOUT_SECONDS,
+  isIpLiteral,
+  type IcmpAddressFamily,
   type SnmpV3Params,
   type TargetDevice,
   type TelegrafIntervalGroup,
@@ -18,6 +21,7 @@ import {
 import * as nunjucks from 'nunjucks';
 
 import { resolveAssetsDir } from '../../config/telegraf-manager.config';
+import { logWarning } from '../../logger';
 import { CDU_TIER_GROUPS, cduMeasurements, type CduMeasurementEntry } from '../common/cdu-scrape-plan.service';
 import { defaultVendorHints, type VendorHints } from '../common/device-vendor-hints';
 import {
@@ -62,11 +66,14 @@ export interface RowLabelProcessor {
 
 // `suffix` completes the status_/loss_/response_time_ field names; the _api tail on ipmi/private
 // (and its absence on public) matches the exporter.
-export const ICMP_FAMILIES: ReadonlyArray<{ family: string; suffix: string }> = [
-  { family: 'ipmi', suffix: 'ipmi_address_api' },
-  { family: 'private', suffix: 'private_address_api' },
-  { family: 'public', suffix: 'public_address' },
-];
+const ICMP_SUFFIX_BY_FAMILY: Readonly<Record<IcmpAddressFamily, string>> = {
+  ipmi: 'ipmi_address_api',
+  private: 'private_address_api',
+  public: 'public_address',
+};
+export const ICMP_FAMILIES: ReadonlyArray<{ family: IcmpAddressFamily; suffix: string }> = ICMP_ADDRESS_FAMILIES.map(
+  (family) => ({ family, suffix: ICMP_SUFFIX_BY_FAMILY[family] }),
+);
 
 export const ICMP_METRIC_NAMES: ReadonlyArray<string> = ICMP_FAMILIES.flatMap((fam) =>
   ['status', 'loss', 'response_time'].map((kind) => `icmp_${kind}_${fam.suffix}`),
@@ -202,7 +209,11 @@ const CDU_TIERS: ReadonlyArray<{ group: ServerGroup; interval: RenderGroup; meas
 ];
 
 function pduProfileFor(device: OwnedDevice) {
-  return device.pdu_profile != null ? (PDU_PROFILES[device.pdu_profile] ?? null) : null;
+  return pduProfileByKey(device.pdu_profile);
+}
+
+function pduProfileByKey(key: string | null | undefined) {
+  return key != null && Object.hasOwn(PDU_PROFILES, key) ? PDU_PROFILES[key] : null;
 }
 
 // Deduplicated to once per (vendor, table): processors are global to the config, so rendering
@@ -400,12 +411,22 @@ function getRenderer(): CachedRenderer {
   });
   env.addFilter('jsonstr', jsonstr);
   env.addFilter('tomlstr', tomlstr);
+  env.addFilter('tomljson', (value: unknown): string => tomlstr(JSON.stringify(value)));
   cached = { env, template };
   return cached;
 }
 
 export function resetTelegrafRendererForTests(): void {
   cached = null;
+  warnedBadSnmpAddress.clear();
+}
+
+const warnedBadSnmpAddress = new Set<string>();
+
+// telegraf takes an IPv6 agent address in brackets; null when the value is not an address literal
+function snmpAgentOf(address: string | null | undefined): string | null {
+  if (address == null || !isIpLiteral(address)) return null;
+  return address.includes(':') ? `udp://[${address}]:161` : `udp://${address}:161`;
 }
 
 export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: RenderConfig): string {
@@ -443,14 +464,30 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
   const switchIntervalOf = (group: SwitchIntervalGroup): string => intervalOf(group);
   const sorted = [...devices]
     .flatMap((device) => {
-      const identity = internalNameOf(device);
-      return identity ? [{ ...device, identity }] : [];
+      const name = internalNameOf(device);
+      return name ? [{ ...device, identity: escapeTelegrafDollar(name) }] : [];
     })
     .sort((a, b) => (a.device_id < b.device_id ? -1 : a.device_id > b.device_id ? 1 : 0))
     .map((device) => {
       const v3 = device.snmp_v3 ?? null;
-      const community = device.snmp_community ?? (device.kind === KIND_PDU ? '${PDU_SNMP_COMMUNITY}' : null);
-      const nos = snmpOn && rendersSwitchSnmp(device) ? (device.switch_nos ?? null) : null;
+      // the shared default is the one value left unescaped: telegraf is meant to expand it
+      const community =
+        device.snmp_community != null
+          ? escapeTelegrafDollar(device.snmp_community)
+          : device.kind === KIND_PDU && device.snmp_refused !== true
+            ? '${PDU_SNMP_COMMUNITY}'
+            : null;
+      const snmpAgent = snmpAgentOf(device.bmc_ip);
+      const polledOverSnmp = device.kind === KIND_PDU || device.kind === KIND_SWITCH;
+      if (snmpAgent !== null) warnedBadSnmpAddress.delete(device.device_id);
+      else if (polledOverSnmp && !warnedBadSnmpAddress.has(device.device_id)) {
+        warnedBadSnmpAddress.add(device.device_id);
+        logWarning(
+          `device ${JSON.stringify(device.device_id)}: management address is not an IP literal, rendering no snmp input`,
+          { appClassName: 'telegraf-config-renderer' },
+        );
+      }
+      const nos = snmpOn && snmpAgent !== null && rendersSwitchSnmp(device) ? (device.switch_nos ?? null) : null;
       const families = device.address_families;
       const familyEntries = !icmpOn
         ? []
@@ -462,10 +499,11 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
         // Native ping needs a concrete address, so drop any family the zone controller didn't resolve an IP for.
         icmp_families: familyEntries
           .map((fam) => ({ ...fam, ip: device.icmp_addresses?.[fam.family] }))
-          .filter((fam): fam is { family: string; suffix: string; ip: string } => typeof fam.ip === 'string'),
+          .filter((fam): fam is { family: IcmpAddressFamily; suffix: string; ip: string } => isIpLiteral(fam.ip ?? '')),
         server_groups: baseServerGroups,
+        snmp_agent: snmpAgent,
         snmp:
-          !snmpOn || !snmpTierAllows(device)
+          !snmpOn || snmpAgent === null || !snmpTierAllows(device)
             ? null
             : v3 === null
               ? community === null
@@ -474,7 +512,7 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
               : snmpReady.has(device.device_id)
                 ? {
                     version: 3,
-                    sec_name: v3.user,
+                    sec_name: escapeTelegrafDollar(v3.user),
                     sec_level: v3.priv_protocol === null ? 'authNoPriv' : 'authPriv',
                     auth_protocol: v3.auth_protocol,
                     auth_password: `@{${SNMP_SECRET_STORE_ID}:${snmpSecretKey(device.device_id, 'auth')}}`,
@@ -497,9 +535,13 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
               },
       };
     });
+  const renderedIds = new Set(sorted.map((device) => device.device_id));
+  for (const id of [...warnedBadSnmpAddress]) {
+    if (!renderedIds.has(id)) warnedBadSnmpAddress.delete(id);
+  }
   const usesSecretStore = sorted.some((device) => device.snmp?.version === 3);
   const pduProfiles = {
-    get: (key: string | null | undefined): unknown => (key != null ? (PDU_PROFILES[key] ?? null) : null),
+    get: (key: string | null | undefined): unknown => pduProfileByKey(key),
   };
 
   const { env, template } = getRenderer();
@@ -534,6 +576,11 @@ export function renderOwnedDevicesConf(devices: Iterable<OwnedDevice>, config: R
 
   if (!config.addendum) return rendered;
   return `${rendered.trimEnd()}\n\n# ─── zone addendum (operator-supplied, validated by telegraf-manager) ───\n${config.addendum.trimEnd()}\n`;
+}
+
+// telegraf expands ${VAR} in the whole file before it parses it, and reads `$$` as a literal `$`
+export function escapeTelegrafDollar(value: string): string {
+  return value.split('$').join('$$');
 }
 
 // TOML basic strings share JSON's escape set; reuse jsonstr's body without its wrapping quotes so

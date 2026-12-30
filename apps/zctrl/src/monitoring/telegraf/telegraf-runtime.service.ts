@@ -84,9 +84,8 @@ export class TelegrafRuntimeService implements OnApplicationBootstrap, OnApplica
       appClassName: APP_CLASS_NAME,
       jobId: this.jobId,
     });
-    const partitionerStart = Promise.resolve().then(() => this.partitioner.start());
     try {
-      await gatherAsyncio([partitionerStart]);
+      await this.partitioner.start();
     } finally {
       await this.closeLookup();
     }
@@ -99,22 +98,6 @@ export class TelegrafRuntimeService implements OnApplicationBootstrap, OnApplica
       await this.credsLookup.close();
     }
   }
-}
-
-export async function gatherAsyncio<T>(promises: ReadonlyArray<Promise<T>>): Promise<T[]> {
-  if (promises.length === 0) return [];
-  for (const p of promises) {
-    p.catch(() => undefined);
-  }
-  const firstRejection = new Promise<never>((_, reject) => {
-    for (const p of promises) {
-      p.then(
-        () => undefined,
-        (err: unknown) => reject(err),
-      );
-    }
-  });
-  return await Promise.race([Promise.all(promises), firstRejection]);
 }
 
 export function readTelegrafRuntimeConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TelegrafRuntimeConfig {

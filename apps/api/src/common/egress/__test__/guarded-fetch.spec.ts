@@ -129,6 +129,39 @@ describe('createGuardedFetch', () => {
     expect(target.requests).toHaveLength(0);
   });
 
+  it('hands a redirect to the caller when the rules ask for it, and requests no target', async () => {
+    const target = await listen(json({ secret: true }));
+    const { port } = await listen((_req, res) => {
+      res.writeHead(307, { location: `http://${HOST}:${target.port}/blob`, 'content-length': '5' });
+      res.end('moved');
+    });
+    const guarded = createGuardedFetch({
+      policy: policyFor(port),
+      limits: LIMITS,
+      resolve: () => Promise.resolve([LOOPBACK]),
+    });
+
+    const response = await guarded({ ...signIn, returnRedirects: true }, `http://${HOST}:${port}/blob`);
+
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toBe(`http://${HOST}:${target.port}/blob`);
+    await expect(response.text()).resolves.toBe('');
+    expect(target.requests).toHaveLength(0);
+  });
+
+  it('still checks the address of a request whose rules return redirects', async () => {
+    const { port } = await listen(json({}));
+    const guarded = createGuardedFetch({
+      policy: policyFor(port),
+      limits: LIMITS,
+      resolve: () => Promise.resolve([PRIVATE]),
+    });
+
+    expect(await reasonOf(guarded({ ...signIn, returnRedirects: true }, `http://${HOST}:${port}/blob`))).toBe(
+      'address',
+    );
+  });
+
   it('refuses a URL that the policy refuses before it resolves the host', async () => {
     const { port } = await listen(json({}));
     const resolve = vi.fn().mockResolvedValue([LOOPBACK]);

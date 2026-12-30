@@ -1,4 +1,5 @@
 import type { ConfigService } from '@nestjs/config';
+import { EVENT_LOG_RETENTION_FLOOR_DAYS } from '@repo/database';
 import type { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import {
@@ -6,6 +7,7 @@ import {
   DEFAULT_RETENTION_DAYS,
   EventLogRetentionCron,
   MAX_BATCHES_PER_TABLE,
+  RETENTION_CLOCK_MARGIN_MS,
   resolveRetentionDays,
 } from '../event-log-retention.cron';
 
@@ -74,15 +76,32 @@ describe('EventLogRetentionCron', () => {
     expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('Purged 3 event log rows + 3 access buckets'));
   });
 
-  it('cuts at now minus the configured window when EVENT_LOG_RETENTION_DAYS is a positive integer', async () => {
-    await expect(cutoffFor('30')).resolves.toEqual(new Date(Date.now() - 30 * DAY_MS));
-    await expect(cutoffFor('1')).resolves.toEqual(new Date(Date.now() - DAY_MS));
+  it('cuts at now minus the configured window when it is at or above the floor', async () => {
+    await expect(cutoffFor('730')).resolves.toEqual(new Date(Date.now() - 730 * DAY_MS - RETENTION_CLOCK_MARGIN_MS));
+    await expect(cutoffFor('366')).resolves.toEqual(new Date(Date.now() - 366 * DAY_MS - RETENTION_CLOCK_MARGIN_MS));
+  });
+
+  it.each(['30', '1', '364'])('cuts at the floor when EVENT_LOG_RETENTION_DAYS=%s is below it', async (days) => {
+    await expect(cutoffFor(days)).resolves.toEqual(new Date(Date.now() - EVENT_LOG_RETENTION_FLOOR_DAYS * DAY_MS - RETENTION_CLOCK_MARGIN_MS));
+  });
+
+  it.each(['30', '1', '364'])('warns once at construction when EVENT_LOG_RETENTION_DAYS=%s is raised', (days) => {
+    build({ executeRaw: vi.fn(), days });
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('below 365'));
+  });
+
+  it.each([undefined, '365', '730', 'nonsense'])('does not warn when EVENT_LOG_RETENTION_DAYS=%o is kept', (days) => {
+    build({ executeRaw: vi.fn(), days });
+
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it.each([undefined, '', '1.5', '30days', '0', '-5', ' 30', '30 ', '+30', '0x1e', 'nonsense', 'Infinity'])(
     'falls back to the default window rather than coercing EVENT_LOG_RETENTION_DAYS=%o',
     async (days) => {
-      await expect(cutoffFor(days)).resolves.toEqual(new Date(Date.now() - DEFAULT_RETENTION_DAYS * DAY_MS));
+      await expect(cutoffFor(days)).resolves.toEqual(new Date(Date.now() - DEFAULT_RETENTION_DAYS * DAY_MS - RETENTION_CLOCK_MARGIN_MS));
     },
   );
 
@@ -168,12 +187,15 @@ describe('resolveRetentionDays', () => {
     resolveRetentionDays({ get: vi.fn().mockReturnValue(days) } as unknown as ConfigService);
 
   it.each([
-    ['30', 30],
-    ['1', 1],
     ['365', 365],
+    ['366', 366],
     ['4000', 4000],
   ])('returns the configured window for EVENT_LOG_RETENTION_DAYS=%o', (days, expected) => {
     expect(resolve(days)).toBe(expected);
+  });
+
+  it.each(['30', '1', '364'])('raises EVENT_LOG_RETENTION_DAYS=%o to the floor', (days) => {
+    expect(resolve(days)).toBe(EVENT_LOG_RETENTION_FLOOR_DAYS);
   });
 
   it.each([

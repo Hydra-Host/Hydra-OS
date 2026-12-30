@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import type { NetworkInterface } from '../../zctrl-network/self-network.js';
 import type { DhcpAtomValue } from '../dhcp-atom-value.schema.js';
 import type { DhcpRuntimeConfig } from '../dhcp.config.js';
+import { type DhcpMessage, parsePacket } from '../protocol.js';
 export type { NetworkInterface } from '../../zctrl-network/self-network.js';
 export type { DhcpAtomValue } from '../dhcp-atom-value.schema.js';
 export type { DhcpRuntimeConfig } from '../dhcp.config.js';
@@ -138,4 +139,11 @@ export function request(
     options: new Map<number, Buffer>(),
     ...overrides,
   };
+}
+
+/** Parses a server reply as the client would see it: the op byte is flipped back to a request. */
+export function reparseReply(reply: Buffer): DhcpMessage {
+  const copy = Buffer.from(reply);
+  copy[0] = 1;
+  return parsePacket(copy);
 }

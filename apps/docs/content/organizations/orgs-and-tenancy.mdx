@@ -42,7 +42,7 @@ A user account is instance-wide. Memberships tie it to organizations:
 
 ## Invitations
 
-Members join an organization by email invitation. An inviter needs the `invitation:create` permission and can only assign roles that their own permission set covers. An inviter cannot place a new member above their own level.
+Members join an organization by email invitation. An inviter needs the `invitation:create` permission, and `member:read` to list the roles. An inviter can only assign roles that their own permission set covers. An inviter cannot place a new member above their own level.
 
 Creating and accepting invitations require a browser session. API keys are rejected for both.
 

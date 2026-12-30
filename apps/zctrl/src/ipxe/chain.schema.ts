@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
-import { STRICT_MAC_PATTERN } from './chain.helpers';
-
+export const STRICT_MAC_PATTERN =
+  /^([0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{2}(-[0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{4}(\.[0-9A-Fa-f]{4}){2}|[0-9A-Fa-f]{12})$/;
 const platformSlugPattern = /^[a-zA-Z0-9_-]*$/;
 const macFieldPattern = /^[0-9A-Fa-f:.-]*$/;
 

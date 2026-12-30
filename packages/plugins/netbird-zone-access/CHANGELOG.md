@@ -6,6 +6,9 @@ All notable changes to `@hydrahost/plugin-netbird-zone-access` are documented in
 
 ### Added
 
+- `NETBIRD_ROUTER_MASQUERADE` (`routerMasquerade`, `true` or `false`, default `true`) sets the
+  `masquerade` flag of every zone router, and the reconcile corrects the flag on a ledgered or
+  adopted router.
 - `NETBIRD_MODE` (`mode`, `plan` or `apply`, default `apply`). In `plan` the reconcile routes, the
   nightly cron and the zone events compute every write and send none to NetBird or the ledger,
   returning them in `plan`; JIT grants and zone controller setup keys answer 503. The reconcile-all
@@ -23,6 +26,7 @@ All notable changes to `@hydrahost/plugin-netbird-zone-access` are documented in
 
 ### Changed
 
+- Only approved zones are mirrored into the NetBird account. A zone that is pending approval gets no objects, JIT grant or zone controller setup key, and the objects it already holds are removed by the next reconcile of every zone. The plugin reconciles a zone on `zone.registration-approved`.
 - `NETBIRD_API_URL` defaults to `https://api.netbird.io`. A self-hosted NetBird must set it beside
   `NETBIRD_API_TOKEN`, or the token goes to NetBird's cloud API.
 - The nightly reconcile runs at 02:17 UTC instead of 00:00, and logs one summary line per pass.

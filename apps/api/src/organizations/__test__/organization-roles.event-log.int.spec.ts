@@ -338,6 +338,7 @@ describe.skipIf(!connectionString)('role event capture (integration, live DB)', 
       expect(rows[0].actionKey).toBe('role.created');
       expect(rows[0].targetId).toBe(roleId);
       expect(rows[0].targetId).not.toBe(slug);
+      expect(rows[0].metadata).toEqual({ grantedKeys: ROLE_PERMS });
     });
   });
 

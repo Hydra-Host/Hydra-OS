@@ -267,9 +267,9 @@ export const FIXTURE_PINS: readonly FixturePin[] = [
   },
   {
     "name": "supermicro-openbmc/r12spd__bios-1.2a__bmc-51.02.25.00",
-    "sha256": "9dcaa3579a79b4eb023716d3eb2720acef12a070e599bbf08d1ad4ee22531f26",
+    "sha256": "eb08ec12e8b7e18a1620f37c62746affcdad9ee0e86ea005730d9a8195692e85",
     "minVectors": {
-      "documents": 7
+      "documents": 8
     },
     "provenance": {
       "sample": "supermicro/openbmc/r12spd",
@@ -279,80 +279,8 @@ export const FIXTURE_PINS: readonly FixturePin[] = [
       "redfishVersion": "1.17.0",
       "captureDate": "unknown",
       "bytesBefore": 1417701,
-      "bytesAfter": 20027,
+      "bytesAfter": 22039,
       "documentsBefore": 445,
-      "documentsAfter": 7,
-      "prunedRegistryEntries": 0,
-      "discovery": {
-        "registry": 0,
-        "displayNameToAttr": 0
-      }
-    }
-  },
-  {
-    "name": "supermicro/super-server__bios-3.4__bmc-3.93",
-    "sha256": "bef22b270931721068031786fd78862b097e564a0dc8c69557c566de02886b29",
-    "minVectors": {
-      "documents": 6
-    },
-    "provenance": {
-      "sample": "supermicro/aspeed/superserver",
-      "model": "Super Server",
-      "biosVersion": "3.4",
-      "bmcVersion": "3.93",
-      "redfishVersion": "1.0.1",
-      "captureDate": "unknown",
-      "bytesBefore": 576648,
-      "bytesAfter": 8802,
-      "documentsBefore": 102,
-      "documentsAfter": 6,
-      "prunedRegistryEntries": 0,
-      "discovery": {
-        "registry": 0,
-        "displayNameToAttr": 0
-      }
-    }
-  },
-  {
-    "name": "supermicro/sys-2029tp-hc1r-g2-fs011__bios-4.0__bmc-01.74.13",
-    "sha256": "9963146639e544ed746654c96b6eef4668cd16de232426c709f18a1d5474772a",
-    "minVectors": {
-      "documents": 10
-    },
-    "provenance": {
-      "sample": "supermicro/aspeed/sys-2029tp-hc1r",
-      "model": "SYS-2029TP-HC1R-G2-FS011",
-      "biosVersion": "4.0",
-      "bmcVersion": "01.74.13",
-      "redfishVersion": "1.8.0",
-      "captureDate": "unknown",
-      "bytesBefore": 1276512,
-      "bytesAfter": 11872,
-      "documentsBefore": 223,
-      "documentsAfter": 10,
-      "prunedRegistryEntries": 0,
-      "discovery": {
-        "registry": 0,
-        "displayNameToAttr": 0
-      }
-    }
-  },
-  {
-    "name": "supermicro/sys-4029gp-trt2__bios-4.0__bmc-6.64",
-    "sha256": "d64f07239bd325c0d7c7fe9638fbf3fd7a9b6bb3f7fc0d9998aefe8c26cac024",
-    "minVectors": {
-      "documents": 8
-    },
-    "provenance": {
-      "sample": "supermicro/aspeed/sys-4029gp-trt2",
-      "model": "SYS-4029GP-TRT2",
-      "biosVersion": "4.0",
-      "bmcVersion": "6.64",
-      "redfishVersion": "1.0.1",
-      "captureDate": "unknown",
-      "bytesBefore": 4088498,
-      "bytesAfter": 10449,
-      "documentsBefore": 712,
       "documentsAfter": 8,
       "prunedRegistryEntries": 0,
       "discovery": {
@@ -362,10 +290,82 @@ export const FIXTURE_PINS: readonly FixturePin[] = [
     }
   },
   {
-    "name": "supermicro/sys-421ge-nbrt-lcc__bios-2.6a__bmc-01.03.30",
-    "sha256": "22ee92eda902d257406885593ec692501a86585c8d16791d279b874808c9394c",
+    "name": "supermicro/super-server__bios-3.4__bmc-3.93",
+    "sha256": "af54fad6b7cabb31da423c331a5497f92771fb735c1f4b8738eea9d3c51ab929",
     "minVectors": {
-      "documents": 10
+      "documents": 7
+    },
+    "provenance": {
+      "sample": "supermicro/aspeed/superserver",
+      "model": "Super Server",
+      "biosVersion": "3.4",
+      "bmcVersion": "3.93",
+      "redfishVersion": "1.0.1",
+      "captureDate": "unknown",
+      "bytesBefore": 576648,
+      "bytesAfter": 10208,
+      "documentsBefore": 102,
+      "documentsAfter": 7,
+      "prunedRegistryEntries": 0,
+      "discovery": {
+        "registry": 0,
+        "displayNameToAttr": 0
+      }
+    }
+  },
+  {
+    "name": "supermicro/sys-2029tp-hc1r-g2-fs011__bios-4.0__bmc-01.74.13",
+    "sha256": "ed1d745effcef09bb22898d3b2c6b7d9f9f0af30137d598d564810031e6cc015",
+    "minVectors": {
+      "documents": 11
+    },
+    "provenance": {
+      "sample": "supermicro/aspeed/sys-2029tp-hc1r",
+      "model": "SYS-2029TP-HC1R-G2-FS011",
+      "biosVersion": "4.0",
+      "bmcVersion": "01.74.13",
+      "redfishVersion": "1.8.0",
+      "captureDate": "unknown",
+      "bytesBefore": 1276512,
+      "bytesAfter": 13656,
+      "documentsBefore": 223,
+      "documentsAfter": 11,
+      "prunedRegistryEntries": 0,
+      "discovery": {
+        "registry": 0,
+        "displayNameToAttr": 0
+      }
+    }
+  },
+  {
+    "name": "supermicro/sys-4029gp-trt2__bios-4.0__bmc-6.64",
+    "sha256": "7b2af485c2a43fb97c1c0b2b412a58cb0cbb8d8deb7572a5ab633345407a9cbe",
+    "minVectors": {
+      "documents": 9
+    },
+    "provenance": {
+      "sample": "supermicro/aspeed/sys-4029gp-trt2",
+      "model": "SYS-4029GP-TRT2",
+      "biosVersion": "4.0",
+      "bmcVersion": "6.64",
+      "redfishVersion": "1.0.1",
+      "captureDate": "unknown",
+      "bytesBefore": 4088498,
+      "bytesAfter": 11946,
+      "documentsBefore": 712,
+      "documentsAfter": 9,
+      "prunedRegistryEntries": 0,
+      "discovery": {
+        "registry": 0,
+        "displayNameToAttr": 0
+      }
+    }
+  },
+  {
+    "name": "supermicro/sys-421ge-nbrt-lcc__bios-2.6a__bmc-01.03.30",
+    "sha256": "edcb7c1c55e04a2ac4907f528f9dba36c3792a18678784e0504feabea4b07084",
+    "minVectors": {
+      "documents": 11
     },
     "provenance": {
       "sample": "supermicro/aspeed/sys-421ge-nbrt",
@@ -375,9 +375,9 @@ export const FIXTURE_PINS: readonly FixturePin[] = [
       "redfishVersion": "1.14.0",
       "captureDate": "unknown",
       "bytesBefore": 4485651,
-      "bytesAfter": 226621,
+      "bytesAfter": 228924,
       "documentsBefore": 672,
-      "documentsAfter": 10,
+      "documentsAfter": 11,
       "prunedRegistryEntries": 646,
       "discovery": {
         "registry": 67,
@@ -387,9 +387,9 @@ export const FIXTURE_PINS: readonly FixturePin[] = [
   },
   {
     "name": "supermicro/sys-821ge-tnhr-lc0-hp001__bios-2.5a__bmc-01.01.06",
-    "sha256": "52f64eb0dbd6227fc4c2fe18b6950a67bb3e6f7d6804cde0937d0b7df765fe40",
+    "sha256": "fbbeeed96c90840a03e99bcd82c51373a8cc77c6ed54f58ee7b3efc0c87bdd30",
     "minVectors": {
-      "documents": 10
+      "documents": 11
     },
     "provenance": {
       "sample": "supermicro/aspeed/sys-821ge-tnhr",
@@ -399,9 +399,9 @@ export const FIXTURE_PINS: readonly FixturePin[] = [
       "redfishVersion": "1.11.0",
       "captureDate": "unknown",
       "bytesBefore": 4432987,
-      "bytesAfter": 403023,
+      "bytesAfter": 404948,
       "documentsBefore": 1093,
-      "documentsAfter": 10,
+      "documentsAfter": 11,
       "prunedRegistryEntries": 695,
       "discovery": {
         "registry": 16,

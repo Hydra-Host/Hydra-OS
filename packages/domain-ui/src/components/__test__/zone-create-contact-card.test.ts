@@ -1,6 +1,7 @@
 import type { OrganizationContactOption } from '@repo/api-client';
 import { describe, expect, it } from 'vitest';
-import { blankZoneCreateContact, toZoneCreateContactBody } from '../zone-create-contact-form';
+import { z } from 'zod';
+import { blankZoneCreateContact, refineZoneCreateContacts, toZoneCreateContactBody } from '../zone-create-contact-form';
 
 const jo: OrganizationContactOption = {
   id: '3f1c0c2e-7b1a-4e0a-9c1d-2a3b4c5d6e7f',
@@ -62,5 +63,51 @@ describe('toZoneCreateContactBody', () => {
       title: 'Site Manager',
       phone: '+15125550100',
     });
+  });
+});
+
+describe('refineZoneCreateContacts person names', () => {
+  const messagesFor = (contacts: ReturnType<typeof blankZoneCreateContact>[], options: OrganizationContactOption[]) => {
+    const schema = z.object({ contacts: z.array(z.unknown()) }).superRefine((_value, ctx) => {
+      refineZoneCreateContacts(contacts, { options, ready: true }, ctx);
+    });
+    const result = schema.safeParse({ contacts });
+    return result.success ? [] : result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
+  };
+
+  it('refuses a refused character in a typed contact name', () => {
+    const contact = {
+      ...blankZoneCreateContact('Main', true),
+      name: 'Ada\u202ELovelace',
+      title: 'Net',
+      email: 'ada@acme.test',
+      phone: '+15125550123',
+    };
+    expect(messagesFor([contact], [])).toEqual([
+      'contacts.0.name: Name contains characters that are not allowed: U+202E',
+    ]);
+  });
+
+  it('refuses a refused character in the title override of a directory contact without a title', () => {
+    const contact = {
+      ...blankZoneCreateContact('Technical', false),
+      source: 'existing' as const,
+      existingContactId: jo.id,
+      title: 'Lead\nEngineer',
+      phone: '+15125550100',
+    };
+    expect(messagesFor([contact], [{ ...jo, title: null }])).toEqual([
+      'contacts.0.title: Title contains characters that are not allowed: U+000A',
+    ]);
+  });
+
+  it('ignores the override when the directory contact already has a title', () => {
+    const contact = {
+      ...blankZoneCreateContact('Technical', false),
+      source: 'existing' as const,
+      existingContactId: jo.id,
+      title: 'Lead\nEngineer',
+    };
+    expect(messagesFor([contact], [jo])).toEqual([]);
   });
 });

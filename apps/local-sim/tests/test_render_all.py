@@ -5,7 +5,7 @@ from local.render_all import render_fleet_to_dir
 
 FLEET = {
     "network": {
-        "name": "brokkr-net",
+        "name": "hydraos-net",
         "cidr": "192.168.200.0/24",
         "domain": "sim.local",
         "bmc_cidr": "192.168.105.0/24",

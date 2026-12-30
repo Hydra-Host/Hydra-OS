@@ -1,3 +1,6 @@
+// Consumers compile this source in their own project, which has no declaration for the stylesheet import.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference -- an ambient declaration has no import form
+/// <reference path="../css.d.ts" />
 import type { JobLogEntry } from '@repo/api-client';
 import { cn } from '@repo/ui/utils';
 import { FitAddon } from '@xterm/addon-fit';

@@ -1,9 +1,11 @@
+import { SSO_CALLBACK_PATH } from '@repo/api-client';
+import { SSO_PROVISIONING_FAILED_CODE } from '@repo/sso';
 import type { BetterAuthPlugin } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
+import { createAuthMiddleware, isAPIError } from 'better-auth/api';
 
 import { readActiveOrganizationId } from './active-organization.ts';
 
-export type SignInMechanism = 'password';
+export type SignInMechanism = 'password' | 'sso';
 
 export interface SignInEvent {
   userId: string;
@@ -15,11 +17,18 @@ export interface SignInEvent {
   /** The organization the new session started in; null for a user with no memberships yet
    *  (there is nothing to attribute a sign-in event to in that case). */
   organizationId: string | null;
+  /** The provider that signed the user in, stamped on the session by the create hook; null unless `mechanism` is `sso`. */
+  ssoProviderId: string | null;
 }
 
 interface SignInCompletionTags {
   mechanism: SignInMechanism;
   twoFactorVerified: boolean;
+}
+
+/** True when the host refused SSO provisioning; the host after hook deletes that session, so no sign-in row is written for it. */
+export function isRefusedSsoProvisioning(returned: unknown): boolean {
+  return isAPIError(returned) && returned.body?.code === SSO_PROVISIONING_FAILED_CODE;
 }
 
 // Endpoints that hand back a session: sign-in, plus 2FA completion (newSession is null while pending).
@@ -29,7 +38,14 @@ export const SIGN_IN_COMPLETION_PATHS: Record<string, SignInCompletionTags> = {
   '/two-factor/verify-totp': { mechanism: 'password', twoFactorVerified: true },
   '/two-factor/verify-otp': { mechanism: 'password', twoFactorVerified: true },
   '/two-factor/verify-backup-code': { mechanism: 'password', twoFactorVerified: true },
+  [SSO_CALLBACK_PATH]: { mechanism: 'sso', twoFactorVerified: false },
 };
+
+function readSessionSsoProviderId(session: object): string | null {
+  return 'ssoProviderId' in session && typeof session.ssoProviderId === 'string' && session.ssoProviderId !== ''
+    ? session.ssoProviderId
+    : null;
+}
 
 /** Fires `onSignIn` once per genuine sign-in: `ctx.context.newSession` is only non-null once
  *  `setSessionCookie` has run, so a failed attempt, a pending 2FA challenge, or a sign-up never fires it. */
@@ -48,12 +64,20 @@ export const signInEventLogging = (onSignIn: (event: SignInEvent) => Promise<voi
 
             const organizationId = readActiveOrganizationId(session.session);
 
+            let ssoProviderId: string | null = null;
+            if (tags.mechanism === 'sso') {
+              if (isRefusedSsoProvisioning(ctx.context.returned)) return;
+              ssoProviderId = readSessionSsoProviderId(session.session);
+              if (!ssoProviderId) return;
+            }
+
             await onSignIn({
               userId: session.user.id,
               email: session.user.email,
               mechanism: tags.mechanism,
               twoFactorVerified: tags.twoFactorVerified,
               organizationId,
+              ssoProviderId,
             });
           }),
         },

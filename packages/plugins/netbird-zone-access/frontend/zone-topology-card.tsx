@@ -12,8 +12,8 @@ export function describeReconcile(result: ReconcileResult): string {
   if (result.plan !== undefined) return 'Plan mode: the reconcile sent nothing to NetBird. The plan lists its writes.';
   if (!result.tornDown) return describeKinds(result);
   return result.deletedKinds.length === 0
-    ? 'The zone is soft-deleted and the teardown removed nothing. A delete that failed keeps its ledger row, and the hub log names it.'
-    : `The zone is soft-deleted and was torn down. Deleted: ${result.deletedKinds.join(', ')}.`;
+    ? 'The zone is soft-deleted or pending approval and the teardown removed nothing. A delete that failed keeps its ledger row, and the hub log names it.'
+    : `The zone is soft-deleted or pending approval and was torn down. Deleted: ${result.deletedKinds.join(', ')}.`;
 }
 
 function PlanView({ plan }: { plan: PlanResult }) {
@@ -146,7 +146,7 @@ export function ZoneTopologyCard({ zone, revision }: { zone: NetbirdZoneSummary;
           <CardTitle>Zone topology</CardTitle>
           <CardDescription>
             {zone.deletedAt === null
-              ? 'Plan the reconcile of this zone before you run it, and read which NetBird objects the ledger holds for it.'
+              ? 'Plan the reconcile of this zone before you run it, and read which NetBird objects the ledger holds for it. A zone that is pending approval is torn down instead.'
               : 'This zone is soft-deleted. A reconcile tears down the NetBird objects the ledger still holds for it.'}
           </CardDescription>
         </div>

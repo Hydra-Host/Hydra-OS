@@ -4,9 +4,9 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { sleep } from '@repo/utils';
 import { z } from 'zod';
 
-import { deviceLookup, devicePointers, deviceRecord, normalizeMacForLookup } from '../common/redis/redis-keys';
 import { getLeaderConfig } from '../leader-election/leader-election.config';
 import { getLogger } from '../logger/logger.service';
+import { deviceLookup, devicePointers, deviceRecord, normalizeMacForLookup } from '../wire';
 
 import type { AtomCache, EnqueueRenderRequest } from './atom/atom-fetcher';
 import { getAtom, readAtom } from './atom/atom-fetcher';

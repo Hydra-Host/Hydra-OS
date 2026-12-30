@@ -21,6 +21,7 @@ interface ZctrlDeviceRow {
   name: string | null;
   zoneId: string | null;
   zone: { name: string } | null;
+  maintenance: { id: string }[];
   /** The Prisma relation keeps its name until the database phase. */
   bridge: ZctrlPresenceRow | null;
 }
@@ -57,6 +58,7 @@ export class ZctrlAlertingService {
         name: true,
         zoneId: true,
         zone: { select: { name: true } },
+        maintenance: { where: { disabledAt: null }, select: { id: true }, take: 1 },
         bridge: {
           select: {
             isOnline: true,
@@ -129,6 +131,8 @@ export class ZctrlAlertingService {
     if (now.getTime() - offlineSince.getTime() < ZCTRL_OFFLINE_ALERT_AFTER_MS) return;
     // Whole-zone outages are zone.alert's job — bridge.alert (the zone controller alert) only covers partial outages.
     if (!zoneOnline) return;
+    // an operator took it out of service on purpose, so its absence is not an outage
+    if (device.maintenance.length > 0) return;
     // Episode dedupe: a stamp at/after this episode's offline transition means already alerted.
     if (zctrlPresence.offlineAlertSentAt && zctrlPresence.offlineAlertSentAt >= offlineSince) return;
 

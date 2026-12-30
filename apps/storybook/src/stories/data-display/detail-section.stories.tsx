@@ -1,7 +1,9 @@
 import { Badge } from '@repo/ui/components/badge';
 import { DetailSection, SummaryRow } from '@repo/ui/components/detail-section';
+import { Chip } from '@repo/ui/components/link-chip';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { Clock, MapPin } from 'lucide-react';
+import { Clock, Cpu, MapPin } from 'lucide-react';
+import { expect } from 'storybook/test';
 
 const meta = {
   title: 'Data Display/DetailSection',
@@ -44,6 +46,23 @@ export const NullFallback: Story = {
       </SummaryRow>
     </>
   ),
+};
+
+export const LongValues: Story = {
+  render: () => (
+    <div className="w-72 px-2">
+      <SummaryRow label="Device Model">
+        <Chip icon={Cpu} label="PowerEdge XE9680 Rack Server Extended" secondary="6U" />
+      </SummaryRow>
+      <SummaryRow label="Key fingerprint">70027c4095f1aff53051a679915f792ef47cdb3d04aeb1bc93c46e66</SummaryRow>
+    </div>
+  ),
+  play: async ({ canvas }) => {
+    for (const value of canvas.getAllByRole('definition')) {
+      const row = value.parentElement;
+      await expect(row?.scrollWidth).toBe(row?.clientWidth);
+    }
+  },
 };
 
 export const Sections: Story = {

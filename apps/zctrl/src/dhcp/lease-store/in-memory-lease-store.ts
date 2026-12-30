@@ -1,4 +1,5 @@
 import type { LeaseRecord } from './lease-record.js';
+
 import type { LeaseStore } from './lease-store.js';
 
 export class InMemoryLeaseStore implements LeaseStore {

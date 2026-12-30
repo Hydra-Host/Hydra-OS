@@ -52,7 +52,13 @@ export interface BullmqProcessorConfig {
   lockWaitHardCapSeconds: number;
   lockLostRedelaySeconds: number;
   agentWaitHardCapSeconds: number;
+  agentLossGraceSeconds?: number;
 }
+
+// zone-wide: whether every zone controller instance that held the device's agent session has seen it close
+export type AgentLossReader = (
+  deviceId: string,
+) => Promise<{ lost: boolean; lostAtMs: number | null; peerIp: string | null }>;
 
 export interface BullmqProcessorLogger {
   info(message: string, context?: { jobId?: string }): Promise<void>;

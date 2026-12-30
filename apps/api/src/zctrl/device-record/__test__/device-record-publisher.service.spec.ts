@@ -1,11 +1,15 @@
 import { ConfigService } from '@nestjs/config';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { DeviceRole, JobType, TagObjectType } from '@repo/database';
+import { DeviceRole, JobType, ServerLifecycleStatus, TagObjectType } from '@repo/database';
 import { ConfigAtomWriter, deviceLookup, type DeviceLookupKind } from 'src/common/redis';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { z } from 'zod';
-import { OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE, OPEN_COMMISSION_JOB_WHERE } from '../boot-intent';
+import {
+  OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE,
+  OPEN_COMMISSION_JOB_WHERE,
+  OPEN_QUALIFY_RUN_DEVICE_WHERE,
+} from '../boot-intent';
 import { DeviceRecordPublisher, TTL_PLACEHOLDER_DEVICE_RECORD_SECONDS } from '../device-record-publisher.service';
 import { DeviceRecordSchema } from '../device-record.schema';
 import { IdentifierOwnershipService } from '../identifier-ownership.service';
@@ -726,6 +730,75 @@ describe('DeviceRecordPublisher', () => {
       expect(record().bootIntent).toBeNull();
     });
 
+    const qualifyRow = (lifecycleStatus: ServerLifecycleStatus, overrides: Partial<Record<string, unknown>> = {}) =>
+      makeDeviceRow({
+        role: null,
+        lastJobId: 'qualify-plan',
+        server: { netplanOverride: null, lifecycleStatus },
+        ...overrides,
+      });
+
+    it('publishes a deprovision intent with the plan id of the wipe for a qualify device under wipe', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(qualifyRow(ServerLifecycleStatus.DEPROVISIONING));
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(record().bootIntent).toEqual({
+        kind: 'deprovision',
+        plan_id: 'qualify-plan',
+        not_after: new Date(NOW + 24 * 3_600_000).toISOString(),
+      });
+    });
+
+    it('keeps the plan id of the wipe while the commission job is still open', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(
+        qualifyRow(ServerLifecycleStatus.DEPROVISIONING, { jobs: [{ id: DEVICE_UUID, job: {} }] }),
+      );
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(record().bootIntent).toMatchObject({ kind: 'deprovision', plan_id: 'qualify-plan' });
+    });
+
+    it('publishes a provision intent with the commission plan id for a qualify device under provision', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(qualifyRow(ServerLifecycleStatus.PROVISIONING));
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(record().bootIntent).toMatchObject({ kind: 'provision', plan_id: DEVICE_UUID });
+    });
+
+    it.each([ServerLifecycleStatus.INVENTORY, ServerLifecycleStatus.FAILED])(
+      'publishes null for a qualify device whose run ended in %s',
+      async (lifecycleStatus) => {
+        prisma.device.findUnique.mockResolvedValueOnce(qualifyRow(lifecycleStatus));
+
+        await publisher.writeForDevice(DEVICE_UUID);
+
+        expect(record().bootIntent).toBeNull();
+      },
+    );
+
+    it('publishes null for a qualify device under wipe with no plan id', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(
+        qualifyRow(ServerLifecycleStatus.DEPROVISIONING, { lastJobId: null }),
+      );
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(record().bootIntent).toBeNull();
+    });
+
+    it('publishes null for a commissioned server under wipe with no open lifecycle job', async () => {
+      prisma.device.findUnique.mockResolvedValueOnce(
+        qualifyRow(ServerLifecycleStatus.DEPROVISIONING, { role: DeviceRole.Server }),
+      );
+
+      await publisher.writeForDevice(DEVICE_UUID);
+
+      expect(record().bootIntent).toBeNull();
+    });
+
     it('writes null on a placeholder record', async () => {
       await publisher.writePlaceholder({ mac: 'aa:bb:cc:dd:ee:ff' }, { buildarch: null, zoneId: ZONE_ID });
 
@@ -745,6 +818,7 @@ describe('DeviceRecordPublisher', () => {
       expect(prisma.device.findMany.mock.calls[0][0].where.OR).toEqual([
         { lifecycleJobs: { some: OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE } },
         { jobs: { some: OPEN_COMMISSION_JOB_WHERE } },
+        OPEN_QUALIFY_RUN_DEVICE_WHERE,
         { server: { deployments: { some: { endDate: null, rescueLayerId: { not: null } } } } },
       ]);
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('boot intent refresh failed for d2'));

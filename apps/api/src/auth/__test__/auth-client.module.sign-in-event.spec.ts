@@ -14,7 +14,10 @@ function build() {
     }),
     requestId: 'req-1',
   };
-  const ssoProviders = { findStrictByBreakGlassUser: vi.fn().mockResolvedValue([]) };
+  const ssoProviders = {
+    findStrictByBreakGlassUser: vi.fn().mockResolvedValue([]),
+    findOrganizationIdOfProvider: vi.fn().mockResolvedValue(null),
+  };
   return {
     eventLog,
     contextService,
@@ -31,6 +34,7 @@ const breakGlassSignIn = (organizationId: string | null) => ({
   mechanism: 'password' as const,
   twoFactorVerified: true,
   organizationId,
+  ssoProviderId: null,
 });
 
 const breakGlassRow = {
@@ -59,6 +63,7 @@ describe('buildOnSignIn', () => {
       mechanism: 'password',
       twoFactorVerified: false,
       organizationId: 'org-1',
+      ssoProviderId: null,
     });
 
     expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
@@ -96,6 +101,7 @@ describe('buildOnSignIn', () => {
       mechanism: 'password',
       twoFactorVerified: true,
       organizationId: 'org-1',
+      ssoProviderId: null,
     });
 
     expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
@@ -112,6 +118,7 @@ describe('buildOnSignIn', () => {
       mechanism: 'password',
       twoFactorVerified: false,
       organizationId: null,
+      ssoProviderId: null,
     });
 
     expect(eventLog.recordBestEffort).not.toHaveBeenCalled();
@@ -207,5 +214,111 @@ describe('buildOnSignIn', () => {
       'Failed to record a break-glass sign-in user=user-9 requestId=req-1: connection lost',
     );
     error.mockRestore();
+  });
+
+  describe('sso sign-in', () => {
+    const ssoSignIn = (organizationId: string | null) => ({
+      userId: 'user-sso',
+      email: 'sso@example.com',
+      mechanism: 'sso' as const,
+      twoFactorVerified: false,
+      organizationId,
+      ssoProviderId: 'org-acme',
+    });
+
+    it('writes one signed-in row for the sso user in the organization of the provider', async () => {
+      const { eventLog, ssoProviders, onSignIn } = build();
+      ssoProviders.findOrganizationIdOfProvider.mockResolvedValue('org-acme-id');
+
+      await onSignIn(ssoSignIn('org-acme-id'));
+
+      expect(ssoProviders.findOrganizationIdOfProvider).toHaveBeenCalledExactlyOnceWith('org-acme');
+      expect(eventLog.recordBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          organizationId: 'org-acme-id',
+          tier: 'EVIDENCE',
+          durability: 'BEST_EFFORT',
+          resource: 'session',
+          action: 'signed-in',
+          actionKey: 'session.signed-in',
+          actorType: RequestSource.UI,
+          actorId: 'user-sso',
+          actorLabel: 'sso@example.com',
+          targetId: 'user-sso',
+          targetLabel: 'sso@example.com',
+          outcome: 'SUCCEEDED',
+          metadata: { mechanism: 'sso', twoFactorVerified: false, ssoProviderId: 'org-acme' },
+        }),
+      );
+    });
+
+    it('writes the row in the organization of the provider when the session started in another organization', async () => {
+      const { eventLog, ssoProviders, onSignIn } = build();
+      ssoProviders.findOrganizationIdOfProvider.mockResolvedValue('org-acme-id');
+
+      await onSignIn(ssoSignIn('org-other'));
+
+      expect(eventLog.recordBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ organizationId: 'org-acme-id', actionKey: 'session.signed-in' }),
+      );
+    });
+
+    it('writes the row for a user whose session started in no organization', async () => {
+      const { eventLog, ssoProviders, onSignIn } = build();
+      ssoProviders.findOrganizationIdOfProvider.mockResolvedValue('org-acme-id');
+
+      await onSignIn(ssoSignIn(null));
+
+      expect(eventLog.recordBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ organizationId: 'org-acme-id' }),
+      );
+    });
+
+    it('falls back to the organization of the session when the provider has none', async () => {
+      const { eventLog, onSignIn } = build();
+
+      await onSignIn(ssoSignIn('org-other'));
+
+      expect(eventLog.recordBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ organizationId: 'org-other' }),
+      );
+    });
+
+    it('falls back to the organization of the session when the provider read fails', async () => {
+      const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const { eventLog, ssoProviders, onSignIn } = build();
+      ssoProviders.findOrganizationIdOfProvider.mockRejectedValue(new Error('connection lost'));
+
+      await expect(onSignIn(ssoSignIn('org-other'))).resolves.toBeUndefined();
+
+      expect(eventLog.recordBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ organizationId: 'org-other' }),
+      );
+      expect(error).toHaveBeenCalledExactlyOnceWith(
+        'Failed to read the organization of sso provider=org-acme user=user-sso requestId=req-1: connection lost',
+      );
+      error.mockRestore();
+    });
+
+    it('writes no row when neither the provider nor the session has an organization', async () => {
+      const { eventLog, onSignIn } = build();
+
+      await onSignIn(ssoSignIn(null));
+
+      expect(eventLog.recordBestEffort).not.toHaveBeenCalled();
+    });
+
+    it('writes no break-glass row for an sso sign-in of the break-glass user', async () => {
+      const { eventLog, ssoProviders, onSignIn } = build();
+      ssoProviders.findOrganizationIdOfProvider.mockResolvedValue('org-acme-id');
+      ssoProviders.findStrictByBreakGlassUser.mockResolvedValue([BREAK_GLASS_PROVIDER]);
+
+      await onSignIn({ ...ssoSignIn('org-acme-id'), userId: 'user-9' });
+
+      expect(ssoProviders.findStrictByBreakGlassUser).not.toHaveBeenCalled();
+      expect(eventLog.recordBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ actionKey: 'session.signed-in' }),
+      );
+    });
   });
 });

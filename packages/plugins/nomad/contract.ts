@@ -63,7 +63,7 @@ export const contractFragment = c.router(
       summary: 'Dry-run plan a Nomad job',
       description:
         'Parses when needed, then plans against the Nomad scheduler. failedPlacements is informational. ' +
-        'Instance-operator only, and requires the nomad:inspect permission.',
+        'A job whose ID is ".", ".." or empty answers 400. Instance-operator only, and requires the nomad:inspect permission.',
       metadata: { visibility: 'internal' as const },
     },
     nomadSubmit: {

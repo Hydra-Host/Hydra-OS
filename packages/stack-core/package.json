@@ -16,25 +16,24 @@
     }
   },
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 --watch -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json $TSC_BUILD_FLAGS",
+    "dev": "tsc --watch -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json .",
+    "lint": "oxlint .",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
     "validate": "tsx src/cli.ts validate",
     "reconcile": "tsx src/cli.ts reconcile"
   },
   "dependencies": {
     "@repo/utils": "workspace:*",
-    "yaml": "^2.5.0",
+    "yaml": "^2.9.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "tsx": "^4.21.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2"
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "tsx": "^4.21.0"
   }
 }

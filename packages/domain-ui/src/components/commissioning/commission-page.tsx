@@ -133,9 +133,9 @@ export function CommissionPage({
   const [manufacturerByIdentity, setManufacturerByIdentity] = useState<Record<string, string>>(() =>
     readStored(local, manufacturerKey, StringByKeySchema, {}),
   );
-  const [capabilitiesByIdentity, setCapabilitiesByIdentity] = useState<
-    Record<string, { hasIpmi: boolean; hasRedfish: boolean }>
-  >(() => readStored(local, capabilitiesKey, CapabilitiesByKeySchema, {}));
+  const [capabilitiesByIdentity, setCapabilitiesByIdentity] = useState<z.infer<typeof CapabilitiesByKeySchema>>(() =>
+    readStored(local, capabilitiesKey, CapabilitiesByKeySchema, {}),
+  );
 
   const [customSubnet, setCustomSubnet] = useState('');
   const [selectedSubnets, setSelectedSubnets] = useState<string[] | null>(null);

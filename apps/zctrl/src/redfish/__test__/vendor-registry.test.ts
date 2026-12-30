@@ -63,4 +63,16 @@ describe('vendor profile registry', () => {
     expect(registry.resolveForDiscovery('dell..')).toBe(profile);
     expect(registry.resolve('dell..')).toBe(DEFAULT_VENDOR_PROFILE);
   });
+
+  it('returns the listed instance of a brand class', () => {
+    const dell = new FakeDellProfile();
+    const registry = createVendorRegistry(() => [new FakeLenovoProfile(), dell]);
+    expect(registry.profileOf(FakeDellProfile)).toBe(dell);
+    expect(registry.profileOf(FakeDellProfile)).toBe(registry.resolve('dell.idrac9.poweredge'));
+  });
+
+  it('throws for a brand class that is not listed', () => {
+    const registry = createVendorRegistry(() => [new FakeDellProfile()]);
+    expect(() => registry.profileOf(FakeLenovoProfile)).toThrow('FakeLenovoProfile is not a listed vendor profile');
+  });
 });

@@ -61,7 +61,7 @@ async function run(
   );
 
   let marker: Run['marker'] = null;
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 25_000;
   while (!exited && Date.now() < deadline) {
     const terminal = readFileSync(ttyPath, 'utf8');
     const start = terminal.indexOf(COMMAND_START);

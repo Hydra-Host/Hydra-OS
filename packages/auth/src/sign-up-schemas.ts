@@ -1,4 +1,5 @@
 import { BASE_ERROR_CODES } from '@better-auth/core/error';
+import { personNameInputSchema } from '@repo/api-client';
 import { z } from 'zod';
 
 export const SIGN_UP_CODE_EXPIRES_IN_SECONDS = 300;
@@ -44,9 +45,9 @@ export const SignUpCompleteBodySchema = z.object({
     .regex(/^\d{6}$/)
     .describe('Six digit code from the email'),
   password: z.string().min(1).describe('Password for the new account'),
-  firstName: z.string().trim().min(1).describe('Given name'),
-  lastName: z.string().trim().min(1).describe('Family name'),
-  name: z.string().trim().min(1).optional().describe('Display name; defaults to the given and family names'),
+  firstName: personNameInputSchema('First name').describe('Given name'),
+  lastName: personNameInputSchema('Last name').describe('Family name'),
+  name: personNameInputSchema('Name').optional().describe('Display name; defaults to the given and family names'),
 });
 
 export type SignUpCompleteBody = z.infer<typeof SignUpCompleteBodySchema>;

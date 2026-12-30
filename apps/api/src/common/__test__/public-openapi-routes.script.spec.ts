@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import ts from 'typescript';
+import { API, ModuleKind, ScriptTarget } from '@typescript/native/sync';
 import { loadControllerModule } from '../public-openapi-routes';
 
 function compiledLoader(dir: string): string {
@@ -13,8 +13,8 @@ function compiledLoader(dir: string): string {
   const start = source.indexOf('export async function loadControllerModule');
   const end = source.indexOf('\n}\n', start);
   const snippet = `import { createRequire } from 'node:module';\nimport { pathToFileURL } from 'node:url';\n${source.slice(start, end + 3)}\n`;
-  const emitted = ts.transpileModule(snippet, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  const emitted = new API().transpileModule(snippet, {
+    compilerOptions: { module: ModuleKind.CommonJS, target: ScriptTarget.ES2022 },
     fileName: 'load-controller-module.ts',
   }).outputText;
   const file = path.join(dir, 'load-controller-module.js');

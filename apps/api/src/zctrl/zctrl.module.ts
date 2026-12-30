@@ -53,6 +53,8 @@ import { ZctrlPowerControlService } from './lifecycle/power-control.service';
 import { ZctrlProvisionService } from './lifecycle/provision.service';
 import { QualifyOrchestrationService } from './lifecycle/qualify-orchestration.service';
 import { QualifyPhoneHomeSweeper } from './lifecycle/qualify-phone-home.sweeper';
+import { LiveAgentAlertModule } from './live-agent/live-agent-alert.module';
+import { ZctrlMaintenanceReconcilerService } from './maintenance/zctrl-maintenance-reconciler.service';
 import { NetplanModule } from './netplan/netplan.module';
 import { PluginZctrlResultRouterModule } from './plugin-sagas/plugin-zctrl-result-router.module';
 import { ZctrlQueueService } from './queue/zctrl-queue.service';
@@ -73,6 +75,7 @@ import { ZoneResultsWorkersService } from './zone-results/zone-results-workers.s
     DeviceTestRunsModule,
     IpamModule,
     JobLogWriterModule,
+    LiveAgentAlertModule,
     NetplanModule,
     PluginZctrlResultRouterModule,
     RedisModule,
@@ -105,6 +108,7 @@ import { ZoneResultsWorkersService } from './zone-results/zone-results-workers.s
     QualifyOrchestrationService,
     QualifyPhoneHomeSweeper,
     ZctrlQueueService,
+    ZctrlMaintenanceReconcilerService,
     ZctrlResultsConsumer,
     zoneResultSinkProvider,
     ZoneResultsWorkersService,

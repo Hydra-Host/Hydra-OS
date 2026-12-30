@@ -10,6 +10,7 @@ import { NotificationPublisherService } from 'src/notifications/notification-pub
 import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LifecycleInboundService } from '../inbound/lifecycle-inbound.service';
 import { LifecycleService } from '../lifecycle.service';
@@ -25,6 +26,8 @@ vi.mock('@repo/telemetry', () => ({
   getBullMqTelemetry: () => undefined,
   emitTelemetryLog: vi.fn(),
 }));
+
+const lifecyclePrep = { revertRescueBootTarget: vi.fn() };
 
 describe('LifecycleInboundService — brokkr.lifecycle.watchdog_timeouts', () => {
   const eventBus = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
@@ -42,6 +45,7 @@ describe('LifecycleInboundService — brokkr.lifecycle.watchdog_timeouts', () =>
   const lifecycleService = {
     enqueueLinkedProvision: vi.fn().mockResolvedValue(undefined),
     abortLinkedProvision: vi.fn().mockResolvedValue(undefined),
+    releaseTakeoverClaim: vi.fn().mockResolvedValue(undefined),
   };
 
   let service: LifecycleInboundService;
@@ -61,6 +65,7 @@ describe('LifecycleInboundService — brokkr.lifecycle.watchdog_timeouts', () =>
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),
         },
+        { provide: LifecyclePreparationService, useValue: lifecyclePrep },
         LifecycleInboundService,
         { provide: PLUGIN_EVENT_BUS, useValue: eventBus },
         { provide: PrismaClient, useValue: prisma },

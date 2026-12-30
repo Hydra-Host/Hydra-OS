@@ -243,7 +243,7 @@ in
     # a distro virsh earlier on PATH loads the profile's libvirt.so.0 and fails on its symbol versions
     LOCAL_VIRSH_BIN = "${pkgs.libvirt}/bin/virsh";
     LOCAL_SDRCOMP_BIN = "${openipmi}/bin/sdrcomp";
-    LOCAL_SIM_PRIV_BIN = "${simPriv}/bin/brokkr-sim-priv";
+    LOCAL_SIM_PRIV_BIN = lib.getExe simPriv;
 
     # pin PGHOST to loopback (bare string outranks the postgres module's mkDefault). The module
     # otherwise derives PGHOST from listen_addresses, so the LAN toggle's 0.0.0.0 bind would make
@@ -934,7 +934,7 @@ in
       status = "test -d /opt/brokkr";
       # the helper clears a stale non-dir, mkdir -p's, and chowns to SUDO_UID:SUDO_GID — fixed
       # path, no caller-supplied args (replaces the old rm/mkdir/chown trio and `chown *` glob).
-      exec = ''sudo "${simPriv}/bin/brokkr-sim-priv" hostpath-setup'';
+      exec = ''sudo "${lib.getExe simPriv}" hostpath-setup'';
     };
 
     "apps:init" = {
@@ -1051,7 +1051,7 @@ in
   };
 
   # control center API (lab) — NestJS on :3002, run BUILT (node dist/main.js), never
-  # `nest start --watch`: watch tree-kills the root-owned sudo grandchildren the
+  # a restarting dev watch: watch tree-kills the root-owned sudo grandchildren the
   # supervisor spawns (EPERM crash). LOCAL_HYDRAOS_ROOT points it at the sim engine;
   # HUB_REPO_PATH/DEVENV_RUNTIME already inherit from the devenv env.
   # No static `GET /` in dev (ServeStatic mounts only under NODE_ENV=production), so the
@@ -1195,7 +1195,7 @@ in
     lint-edited-file = {
       hookType = "PostToolUse";
       matcher = "^(Edit|MultiEdit|Write)$";
-      command = ''jq -r '.tool_input.file_path // empty' | { read -r f; case "$f" in "$CLAUDE_PROJECT_DIR"/*.ts|"$CLAUDE_PROJECT_DIR"/*.tsx|"$CLAUDE_PROJECT_DIR"/*.js|"$CLAUDE_PROJECT_DIR"/*.jsx|"$CLAUDE_PROJECT_DIR"/*.mjs|"$CLAUDE_PROJECT_DIR"/*.cjs) cd "$CLAUDE_PROJECT_DIR" && pnpm exec oxfmt --write --no-error-on-unmatched-pattern "$f" 2>/dev/null; pnpm exec eslint --fix "$f" 2>/dev/null || true;; esac; }'';
+      command = ''jq -r '.tool_input.file_path // empty' | { read -r f; case "$f" in "$CLAUDE_PROJECT_DIR"/*.ts|"$CLAUDE_PROJECT_DIR"/*.tsx|"$CLAUDE_PROJECT_DIR"/*.js|"$CLAUDE_PROJECT_DIR"/*.jsx|"$CLAUDE_PROJECT_DIR"/*.mjs|"$CLAUDE_PROJECT_DIR"/*.cjs) cd "$CLAUDE_PROJECT_DIR" && pnpm exec oxfmt --write --no-error-on-unmatched-pattern "$f" 2>/dev/null; pnpm exec oxlint --fix "$f" 2>/dev/null || true;; esac; }'';
     };
   }
   # scripts/ is internal-only and absent from the public mirror.

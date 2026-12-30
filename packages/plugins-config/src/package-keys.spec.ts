@@ -1,14 +1,17 @@
 import { readHydraosPackageMeta, type HydraosPackageMeta } from '@hydrahost/plugin-sdk';
+import * as ts from '@typescript/native/ast';
+import { API } from '@typescript/native/sync';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import type { PackageKey } from './discover.js';
 import { frontendPackages } from './generate.js';
+
+const typescript = new API();
 
 const require = createRequire(import.meta.url);
 
@@ -115,7 +118,7 @@ function workspaceFileCopies(text: string): string[] {
 }
 
 function parseSource(file: string): ts.SourceFile {
-  return ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  return typescript.createSourceFile(file, readFileSync(file, 'utf8')).sourceFile;
 }
 
 function propertyName(name: ts.PropertyName): string {
@@ -133,7 +136,7 @@ function declaresConfigSchema(manifestFile: string): boolean {
         );
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(parseSource(manifestFile));
   return declared;
@@ -148,7 +151,7 @@ function pluginSettingsKeys(configTypesFile: string): string[] {
     for (const declaration of statement.body.statements) {
       if (!ts.isInterfaceDeclaration(declaration) || declaration.name.text !== 'PluginSettings') continue;
       for (const member of declaration.members) {
-        if (ts.isPropertySignature(member)) keys.push(propertyName(member.name));
+        if (ts.isPropertySignatureDeclaration(member)) keys.push(propertyName(member.name));
       }
     }
   }
@@ -197,7 +200,7 @@ function defineArgument(source: ts.SourceFile, callee: string): ts.ObjectLiteral
       const [manifest] = node.arguments;
       if (manifest !== undefined && ts.isObjectLiteralExpression(manifest)) found.push(manifest);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(source);
   return found[0];

@@ -1274,6 +1274,7 @@ erDiagram
         bool poweredOn
         bool brokkrLiveRunning
         bool pxeLinkClean
+        string jobId "nullable; unique with deviceId, one row per device and health check run; NULL rows stay distinct"
         datetime testedAt
     }
 
@@ -1318,6 +1319,34 @@ erDiagram
         datetime completedAt
         float duration "seconds"
         json report "NIST SP 800-88r2 sanitization report"
+        datetime createdAt
+    }
+
+    AgentSessionEvent {
+        uuid id PK
+        string deviceId "no relation: the trail outlives the device"
+        string zoneId
+        string zctrlInstanceId
+        enum kind "OPEN, CLOSE, REJECTED"
+        string peerIp
+        string bootId
+        string planId
+        string reason "why the handshake was refused"
+        datetime occurredAt
+        datetime createdAt
+    }
+
+    LiveAgentAlert {
+        uuid id PK
+        string deviceId
+        string zoneId
+        string planId UK "unique with stepName and attempt"
+        string stepName
+        int attempt
+        enum severity "SECURITY, OPS, NONE"
+        string reason
+        bool escalated "repeat on the device or across the zone"
+        json signals "zone controller failure-time signals"
         datetime createdAt
     }
 
@@ -1377,7 +1406,7 @@ erDiagram
     DeviceSecret {
         uuid id PK
         string deviceId FK
-        enum purpose "BMC, CONSOLE, BMC_DEFAULT, BMC_FACTORY, MGMT_ADMIN, MGMT_DEFAULT, SNMP"
+        enum purpose "BMC, CONSOLE, BMC_DEFAULT, BMC_FACTORY, MGMT_ADMIN, MGMT_DEFAULT, SNMP, BIOS"
         enum kind "USER, KEY, TOKEN, CERT, SNMP_V3, SNMP_V2C"
         int version "Monotonic per (deviceId, purpose)"
         bytes ephPub "Auth-DH ephemeral pub (nonce source)"

@@ -26,6 +26,8 @@ export type {
   PermissionAudienceOptions,
   PermissionDefinition,
   RbacConfig,
+  RoleAssignmentContext,
+  RoleAssignmentEmit,
   RolePermissionSource,
   RoleSnapshot,
   RoleUpdateEmit,

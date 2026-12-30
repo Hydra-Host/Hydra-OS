@@ -1,12 +1,15 @@
 import { networkInterfaces } from 'node:os';
 
-import { Body, Controller, Delete, HttpCode, Param, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, HttpCode, Param, Put } from '@nestjs/common';
 import {
-  targetUpsertBodySchema,
-  targetsSnapshotSchema,
+  targetDeviceSchema,
+  targetsSnapshotEnvelopeSchema,
+  type TargetDevice,
   validateTelegrafAddendum,
   zoneTelegrafConfigSchema,
 } from '@repo/monitoring-common';
+import { echoForLog, isRecord } from '@repo/utils';
+import type { ZodIssue } from 'zod';
 
 import { logInfo, logWarning } from '../../logger';
 
@@ -25,16 +28,33 @@ export class TargetsController {
   @Put('api/targets')
   @HttpCode(204)
   async snapshot(@Body() body: unknown): Promise<void> {
-    const { devices, zone_config } = targetsSnapshotSchema.parse(body);
+    const envelope = targetsSnapshotEnvelopeSchema.safeParse(body);
+    if (!envelope.success) throw invalid(envelope.error.issues);
+    const { devices: pushed, zone_config } = envelope.data;
+    const devices: TargetDevice[] = [];
+    for (const [index, candidate] of pushed.entries()) {
+      const parsed = targetDeviceSchema.safeParse(candidate);
+      if (parsed.success) devices.push(parsed.data);
+      else {
+        const id = isRecord(candidate) && typeof candidate.device_id === 'string' ? candidate.device_id : null;
+        logWarning(
+          `dropping invalid target ${id === null ? '(no device id)' : echoForLog(id)} at index ${index}: ${parsed.error.issues.map((i) => i.path.map((segment) => echoForLog(String(segment))).join('.')).join(', ')}`,
+          { appClassName: APP_CLASS_NAME },
+        );
+      }
+    }
     if (zone_config !== undefined) await this.applyZoneConfig(zone_config);
     this.registry.replaceAll(devices);
-    logInfo(`targets snapshot: ${devices.length} devices`, { appClassName: APP_CLASS_NAME });
+    logInfo(`targets snapshot: ${devices.length} of ${pushed.length} devices`, { appClassName: APP_CLASS_NAME });
   }
 
   @Put('api/targets/:deviceId')
   @HttpCode(204)
   upsert(@Param('deviceId') deviceId: string, @Body() body: unknown): void {
-    this.registry.upsert({ device_id: deviceId, ...targetUpsertBodySchema.parse(body) });
+    if (!isRecord(body)) throw new BadRequestException({ error: 'target body must be an object' });
+    const parsed = targetDeviceSchema.safeParse({ ...body, device_id: deviceId });
+    if (!parsed.success) throw invalid(parsed.error.issues);
+    this.registry.upsert(parsed.data);
   }
 
   @Delete('api/targets/:deviceId')
@@ -76,6 +96,12 @@ export class TargetsController {
       { appClassName: APP_CLASS_NAME },
     );
   }
+}
+
+function invalid(issues: readonly ZodIssue[]): BadRequestException {
+  return new BadRequestException({
+    error: issues.map((i) => `${i.path.join('.') || '(body)'}: ${i.message}`).join('; '),
+  });
 }
 
 function localAddresses(): Set<string> {

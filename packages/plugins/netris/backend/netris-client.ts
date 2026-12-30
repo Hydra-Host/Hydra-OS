@@ -1,5 +1,5 @@
 import { getPluginConfigToken } from '@hydrahost/plugin-sdk';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
 import type { NetrisConfig } from '../schemas';
@@ -55,7 +55,6 @@ type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 @Injectable()
 export class NetrisClient {
-  private readonly logger = new Logger(NetrisClient.name);
   private readonly baseUrl: string;
   private netrisCookie: string | null = null;
 

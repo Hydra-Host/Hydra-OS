@@ -46,8 +46,10 @@ model DeviceHealthCheck {
   pxeLinkClean        Boolean? // Last judged PXE TFTP transfer lost few or no packets
 
   // Metadata
+  jobId    String? // Health check run that produced the row; null on rows written before it was recorded
   testedAt DateTime @default(now())
 
+  @@unique([deviceId, jobId]) // One row per device and run; NULL jobIds stay distinct
   // Indexes for query performance
   @@index([deviceId, testedAt(sort: Desc)]) // Latest result per device (device health timeline)
   @@index([testedAt]) // Cleanup queries by age

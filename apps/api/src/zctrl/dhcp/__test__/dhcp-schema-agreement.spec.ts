@@ -1,6 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { DhcpAtomValueSchema } from '../../../../../zctrl/src/dhcp/dhcp-atom-value.schema';
-import { DhcpAtomSchema } from '../dhcp-atom.schema';
+import { derivePublicKey } from '@repo/crypto';
+import { Buffer } from 'node:buffer';
+import { generateKeyPairSync } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { openZoneConfigAtom } from '../../../../../zctrl/src/zone-crypto/zone-config-atom-open';
+import {
+  DhcpAtomSealSchema as ZctrlDhcpAtomSealSchema,
+  DhcpAtomValueSchema,
+} from '../../../../../zctrl/src/dhcp/dhcp-atom-value.schema';
+import { dhcpConfig } from '../../../common/redis';
+import { DhcpAtomSchema, DhcpAtomSealSchema } from '../dhcp-atom.schema';
+import { DhcpConfigRedisWriterService } from '../dhcp-config-redis-writer.service';
 
 const SHARED_FIXTURES = [
   {
@@ -106,10 +115,27 @@ describe('DHCP atom schema agreement (hub + zone controller)', () => {
     });
   }
 
-  it('hub and zone-controller schemas have the same top-level field names', () => {
-    const hubKeys = Object.keys(DhcpAtomSchema.shape).sort();
+  it('hub and zone-controller schemas have the same top-level field names, the seal aside', () => {
+    const hubKeys = Object.keys(DhcpAtomSchema.shape)
+      .filter((key) => key !== 'seal')
+      .sort();
     const zctrlKeys = Object.keys(DhcpAtomValueSchema.shape).sort();
     expect(hubKeys).toEqual(zctrlKeys);
+  });
+
+  it('hub and zone-controller seal schemas have the same field names', () => {
+    expect(Object.keys(DhcpAtomSealSchema.shape).sort()).toEqual(Object.keys(ZctrlDhcpAtomSealSchema.shape).sort());
+  });
+
+  it('a seal value the hub schema accepts also parses on the zone controller', () => {
+    const seal = {
+      zoneKeyId: '00000000-0000-0000-0000-0000000000e1',
+      keyGen: 2,
+      ephPub: 'AAAA',
+      ciphertext: 'BBBB',
+      tag: 'CCCC',
+    };
+    expect(ZctrlDhcpAtomSealSchema.parse(DhcpAtomSealSchema.parse(seal))).toEqual(seal);
   });
 
   it('hub schema rejects extra properties (strict mode)', () => {
@@ -122,5 +148,36 @@ describe('DHCP atom schema agreement (hub + zone controller)', () => {
     const input = { ...SHARED_FIXTURES[0].input, bogus: true };
     const zctrlResult = DhcpAtomValueSchema.safeParse(input);
     expect(zctrlResult.success).toBe(true);
+  });
+
+  it('a record the hub writer seals opens on the zone controller under the key the zone controller scans', async () => {
+    const privateKeyOf = () =>
+      Buffer.from(generateKeyPairSync('x25519').privateKey.export({ format: 'der', type: 'pkcs8' }).subarray(-32));
+    const hubPriv = privateKeyOf();
+    const zonePriv = privateKeyOf();
+    const zoneId = '99999999-0000-0000-0000-000000000000';
+    const prefixId = '11111111-2222-3333-4444-555555555555';
+    const writeAtomJson = vi.fn().mockResolvedValue({ written: true });
+    const writer = new DhcpConfigRedisWriterService(
+      { writeAtomJson } as never,
+      { privateKey: hubPriv } as never,
+      {
+        findEnrollmentByZoneId: vi
+          .fn()
+          .mockResolvedValue({ id: '00000000-0000-0000-0000-0000000000e1', generation: 3, zonePub: derivePublicKey(zonePriv) }),
+      } as never,
+      { log: vi.fn() } as never,
+    );
+    const { input } = SHARED_FIXTURES[0];
+
+    await writer.set(zoneId, prefixId, DhcpAtomSchema.parse(input));
+
+    const written = DhcpAtomSchema.parse(writeAtomJson.mock.calls[0][2]);
+    const opened = openZoneConfigAtom(
+      { zonePriv, hubPub: derivePublicKey(hubPriv), zonePub: derivePublicKey(zonePriv), zctrlLocalRoot: Buffer.alloc(32), enrolledAt: 0 },
+      ZctrlDhcpAtomSealSchema.parse(written.seal),
+      { zoneId, atomKey: dhcpConfig(prefixId) },
+    );
+    expect(DhcpAtomValueSchema.parse(JSON.parse(opened.toString('utf8')))).toEqual(DhcpAtomValueSchema.parse(input));
   });
 });

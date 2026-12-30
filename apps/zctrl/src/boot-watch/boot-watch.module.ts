@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
 
 import type { BmcCredentials } from '../common/bmc.types';
-import { enrichLiveOs, normalizeDiscoveryMac } from '../common/redis/redis-keys';
+import { enrichLiveOs } from '../common/redis/redis-keys';
 import { RedisService } from '../common/redis/redis.service';
 import { ContextLogger } from '../logger/logger.service';
 import { OobModule } from '../oob/oob.module';
 import { PowerManagementServiceFactory } from '../oob/power/power-management.service';
 import { RedfishBootHandler, RedfishDevice } from '../redfish/index.js';
 import { getPlanReader } from '../saga-framework/plan-manager-holder';
+import { normalizeDiscoveryMac } from '../wire';
 
 import { BootMarkerReader } from './boot-marker-reader';
 import type { BootWaitDeps } from './boot-wait';

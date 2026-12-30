@@ -1,5 +1,6 @@
 // Heavy half of the package — index.ts requires this lazily after enablement, so a disabled boot never loads the SDK.
 import { FastifyOtelInstrumentation } from '@fastify/otel';
+import type { Attributes } from '@opentelemetry/api';
 import type { ExportResult } from '@opentelemetry/core';
 import { ExportResultCode } from '@opentelemetry/core';
 import { OTLPLogExporter as OtlpHttpJsonLogExporter } from '@opentelemetry/exporter-logs-otlp-http';
@@ -23,8 +24,8 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
 import type { ReadableSpan, SpanExporter } from '@opentelemetry/sdk-trace-base';
 import { ConsoleSpanExporter } from '@opentelemetry/sdk-trace-base';
-import { PrismaInstrumentation } from '@prisma/instrumentation';
 import type { TelemetryExporterKind } from './enablement';
+import { RedactingSpanExporter } from './redacting-span-exporter';
 import {
   markLogs,
   markMetrics,
@@ -36,22 +37,56 @@ import {
   recordMetricExportSuccess,
 } from './status';
 
-export type TelemetryPreset = 'hub' | 'bridge' | 'zctrl';
+export type TelemetryPreset = 'hub' | 'bridge' | 'zctrl' | 'fastify-pg';
+
+type SdkInstrumentationEntry = NonNullable<
+  NonNullable<ConstructorParameters<typeof NodeSDK>[0]>['instrumentations']
+>[number];
+export type TelemetryInstrumentation = Exclude<SdkInstrumentationEntry, unknown[]>;
 
 export interface StartSdkOptions {
   serviceName: string;
   exporter: TelemetryExporterKind;
   preset: TelemetryPreset;
+  extraInstrumentations?: () => readonly TelemetryInstrumentation[];
+  keepAttributes?: readonly string[];
+  dropStatusMessages?: boolean;
 }
 
 export interface TelemetryHandle {
   shutdown(): Promise<void>;
 }
 
+function keepOnly(attributes: Attributes, kept: ReadonlySet<string>): void {
+  for (const key of Object.keys(attributes)) {
+    if (!kept.has(key)) delete attributes[key];
+  }
+}
+
 export class CountingSpanExporter implements SpanExporter {
-  constructor(private readonly inner: SpanExporter) {}
+  private readonly kept: ReadonlySet<string> | undefined;
+
+  constructor(
+    private readonly inner: SpanExporter,
+    keepAttributes?: readonly string[],
+    private readonly dropStatusMessages = false,
+  ) {
+    this.kept = keepAttributes && new Set(keepAttributes);
+  }
 
   export(spans: ReadableSpan[], resultCallback: (result: ExportResult) => void): void {
+    // In place: the spans have ended, and this exporter is their only reader.
+    if (this.kept) {
+      for (const span of spans) {
+        keepOnly(span.attributes, this.kept);
+        for (const event of span.events) {
+          if (event.attributes) keepOnly(event.attributes, this.kept);
+        }
+      }
+    }
+    if (this.dropStatusMessages) {
+      for (const span of spans) delete span.status.message;
+    }
     this.inner.export(spans, (result) => {
       if (result.code === ExportResultCode.SUCCESS) {
         recordExportSuccess(spans.length);
@@ -219,6 +254,7 @@ const PROBE_PATHS: Record<TelemetryPreset, readonly string[]> = {
   hub: ['/healthcheck', '/healthcheck/ready'],
   bridge: ['/api/health'],
   zctrl: ['/api/health'],
+  'fastify-pg': ['/api/health'],
 };
 
 export function ignoreProbeRequests(preset: TelemetryPreset) {
@@ -229,28 +265,41 @@ export function ignoreProbeRequests(preset: TelemetryPreset) {
   };
 }
 
+function buildHttpInstrumentation(preset: TelemetryPreset): HttpInstrumentation {
+  return new HttpInstrumentation({
+    ignoreIncomingRequestHook: ignoreProbeRequests(preset),
+  });
+}
+
 function buildInstrumentations(preset: TelemetryPreset) {
   switch (preset) {
     case 'hub':
       return [
-        new HttpInstrumentation({ ignoreIncomingRequestHook: ignoreProbeRequests('hub') }),
+        buildHttpInstrumentation('hub'),
         new ExpressInstrumentation(),
         new NestInstrumentation(),
         new IORedisInstrumentation(),
         new PgInstrumentation(),
         new UndiciInstrumentation(),
-        new PrismaInstrumentation(),
         new RuntimeNodeInstrumentation(),
       ];
     case 'bridge':
     case 'zctrl':
       return [
-        new HttpInstrumentation({ ignoreIncomingRequestHook: ignoreProbeRequests('zctrl') }),
+        buildHttpInstrumentation('zctrl'),
         // instrumentation-fastify is dead upstream; @fastify/otel requires instrumentation-http alongside it for upstream trace propagation.
         new FastifyOtelInstrumentation({ registerOnInitialization: true }),
         new NestInstrumentation(),
         new IORedisInstrumentation(),
         new GrpcInstrumentation(),
+        new UndiciInstrumentation(),
+        new RuntimeNodeInstrumentation(),
+      ];
+    case 'fastify-pg':
+      return [
+        new HttpInstrumentation({ ignoreIncomingRequestHook: ignoreProbeRequests('fastify-pg') }),
+        new FastifyOtelInstrumentation({ registerOnInitialization: true }),
+        new PgInstrumentation(),
         new UndiciInstrumentation(),
         new RuntimeNodeInstrumentation(),
       ];
@@ -294,10 +343,14 @@ export function startSdk(options: StartSdkOptions): TelemetryHandle {
   markLogs(logRecordProcessors !== undefined);
   const sdk = new NodeSDK({
     serviceName: options.serviceName,
-    traceExporter: new CountingSpanExporter(buildTraceExporter(options.exporter)),
+    traceExporter: new CountingSpanExporter(
+      new RedactingSpanExporter(buildTraceExporter(options.exporter)),
+      options.keepAttributes,
+      options.dropStatusMessages,
+    ),
     ...(metricReaders ? { metricReaders } : {}),
     ...(logRecordProcessors ? { logRecordProcessors } : {}),
-    instrumentations: buildInstrumentations(options.preset),
+    instrumentations: [...buildInstrumentations(options.preset), ...(options.extraInstrumentations?.() ?? [])],
   });
   sdk.start();
   // No process signal listeners: shutdown is caller-owned (hub: Nest shutdown hook; zone controller: explicit signal handlers where flush must never delay VRRP VIP release).

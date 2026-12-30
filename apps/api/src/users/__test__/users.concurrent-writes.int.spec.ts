@@ -17,7 +17,7 @@ describe.skipIf(!connectionString)('user profile concurrent writes (integration,
   beforeAll(() => {
     prisma = new PrismaClient(createPrismaClientOptions({ connectionString }));
     const logger = { log: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
-    service = new UsersService(prisma, {} as never, null, logger as never);
+    service = new UsersService(prisma, {} as never, {} as never, null, logger as never);
   });
 
   afterAll(async () => {

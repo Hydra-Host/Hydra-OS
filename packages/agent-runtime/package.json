@@ -17,31 +17,29 @@
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf *.tsbuildinfo",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.11.0",
-    "@connectrpc/connect": "^2.1.1",
+    "@bufbuild/protobuf": "^2.16.0",
+    "@connectrpc/connect": "^2.3.2",
     "@hydrahost/plugin-sdk": "workspace:*",
     "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/context-async-hooks": "2.9.0",
-    "@opentelemetry/core": "2.9.0",
-    "@opentelemetry/otlp-transformer": "0.220.0",
-    "@opentelemetry/resources": "2.9.0",
-    "@opentelemetry/sdk-trace-base": "2.9.0",
+    "@opentelemetry/context-async-hooks": "2.12.2",
+    "@opentelemetry/core": "2.12.2",
+    "@opentelemetry/otlp-transformer": "0.223.3",
+    "@opentelemetry/resources": "2.12.2",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
     "@repo/agent-channel-client": "workspace:*",
     "@repo/utils": "workspace:*",
     "@repo/zctrl-agent-protocol": "workspace:*",
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@connectrpc/connect-node": "^2.1.1",
+    "@connectrpc/connect-node": "^2.3.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.9.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "eslint": "^9.31.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   }
 }

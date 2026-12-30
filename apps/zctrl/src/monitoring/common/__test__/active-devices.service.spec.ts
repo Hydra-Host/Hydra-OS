@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  collectZoneDeviceAddresses,
   extractAddress,
   extractBmcIp,
   getCachedDeviceTelemetry,
@@ -117,8 +118,113 @@ describe('extractAddress', () => {
     expect(extractAddress({ ...blob, public_ip: '' }, 'public')).toBeNull();
   });
 
+  it.each(['bmc.example.com', 'fe80::1%eth0', '[::1]', '10.0.0.1/24', '10.0.0.1\n', '999.1.1.1'])(
+    'returns null for the address %j, which is not an IP literal',
+    (address) => {
+      expect(extractAddress({ ...blob, private_ip: address }, 'private')).toBeNull();
+    },
+  );
+
+  it('accepts an IPv6 literal', () => {
+    expect(extractAddress({ ...blob, private_ip: '2001:db8::5' }, 'private')).toBe('2001:db8::5');
+  });
+
   it('returns null for an unknown family or absent blob', () => {
     expect(extractAddress(blob, 'bogus')).toBeNull();
     expect(extractAddress(null, 'private')).toBeNull();
+  });
+});
+
+describe('collectZoneDeviceAddresses', () => {
+  const atoms: Record<string, Record<string, unknown>> = {
+    '1': { bmc_ip: '10.1.0.5', private_ip: '10.2.0.5', public_ip: '203.0.113.5' },
+    '2': { bmc_ip: '10.1.0.6', private_ip: '', public_ip: null },
+    '3': { hostname: 'switch-without-addresses' },
+  };
+
+  function atomCache(overrides: Partial<ActiveDevicesCache> = {}): ActiveDevicesCache {
+    return makeCache({
+      scan: vi.fn(async () => Object.keys(atoms).map((id) => `device:${id}:telemetry`)),
+      get: vi.fn(async (key: string) => JSON.stringify(atoms[key.split(':')[1]])),
+      ...overrides,
+    });
+  }
+
+  it('gathers the ipmi, private and public address of every device atom and skips empty ones', async () => {
+    const addresses = await collectZoneDeviceAddresses(atomCache());
+    expect([...addresses].sort()).toEqual(['10.1.0.5', '10.1.0.6', '10.2.0.5', '203.0.113.5']);
+  });
+
+  it('reads device atoms side by side and keeps every address', async () => {
+    let active = 0;
+    let peak = 0;
+    const ids = Array.from({ length: 40 }, (_, i) => String(i));
+    const cache = makeCache({
+      scan: vi.fn(async () => ids.map((id) => `device:${id}:telemetry`)),
+      get: vi.fn(async (key: string) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((resolve) => setTimeout(resolve, 1));
+        active -= 1;
+        return JSON.stringify({ private_ip: `10.0.0.${key.split(':')[1]}` });
+      }),
+    });
+    const addresses = await collectZoneDeviceAddresses(cache);
+    expect(addresses.size).toBe(40);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(16);
+  });
+
+  it.each([
+    '127.0.0.1',
+    '0.0.0.0',
+    '169.254.169.254',
+    '100.64.0.1',
+    '100.127.255.254',
+    '224.0.0.1',
+    '255.255.255.255',
+    '::1',
+    '::',
+    'fe80::1',
+    '::ffff:127.0.0.1',
+  ])('leaves out %s even when an atom publishes it', async (ip) => {
+    const cache = atomCache({
+      scan: vi.fn(async () => ['device:1:telemetry']),
+      get: vi.fn(async () => JSON.stringify({ bmc_ip: ip, private_ip: '10.2.0.5' })),
+    });
+    expect([...(await collectZoneDeviceAddresses(cache))]).toEqual(['10.2.0.5']);
+  });
+
+  it.each(['10.1.0.5', '172.16.0.9', '192.168.1.1', '100.63.255.255', '100.128.0.1', '203.0.113.5', '2001:db8::5'])(
+    'keeps the address %s',
+    async (ip) => {
+      const cache = atomCache({
+        scan: vi.fn(async () => ['device:1:telemetry']),
+        get: vi.fn(async () => JSON.stringify({ bmc_ip: ip })),
+      });
+      expect([...(await collectZoneDeviceAddresses(cache))]).toEqual([ip]);
+    },
+  );
+
+  it('returns an empty set for a zone without device atoms', async () => {
+    expect((await collectZoneDeviceAddresses(makeCache())).size).toBe(0);
+  });
+
+  it('rejects when the scan fails', async () => {
+    const cache = atomCache({
+      scan: vi.fn(async () => {
+        throw new Error('redis down');
+      }),
+    });
+    await expect(collectZoneDeviceAddresses(cache)).rejects.toThrow('redis down');
+  });
+
+  it('rejects when a device read fails instead of returning a partial set', async () => {
+    const cache = atomCache({
+      get: vi.fn(async () => {
+        throw new Error('redis down');
+      }),
+    });
+    await expect(collectZoneDeviceAddresses(cache)).rejects.toThrow('redis down');
   });
 });

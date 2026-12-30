@@ -37,6 +37,8 @@ import {
   deriveBootIntent,
   OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE,
   OPEN_COMMISSION_JOB_WHERE,
+  OPEN_QUALIFY_RUN_DEVICE_WHERE,
+  openQualifyRun,
 } from './boot-intent';
 import { DeviceRecordSchema, type DeviceRecord } from './device-record.schema';
 import { identifierBundleFor, usableIdentifier, type IdentifierBundle } from './identifier-bundle';
@@ -188,7 +190,7 @@ export class DeviceRecordPublisher {
     const tagAssignments = await this.loadDeviceTagAssignments(device.id);
     const bootIntent = deriveBootIntent(
       {
-        lifecycleJob: device.lifecycleJobs[0] ?? null,
+        lifecycleJob: device.lifecycleJobs[0] ?? openQualifyRun(device),
         commissionJob: device.jobs[0] ?? null,
         rescue:
           deploymentOs.deploymentId !== null && isLiveOsSlug(deploymentOs.rescue)
@@ -224,6 +226,7 @@ export class DeviceRecordPublisher {
       OR: [
         { lifecycleJobs: { some: OPEN_BOOT_INTENT_LIFECYCLE_JOB_WHERE } },
         { jobs: { some: OPEN_COMMISSION_JOB_WHERE } },
+        OPEN_QUALIFY_RUN_DEVICE_WHERE,
         // superset of the live-os rescue check: writeForDevice derives the intent again
         { server: { deployments: { some: { endDate: null, rescueLayerId: { not: null } } } } },
       ],

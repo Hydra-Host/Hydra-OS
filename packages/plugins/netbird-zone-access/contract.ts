@@ -46,7 +46,7 @@ export const contractFragment = c.router(
       },
       summary: 'Reconcile NetBird access for a zone',
       description:
-        'Recomputes and applies the NetBird network, groups, and setup keys that back a zone, converging the provider to match the desired state and returning the resulting reconciliation summary. A soft-deleted zone is torn down instead: its active grants are revoked, then every object the ledger holds for it is deleted. A zone id with no Zone row returns 404 and nothing is torn down. In plan mode (NETBIRD_MODE=plan) it computes the same reconcile or teardown, sends no write to NetBird or the ledger, revokes no grant, and returns the writes in plan. One reconcile or teardown of a zone runs at a time across the hub, the nightly pass and the zone events included: a call waits up to a minute for the one running, then returns 409. Requires the netbird:reconcile permission and an instance operator or a member of the admin organization (HYDRAOS_OPERATOR_ORG_ID), and works on a zone of any organization.',
+        'Recomputes and applies the NetBird network, groups, and setup keys that back a zone, converging the provider to match the desired state and returning the resulting reconciliation summary. A soft-deleted zone, or a zone that is pending approval, is torn down instead: its active grants are revoked, then every object the ledger holds for it is deleted. A zone id with no Zone row returns 404 and nothing is torn down. In plan mode (NETBIRD_MODE=plan) it computes the same reconcile or teardown, sends no write to NetBird or the ledger, revokes no grant, and returns the writes in plan. One reconcile or teardown of a zone runs at a time across the hub, the nightly pass and the zone events included: a call waits up to a minute for the one running, then returns 409. Requires the netbird:reconcile permission and an instance operator or a member of the admin organization (HYDRAOS_OPERATOR_ORG_ID), and works on a zone of any organization.',
     },
     netbirdReconcileAllZones: {
       method: 'POST',
@@ -59,7 +59,7 @@ export const contractFragment = c.router(
       },
       summary: 'Reconcile NetBird access for every zone',
       description:
-        'Runs the nightly pass now: reconciles every active zone, then tears down each soft-deleted zone the ledger still holds, a capped number per pass, revoking its active grants first. A ledgered zone with no Zone row is reported and never torn down. In plan mode (NETBIRD_MODE=plan) the pass sends no write to NetBird or the ledger, revokes no grant, and every result lists its writes in plan. Returns 409 while the nightly pass or another reconcile of every zone is running. Requires the netbird:reconcile permission and an instance operator or a member of the admin organization (HYDRAOS_OPERATOR_ORG_ID).',
+        'Runs the nightly pass now: reconciles every approved zone, then tears down each soft-deleted or pending-approval zone the ledger still holds, a capped number per pass, revoking its active grants first. A ledgered zone with no Zone row is reported and never torn down. In plan mode (NETBIRD_MODE=plan) the pass sends no write to NetBird or the ledger, revokes no grant, and every result lists its writes in plan. Returns 409 while the nightly pass or another reconcile of every zone is running. Requires the netbird:reconcile permission and an instance operator or a member of the admin organization (HYDRAOS_OPERATOR_ORG_ID).',
     },
     netbirdPlanZone: {
       method: 'GET',
@@ -73,7 +73,7 @@ export const contractFragment = c.router(
       },
       summary: 'Plan the NetBird reconcile of a zone',
       description:
-        'Computes the reconcile of a zone, or the teardown of a soft-deleted zone, and returns every create, update and delete it would make on NetBird, without sending any of them. The first run against objects another reconciler built reads this before it runs. Requires the netbird:read permission and an instance operator or a member of the admin organization (HYDRAOS_OPERATOR_ORG_ID), and works on a zone of any organization.',
+        'Computes the reconcile of a zone, or the teardown of a soft-deleted or pending-approval zone, and returns every create, update and delete it would make on NetBird, without sending any of them. The first run against objects another reconciler built reads this before it runs. Requires the netbird:read permission and an instance operator or a member of the admin organization (HYDRAOS_OPERATOR_ORG_ID), and works on a zone of any organization.',
     },
     netbirdListLedger: {
       method: 'GET',

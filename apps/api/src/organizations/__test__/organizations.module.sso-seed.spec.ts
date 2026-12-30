@@ -13,6 +13,7 @@ import { OrganizationSsoRepository } from '../sso/organization-sso.repository';
 import { OrganizationSsoService } from '../sso/organization-sso.service';
 import { SsoClaimRules } from '../sso/sso-claim-rules';
 import { SsoDiscoveryBudget } from '../sso/sso-discovery-budget';
+import { SsoProviderWriteThrottle } from '../sso/sso-provider-write-throttle';
 import { SsoRoleMappingsRepository } from '../sso/sso-role-mapping.repository';
 
 const ORG_ID = '11111111-1111-4111-8111-111111111111';
@@ -60,6 +61,7 @@ async function compile(provider: Provider) {
         };
       }
       if (token === SsoDiscoveryBudget) return { consume: vi.fn(), recordFailure: vi.fn() };
+      if (token === SsoProviderWriteThrottle) return { consume: vi.fn() };
       if (token === EventLogService) return { recordBestEffort: vi.fn() };
       if (token === SsoClaimRules) return { refusalFor: vi.fn().mockResolvedValue(null), verifiedHolderElsewhere: vi.fn().mockResolvedValue(null) };
       if (token === SsoRoleMappingsRepository) return { findAllForProvider: vi.fn().mockResolvedValue([]), upsert };

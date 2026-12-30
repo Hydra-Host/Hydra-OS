@@ -18,7 +18,7 @@ function newTmpDir(): string {
 }
 
 function registryDir(root: string): string {
-  const dir = join(root, 'brokkr-local', 'stacks');
+  const dir = join(root, 'hydraos-local', 'stacks');
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -42,7 +42,7 @@ afterEach(() => {
 
 describe('StacksService', () => {
   it('returns an empty list when the registry dir does not exist yet', async () => {
-    const svc = new StacksService(new StackRegistryClient(join(newTmpDir(), 'brokkr-local', 'stacks')), liveProbe(0, 0));
+    const svc = new StacksService(new StackRegistryClient(join(newTmpDir(), 'hydraos-local', 'stacks')), liveProbe(0, 0));
     await expect(svc.listStacks()).resolves.toEqual({ stacks: [], selfSlot: STACK_SLOT });
   });
 
@@ -50,7 +50,7 @@ describe('StacksService', () => {
     vi.stubEnv('STACK_SLOT', '3');
     vi.resetModules();
     const { StacksService: Reloaded } = await import('../stacks.service');
-    const svc = new Reloaded(new StackRegistryClient(join(newTmpDir(), 'brokkr-local', 'stacks')), liveProbe(0, 0));
+    const svc = new Reloaded(new StackRegistryClient(join(newTmpDir(), 'hydraos-local', 'stacks')), liveProbe(0, 0));
     await expect(svc.listStacks()).resolves.toEqual({ stacks: [], selfSlot: 3 });
   });
 

@@ -62,6 +62,7 @@ function context(overrides: Partial<RenderForRecordContext> = {}): {
     request,
     jobId: '',
     discoveryFlavors: ['light', 'full'],
+    inventoryAllowed: true,
     renderer: renderer(),
     onHandoff: (handoff) => handoffs.push(handoff),
     ...overrides,

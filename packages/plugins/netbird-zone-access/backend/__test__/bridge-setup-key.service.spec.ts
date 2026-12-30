@@ -19,12 +19,13 @@ const config: NetbirdZoneAccessConfig = {
   sharedGroupBridges: 'Brokkr Bridges',
   sharedGroupSupport: 'Support Agents',
   mode: 'apply',
+  routerMasquerade: true,
   adminOrganizationId: '',
 };
 
-const ZCTRLS: Record<string, { id: string; name: string }> = {
-  [ZCTRL_A]: { id: ZCTRL_A, name: 'bridge-a1b2c-55555' },
-  [ZCTRL_B]: { id: ZCTRL_B, name: 'bridge-a1b2c-66666' },
+const ZCTRLS: Record<string, { id: string; name: string; inMaintenance: boolean }> = {
+  [ZCTRL_A]: { id: ZCTRL_A, name: 'bridge-a1b2c-55555', inMaintenance: false },
+  [ZCTRL_B]: { id: ZCTRL_B, name: 'bridge-a1b2c-66666', inMaintenance: false },
 };
 
 function ledgerRow(kind: LedgerRow['kind'], externalId: string): LedgerRow {
@@ -91,6 +92,7 @@ describe('ZctrlSetupKeyService', () => {
       uuidSuffix: 'a1b2c3',
       networkType: 'FLAT',
       deletedAt: null,
+      approvalState: 'APPROVED',
     });
     state.getZoneZctrl.mockImplementation(async (_zoneId: string, zctrlId: string) => ZCTRLS[zctrlId] ?? null);
     netbird.listGroups.mockResolvedValue([
@@ -111,6 +113,16 @@ describe('ZctrlSetupKeyService', () => {
   });
 
   describe('mint', () => {
+    it('keeps a zone controller in maintenance out of the zone group when it enrolls again', async () => {
+      state.getZoneZctrl.mockResolvedValueOnce({ ...ZCTRLS[ZCTRL_A], inMaintenance: true });
+
+      await service.mint(ZONE, { bridgeId: ZCTRL_A });
+
+      expect(netbird.createSetupKey).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ autoGroups: ['grp-shared-bridges'] }),
+      );
+    });
+
     it('mints a one-off permanent-peer key for the zone controller into the zone group and the shared `Brokkr Bridges` group', async () => {
       const before = Date.now();
       const result = await service.mint(ZONE, { bridgeId: ZCTRL_A });

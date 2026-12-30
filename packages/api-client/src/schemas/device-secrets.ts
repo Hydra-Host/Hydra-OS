@@ -5,6 +5,7 @@ import {
   DeviceSecretPurpose,
   ZoneSecretPurpose,
 } from '@repo/database/enums';
+import { hasTelegrafSecretReference, TELEGRAF_SECRET_REFERENCE_MESSAGE } from '@repo/utils';
 import { z } from 'zod';
 import { INT4_MAX } from './common';
 import { PaginationQuerySchema, createPaginatedResponseSchema } from './pagination';
@@ -31,6 +32,7 @@ export const StoredDeviceSecretPurposeSchema = z
     DeviceSecretPurpose.MGMT_ADMIN,
     DeviceSecretPurpose.MGMT_DEFAULT,
     DeviceSecretPurpose.SNMP,
+    DeviceSecretPurpose.BIOS,
   ])
   .describe('The account the secret authenticates as; one current version per (device, purpose).');
 export type StoredDeviceSecretPurpose = z.infer<typeof StoredDeviceSecretPurposeSchema>;
@@ -54,17 +56,24 @@ export const SecretRevealRequestIdSchema = z
   .uuid('requestId must be a valid UUID')
   .describe('Reveal request id returned by the reveal request.');
 
+// telegraf expands a secret-store reference before it parses the file and has no escape for it (`$` is escaped by
+// the renderer); mirrors literalConfigStringSchema in @repo/monitoring-common, which api-client does not import
+const isLiteralConfigValue = (value: string): boolean => !hasTelegrafSecretReference(value);
+
 // Blank is rejected, not trimmed: a trimmed value would no longer match the community configured on the device.
 const SnmpCommunitySchema = z
   .string()
   .min(1)
   .max(255)
   // The `=== ''` branch leaves the min(1) message as the only issue for an empty value.
-  .refine((value) => value === '' || value.trim().length > 0, 'SNMP community must not be blank');
+  .refine((value) => value === '' || value.trim().length > 0, 'SNMP community must not be blank')
+  .refine(isLiteralConfigValue, TELEGRAF_SECRET_REFERENCE_MESSAGE);
 
 // Keys the SNMP, Netris and Thanos consumers read; extra keys pass so callers can carry metadata.
 const ZONE_SECRET_SHAPES: Record<Exclude<ZoneSecretPurposeValue, 'SNMP_PDU' | 'SNMP_SWITCH'>, z.ZodTypeAny> = {
-  SNMP_DEFAULT: z.object({ community: SnmpCommunitySchema.describe('Zone-wide default SNMP community.') }),
+  SNMP_DEFAULT: z.object({
+    community: SnmpCommunitySchema.describe(`Zone-wide default SNMP community; ${TELEGRAF_SECRET_REFERENCE_MESSAGE}.`),
+  }),
   NETRIS_CREDENTIALS: z.object({
     address: z.string().min(1).describe('Netris controller address.'),
     username: z.string().min(1).describe('Netris username.'),
@@ -161,13 +170,21 @@ const BmcUserSecretSchema = z
   })
   .strict();
 
+// a BIOS setup password has no username, so it is a TOKEN and not a USER
+const BiosPasswordSecretSchema = z.object({ token: z.string().min(1).describe('BIOS setup password.') }).strict();
+
 export const SNMP_V3_AUTH_PROTOCOLS = ['MD5', 'SHA', 'SHA224', 'SHA256', 'SHA384', 'SHA512'] as const;
 export const SNMP_V3_PRIV_PROTOCOLS = ['DES', 'AES128', 'AES256'] as const;
 
 // security level follows from the fields: privProtocol set = authPriv, absent = authNoPriv
 export const SnmpV3SecretSchema = z
   .object({
-    user: z.string().min(1).max(32).describe('USM security name.'),
+    user: z
+      .string()
+      .min(1)
+      .max(32)
+      .refine(isLiteralConfigValue, TELEGRAF_SECRET_REFERENCE_MESSAGE)
+      .describe(`USM security name; ${TELEGRAF_SECRET_REFERENCE_MESSAGE}.`),
     authProtocol: z.enum(SNMP_V3_AUTH_PROTOCOLS).describe('USM authentication protocol.'),
     authPass: z.string().min(8).max(256).describe('Authentication passphrase (RFC 3414 minimum of 8 characters).'),
     privProtocol: z.enum(SNMP_V3_PRIV_PROTOCOLS).optional().describe('USM privacy protocol; omit for authNoPriv.'),
@@ -180,7 +197,7 @@ export const SnmpV3SecretSchema = z
 export type SnmpV3Secret = z.infer<typeof SnmpV3SecretSchema>;
 
 export const SnmpV2cSecretSchema = z
-  .object({ community: SnmpCommunitySchema.describe('SNMP v2c read community.') })
+  .object({ community: SnmpCommunitySchema.describe(`SNMP v2c read community; ${TELEGRAF_SECRET_REFERENCE_MESSAGE}.`) })
   .strict()
   .describe('SNMP v2c community sealed as an SNMP/SNMP_V2C device secret.');
 export type SnmpV2cSecret = z.infer<typeof SnmpV2cSecretSchema>;
@@ -235,7 +252,7 @@ const SNMP_SECRET_SCHEMAS: Record<z.infer<typeof SnmpDeviceSecretKindSchema>, z.
   SNMP_V2C: SnmpV2cSecretSchema,
 };
 
-/** Pairs SNMP with the SNMP kinds and checks the material shape the zone controller parses; other pairs stay free-form. */
+/** Pairs SNMP with the SNMP kinds and BIOS with TOKEN, and checks the SNMP, BMC/USER and BIOS material; other pairs stay free-form. */
 export function refineDeviceSecretMaterial(
   // Optional fields so schemas compiled without strictNullChecks (plugins-config) can pass their inferred body.
   body: { purpose?: StoredDeviceSecretPurpose; kind?: DeviceSecretKindValue; secret?: Record<string, string> },
@@ -250,11 +267,17 @@ export function refineDeviceSecretMaterial(
     });
     return;
   }
+  if (body.purpose === DeviceSecretPurpose.BIOS && body.kind !== DeviceSecretKind.TOKEN) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['kind'], message: 'BIOS passwords must use kind TOKEN' });
+    return;
+  }
   const shapeSchema = snmpKind.success
     ? SNMP_SECRET_SCHEMAS[snmpKind.data]
     : body.purpose === DeviceSecretPurpose.BMC && body.kind === 'USER'
       ? BmcUserSecretSchema
-      : null;
+      : body.purpose === DeviceSecretPurpose.BIOS
+        ? BiosPasswordSecretSchema
+        : null;
   if (!shapeSchema) return;
   const result = shapeSchema.safeParse(body.secret);
   for (const issue of result.success ? [] : result.error.issues) {
@@ -298,7 +321,7 @@ export function deviceSecretWriteBodySchema<
       secret: z
         .record(z.string())
         .describe(
-          'Plaintext key/value material, shape per kind. BMC/USER must be exactly {user, pass}; SNMP takes SNMP_V2C {community} or SNMP_V3 {user, authProtocol, authPass, privProtocol?, privPass?}. Sealed to the zone; never stored in the clear.',
+          'Plaintext key/value material, shape per kind. BMC/USER must be exactly {user, pass}; SNMP takes SNMP_V2C {community} or SNMP_V3 {user, authProtocol, authPass, privProtocol?, privPass?}; BIOS takes TOKEN {token}. Sealed to the zone; never stored in the clear.',
         ),
       ...extra,
     })

@@ -1,3 +1,4 @@
+import { hubFetch } from '@repo/cli-core/hub-redirect';
 import { z } from 'zod';
 import { getSession as getStoredSession } from '../config/store.js';
 import { authedFetch } from './fetch.js';
@@ -132,6 +133,7 @@ export async function verifyTotp(baseUrl: string, code: string, cookie: string):
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Origin: baseUrl, cookie },
     body: JSON.stringify({ code }),
+    redirect: 'manual',
   });
 
   if (!response.ok) {
@@ -180,7 +182,8 @@ export async function getSession(baseUrl?: string, cookie?: string): Promise<Ses
 }
 
 export async function logout(baseUrl: string, cookie: string): Promise<void> {
-  await fetch(`${baseUrl}/api/v1/auth/sign-out`, {
+  await hubFetch({
+    url: `${baseUrl}/api/v1/auth/sign-out`,
     method: 'POST',
     headers: { cookie, Origin: baseUrl },
   });
@@ -197,7 +200,9 @@ export interface ApiKeyVerifyResult {
 }
 
 export async function verifyApiKey(baseUrl: string, apiKey: string): Promise<ApiKeyVerifyResult> {
-  const response = await fetch(`${baseUrl}/api/v1/organizations/active`, {
+  const response = await hubFetch({
+    url: `${baseUrl}/api/v1/organizations/active`,
+    method: 'GET',
     headers: { 'x-api-key': apiKey, Origin: baseUrl },
   });
 

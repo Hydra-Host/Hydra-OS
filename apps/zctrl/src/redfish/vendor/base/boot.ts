@@ -1,6 +1,6 @@
 import { type JsonRecord, logger } from './base.js';
 import { RedfishPowerHandler } from './power.js';
-import { resolveVendorProfile } from './registry.js';
+import { vendorProfileFor } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';
 
@@ -9,31 +9,31 @@ export class RedfishBootHandler extends RedfishPowerHandler {
     await this.setIpmi(true);
     await this.setBootPxe();
     await this.setPxeInterface();
-    await resolveVendorProfile(this.device.tag()).preBootTweaks(this);
+    await vendorProfileFor(this.device).preBootTweaks(this);
   }
 
   findActiveInterfaces(): Promise<JsonRecord[]> {
-    return resolveVendorProfile(this.device.tag()).findActiveInterfaces(this);
+    return vendorProfileFor(this.device).findActiveInterfaces(this);
   }
 
   findHostNicMacs(): Promise<string[]> {
-    return resolveVendorProfile(this.device.tag()).findHostNicMacs(this);
+    return vendorProfileFor(this.device).findHostNicMacs(this);
   }
 
   findSystemUuid(): Promise<string | null> {
-    return resolveVendorProfile(this.device.tag()).findSystemUuid(this);
+    return vendorProfileFor(this.device).findSystemUuid(this);
   }
 
   setPxeInterface(): Promise<void> {
-    return resolveVendorProfile(this.device.tag()).setPxeInterface(this);
+    return vendorProfileFor(this.device).setPxeInterface(this);
   }
 
   setBootPxe(): Promise<void> {
-    return resolveVendorProfile(this.device.tag()).setBootPxe(this);
+    return vendorProfileFor(this.device).setBootPxe(this);
   }
 
   setIpmi(newSetting: boolean): Promise<void> {
-    return resolveVendorProfile(this.device.tag()).setIpmi(this, newSetting);
+    return vendorProfileFor(this.device).setIpmi(this, newSetting);
   }
 
   setSecureboot(newSetting: boolean): Promise<void> {
@@ -45,10 +45,10 @@ export class RedfishBootHandler extends RedfishPowerHandler {
       });
       return Promise.resolve();
     }
-    return resolveVendorProfile(this.device.tag()).setSecureboot(this, newSetting);
+    return vendorProfileFor(this.device).setSecureboot(this, newSetting);
   }
 
   disableOsBootOptions(): Promise<void> {
-    return resolveVendorProfile(this.device.tag()).disableOsBootOptions(this);
+    return vendorProfileFor(this.device).disableOsBootOptions(this);
   }
 }

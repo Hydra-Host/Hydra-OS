@@ -62,7 +62,8 @@ export class ZctrlSetupKeyService {
       name: zctrlSetupKeyName(zone, zctrl.name),
       expiresSeconds: ZCTRL_SETUP_KEY_EXPIRES_SECONDS,
       usageLimit: ZCTRL_SETUP_KEY_USAGE_LIMIT,
-      autoGroups: [zoneGroupId, sharedBridgesId],
+      // a zone controller in maintenance must not rejoin the routing group by enrolling again
+      autoGroups: zctrl.inMaintenance ? [sharedBridgesId] : [zoneGroupId, sharedBridgesId],
       ephemeral: false,
       allowExtraDnsLabels: true,
     });

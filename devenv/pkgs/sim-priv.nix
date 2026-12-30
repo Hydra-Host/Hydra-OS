@@ -1,4 +1,4 @@
-# brokkr-sim-priv — the single privileged helper the local-sim fleet shells out to as root.
+# hydraos-sim-priv — the single privileged helper the local-sim fleet shells out to as root.
 # Replaces the per-op sudoers arg-globs (which sudo-rs on Ubuntu 25.10+ can't express, and which
 # fnmatch made looser than intended) with one bare-path NOPASSWD rule (modules/sudo.nix) whose
 # scope is enforced IN CODE here. Built as an immutable writeShellApplication so the store path is
@@ -13,7 +13,7 @@
   util-linux,
 }:
 writeShellApplication {
-  name = "brokkr-sim-priv";
+  name = "hydraos-sim-priv";
   # No runtimeInputs: the helper resolves every tool by absolute path itself (it must call the
   # SYSTEM ifconfig/ip/systemctl/pkill, not nixpkgs copies), so PATH is never trusted.
   text = ''

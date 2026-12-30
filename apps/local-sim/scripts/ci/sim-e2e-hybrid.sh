@@ -89,9 +89,9 @@ BRIDGE_PORT=$((8000 + SLOT))
 GRPC_PORT=$((9082 + SLOT))
 TELEGRAF_MANAGER_PORT=$((8090 + SLOT))
 DATA_CIDR="192.168.$((200 + SLOT)).0/24"
-# Matches the fleet-topology derivation's LOCAL_DATA_BRIDGE (br-brokkr / br-brokkr-s<SLOT>).
-DATA_BRIDGE="br-brokkr"
-[ "${SLOT}" -gt 0 ] && DATA_BRIDGE="br-brokkr-s${SLOT}"
+# Matches the fleet-topology derivation's LOCAL_DATA_BRIDGE (br-hydraos / br-hydraos-s<SLOT>).
+DATA_BRIDGE="br-hydraos"
+[ "${SLOT}" -gt 0 ] && DATA_BRIDGE="br-hydraos-s${SLOT}"
 # Data-plane gateway (the data bridge's host IP). The deployed OS phone-homes to the
 # hub at this address, so the hub's BASE_URL must resolve here from inside the VM
 # (localhost would be the VM itself). Default = this slot's subnet gateway.
@@ -131,7 +131,7 @@ LOCAL_STATE="${SIM_LOCAL_STATE:-${HOME}/.local/share/local-sim-s${SLOT}}"
 # BRIDGE_ENDPOINT & friends to host-global values, and CI's stride-1 compose ports are
 # deliberately NOT the devenv's block-band slot ports, so these must override inside the
 # devenv shell. LOCAL_DATA_BRIDGE is deliberately absent: the stack.slot overlay in
-# devenv.local.nix lets the derivation pin it (br-brokkr / br-brokkr-s<SLOT>).
+# devenv.local.nix lets the derivation pin it (br-hydraos / br-hydraos-s<SLOT>).
 SLOT_ENV="export LOCAL_STATE='${LOCAL_STATE}' \
 BRIDGE_ENDPOINT='http://127.0.0.1:${BRIDGE_PORT}' BRIDGE_REDIS_URL='redis://127.0.0.1:${REDIS_HOST_PORT}' \
 SIM_HUB_URL='http://127.0.0.1:${HUB_HOST_PORT}' SIM_BRIDGE_URL='http://127.0.0.1:${BRIDGE_PORT}' \

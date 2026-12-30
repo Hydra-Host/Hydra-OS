@@ -1,9 +1,12 @@
 import { getErrorMessage } from '@repo/utils';
 
+import type { BiosWriteOutcome } from '../../bios/write-outcome.js';
+import { RedfishIdentityProbe } from '../../identity/identity-probe.js';
 import { RedfishDevice, type RedfishRequester } from '../../vendor/base/base.js';
 import type { BiosParamValue } from '../../vendor/base/bios.js';
 import { RedfishBootHandler } from '../../vendor/base/boot.js';
 import { RedfishTeeHandler, type TeeBiosCheck, type TeeVerificationResult } from '../../vendor/base/tee.js';
+import { TEST_PROBE_DEPS } from '../identity/probe-tree.js';
 import { transcriptRequester } from './replay.js';
 import type { ReplaySession, Transcript } from './transcript.js';
 
@@ -37,9 +40,13 @@ export interface CorpusProbe {
 class ObservedTeeHandler extends RedfishTeeHandler {
   readonly requested: string[] = [];
 
-  override setBiosParam(key: string, value: BiosParamValue, parentKey: string | null = null): Promise<boolean | null> {
+  override writeBiosParam(
+    key: string,
+    value: BiosParamValue,
+    parentKey: string | null = null,
+  ): Promise<BiosWriteOutcome> {
     this.requested.push(key);
-    return super.setBiosParam(key, value, parentKey);
+    return super.writeBiosParam(key, value, parentKey);
   }
 
   override verifyBiosSettings(checks: readonly TeeBiosCheck[]): TeeVerificationResult {
@@ -51,9 +58,13 @@ class ObservedTeeHandler extends RedfishTeeHandler {
 class ObservedBootHandler extends RedfishBootHandler {
   readonly requested: string[] = [];
 
-  override setBiosParam(key: string, value: BiosParamValue, parentKey: string | null = null): Promise<boolean | null> {
+  override writeBiosParam(
+    key: string,
+    value: BiosParamValue,
+    parentKey: string | null = null,
+  ): Promise<BiosWriteOutcome> {
     this.requested.push(key);
-    return super.setBiosParam(key, value, parentKey);
+    return super.writeBiosParam(key, value, parentKey);
   }
 }
 
@@ -100,6 +111,14 @@ export const CORPUS_PROBES: readonly CorpusProbe[] = [
     await handler.reliableBoot();
     return 'reliable boot returned';
   }),
+  probe('identity', bootHandler, async (handler) => {
+    const identity = await new RedfishIdentityProbe(handler, handler.device.redfishEndpoint, TEST_PROBE_DEPS).resolve();
+    return {
+      stack: identity.resolvedStack,
+      platformGeneration: identity.platformGeneration.value,
+      warning: identity.warning,
+    };
+  }),
 ];
 
 const NETWORK_PROTOCOL = '/redfish/v1/Managers/1/NetworkProtocol';
@@ -111,6 +130,7 @@ const X13_REGISTRY_MISSES: Readonly<Record<string, readonly string[]>> = {
   'enable-tee': [X13_REGISTRY_ON_X11],
   'disable-tee': [X13_REGISTRY_ON_X11],
   'reliable-boot': [X13_REGISTRY_ON_X11],
+  identity: [X13_REGISTRY_ON_X11],
 };
 
 export const FIXTURE_MISSES: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {

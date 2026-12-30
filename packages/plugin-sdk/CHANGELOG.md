@@ -13,6 +13,59 @@ to the source, to this file, to a runtime field of the manifest or to the list o
 version and a new heading: `check:pack` fails without them. It does not compare the content of `dist`, so a
 change to the build alone needs the new version too, and no check asks for it.
 
+## 2.0.0
+
+### Breaking
+
+- `PluginActivateRescueModeRequest` and `PluginDeactivateRescueModeRequest` now carry the fields of
+  `PluginLifecycleActor`: `userId` and `source` are required, and `triggeredByEmail` is optional. The host runs each
+  rescue toggle as a `Reboot` lifecycle job, which needs its actor, and rejects the request with 409 while another
+  lifecycle job is in flight for the device. To migrate, pass `userId` and `source` from the plugin request context
+  to `requestActivateRescueMode` and `requestDeactivateRescueMode`.
+- A plugin must widen its `@hydrahost/plugin-sdk` peer range to `^2.0.0`. A caret range on 1.x excludes this
+  release, and the hub refuses to load the plugin.
+
+## 1.6.0
+
+### Added
+
+- `PLUGIN_EMAIL_ADDRESS_POLICY`, `PluginEmailAddressPolicy` and `EMAIL_ADDRESS_NOT_ALLOWED_MESSAGE`: the host
+  token that tells a plugin whether the hub's email address policy accepts an address, and the refusal wording that
+  the hub uses. The host counts and logs each refusal. A plugin injects the token with `@Optional()`, because a
+  host may not provide it.
+- `assertEmailAddressAllowed(policy, email)` (`@hydrahost/plugin-sdk/nest`): throws a 400 with the refusal wording
+  when the policy refuses the address, and accepts every address when the host provides no policy.
+- Optional `expectedDeploymentId` on `PluginDeprovisionRequest` (a deployment id) and on
+  `PluginLifecycleDeprovisionRequest` (`null`: no active deployment). The host compares it with the active deployment
+  while it holds the device, before it creates the job, and rejects a difference with a 409. A refused request changes
+  nothing. A request without the field behaves as before. A hub that predates the field ignores it, so a plugin that
+  relies on the check needs a hub whose SDK has it.
+
+### Changed
+
+- `PluginLifecycleDeprovisionRequest` is an interface that extends `PluginLifecycleActor`, not an alias of it.
+
+### Experimental
+
+- `PluginRequestEvidence` (`@experimental`) gains the optional `method` and `path` fields: the HTTP method and path of
+  the request. The hub fills them. A host that predates this version leaves them out.
+
+### Deprecated
+
+The next major release, 2.0.0, removes these three. A plugin cannot move ahead of the hub: the hub shares one copy
+of `zod` and of the contract library with its plugins, so the change comes with the hub that ships SDK 2.0.0. The
+2.0.0 entry will list each step.
+
+- The `zod` `^3` peer. 2.0.0 needs Zod 4, and a Zod 3 schema and a Zod 4 schema do not mix, so a plugin moves all
+  its schemas in one change.
+- The `@ts-rest/core` peer and the hub's copy of `@ts-rest/core`, `@ts-rest/nest`, `@ts-rest/react-query` and
+  `@ts-rest/open-api`. ts-rest is no longer maintained. From 2.0.0 a plugin builds its `contract` with
+  `@hydrahost/contract`, which keeps the names of ts-rest (`initContract`, `c.router`, `TsRestHandler`,
+  `tsRestHandler`, `initClient`), and a plugin that imports `@ts-rest/*` fails to load.
+- `.default(envDefault('NAME'))` and `.default(envParsed(...))` in a settings schema. Zod 4 returns the value of
+  `.default()` without parsing it, so from 2.0.0 a computed default is `.prefault(envDefault('NAME'))`, and the hub
+  refuses a plugin that keeps the old form.
+
 ## 1.5.0
 
 ### Changed

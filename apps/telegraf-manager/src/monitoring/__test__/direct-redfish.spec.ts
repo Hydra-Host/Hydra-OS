@@ -52,6 +52,62 @@ describe('DirectRedfishProbeClient', () => {
     expect(probe.authRejected).toBe(false);
   });
 
+  it('follows a redirect that stays on the BMC and keeps the creds on it', async () => {
+    const pool = agent.get('https://10.0.0.5');
+    pool
+      .intercept({ path: '/redfish/v1/Chassis/1' })
+      .reply(308, '', { headers: { location: '/redfish/v1/Chassis/1/' } });
+    pool
+      .intercept({ path: '/redfish/v1/Chassis/1/', headers: { authorization: basic(ORIGINAL) } })
+      .reply(200, { Id: '1' });
+
+    expect(await probe.get('', '/redfish/v1/Chassis/1', opts())).toEqual({ Id: '1' });
+  });
+
+  it.each(['https://192.0.2.10/data', 'http://10.0.0.5/data', 'https://10.0.0.5:8443/data', '//192.0.2.10/data'])(
+    'does not follow a redirect that leaves the BMC for %s',
+    async (location) => {
+      agent.get('https://10.0.0.5').intercept({ path: '/redfish/v1/' }).reply(302, '', { headers: { location } });
+      const elsewhere = agent.get(new URL(location, 'https://10.0.0.5').origin);
+      elsewhere.intercept({ path: '/data' }).reply(200, { Id: 'elsewhere' });
+      const debug = vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
+
+      expect(await probe.get('', '/redfish/v1/', opts())).toBeNull();
+      expect(agent.pendingInterceptors()).toHaveLength(1);
+      expect(debug.mock.calls.map(([message]) => message)).toEqual([
+        `[DirectRedfishProbeClient] redfish /redfish/v1/ on 10.0.0.5: redirect to ${new URL(location, 'https://10.0.0.5').origin} not followed`,
+      ]);
+      debug.mockRestore();
+    },
+  );
+
+  it('stops following a BMC that redirects to itself without end', async () => {
+    agent
+      .get('https://10.0.0.5')
+      .intercept({ path: '/redfish/v1/' })
+      .reply(302, '', { headers: { location: '/redfish/v1/' } })
+      .persist();
+    const debug = vi.spyOn(Logger.prototype, 'debug').mockImplementation(() => undefined);
+
+    expect(await probe.get('', '/redfish/v1/', opts())).toBeNull();
+    expect(debug.mock.calls.map(([message]) => message)).toEqual([
+      '[DirectRedfishProbeClient] redfish /redfish/v1/ on 10.0.0.5: gave up after 5 redirects',
+    ]);
+    debug.mockRestore();
+  });
+
+  it.each([
+    ['0/data', 'https://10.0.0.50'],
+    ['.example.com/data', 'https://10.0.0.5.example.com'],
+    [':8443/data', 'https://10.0.0.5:8443'],
+  ])('sends nothing for the member path %s, which would change the host', async (path, origin) => {
+    agent.get(origin).intercept({ path: '/data' }).reply(200, { Id: 'elsewhere' });
+
+    expect(await probe.get('', path, opts())).toBeNull();
+    expect(agent.pendingInterceptors()).toHaveLength(1);
+    expect(tiers.tierOf('dev-1', Date.now(), 300_000)).toBe('full');
+  });
+
   it('uses the simulator port only for BMCs inside the configured network', async () => {
     const hardware = { ...ORIGINAL, bmcIp: '10.0.1.5' };
     zctrl.bmcCredentials.mockImplementation(async (id) => (id === 'dev-1' ? ORIGINAL : hardware));

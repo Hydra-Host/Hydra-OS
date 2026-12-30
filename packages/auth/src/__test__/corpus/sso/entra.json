@@ -1,0 +1,185 @@
+{
+  "discovery": {
+    "token_endpoint": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/token",
+    "token_endpoint_auth_methods_supported": [
+      "client_secret_post",
+      "private_key_jwt",
+      "client_secret_basic",
+      "self_signed_tls_client_auth"
+    ],
+    "jwks_uri": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/discovery/v2.0/keys",
+    "response_modes_supported": [
+      "query",
+      "fragment",
+      "form_post"
+    ],
+    "subject_types_supported": [
+      "pairwise"
+    ],
+    "id_token_signing_alg_values_supported": [
+      "RS256"
+    ],
+    "response_types_supported": [
+      "code",
+      "id_token",
+      "code id_token",
+      "id_token token"
+    ],
+    "scopes_supported": [
+      "openid",
+      "profile",
+      "email",
+      "offline_access"
+    ],
+    "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0",
+    "request_uri_parameter_supported": false,
+    "userinfo_endpoint": "https://graph.microsoft.com/oidc/userinfo",
+    "authorization_endpoint": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/authorize",
+    "device_authorization_endpoint": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/devicecode",
+    "http_logout_supported": true,
+    "frontchannel_logout_supported": true,
+    "end_session_endpoint": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/logout",
+    "claims_supported": [
+      "sub",
+      "iss",
+      "cloud_instance_name",
+      "cloud_instance_host_name",
+      "cloud_graph_host_name",
+      "msgraph_host",
+      "aud",
+      "exp",
+      "iat",
+      "auth_time",
+      "acr",
+      "nonce",
+      "preferred_username",
+      "name",
+      "tid",
+      "ver",
+      "at_hash",
+      "c_hash",
+      "email"
+    ],
+    "kerberos_endpoint": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/kerberos",
+    "mtls_endpoint_aliases": {
+      "token_endpoint": "https://mtlsauth.microsoft.com/00000000-0000-4000-8000-000000000001/oauth2/v2.0/token"
+    },
+    "tls_client_certificate_bound_access_tokens": true,
+    "tenant_region_scope": "NA",
+    "cloud_instance_name": "microsoftonline.com",
+    "cloud_graph_host_name": "graph.windows.net",
+    "msgraph_host": "graph.microsoft.com",
+    "rbac_url": "https://pas.windows.net"
+  },
+  "jwks": {
+    "keys": [
+      {
+        "kty": "RSA",
+        "use": "sig",
+        "kid": "example-key-1",
+        "cloud_instance_name": "microsoftonline.com",
+        "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0"
+      },
+      {
+        "kty": "RSA",
+        "use": "sig",
+        "kid": "example-key-2",
+        "cloud_instance_name": "microsoftonline.com",
+        "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0"
+      },
+      {
+        "kty": "RSA",
+        "use": "sig",
+        "kid": "example-key-3",
+        "cloud_instance_name": "microsoftonline.com",
+        "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0"
+      },
+      {
+        "kty": "RSA",
+        "use": "sig",
+        "kid": "example-key-4",
+        "cloud_instance_name": "microsoftonline.us",
+        "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0"
+      },
+      {
+        "kty": "RSA",
+        "use": "sig",
+        "kid": "example-key-5",
+        "cloud_instance_name": "microsoftonline.us",
+        "issuer": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0"
+      }
+    ]
+  },
+  "callback": {
+    "code": "<code>",
+    "state": "<state>",
+    "session_state": "00000000-0000-4000-8000-000000000002"
+  },
+  "errorCallback": {
+    "error": "login_required",
+    "error_description": "AADSTS50058: A silent sign-in request was sent but no user is signed in. The cookies used to represent the user's session were not sent in the request to Azure AD. This can happen if the user is using Internet Explorer or Edge, and the web app sending the silent sign-in request is in different IE security zone than the Azure AD endpoint (login.microsoftonline.com). Trace ID: 00000000-0000-4000-8000-000000000003 Correlation ID: 00000000-0000-4000-8000-000000000004 Timestamp: 2026-01-01 00:00:00Z",
+    "error_uri": "https://login.microsoftonline.com/error?code=50058",
+    "state": "<state>"
+  },
+  "token": {
+    "token_type": "Bearer",
+    "scope": "email openid profile",
+    "expires_in": 5016,
+    "ext_expires_in": 5016,
+    "access_token": "<access_token>",
+    "id_token": "<id_token>"
+  },
+  "idToken": {
+    "header": {
+      "typ": "JWT",
+      "alg": "RS256",
+      "kid": "example-key-3"
+    },
+    "claims": {
+      "aud": "00000000-0000-4000-8000-000000000005",
+      "iss": "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000001/v2.0",
+      "iat": 0,
+      "nbf": 0,
+      "exp": 3900,
+      "email": "ada@acme.test",
+      "name": "Ada Example",
+      "nonce": "<nonce>",
+      "oid": "00000000-0000-4000-8000-000000000006",
+      "preferred_username": "ada@example-tenant.onmicrosoft.com",
+      "rh": "example-rh",
+      "roles": [
+        "Admin"
+      ],
+      "sid": "00000000-0000-4000-8000-000000000002",
+      "sub": "example-pairwise-subject-00000000000000001",
+      "tid": "00000000-0000-4000-8000-000000000001",
+      "uti": "example-uti",
+      "ver": "2.0",
+      "xms_edov": false
+    }
+  },
+  "userinfo": {
+    "status": 200,
+    "body": {
+      "sub": "example-pairwise-subject-00000000000000001",
+      "name": "Ada Example",
+      "family_name": "Example",
+      "given_name": "Ada",
+      "picture": "https://graph.microsoft.com/v1.0/me/photo/$value",
+      "email": "ada@acme.test"
+    }
+  },
+  "reusedCode": {
+    "status": 400,
+    "body": {
+      "error": "invalid_grant",
+      "error_description": "AADSTS54005: OAuth2 Authorization code was already redeemed, please retry with a new valid code or use an existing refresh token. Trace ID: 00000000-0000-4000-8000-000000000007 Correlation ID: 00000000-0000-4000-8000-000000000008 Timestamp: 2026-01-01 00:00:00Z",
+      "error_codes": [
+        54005
+      ],
+      "timestamp": "2026-01-01 00:00:00Z",
+      "trace_id": "00000000-0000-4000-8000-000000000007",
+      "correlation_id": "00000000-0000-4000-8000-000000000008"
+    }
+  }
+}

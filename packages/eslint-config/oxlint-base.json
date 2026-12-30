@@ -1,8 +1,10 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "unicorn"],
-  "jsPlugins": ["eslint-plugin-turbo"],
-  "categories": { "correctness": "off" },
+  "jsPlugins": ["eslint-plugin-turbo", "./oxlint-plugin.js"],
+  "categories": {
+    "correctness": "off"
+  },
   "rules": {
     "constructor-super": "error",
     "for-direction": "error",
@@ -53,7 +55,6 @@
     "no-unsafe-negation": "error",
     "no-unsafe-optional-chaining": "error",
     "no-unused-labels": "error",
-    "no-unused-private-class-members": "error",
     "no-unused-vars": [
       "error",
       {
@@ -74,7 +75,12 @@
     "no-array-constructor": "error",
     "no-unused-expressions": "error",
     "turbo/no-undeclared-env-vars": "warn",
-    "no-console": ["warn", { "allow": ["warn", "error", "info"] }],
+    "no-console": [
+      "warn",
+      {
+        "allow": ["warn", "error", "info"]
+      }
+    ],
     "typescript/ban-ts-comment": "error",
     "typescript/no-duplicate-enum-values": "error",
     "typescript/no-empty-object-type": "error",
@@ -118,6 +124,23 @@
         "prefer-const": "error",
         "prefer-rest-params": "error",
         "prefer-spread": "error"
+      }
+    },
+    {
+      "files": ["**/*.{ts,tsx,js,jsx}"],
+      "excludeFiles": ["**/*.{spec,test}.{ts,tsx,js}", "**/__test__/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@hydrahost/plugin-sdk/testing",
+                "message": "plugin-sdk testing helpers are spec-only."
+              }
+            ]
+          }
+        ]
       }
     }
   ]

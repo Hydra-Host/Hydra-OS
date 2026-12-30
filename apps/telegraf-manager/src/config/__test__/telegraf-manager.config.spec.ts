@@ -1,4 +1,6 @@
 // proves the manager env vars set its fallback for settings a zone leaves unset.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { simRedfishOrigin } from '@repo/monitoring-common';
 import { describe, expect, it } from 'vitest';
 
@@ -118,4 +120,26 @@ describe('loadTelegrafManagerConfig simulator Redfish', () => {
     expect(sim.cidr).toBeNull();
     expect(simRedfishOrigin('10.9.9.9', sim)).toBe('http://10.9.9.9:8443');
   });
+});
+
+describe('image defaults', () => {
+  const dockerfile = readFileSync(join(__dirname, '../../../Dockerfile'), 'utf8');
+
+  it.each(['TELEGRAF_OWNED_CONF_PATH', 'TELEGRAF_BASE_CONF_PATH', 'TELEGRAF_CONF_GID'])(
+    'the Dockerfile sets %s to the default of the app',
+    (name) => {
+      const values = [...dockerfile.matchAll(new RegExp(`\\b${name}=(\\S+)`, 'g'))].map((match) => match[1]);
+      expect(values).toHaveLength(1);
+
+      const env = {
+        TELEGRAF_MANAGER_OWNS_BASE: 'true',
+        ZONE_ID: 'zone-1',
+        TELEGRAF_HOSTNAME: 'telegraf-1',
+        BRIDGE_NODE_NAME: 'node-1',
+        THANOS_CONFIGURED: 'false',
+        CLICKHOUSE_CONFIGURED: 'false',
+      };
+      expect(loadTelegrafManagerConfig({ ...env, [name]: values[0] })).toEqual(loadTelegrafManagerConfig(env));
+    },
+  );
 });

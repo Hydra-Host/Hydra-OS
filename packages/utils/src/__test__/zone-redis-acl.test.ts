@@ -33,37 +33,41 @@ describe('zoneAclLockKey', () => {
 });
 
 describe('zoneAclRuleTokens', () => {
-  it('emits the fixed key/channel/command rule set for the zone', () => {
+  it('grants only the keys and channels of the zone, without KEYS', () => {
     expect(zoneAclRuleTokens(ZONE_ID)).toEqual([
       `~${ZONE_ID}:*`,
-      '~results:*',
       `&${ZONE_ID}:*`,
-      '&results:*',
       '+@all',
       '-@admin',
       '-@dangerous',
-      '+keys',
       '+info',
     ]);
   });
 });
 
 describe('zoneAclRedisCloudRuleTokens', () => {
-  it('emits the Redis Cloud rule set: categories first, key patterns last, no channel patterns', () => {
+  it('emits the Redis Cloud rule set: categories first, then resetchannels before the zone patterns', () => {
     expect(zoneAclRedisCloudRuleTokens(ZONE_ID)).toEqual([
       '+@all',
       '-@admin',
       '-@dangerous',
-      '+keys',
       '+info',
+      'resetchannels',
       `~${ZONE_ID}:*`,
-      '~results:*',
+      `&${ZONE_ID}:*`,
     ]);
   });
 
-  it('carries the same grants as the Redis ACL rule set minus the channel patterns', () => {
+  it('closes the permissive Redis Cloud channel default before it names the zone channels', () => {
+    const tokens = zoneAclRedisCloudRuleTokens(ZONE_ID);
+    expect(tokens.filter((token) => token.startsWith('&'))).toEqual([`&${ZONE_ID}:*`]);
+    expect(tokens.indexOf('resetchannels')).toBeGreaterThanOrEqual(0);
+    expect(tokens.indexOf('resetchannels')).toBeLessThan(tokens.indexOf(`&${ZONE_ID}:*`));
+  });
+
+  it('carries the same grants as the Redis ACL rule set plus resetchannels', () => {
     expect([...zoneAclRedisCloudRuleTokens(ZONE_ID)].sort()).toEqual(
-      zoneAclRuleTokens(ZONE_ID).filter((token) => !token.startsWith('&')).sort(),
+      [...zoneAclRuleTokens(ZONE_ID), 'resetchannels'].sort(),
     );
   });
 });

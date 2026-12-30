@@ -92,21 +92,31 @@ export const rejectSsoRequiredPasswordAuth = async (
 /** Resolves a verification identifier the way better-auth's own routes do — hashed storage and secondaryStorage included. */
 export type FindVerificationValue = (identifier: string) => Promise<{ value: string } | null>;
 
+/** The user a reset-password request names: the token comes from the body or the query, the owner from its verification row. */
+export const findPasswordResetUserId = async (
+  body: unknown,
+  query: unknown,
+  findVerificationValue: FindVerificationValue,
+): Promise<string | undefined> => {
+  const token = parseResetToken(body) || parseResetToken(query);
+  if (!token) return undefined;
+  const verification = await findVerificationValue(`reset-password:${token}`);
+  return verification?.value;
+};
+
 export const rejectSsoRequiredPasswordReset = async (
   prismaClient: PrismaClient,
   body: unknown,
   query: unknown,
   isOwnerCapableRole: (role: MemberRoleRow) => boolean,
   findVerificationValue: FindVerificationValue,
-): Promise<void> => {
-  const token = parseResetToken(body) || parseResetToken(query);
-  if (!token) return;
+): Promise<{ id: string; email: string } | null> => {
+  const userId = await findPasswordResetUserId(body, query, findVerificationValue);
+  if (!userId) return null;
 
-  const verification = await findVerificationValue(`reset-password:${token}`);
-  if (!verification) return;
-
-  const user = await prismaClient.user.findUnique({ where: { id: verification.value }, select: { email: true } });
-  if (!user) return;
+  const user = await prismaClient.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+  if (!user) return null;
 
   await rejectSsoRequiredPasswordAuth(prismaClient, { email: user.email }, isOwnerCapableRole);
+  return user;
 };

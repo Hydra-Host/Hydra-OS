@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type { EventLogEntry, EventLogQuery } from '@repo/api-client';
+import type { EventLogEntry, EventLogExportQuery, EventLogQuery } from '@repo/api-client';
 import type { EventLog, Prisma } from '@repo/database';
 import { parseFiltersString, queryPillValues, type PaginatedResult } from '@repo/database/pagination';
 import { isRecord } from '@repo/utils';
@@ -10,6 +10,15 @@ import { LoggerService } from 'src/logger/logger.service';
 import { toEventLogFilter, toEventLogWhere } from './event-log.filters';
 import { EventLogRepository } from './event-log.repository';
 import type { EventLogWrite } from './event-log.types';
+
+export const EVENT_LOG_EXPORTED_ACTION_KEY = 'event-log.exported';
+
+export type EventLogExportMetadata = {
+  format: EventLogExportQuery['format'];
+  cursor: boolean;
+  /** Hash of the pull's secret, so the pull can skip its own rows without anyone else being able to forge them. */
+  pullHash?: string;
+};
 
 @Injectable()
 export class EventLogService {
@@ -62,19 +71,20 @@ export class EventLogService {
   }
 
   /** Tier 1 class A. An export is the exfiltration-relevant read, so it is recorded even though a
-   *  plain browse is not. Unthrottled: one bulk download is already bounded by the row cap. */
-  async recordExport(): Promise<void> {
+   *  plain browse is not. Unthrottled: a CSV download is bounded by the row cap and a JSON page by its page size. */
+  async recordExport(metadata: EventLogExportMetadata): Promise<void> {
     const write: EventLogWrite = {
       organizationId: this.contextService.organizationId,
       tier: 'EVIDENCE',
       durability: 'ATOMIC',
       resource: 'event-log',
       action: 'exported',
-      actionKey: 'event-log.exported',
+      actionKey: EVENT_LOG_EXPORTED_ACTION_KEY,
       ...this.contextService.actorFields(),
       ...this.contextService.requestFields(),
       outcome: 'SUCCEEDED',
       requestId: this.contextService.requestId ?? null,
+      metadata,
     };
 
     await this.repository.insert(write);

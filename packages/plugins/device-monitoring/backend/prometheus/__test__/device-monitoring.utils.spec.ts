@@ -26,15 +26,20 @@ describe('extractPrometheusPath', () => {
 });
 
 describe('allowed Prometheus paths', () => {
-  it('allows Grafana query, series, labels, and buildinfo paths', () => {
+  it('allows Grafana query, series, and labels paths', () => {
     expect(isAllowedPrometheusPath('/query')).toBe(true);
     expect(isAllowedPrometheusPath('/query_range')).toBe(true);
     expect(isAllowedPrometheusPath('/series')).toBe(true);
     expect(isAllowedPrometheusPath('/labels')).toBe(true);
     expect(isAllowedPrometheusPath('/label/hostname/values')).toBe(true);
     expect(isAllowedPrometheusPath('/label/__name__/values')).toBe(true);
-    expect(isAllowedPrometheusPath('/status/buildinfo')).toBe(true);
-    expect(isAllowedPrometheusPath('/metadata')).toBe(true);
+  });
+
+  it('does not allow the metadata and build info paths', () => {
+    expect(isAllowedPrometheusPath('/metadata')).toBe(false);
+    expect(isAllowedPrometheusPath('/status/buildinfo')).toBe(false);
+    expect(EXACT_ALLOWED_PATHS.has('/metadata')).toBe(false);
+    expect(EXACT_ALLOWED_PATHS.has('/status/buildinfo')).toBe(false);
   });
 
   it('rejects unrecognized paths', () => {
@@ -48,10 +53,8 @@ describe('allowed Prometheus paths', () => {
     expect(isMatchParamPath('/label/job/values')).toBe(true);
     expect(isQueryParamPath('/query')).toBe(true);
     expect(isQueryParamPath('/query_range')).toBe(true);
-    expect(isMatchParamPath('/status/buildinfo')).toBe(false);
-    expect(isQueryParamPath('/status/buildinfo')).toBe(false);
-    expect(isMatchParamPath('/metadata')).toBe(false);
-    expect(isQueryParamPath('/metadata')).toBe(false);
+    expect(isMatchParamPath('/query')).toBe(false);
+    expect(isQueryParamPath('/series')).toBe(false);
   });
 });
 
@@ -67,12 +70,10 @@ describe('queryWindowMode', () => {
 
   it('reports no window for paths that return no samples', () => {
     expect(queryWindowMode('/format_query')).toBe(null);
-    expect(queryWindowMode('/metadata')).toBe(null);
-    expect(queryWindowMode('/status/buildinfo')).toBe(null);
   });
 
   it('gives every proxied path either a window mode or a deliberate no-samples exemption', () => {
-    const noSamplePaths = new Set(['/metadata', '/status/buildinfo', '/format_query']);
+    const noSamplePaths = new Set(['/format_query']);
     for (const path of EXACT_ALLOWED_PATHS) {
       if (noSamplePaths.has(path)) {
         expect(queryWindowMode(path)).toBe(null);

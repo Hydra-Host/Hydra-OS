@@ -149,7 +149,25 @@ describe('OrganizationsService.update event capture', () => {
 
     await update({ name: 'Renamed', email: 'billing@example.com' });
 
-    expect(writes[0].metadata).toEqual({ changedFields: ['name', 'email'] });
+    expect(writes[0].metadata).toEqual({ changedFields: ['name', 'email'], newName: 'Renamed' });
+  });
+
+  it('records the new name on a rename and keeps the old name as the target label', async () => {
+    const { writes, update } = build();
+
+    await update({ name: 'Renamed' });
+
+    expect(writes[0].metadata).toEqual({ changedFields: ['name'], newName: 'Renamed' });
+    expect(writes[0].targetLabel).toBe('Acme');
+  });
+
+  it('records no new name when the name is not changed', async () => {
+    const { writes, update } = build();
+
+    await update({ email: 'billing@example.com', country: 'DE' });
+
+    expect(writes[0].metadata).toEqual({ changedFields: ['email', 'country'] });
+    expect(writes[0].metadata).not.toHaveProperty('newName');
   });
 
   it('omits a submitted field whose value is unchanged', async () => {
@@ -160,15 +178,16 @@ describe('OrganizationsService.update event capture', () => {
     expect(writes[0].metadata).toEqual({ changedFields: ['country'] });
   });
 
-  it('records no field values anywhere on the row', async () => {
+  it('records no field value other than the new name anywhere on the row', async () => {
     const { writes, update } = build();
     const distinctive = 'zz-canary-9f3b1d-org-name';
     const distinctiveEmail = 'zz-canary-9f3b1d@example.com';
 
     await update({ name: distinctive, email: distinctiveEmail, metadata: '{"vatId":"zz-canary-9f3b1d"}' });
 
-    expect(writes[0].metadata).toEqual({ changedFields: ['name', 'email', 'metadata'] });
-    expect(JSON.stringify(writes[0])).not.toContain('zz-canary-9f3b1d');
+    expect(writes[0].metadata).toEqual({ changedFields: ['name', 'email', 'metadata'], newName: distinctive });
+    expect(JSON.stringify(writes[0])).not.toContain(distinctiveEmail);
+    expect(JSON.stringify(writes[0])).not.toContain('vatId');
   });
 
   it('supersedes the permission intent only after the transaction resolves', async () => {

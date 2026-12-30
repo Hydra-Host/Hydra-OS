@@ -316,8 +316,11 @@ describe('DeploymentsProjectsService', () => {
         isDefault: true,
       });
 
+      const originalName = record.data.name;
+
       const result = await service.updateProject({ ...updateProjectDto, data: { isDefault: true } });
 
+      expect(record.data.name).toBe(originalName);
       expect(existingDefaultRecord.data.isDefault).toBe(false);
       expect(saveSpies.get(existingDefaultRecord)).toHaveBeenCalledWith({ tx: TX });
       expect(record.data.isDefault).toBe(true);

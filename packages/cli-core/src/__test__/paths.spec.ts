@@ -52,6 +52,7 @@ beforeEach(() => {
   home = mkdtempSync(join(tmpdir(), 'hydraos-paths-'));
   vi.stubEnv('HOME', home);
   vi.stubEnv('USERPROFILE', home);
+  vi.stubEnv('HYDRAOS_DEFAULT_ENV', undefined);
   vi.stubEnv('BROKKR_DEFAULT_ENV', undefined);
 });
 
@@ -157,5 +158,22 @@ describe('getActiveEnvName', () => {
     vi.stubEnv('BROKKR_DEFAULT_ENV', 'bad/env');
     const { getActiveEnvName } = await loadPaths();
     expect(getActiveEnvName()).toBe('local');
+  });
+});
+
+describe('getDefaultEnvName', () => {
+  it.each([
+    ['HYDRAOS_DEFAULT_ENV', { HYDRAOS_DEFAULT_ENV: 'stg' }, 'stg', 0],
+    ['BROKKR_DEFAULT_ENV, with one notice', { BROKKR_DEFAULT_ENV: 'stg' }, 'stg', 1],
+    ['HYDRAOS_DEFAULT_ENV over BROKKR_DEFAULT_ENV', { HYDRAOS_DEFAULT_ENV: 'dev', BROKKR_DEFAULT_ENV: 'stg' }, 'dev', 0],
+    ['neither', {}, 'local', 0],
+  ])('comes from %s', async (_case, env, expected, notices) => {
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { getDefaultEnvName, getActiveEnvName } = await loadPaths();
+
+    expect(getDefaultEnvName()).toBe(expected);
+    expect(getActiveEnvName()).toBe(expected);
+    expect(warn).toHaveBeenCalledTimes(notices);
   });
 });

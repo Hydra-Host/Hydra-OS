@@ -1,4 +1,4 @@
-import { JobType, type Prisma } from '@repo/database';
+import { JobType, ServerLifecycleStatus, type DeviceRole, type Prisma } from '@repo/database';
 import type { BootIntent, BootIntentKind } from '@repo/hub-zctrl-protocol';
 import { TERMINAL_PHASES } from '@repo/lifecycle';
 import { OPEN_COMMISSION_JOB_STATUSES } from 'src/utils/settle-commission-job';
@@ -43,6 +43,34 @@ export function deriveBootIntent(input: BootIntentInput, nowMs: number, ttlMs: n
   return null;
 }
 
+export interface QualifyRunDevice {
+  id: string;
+  role: DeviceRole | null;
+  lastJobId: string | null;
+  server: { lifecycleStatus: ServerLifecycleStatus | null } | null;
+}
+
+interface QualifyRun {
+  id: string;
+  jobType: JobType;
+}
+
+// qualify opens no LifecycleJob, and its commission job settles before the provision and the wipe boot the device
+const QUALIFY_RUN_BY_STATUS = new Map<ServerLifecycleStatus, (device: QualifyRunDevice) => QualifyRun | null>([
+  // the provision runs on the commission boot, and dispatch compares the plan id of that session with the intent
+  [ServerLifecycleStatus.PROVISIONING, (device) => ({ id: device.id, jobType: JobType.Provision })],
+  [
+    ServerLifecycleStatus.DEPROVISIONING,
+    (device) => (device.lastJobId === null ? null : { id: device.lastJobId, jobType: JobType.Deprovision }),
+  ],
+]);
+
+export function openQualifyRun(device: QualifyRunDevice): QualifyRun | null {
+  const lifecycleStatus = device.server?.lifecycleStatus;
+  if (device.role !== null || !lifecycleStatus) return null;
+  return QUALIFY_RUN_BY_STATUS.get(lifecycleStatus)?.(device) ?? null;
+}
+
 function intent(kind: BootIntentKind, planId: string, notAfterMs: number): BootIntent {
   return { kind, plan_id: planId, not_after: new Date(notAfterMs).toISOString() };
 }
@@ -60,3 +88,8 @@ export const OPEN_COMMISSION_JOB_WHERE = {
   jobType: JobType.Commission,
   status: { in: OPEN_COMMISSION_JOB_STATUSES },
 } satisfies Prisma.JobWhereInput;
+
+export const OPEN_QUALIFY_RUN_DEVICE_WHERE = {
+  role: null,
+  server: { lifecycleStatus: { in: [...QUALIFY_RUN_BY_STATUS.keys()] } },
+} satisfies Prisma.DeviceWhereInput;

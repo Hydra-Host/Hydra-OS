@@ -1,2 +1,3 @@
 # Suppressions live in .gitleaks.toml [allowlist] (path-scoped, stable). No fingerprints here —
 # the old file:rule:line pins drifted off their lines and silently un-suppressed.
+# The CI history scan appends its own reviewed, commit-pinned fingerprints from a private file at run time.

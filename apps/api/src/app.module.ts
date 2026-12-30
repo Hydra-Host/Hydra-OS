@@ -8,6 +8,7 @@ import { ConfigModule } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { AUTH_SESSION_CACHE_SOURCE, AuthClientModule } from './auth/auth-client.module';
 import { AuthModule } from './auth/auth.module';
+import { PluginEmailAddressPolicyModule } from './auth/plugin-email-address-policy.module';
 import { BmcModule } from './bmc/bmc.module';
 import { PluginPhoneHomeModule } from './bmc/plugin-phone-home.module';
 import { CommonModule } from './common/common.module';
@@ -52,6 +53,7 @@ import { getBullMqTelemetry } from '@repo/telemetry';
 import type Redis from 'ioredis';
 import { AppController } from './app.controller';
 import { BgpModule } from './bgp/bgp.module';
+import { BulkUpsertModule } from './bulk-upsert/bulk-upsert.module';
 import { CircuitsModule } from './circuits/circuits.module';
 import { CloudInitTemplatesModule } from './cloud-init-templates/cloud-init-templates.module';
 import { CommissioningModule } from './commissioning/commissioning.module';
@@ -159,6 +161,7 @@ const enabledPluginEntries = pluginsConfig.filter((entry) => entry.enabled);
     AuthModule,
     BgpModule,
     BmcModule,
+    BulkUpsertModule,
     ZctrlModule,
     CircuitsModule,
     CloudInitTemplatesModule,
@@ -201,6 +204,7 @@ const enabledPluginEntries = pluginsConfig.filter((entry) => entry.enabled);
     NotificationsModule,
     PluginPhoneHomeModule,
     PluginEmailModule,
+    PluginEmailAddressPolicyModule,
     PluginNotificationsModule,
     ProvisionModule,
     RegionsModule,

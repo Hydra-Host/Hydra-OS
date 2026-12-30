@@ -1,6 +1,6 @@
 # @repo/telemetry
 
-OpenTelemetry bootstrap shared by the Hydra OS apps (hub + zone controller). Off by
+OpenTelemetry bootstrap shared by the Hydra OS apps. Off by
 default: without an OTLP endpoint the SDK is never even `require`d.
 
 ## How it works
@@ -12,12 +12,40 @@ before `@hydrahost/plugins-config` / `@nestjs/core`. Do not move that import;
 `apps/api/src/telemetry/__test__/telemetry-import-order.spec.ts` guards it.
 
 The `hub` preset instruments: incoming/outgoing HTTP, Express, NestJS, ioredis
-(covers BullMQ's connections), pg, undici/fetch, and Prisma. Better Auth's
-native spans activate automatically once a tracer provider is registered.
-The `zctrl` preset swaps Express/pg/Prisma for Fastify (@fastify/otel) and
-gRPC. Probe paths are not traced: `/healthcheck` and `/healthcheck/ready` on
-the hub, `/api/health` on the zone controller (`PROBE_PATHS` in `src/sdk.ts`).
-The `bridge` preset is still accepted and instruments exactly what `zctrl` does.
+(covers BullMQ's connections), pg and undici/fetch. The hub adds Prisma through
+`extraInstrumentations`. Better Auth's native spans activate automatically once
+a tracer provider is registered. The `zctrl` preset swaps Express and pg for
+Fastify (@fastify/otel) and gRPC. The `bridge` preset is still accepted and
+instruments exactly what `zctrl` does. The `fastify-pg` preset is for a Fastify
+service on `pg`: incoming/outgoing HTTP, Fastify, pg, undici/fetch and Node
+runtime metrics. Probe paths are not traced: `/healthcheck` and
+`/healthcheck/ready` for `hub`, `/api/health` for `zctrl` and `fastify-pg`
+(`PROBE_PATHS` in `src/sdk.ts`).
+
+## Options
+
+`initTelemetry` takes three optional settings besides `serviceName` and `preset`.
+
+`extraInstrumentations` is a function that returns instrumentations the app owns.
+The package registers them after the preset's own. It calls the function only on
+an enabled boot, so `require` the instrumentation module inside it. This keeps a
+library such as Prisma out of the production dependencies of this package. The app
+that returns the instrumentation lists it in its own `package.json`
+(`apps/api/src/telemetry/init.ts` is the example).
+
+`keepAttributes` is a list of attribute keys. When you give it, the package
+removes every attribute whose key is not in the list from every span and span
+event before export, for the OTLP and the console exporter. Keys match exactly,
+with no patterns. An empty list removes every attribute. Without the option,
+the package removes nothing. The package has no list of its own. The option does
+not change span names, event names, resource attributes, links, metrics or logs.
+
+`dropStatusMessages: true` removes the status message of every span before
+export and keeps the status code. The status message of a failed span is the
+error's message, which no attribute key names.
+
+`activeTraceId()` returns the trace id of the active span, or `undefined`, so a
+log line can carry it.
 
 BullMQ tracing is constructor opt-in: every Queue/Worker passes
 `telemetry: getBullMqTelemetry(...)` (undefined when disabled). Context rides
@@ -47,7 +75,9 @@ an explicit `OTEL_METRICS_EXPORTER` (`otlp`/`none`) wins. A Sentry-only
 deployment (per-signal traces endpoint, no base) keeps metrics off
 automatically — Sentry rejects OTLP metrics. `OTEL_METRIC_EXPORT_INTERVAL`
 (ms, default 60000) sets the push cadence. What's emitted: HTTP server/client
-duration histograms, Node runtime metrics (event loop, GC, heap), and domain
+duration histograms (`http.server.request.duration` and
+`http.client.request.duration`, in seconds), Node runtime metrics (event loop,
+GC, heap), and domain
 counters (`brokkr.bridge_results.processed`, `brokkr.saga.completed`) — see
 the App metrics row of the RED dashboard. Logs follow the same rule: they
 export when the base endpoint or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` is set, and
@@ -92,6 +122,11 @@ span-derived metrics (`traces_spanmetrics_*`): request rate, latency quantiles,
 error-spans, per-route table, recent traces, and the service graph — no
 app-side metrics pipeline needed.
 
+The service graph draws Redis only when Tempo knows the attribute
+`db.system.name`. The devenv-native sink sets this. On another Tempo 2.10, set
+`metrics_generator.processor.service_graphs.database_name_attributes` to
+`[db.namespace, db.name, db.system, db.system.name]`.
+
 (Grafana remapped to 3200 — the hub owns 3000. This container is a standalone
 testing harness, never wired into `task up` — use the devenv-native sink above
 for stack workflows; the two cannot run at once, both claim 4317/4318.)
@@ -102,6 +137,13 @@ for stack workflows; the two cannot run at once, both claim 4317/4318.)
 organization id, user id, auth type, request source, device id/token context.
 **IDs only — never email or names**; spans are exported to third-party backends
 across all tenants.
+
+Every span passes `RedactingSpanExporter` (`src/redacting-span-exporter.ts`)
+before it leaves the process. It replaces the values of the query parameters in
+`REDACTED_QUERY_PARAMS` (login codes, tokens, API keys and cloud signatures) and
+the token in a `/reset-password/<token>` path with `REDACTED`, in the attributes,
+events and status of the spans of every instrumentation. The spans that a device
+agent relays through a zone controller do not pass it.
 
 ## Verifying
 

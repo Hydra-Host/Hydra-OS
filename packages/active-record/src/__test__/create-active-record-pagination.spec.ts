@@ -78,7 +78,7 @@ describe('_paginationDelegate — admin CQRS read seam', () => {
     );
 
     await PaginatedRecord._paginationDelegate({ includeDeleted: true }).findMany({ where: {} });
-    const lastWhere = (mockDelegate.findMany.mock.calls.at(-1)?.[0] as { where: Record<string, unknown> }).where;
+    const lastWhere = (mockDelegate.findMany.mock.calls.at(-1)![0] as { where: Record<string, unknown> }).where;
     expect(lastWhere).not.toHaveProperty('deletedAt');
     expect(lastWhere).toMatchObject({ organizationId: 'org-1', kind: 'server' });
   });

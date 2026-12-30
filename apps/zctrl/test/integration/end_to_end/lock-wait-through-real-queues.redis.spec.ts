@@ -11,6 +11,7 @@ import { AGENT_HANDOFF_REDELAY_SECONDS } from '../../../src/bullmq/bullmq.types'
 import { BullmqProcessorService } from '../../../src/bullmq/handlers.service';
 import { SagaJobHandler, type SagaHandlerLogger } from '../../../src/bullmq/saga.handler';
 import { createIoredisDriverFactory } from '../../../src/common/redis/redis-client/ioredis-driver';
+import { SET_IF_UNCHANGED_LUA } from '../../../src/common/redis/redis-client/redis.client';
 import { loadRedisConfig } from '../../../src/common/redis/redis-client/redis.config';
 import { RedisService } from '../../../src/common/redis/redis.service';
 import { createLifecycleWorker } from '../../../src/composition/bullmq-factories';
@@ -66,6 +67,19 @@ class RealPlanRedis implements RedisLike {
       keys.push(...batch);
     } while (cursor !== '0');
     return keys;
+  }
+
+  async setIfUnchanged(key: string, expected: string | null, value: string, opts: { ex: number }): Promise<boolean> {
+    const result = await this.redis.eval(
+      SET_IF_UNCHANGED_LUA,
+      1,
+      key,
+      expected ?? '',
+      value,
+      String(opts.ex),
+      expected === null ? '1' : '0',
+    );
+    return result === 1;
   }
 
   async compareAndSet(key: string, expectedValue: string, value: string, ttl: number): Promise<boolean> {

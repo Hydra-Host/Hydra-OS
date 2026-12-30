@@ -10,7 +10,10 @@ import { NotificationPublisherService } from 'src/notifications/notification-pub
 import { RedisPubSubService } from 'src/events/redis-pubsub.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
+import { isRecord } from '@repo/utils';
+import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EAST_WEST_FAILED_CUSTOMER_ERROR } from '../cluster-network.service';
 import { LifecycleInboundService, STUCK_SWEEP_PAGE_SIZE } from '../inbound/lifecycle-inbound.service';
 import { LifecycleService } from '../lifecycle.service';
 
@@ -23,7 +26,7 @@ function agoMs(ms: number): Date {
 
 function jobAt(
   phase: LifecycleJobPhase,
-  over: { id?: string; jobType?: JobType; deploymentId?: string | null } & Partial<
+  over: { id?: string; jobType?: JobType; deploymentId?: string | null; linkedJobId?: string } & Partial<
     Record<'updatedAt' | 'scheduledAt' | 'phoneHomeDeadline', Date | null>
   > = {},
 ): LifecycleJobRecord {
@@ -45,6 +48,8 @@ function jobAt(
   });
 }
 
+const lifecyclePrep = { revertRescueBootTarget: vi.fn() };
+
 describe('LifecycleInboundService.sweepStuckJobs', () => {
   const eventBus = { emit: vi.fn(), on: vi.fn(), off: vi.fn() };
   const prisma = {
@@ -59,6 +64,9 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
   const lifecycleService = {
     startLinkedProvision: vi.fn().mockResolvedValue(undefined),
     abortLinkedProvision: vi.fn().mockResolvedValue(undefined),
+    releaseTakeoverClaim: vi.fn().mockResolvedValue(undefined),
+    resumeDeferred: vi.fn().mockResolvedValue(false),
+    abortDeferred: vi.fn().mockResolvedValue(true),
   };
 
   let service: LifecycleInboundService;
@@ -66,8 +74,21 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
   let claim: ReturnType<typeof vi.spyOn>;
   let clearInterruption: ReturnType<typeof vi.spyOn>;
 
+  function stubJobQueries(pages: LifecycleJobRecord[][], holds: LifecycleJobRecord[] = []) {
+    const remaining = [...pages];
+    return vi
+      .spyOn(LifecycleJobRecord, 'findManyUnscoped')
+      .mockImplementation(async (args) =>
+        isRecord(args) && isRecord(args.where) && args.where.deferredBy === null ? holds : (remaining.shift() ?? []),
+      );
+  }
+
   function sweepCandidates(...jobs: LifecycleJobRecord[]) {
-    vi.spyOn(LifecycleJobRecord, 'findManyUnscoped').mockResolvedValue(jobs);
+    stubJobQueries([jobs]);
+  }
+
+  function heldSince(ms: number) {
+    return jobAt(LifecycleJobPhase.DEFERRED, { updatedAt: agoMs(ms) });
   }
 
   beforeEach(async () => {
@@ -85,6 +106,7 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
           provide: DeviceTelemetrySync,
           useValue: createDeviceTelemetrySyncMock(),
         },
+        { provide: LifecyclePreparationService, useValue: lifecyclePrep },
         LifecycleInboundService,
         { provide: PLUGIN_EVENT_BUS, useValue: eventBus },
         { provide: PrismaClient, useValue: prisma },
@@ -169,6 +191,58 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
       'provision.failed',
       expect.objectContaining({ jobId: 'job-1', deploymentId: 'dep-1' }),
     );
+  });
+
+  describe('a takeover that waits in REQUESTED for its eviction', () => {
+    function sweepWithEviction(phase: LifecycleJobPhase, evictionUpdatedAt: Date, takeoverUpdatedAt = agoMs(3 * HOURS)) {
+      const eviction = jobAt(phase, {
+        id: 'eviction-1',
+        jobType: JobType.Deprovision,
+        updatedAt: evictionUpdatedAt,
+        linkedJobId: 'job-1',
+      });
+      return stubJobQueries([[jobAt(LifecycleJobPhase.REQUESTED, { updatedAt: takeoverUpdatedAt })], [eviction]]);
+    }
+
+    it.each([
+      LifecycleJobPhase.REQUESTED,
+      LifecycleJobPhase.SCHEDULED,
+      LifecycleJobPhase.AUTHORIZING,
+      LifecycleJobPhase.DISPATCHED,
+      LifecycleJobPhase.RUNNING,
+    ])('is left alone past its limit while the eviction is %s', async (phase) => {
+      const findMany = sweepWithEviction(phase, agoMs(1 * HOURS));
+
+      await expect(service.sweepStuckJobs()).resolves.toBe(0);
+
+      expect(findMany).toHaveBeenCalledWith({ where: { linkedJobId: { in: ['job-1'] } } });
+      expect(claim).not.toHaveBeenCalled();
+      expect(lifecycleService.releaseTakeoverClaim).not.toHaveBeenCalled();
+    });
+
+    it.each([LifecycleJobPhase.COMPLETED, LifecycleJobPhase.FAILED, LifecycleJobPhase.ABORTED])(
+      'gets its full limit from the moment the eviction is %s',
+      async (phase) => {
+        sweepWithEviction(phase, agoMs(14 * MINUTES));
+        await expect(service.sweepStuckJobs()).resolves.toBe(0);
+
+        sweepWithEviction(phase, agoMs(16 * MINUTES));
+        await expect(service.sweepStuckJobs()).resolves.toBe(1);
+        expect(claim).toHaveBeenCalledWith(
+          'job-1',
+          LifecycleJobPhase.REQUESTED,
+          LifecycleJobPhase.ABORTED,
+          'stuck in REQUESTED: request never dispatched',
+        );
+        expect(lifecycleService.releaseTakeoverClaim).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('keeps the later limit when a start attempt touched it after the eviction ended', async () => {
+      sweepWithEviction(LifecycleJobPhase.COMPLETED, agoMs(20 * MINUTES), agoMs(5 * MINUTES));
+
+      await expect(service.sweepStuckJobs()).resolves.toBe(0);
+    });
   });
 
   it('aborts a stuck AUTHORIZING reboot with only the generic lifecycle.failed (no deployment to signal)', async () => {
@@ -437,14 +511,11 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
       id: 'stuck-dispatched',
       updatedAt: agoMs(31 * MINUTES),
     });
-    const findMany = vi
-      .spyOn(LifecycleJobRecord, 'findManyUnscoped')
-      .mockResolvedValueOnce(firstPage)
-      .mockResolvedValueOnce([stuckOnPageTwo]);
+    const findMany = stubJobQueries([firstPage, [stuckOnPageTwo]]);
 
     await expect(service.sweepStuckJobs()).resolves.toBe(1);
 
-    expect(findMany).toHaveBeenCalledTimes(2);
+    expect(findMany).toHaveBeenCalledTimes(3);
     const secondCallArgs = findMany.mock.calls[1][0] as { cursor?: { id: string } };
     expect(secondCallArgs.cursor).toEqual({ id: `run-${STUCK_SWEEP_PAGE_SIZE - 1}` });
     expect(claim).toHaveBeenCalledWith(
@@ -453,5 +524,82 @@ describe('LifecycleInboundService.sweepStuckJobs', () => {
       LifecycleJobPhase.FAILED,
       'no zone controller response after dispatch',
     );
+  });
+
+  it('ends a provision held for its InfiniBand partition past the bound, through abortDeferred', async () => {
+    const findMany = stubJobQueries([[]], [heldSince(61 * MINUTES)]);
+
+    await expect(service.sweepStuckJobs()).resolves.toBe(1);
+
+    expect(lifecycleService.resumeDeferred).toHaveBeenCalledWith('job-1');
+    expect(lifecycleService.abortDeferred).toHaveBeenCalledWith('job-1', EAST_WEST_FAILED_CUSTOMER_ERROR);
+    expect(appendEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobId: 'job-1',
+        eventType: 'stuck_sweep',
+        status: 'failed',
+        error: 'no InfiniBand partition result within 60 minutes',
+      }),
+    );
+    const holdQuery = findMany.mock.calls[1]?.[0];
+    expect(holdQuery).toMatchObject({
+      where: {
+        phase: LifecycleJobPhase.DEFERRED,
+        deferredBy: null,
+        jobType: JobType.Provision,
+        device: { zone: { eastWestNetworkType: 'INFINIBAND', infinibandPartitionManager: 'BROKKR' } },
+      },
+    });
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it('asks only for holds older than an hour', async () => {
+    const findMany = stubJobQueries([[]]);
+    const before = Date.now();
+
+    await service.sweepStuckJobs();
+
+    const holdQuery = findMany.mock.calls[1]?.[0];
+    const cutoff = isRecord(holdQuery) && isRecord(holdQuery.where) ? holdQuery.where.updatedAt : undefined;
+    expect(cutoff).toEqual({ lt: expect.any(Date) });
+    const lt = isRecord(cutoff) && cutoff.lt instanceof Date ? cutoff.lt.getTime() : 0;
+    expect(lt).toBeGreaterThanOrEqual(before - 60 * MINUTES);
+    expect(lt).toBeLessThanOrEqual(Date.now() - 60 * MINUTES);
+  });
+
+  it('resumes a held provision whose partition was written but whose result was missed', async () => {
+    stubJobQueries([[]], [heldSince(61 * MINUTES)]);
+    lifecycleService.resumeDeferred.mockResolvedValueOnce(true);
+
+    await expect(service.sweepStuckJobs()).resolves.toBe(0);
+
+    expect(lifecycleService.abortDeferred).not.toHaveBeenCalled();
+    expect(appendEvent).not.toHaveBeenCalled();
+  });
+
+  it('still ends the hold when the resume throws', async () => {
+    stubJobQueries([[]], [heldSince(61 * MINUTES)]);
+    lifecycleService.resumeDeferred.mockRejectedValueOnce(new Error('payload unreadable'));
+
+    await expect(service.sweepStuckJobs()).resolves.toBe(1);
+
+    expect(lifecycleService.abortDeferred).toHaveBeenCalledWith('job-1', EAST_WEST_FAILED_CUSTOMER_ERROR);
+  });
+
+  it('counts nothing when another actor resolved the hold first', async () => {
+    stubJobQueries([[]], [heldSince(61 * MINUTES)]);
+    lifecycleService.abortDeferred.mockResolvedValueOnce(false);
+
+    await expect(service.sweepStuckJobs()).resolves.toBe(0);
+
+    expect(appendEvent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the phase sweep when the hold query fails', async () => {
+    vi.spyOn(LifecycleJobRecord, 'findManyUnscoped')
+      .mockResolvedValueOnce([jobAt(LifecycleJobPhase.DISPATCHED, { updatedAt: agoMs(31 * MINUTES) })])
+      .mockRejectedValueOnce(new Error('db blip'));
+
+    await expect(service.sweepStuckJobs()).resolves.toBe(1);
   });
 });

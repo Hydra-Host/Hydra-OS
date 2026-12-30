@@ -21,6 +21,7 @@ import {
   parseQuery,
   readOpcode,
   truncateForUdp,
+  withTxnId,
 } from '../protocol.js';
 
 const hex = (s: string): Buffer => Buffer.from(s, 'hex');
@@ -903,5 +904,19 @@ describe('encodeDnsName', () => {
     const label = 'a'.repeat(63);
     const buf = encodeDnsName(`${label}.lan`);
     expect(buf[0]).toBe(63);
+  });
+});
+
+describe('withTxnId', () => {
+  it('returns a copy with the transaction id replaced and the rest untouched', () => {
+    const original = Buffer.from([0x12, 0x34, 0x01, 0x00, 0xaa]);
+    const out = withTxnId(original, 0xabcd);
+    expect([...out]).toEqual([0xab, 0xcd, 0x01, 0x00, 0xaa]);
+    expect([...original]).toEqual([0x12, 0x34, 0x01, 0x00, 0xaa]);
+  });
+
+  it('keeps only the low 16 bits of an out-of-range id', () => {
+    const out = withTxnId(Buffer.alloc(12), 0x1_0005);
+    expect(out.readUInt16BE(0)).toBe(5);
   });
 });

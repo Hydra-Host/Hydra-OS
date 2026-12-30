@@ -1,0 +1,57 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../packages/eslint-config/oxlint-nest.json"],
+  "ignorePatterns": ["src/prisma/fixtures.d.ts"],
+  "overrides": [
+    {
+      "files": ["**/*.{ts,js}"],
+      "excludeFiles": ["**/*.{spec,test}.{ts,tsx,js}", "**/__test__/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@hydrahost/plugin-sdk/testing",
+                "message": "plugin-sdk testing helpers are spec-only."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/app.module.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "./admin/admin.module",
+                "message": "Main app must not import AdminModule."
+              },
+              {
+                "name": "src/admin/admin.module",
+                "message": "Main app must not import AdminModule."
+              },
+              {
+                "name": "@hydrahost/plugin-sdk/testing",
+                "message": "plugin-sdk testing helpers are spec-only."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "rules": {
+    "hydraos/no-restricted-syntax": [
+      "error",
+      {
+        "selector": ":matches(ImportDeclaration, ImportExpression, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/^@nestjs\\/(axios|microservices|serve-static|swagger|throttler)(\\/|$)/]",
+        "message": "Deprecated: the hub ships this package only for operator-root plugins, until the SDK major that drops it."
+      }
+    ]
+  }
+}

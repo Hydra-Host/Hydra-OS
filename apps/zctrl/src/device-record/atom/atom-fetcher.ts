@@ -6,8 +6,8 @@ import { isRecord, sleep } from '@repo/utils';
 import type { z } from 'zod';
 
 import { getLogger } from '../../logger/logger.service';
+import { atomEnvelopeFailedSchema, atomEnvelopeOkSchema } from './atom-envelope.js';
 
-import { atomEnvelopeFailedSchema, atomEnvelopeOkSchema } from './atom-envelope';
 import type { RenderReason } from './render-request.schema';
 
 export const DEFAULT_TIMEOUT_S = 300;

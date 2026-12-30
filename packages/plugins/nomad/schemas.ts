@@ -101,10 +101,16 @@ export const NomadSubmitResultSchema = z.object({
 });
 export type NomadSubmitResult = z.infer<typeof NomadSubmitResultSchema>;
 
+/** A job, allocation, node or evaluation ID that becomes one path segment of a Nomad URL. */
+export const NomadIdSchema = z
+  .string()
+  .min(1)
+  .refine((id) => id !== '.' && id !== '..', { message: 'ID must not be "." or ".."' });
+
 /** Body for POST /plugins/nomad/stop (deregister). */
 export const NomadStopRequestSchema = z
   .object({
-    jobId: z.string().min(1).describe('Registered Nomad job ID to stop/deregister'),
+    jobId: NomadIdSchema.describe('Registered Nomad job ID to stop/deregister'),
     purge: z.boolean().optional().describe('When true, purge the job from Nomad GC history (default false)'),
     namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
   })
@@ -265,10 +271,9 @@ export const VAR_DELETE_DEADLINE_MS = 8_000;
 
 /** Query for GET /plugins/nomad/allocs. */
 export const NomadAllocsQuerySchema = z.object({
-  jobId: z
-    .string()
-    .min(1)
-    .describe('Nomad job ID to list allocations for (dispatched child IDs like "facts/dispatch-..." work)'),
+  jobId: NomadIdSchema.describe(
+    'Nomad job ID to list allocations for (dispatched child IDs like "facts/dispatch-..." work)',
+  ),
   namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
 });
 export type NomadAllocsQuery = z.infer<typeof NomadAllocsQuerySchema>;
@@ -304,7 +309,7 @@ export type NomadAllocsResult = z.infer<typeof NomadAllocsResultSchema>;
 
 /** Query for GET /plugins/nomad/job. */
 export const NomadJobQuerySchema = z.object({
-  jobId: z.string().min(1).describe('Registered Nomad job ID to read'),
+  jobId: NomadIdSchema.describe('Registered Nomad job ID to read'),
   namespace: z.string().min(1).optional().describe('Nomad namespace override for this request'),
 });
 export type NomadJobQuery = z.infer<typeof NomadJobQuerySchema>;
@@ -345,7 +350,7 @@ export type NomadJobReadResult = z.infer<typeof NomadJobReadResultSchema>;
 /** Body for POST /plugins/nomad/dispatch (parameterized job dispatch). */
 export const NomadDispatchRequestSchema = z
   .object({
-    jobId: z.string().min(1).describe('Parameterized Nomad job ID to dispatch'),
+    jobId: NomadIdSchema.describe('Parameterized Nomad job ID to dispatch'),
     meta: z
       .record(z.string())
       .optional()
@@ -373,7 +378,7 @@ export type NomadLogOrigin = z.infer<typeof NomadLogOriginSchema>;
 
 /** Query for GET /plugins/nomad/logs — a bounded single-shot tail, not a stream. */
 export const NomadLogsQuerySchema = z.object({
-  allocId: z.string().min(1).describe('Allocation ID to read logs from'),
+  allocId: NomadIdSchema.describe('Allocation ID to read logs from'),
   task: z.string().min(1).describe('Task name within the allocation'),
   type: NomadLogTypeSchema.default('stdout').describe('Log stream to read (stdout or stderr)'),
   origin: NomadLogOriginSchema.default('end').describe('Read from the start or the end of the log (default end)'),
@@ -401,11 +406,9 @@ export type NomadLogsResult = z.infer<typeof NomadLogsResultSchema>;
 
 /** Query for GET /plugins/nomad/nodes. */
 export const NomadNodesQuerySchema = z.object({
-  nodeId: z
-    .string()
-    .min(1)
-    .optional()
-    .describe('When set, read the single node via GET /v1/node/:id (includes meta); otherwise list all nodes'),
+  nodeId: NomadIdSchema.optional().describe(
+    'When set, read the single node via GET /v1/node/:id (includes meta); otherwise list all nodes',
+  ),
 });
 export type NomadNodesQuery = z.infer<typeof NomadNodesQuerySchema>;
 
@@ -504,7 +507,7 @@ export const NomadJobRequestSchema = z
 export type NomadJobRequest = z.infer<typeof NomadJobRequestSchema>;
 
 export const NomadStatusQuerySchema = z.object({
-  jobId: z.string().min(1).describe('Registered Nomad job ID to poll'),
+  jobId: NomadIdSchema.describe('Registered Nomad job ID to poll'),
   submittedAt: z
     .string()
     .datetime()

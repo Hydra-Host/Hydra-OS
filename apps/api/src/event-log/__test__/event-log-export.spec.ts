@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { EVENT_LOG_CSV_COLUMNS, EventLogEntrySchema, contract, type EventLogEntry } from '@repo/api-client';
 import { describe, expect, it, vi } from 'vitest';
-import { encodeCursor, cursorAt } from '../event-log-cursor';
+import { cursorAt, decodeCursor, encodeCursor } from '../event-log-cursor';
 import {
   CSV_ROW_LIMIT,
   CSV_TRAILER_PREFIX,
@@ -79,7 +79,7 @@ function fakeSink(options: { backpressuredWrites?: number; destroyAfterWrites?: 
 
 function build(
   repository: Partial<EventLogRepository>,
-  options: { permissions?: string[]; retentionDays?: string } = {},
+  options: { permissions?: string[]; retentionDays?: string; apiKeyId?: string } = {},
 ) {
   const recordExport = vi.fn().mockResolvedValue(undefined);
   const logger = { log: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), verbose: vi.fn() };
@@ -92,6 +92,7 @@ function build(
       return undefined;
     }),
     organizationId: ORGANIZATION_ID,
+    actorFields: vi.fn(() => ({ actorId: 'u-1', apiKeyId: options.apiKeyId ?? null })),
   };
   const configService = { get: vi.fn(() => options.retentionDays) };
 
@@ -224,10 +225,134 @@ describe('event-log export access logging', () => {
     expect(recordExport).toHaveBeenCalledTimes(2);
   });
 
-  it('records nothing for a json pull, which reads the log rather than exporting it', async () => {
+  it('records an export for every json page with the format and no cursor on the first page', async () => {
     const { service, recordExport } = build({ findAfterKey: vi.fn().mockResolvedValue([entry()]) });
 
     await service.export({ format: 'json' }, fakeSink().sink);
+    await service.export({ format: 'json' }, fakeSink().sink);
+
+    expect(recordExport).toHaveBeenCalledTimes(2);
+    expect(recordExport).toHaveBeenCalledWith({ format: 'json', cursor: false, pullHash: expect.any(String) });
+  });
+
+  it('keeps the export rows of its own pull out of its json scan', async () => {
+    const findAfterKey = vi.fn().mockResolvedValue([]);
+    const { service, recordExport } = build({ findAfterKey }, { apiKeyId: 'key-1' });
+
+    await service.export({ format: 'json' }, fakeSink().sink);
+
+    const { pullHash } = recordExport.mock.calls[0][0];
+    expect(pullHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(findAfterKey.mock.calls[0][0]).toMatchObject({
+      excludePull: { actionKey: 'event-log.exported', pullHash },
+    });
+    expect(findAfterKey.mock.calls[0][0].excludePull).not.toHaveProperty('actorId');
+  });
+
+  it('carries the pull on the cursor and records the same pull on each page', async () => {
+    const findAfterKey = vi.fn().mockResolvedValue([]);
+    const { service, recordExport } = build({ findAfterKey });
+    const first = fakeSink();
+    await service.export({ format: 'json' }, first.sink);
+    const firstCursor = first.sink.json.mock.calls[0][0].cursor;
+
+    await service.export({ format: 'json', cursor: firstCursor }, fakeSink().sink);
+
+    const [firstWrite, secondWrite] = recordExport.mock.calls.map(([metadata]) => metadata.pullHash);
+    expect(decodeCursor(firstCursor).pull).toEqual(expect.any(String));
+    expect(secondWrite).toBe(firstWrite);
+  });
+
+  it('starts a separate pull for each request that has no cursor', async () => {
+    const { service, recordExport } = build({ findAfterKey: vi.fn().mockResolvedValue([]) });
+
+    await service.export({ format: 'json' }, fakeSink().sink);
+    await service.export({ format: 'json' }, fakeSink().sink);
+
+    const [first, second] = recordExport.mock.calls.map(([metadata]) => metadata.pullHash);
+    expect(first).not.toBe(second);
+  });
+
+  it('never records the pull secret itself', async () => {
+    const { service, recordExport } = build({ findAfterKey: vi.fn().mockResolvedValue([]) });
+    const sink = fakeSink();
+
+    await service.export({ format: 'json' }, sink.sink);
+
+    const { pull } = decodeCursor(sink.sink.json.mock.calls[0][0].cursor);
+    expect(JSON.stringify(recordExport.mock.calls[0][0])).not.toContain(pull);
+  });
+
+  it('does not exclude any row from a csv download', async () => {
+    const repository = csvRepository([entry()]);
+    const { service } = build(repository);
+
+    await service.export({ format: 'csv' }, fakeSink().sink);
+
+    expect(repository.findAfterKey.mock.calls[0][0]).not.toHaveProperty('excludePull');
+  });
+
+  it('records the json page that resumes from a cursor as a cursor pull', async () => {
+    const { service, recordExport } = build({ findAfterKey: vi.fn().mockResolvedValue([]) });
+    const cursor = encodeCursor(cursorAt(new Date()));
+
+    await service.export({ format: 'json', cursor }, fakeSink().sink);
+
+    expect(recordExport).toHaveBeenCalledWith({ format: 'json', cursor: true, pullHash: expect.any(String) });
+  });
+
+  it('records the format on a csv download', async () => {
+    const { service, recordExport } = build(csvRepository([entry()]));
+
+    await service.export({ format: 'csv' }, fakeSink().sink);
+
+    expect(recordExport).toHaveBeenCalledWith({ format: 'csv', cursor: false });
+  });
+
+  it('records a json page before it reads the page', async () => {
+    const order: string[] = [];
+    const findAfterKey = vi.fn(async () => {
+      order.push('read');
+      return [];
+    });
+    const { service, recordExport } = build({ findAfterKey });
+    recordExport.mockImplementation(async () => {
+      order.push('record');
+    });
+
+    await service.export({ format: 'json' }, fakeSink().sink);
+
+    expect(order).toEqual(['record', 'read']);
+  });
+
+  it('fails the json page and returns no rows when the export row cannot be written', async () => {
+    const findAfterKey = vi.fn().mockResolvedValue([entry()]);
+    const { service, recordExport } = build({ findAfterKey });
+    recordExport.mockRejectedValue(new Error('insert failed'));
+    const { sink } = fakeSink();
+
+    await service.export({ format: 'json' }, sink);
+
+    expect(sink.status).toHaveBeenCalledWith(500);
+    expect(findAfterKey).not.toHaveBeenCalled();
+  });
+
+  it('records nothing for a json pull the gate refuses', async () => {
+    const { service, recordExport } = build({ findAfterKey: vi.fn() }, { permissions: [] });
+    const { sink } = fakeSink();
+
+    await service.export({ format: 'json' }, sink);
+
+    expect(recordExport).not.toHaveBeenCalled();
+    expect(sink.status).toHaveBeenCalledWith(403);
+  });
+
+  it('records nothing for a json pull with a malformed or expired cursor', async () => {
+    const staleCursor = encodeCursor(cursorAt(new Date('2020-01-01T00:00:00.000Z')));
+    const { service, recordExport } = build({ findOldestKey: vi.fn().mockResolvedValue(null), findAfterKey: vi.fn() });
+
+    await service.export({ format: 'json', cursor: 'not-a-cursor' }, fakeSink().sink);
+    await service.export({ format: 'json', cursor: staleCursor }, fakeSink().sink);
 
     expect(recordExport).not.toHaveBeenCalled();
   });
@@ -333,17 +458,30 @@ describe('event-log export cursor expiry', () => {
     expect(sink.json.mock.calls[0][0].oldestAvailable).toBeNull();
   });
 
-  it('honours a configured retention window shorter than the default', async () => {
-    const withinDefault = encodeCursor(cursorAt(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)));
+  it('treats a configured retention window shorter than the floor as the floor', async () => {
+    const withinFloor = encodeCursor(cursorAt(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)));
     const { service } = build(
       { findOldestKey: vi.fn().mockResolvedValue(null), findAfterKey: vi.fn().mockResolvedValue([]) },
       { retentionDays: '7' },
     );
     const { sink } = fakeSink();
 
-    await service.export({ format: 'json', cursor: withinDefault }, sink);
+    await service.export({ format: 'json', cursor: withinFloor }, sink);
 
-    expect(sink.status).toHaveBeenCalledWith(409);
+    expect(sink.status).not.toHaveBeenCalledWith(409);
+  });
+
+  it('honours a configured retention window longer than the floor', async () => {
+    const pastFloorWithinWindow = encodeCursor(cursorAt(new Date(Date.now() - 400 * 24 * 60 * 60 * 1000)));
+    const { service } = build(
+      { findOldestKey: vi.fn().mockResolvedValue(null), findAfterKey: vi.fn().mockResolvedValue([]) },
+      { retentionDays: '730' },
+    );
+    const { sink } = fakeSink();
+
+    await service.export({ format: 'json', cursor: pastFloorWithinWindow }, sink);
+
+    expect(sink.status).not.toHaveBeenCalledWith(409);
   });
 });
 

@@ -238,7 +238,7 @@ describe('DeprovisionOperation', () => {
       expect(notifications.clearHref).not.toHaveBeenCalled();
     });
 
-    it('aborts the wipe when the deployment can no longer be loaded', async () => {
+    it('aborts the wipe and revokes no token when its rental has already ended', async () => {
       vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(null);
 
       await expect(
@@ -252,11 +252,8 @@ describe('DeprovisionOperation', () => {
 
       expect(lifecyclePrep.prepareForDeprovision).not.toHaveBeenCalled();
       expect(zctrlDeprovision.deprovisionDevice).not.toHaveBeenCalled();
-      expect(deviceTokens.revokeDeploymentTokensForDevice).toHaveBeenCalledWith(
-        'device-1',
-        DeviceTokenRevocationReason.DEPLOYMENT_ENDED,
-        'Deployment missing during deprovision job job-1',
-      );
+      expect(deviceTokens.revokeDeploymentTokensForDevice).not.toHaveBeenCalled();
+      expect(deviceTokens.runWithDeploymentTokenRevocation).not.toHaveBeenCalled();
     });
 
     it('rejects a locked deployment before touching the device', async () => {

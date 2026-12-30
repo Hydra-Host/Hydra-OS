@@ -14,15 +14,18 @@ import type { LifecyclePlan, LifecyclePlanStep } from '../plan.types';
 import { registerSagaDef } from '../saga-registry';
 import { JobStatus } from '../state.types';
 
+type CacheOpName = 'get' | 'set' | 'setIfUnchanged';
+
 interface CacheCall {
-  op: 'get' | 'set';
+  op: CacheOpName;
+  expected?: string | null;
   key?: string;
   value?: string;
   ex?: number;
 }
 
 interface ScriptedOp {
-  op: 'get' | 'set';
+  op: CacheOpName;
   expectedArgs?: { key?: string; ex?: number; value?: string };
   returns?: unknown;
   raises?: Error;
@@ -36,7 +39,7 @@ interface CacheHandle {
 function makeScriptedCache(ops: ScriptedOp[]): CacheHandle {
   const calls: CacheCall[] = [];
   const remaining = [...ops];
-  const next = (op: 'get' | 'set'): ScriptedOp => {
+  const next = (op: CacheOpName): ScriptedOp => {
     const scripted = remaining.shift();
     if (!scripted) throw new Error(`scripted cache ops exhausted but cache.${op} was called`);
     if (scripted.op !== op) {
@@ -68,6 +71,18 @@ function makeScriptedCache(ops: ScriptedOp[]): CacheHandle {
       calls.push({ op: 'set', key, value, ex: opts?.ex });
       if (scripted.raises) throw scripted.raises;
       return scripted.returns;
+    },
+    async setIfUnchanged(key: string, expected: string | null, value: string, opts: { ex: number }): Promise<boolean> {
+      const scripted = next('setIfUnchanged');
+      if (scripted.expectedArgs?.key !== undefined) {
+        expect(key).toBe(scripted.expectedArgs.key);
+      }
+      if (scripted.expectedArgs?.ex !== undefined) {
+        expect(opts.ex).toBe(scripted.expectedArgs.ex);
+      }
+      calls.push({ op: 'setIfUnchanged', key, expected, value, ex: opts.ex });
+      if (scripted.raises) throw scripted.raises;
+      return scripted.returns !== false;
     },
     async scan(): Promise<string[]> {
       return [];
@@ -232,13 +247,13 @@ describe('plan-manager Pattern B: redis is required', () => {
 });
 
 describe('plan-manager Pattern B: cache call ordering', () => {
-  it('updateStepStatus: get then set, persisted blob reflects transition', async () => {
+  it('updateStepStatus: get then setIfUnchanged against the read value, persisted blob reflects transition', async () => {
     const initial = buildPlan([buildStep('validate'), buildStep('provision')]);
     const initialJson = JSON.stringify(serializeLifecyclePlan(initial));
 
     const ops: ScriptedOp[] = [
       { op: 'get', returns: initialJson },
-      { op: 'set', returns: 'OK' },
+      { op: 'setIfUnchanged', returns: true },
     ];
     const { cache, calls } = makeScriptedCache(ops);
     const manager = makeManager(cache);
@@ -250,9 +265,10 @@ describe('plan-manager Pattern B: cache call ordering', () => {
       result: { validated: true },
     });
 
-    expect(calls.map((c) => c.op)).toEqual(['get', 'set']);
+    expect(calls.map((c) => c.op)).toEqual(['get', 'setIfUnchanged']);
 
     const setCall = calls[1];
+    expect(setCall.expected).toBe(initialJson);
     const persisted = JSON.parse(setCall.value as string) as {
       steps: Array<{ step_name: string; status: string; result: unknown }>;
     };
@@ -261,7 +277,7 @@ describe('plan-manager Pattern B: cache call ordering', () => {
     expect(validate?.result).toEqual({ validated: true });
   });
 
-  it('rewindPlan: get then set, attempt incremented and status RUNNING', async () => {
+  it('rewindPlan: get then setIfUnchanged, attempt incremented and status RUNNING', async () => {
     const initial = buildPlan(
       [
         buildStep('wipe', { status: JobStatus.COMPLETED }),
@@ -273,7 +289,7 @@ describe('plan-manager Pattern B: cache call ordering', () => {
 
     const ops: ScriptedOp[] = [
       { op: 'get', returns: initialJson },
-      { op: 'set', returns: 'OK' },
+      { op: 'setIfUnchanged', returns: true },
     ];
     const { cache, calls } = makeScriptedCache(ops);
     const manager = makeManager(cache);
@@ -285,7 +301,7 @@ describe('plan-manager Pattern B: cache call ordering', () => {
     });
 
     expect(rewound).not.toBeNull();
-    expect(calls.map((c) => c.op)).toEqual(['get', 'set']);
+    expect(calls.map((c) => c.op)).toEqual(['get', 'setIfUnchanged']);
     const install = rewound?.steps.find((s) => s.step_name === 'install');
     expect(install?.attempt).toBe(1);
     expect(install?.status).toBe(JobStatus.PENDING);
@@ -394,7 +410,7 @@ describe('PlanManagerService.failPlan', () => {
     );
     const ops: ScriptedOp[] = [
       { op: 'get', returns: JSON.stringify(serializeLifecyclePlan(initial)) },
-      { op: 'set', returns: 'OK' },
+      { op: 'setIfUnchanged', returns: true },
     ];
     const { cache, calls } = makeScriptedCache(ops);
     const manager = makeManager(cache);
@@ -403,7 +419,7 @@ describe('PlanManagerService.failPlan', () => {
     await manager.failPlan(initial.plan_id, 'device lock lost');
 
     const after = Date.now() / 1000;
-    expect(calls.map((call) => call.op)).toEqual(['get', 'set']);
+    expect(calls.map((call) => call.op)).toEqual(['get', 'setIfUnchanged']);
     const persisted = parsePlan(calls[1].value ?? '{}');
     expect(persisted.status).toBe(JobStatus.FAILED);
     expect(persisted.error).toBe('device lock lost');
@@ -606,5 +622,159 @@ describe('plan-manager persistInitialPlan: zctrl-local durability gate', () => {
     ]);
 
     expect(await makeManager(cache).persistInitialPlan('plan-1', SAGA, 42, 'q')).toBe(false);
+  });
+});
+
+describe('plan writes are conditional and retried from a fresh read', () => {
+  const planJson = (status: JobStatus, stepStatus: JobStatus = JobStatus.PENDING) =>
+    JSON.stringify(serializeLifecyclePlan(buildPlan([buildStep('validate', { status: stepStatus })], { status })));
+
+  it('re-reads and re-applies the change after a refused write', async () => {
+    const first = planJson(JobStatus.PENDING);
+    const second = planJson(JobStatus.CANCELLED);
+    const { cache, calls } = makeScriptedCache([
+      { op: 'get', returns: first },
+      { op: 'setIfUnchanged', returns: false },
+      { op: 'get', returns: second },
+      { op: 'setIfUnchanged', returns: true },
+    ]);
+
+    await makeManager(cache).updateStepStatus({
+      planId: 'plan-1',
+      stepName: 'validate',
+      status: JobStatus.COMPLETED,
+    });
+
+    expect(calls.map((call) => call.op)).toEqual(['get', 'setIfUnchanged', 'get', 'setIfUnchanged']);
+    expect(calls[1]?.expected).toBe(first);
+    expect(calls[3]?.expected).toBe(second);
+    expect(parsePlan(calls[3]?.value ?? '{}').status).toBe(JobStatus.CANCELLED);
+  });
+
+  it('gives up after a bounded number of refused writes and never writes unconditionally', async () => {
+    const raw = planJson(JobStatus.PENDING);
+    const errors: string[] = [];
+    const ops: ScriptedOp[] = [];
+    for (let i = 0; i < 5; i++) ops.push({ op: 'get', returns: raw }, { op: 'setIfUnchanged', returns: false });
+    const { cache, calls } = makeScriptedCache(ops);
+    const manager = new PlanManagerService({ redisKeyPrefix: PREFIX, defaultJobTtlSeconds: DEFAULT_TTL }, cache, {
+      info: () => undefined,
+      warn: () => undefined,
+      error: (message) => errors.push(message),
+    });
+
+    await manager.updateStepStatus({ planId: 'plan-1', stepName: 'validate', status: JobStatus.COMPLETED });
+
+    expect(calls.filter((call) => call.op === 'setIfUnchanged')).toHaveLength(5);
+    expect(calls.some((call) => call.op === 'set')).toBe(false);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain('Gave up writing lifecycle plan plan-1');
+  });
+
+  it('rewindPlan returns null when it gave up and the plan it wrote otherwise', async () => {
+    const raw = JSON.stringify(
+      serializeLifecyclePlan(
+        buildPlan(
+          [buildStep('wipe', { status: JobStatus.COMPLETED }), buildStep('install', { status: JobStatus.FAILED })],
+          { status: JobStatus.FAILED },
+        ),
+      ),
+    );
+    const ops: ScriptedOp[] = [];
+    for (let i = 0; i < 5; i++) ops.push({ op: 'get', returns: raw }, { op: 'setIfUnchanged', returns: false });
+    const { cache } = makeScriptedCache(ops);
+
+    const rewound = await makeManager(cache).rewindPlan({ planId: 'plan-1', rewindTo: 'wipe', failedStep: 'install' });
+
+    expect(rewound).toBeNull();
+  });
+
+  it('keeps the changed plan in memory and warns when the conditional write itself fails', async () => {
+    const raw = JSON.stringify(
+      serializeLifecyclePlan(
+        buildPlan(
+          [buildStep('wipe', { status: JobStatus.COMPLETED }), buildStep('install', { status: JobStatus.FAILED })],
+          { status: JobStatus.FAILED },
+        ),
+      ),
+    );
+    const warnings: string[] = [];
+    const { cache, calls } = makeScriptedCache([
+      { op: 'get', returns: raw },
+      { op: 'setIfUnchanged', raises: new Error('down') },
+      { op: 'get', returns: null },
+    ]);
+    const manager = new PlanManagerService({ redisKeyPrefix: PREFIX, defaultJobTtlSeconds: DEFAULT_TTL }, cache, {
+      info: () => undefined,
+      warn: (message) => warnings.push(message),
+      error: () => undefined,
+    });
+
+    const rewound = await manager.rewindPlan({ planId: 'plan-1', rewindTo: 'wipe', failedStep: 'install' });
+
+    const install = rewound?.steps.find((step) => step.step_name === 'install');
+    expect(install?.attempt).toBe(1);
+    expect(install?.status).toBe(JobStatus.PENDING);
+    expect(calls.map((call) => call.op)).toEqual(['get', 'setIfUnchanged']);
+    expect(warnings.filter((message) => message.includes('Failed to persist lifecycle plan plan-1'))).toHaveLength(1);
+    expect(await manager.getPlan('plan-1')).toEqual(rewound);
+  });
+
+  it('rewindPlan counts one attempt when the reply of an applied write was lost and the write is replayed', async () => {
+    const stored = new Map<string, string>([
+      [
+        KEY,
+        JSON.stringify(
+          serializeLifecyclePlan(
+            buildPlan(
+              [buildStep('wipe', { status: JobStatus.COMPLETED }), buildStep('install', { status: JobStatus.FAILED })],
+              { status: JobStatus.FAILED },
+            ),
+          ),
+        ),
+      ],
+    ]);
+    let replies = 0;
+    const cache: RedisLike = {
+      async get(key) {
+        return stored.get(key) ?? null;
+      },
+      async set(key, value) {
+        stored.set(key, value);
+        return 'OK';
+      },
+      async setIfUnchanged(key, expected, value) {
+        if (stored.get(key) !== expected) return false;
+        stored.set(key, value);
+        return replies++ !== 0;
+      },
+      async scan() {
+        return [];
+      },
+    };
+
+    const rewound = await makeManager(cache).rewindPlan({ planId: 'plan-1', rewindTo: 'wipe', failedStep: 'install' });
+
+    expect(rewound?.steps.find((step) => step.step_name === 'install')?.attempt).toBe(1);
+    expect(parsePlan(stored.get(KEY) ?? '{}').steps.find((step) => step.step_name === 'install')?.attempt).toBe(1);
+  });
+
+  it('writes a plan that exists only in memory only if the key is still absent', async () => {
+    const { cache, calls } = makeScriptedCache([
+      { op: 'set', returns: 'OK' },
+      { op: 'get', returns: null },
+      { op: 'setIfUnchanged', returns: true },
+    ]);
+    const manager = makeManager(cache);
+    await manager.createPlanFromSaga({
+      planId: 'plan-1',
+      deviceId: 42,
+      jobClass: 'lifecycle',
+      sagaDef: { name: 's', steps: [{ name: 'op', execute: async () => ({}) }] },
+    });
+
+    await manager.updateStepStatus({ planId: 'plan-1', stepName: 'op', status: JobStatus.RUNNING });
+
+    expect(calls[2]).toMatchObject({ op: 'setIfUnchanged', expected: null });
   });
 });

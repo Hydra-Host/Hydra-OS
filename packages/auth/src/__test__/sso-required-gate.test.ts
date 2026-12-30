@@ -76,9 +76,9 @@ const buildPrisma = ({
     .mockResolvedValue(
       providers.filter((provider) => provider.required && provider.enabled && provider.organizationId !== null),
     );
-  const userFindUnique = vi.fn().mockImplementation(({ where }) => {
+  const userFindUnique = vi.fn().mockImplementation(({ where, select }) => {
     if (!user) return Promise.resolve(null);
-    if ('id' in where) return Promise.resolve(where.id === user.id ? { email: user.email } : null);
+    if ('id' in where) return Promise.resolve(where.id === user.id ? { ...(select?.id ? { id: user.id } : {}), email: user.email } : null);
     return Promise.resolve(user);
   });
   const memberFindMany = vi
@@ -435,7 +435,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
         isMainAppOwnerCapableRole,
         fakeFindVerificationValue(resetTokenEntries),
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ id: 'user-1', email: 'alice@example.com' });
   });
 
   it('blocks a token of an owner-capable member of a strict organization', async () => {
@@ -467,7 +467,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
         isMainAppOwnerCapableRole,
         fakeFindVerificationValue(resetTokenEntries),
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ id: 'user-1', email: 'alice@example.com' });
   });
 
   it('allows an unknown token without a user lookup', async () => {
@@ -480,7 +480,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
         isMainAppOwnerCapableRole,
         fakeFindVerificationValue(resetTokenEntries),
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(userFindUnique).not.toHaveBeenCalled();
   });
 
@@ -494,7 +494,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
         isMainAppOwnerCapableRole,
         fakeFindVerificationValue(resetTokenEntries),
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(findMany).not.toHaveBeenCalled();
   });
 
@@ -503,7 +503,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
     const findVerificationValue = fakeFindVerificationValue(resetTokenEntries);
     await expect(
       rejectSsoRequiredPasswordReset(prismaClient, {}, undefined, isMainAppOwnerCapableRole, findVerificationValue),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     await expect(
       rejectSsoRequiredPasswordReset(
         prismaClient,
@@ -512,7 +512,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
         isMainAppOwnerCapableRole,
         findVerificationValue,
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     await expect(
       rejectSsoRequiredPasswordReset(
         prismaClient,
@@ -521,7 +521,7 @@ describe('rejectSsoRequiredPasswordReset', () => {
         isMainAppOwnerCapableRole,
         findVerificationValue,
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(findVerificationValue).not.toHaveBeenCalled();
   });
 });

@@ -20,6 +20,21 @@ describe('OrganizationsRepository.findMembership', () => {
   });
 });
 
+describe('OrganizationsRepository.setActiveOrganizationForSession', () => {
+  it('updates only the named session of the user, and only while it is unexpired', async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = { session: { updateMany } } as unknown as PrismaClient;
+    const repo = new OrganizationsRepository(prisma, singleSupplyPolicy);
+
+    await repo.setActiveOrganizationForSession('sess-a', 'user-1', 'org-2');
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'sess-a', userId: 'user-1', expiresAt: { gt: expect.any(Date) } },
+      data: { activeOrganizationId: 'org-2' },
+    });
+  });
+});
+
 function transactionPrisma(tx: Record<string, unknown>) {
   return { $transaction: (cb: (client: unknown) => unknown) => cb(tx) } as unknown as PrismaClient;
 }

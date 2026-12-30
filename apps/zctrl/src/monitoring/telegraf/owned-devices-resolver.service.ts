@@ -28,6 +28,7 @@ export interface OwnedDevicesResolverPorts {
 @Injectable()
 export class OwnedDevicesResolverService {
   private readonly warnedNoScrapeTarget = new Set<string>();
+  private readonly warnedUnsafeFields = new Map<string, Set<string>>();
   private readonly targetCache = new Map<string, CachedTarget>();
   private readonly secretsRev = new Map<string, number>();
 
@@ -70,6 +71,7 @@ export class OwnedDevicesResolverService {
       jobId: this.jobId,
       appClassName: APP_CLASS_NAME,
       warnedNoScrapeTarget: this.warnedNoScrapeTarget,
+      warnedUnsafeFields: this.warnedUnsafeFields,
       targetCache: this.targetCache,
       secretsRev: this.secretsRev,
       onTargetChanged: (deviceId) => this.secretsChanged(deviceId),

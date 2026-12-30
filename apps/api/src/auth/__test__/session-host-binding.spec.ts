@@ -174,7 +174,7 @@ describe('buildAuthClient staff hostname wiring', () => {
       { provision: vi.fn(async () => {}) },
       { recordBestEffort: vi.fn(async () => {}) } as never,
       contextService as never,
-      { findStrictByBreakGlassUser: vi.fn(async () => []) },
+      { findStrictByBreakGlassUser: vi.fn(async () => []), findOrganizationIdOfProvider: vi.fn(async () => null) },
       staffHost,
     );
     const stamp = async () => {

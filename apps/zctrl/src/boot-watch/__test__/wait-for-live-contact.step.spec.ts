@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { discoveryFetch, discoveryIso, ipxeChainHit, liveContact, liveSession } from '../../common/redis/redis-keys';
+import { discoveryFetch, discoveryIso, ipxeChainHit, liveContact, liveSession } from '../../common/redis/hub-wire-keys';
 import { clearZoneCrypto, installZoneCrypto } from '../../oob/steps/__test__/sealed-bmc.testutil';
 import { PlanCancelled } from '../../saga-framework/saga-runner.service';
 import { JobStatus } from '../../saga-framework/state.types';

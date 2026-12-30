@@ -8,6 +8,15 @@ export const REPLACED_SSO_MANAGEMENT_PATHS: readonly string[] = [
   '/sso/verify-domain',
 ];
 
+// the hub serves one OIDC callback, `SSO_CALLBACK_PATH`, and keeps no SAML configuration
+export const UNSERVED_SSO_PROTOCOL_PATHS: readonly string[] = [
+  '/sso/callback/:providerId',
+  '/sso/saml2/sp/acs/:providerId',
+  '/sso/saml2/sp/metadata',
+  '/sso/saml2/sp/slo/:providerId',
+  '/sso/saml2/logout/:providerId',
+];
+
 interface PluginEndpoints {
   endpoints: Record<string, { path?: unknown }>;
 }

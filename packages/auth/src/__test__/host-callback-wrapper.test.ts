@@ -14,6 +14,8 @@ const hostCallbacks = () => ({
   sendSignUpCode: vi.fn(async () => {}),
   ssoProvisionUser: vi.fn(async () => {}),
   onSignIn: vi.fn(async () => {}),
+  onPasswordResetRequested: vi.fn(async () => {}),
+  onPasswordResetCompleted: vi.fn(async () => {}),
   onEmailRejected: vi.fn(async () => {}),
   isEmailPolicyExemptSsoProvider: vi.fn(async () => false),
   isSsoClaimRefused: vi.fn(async () => false),

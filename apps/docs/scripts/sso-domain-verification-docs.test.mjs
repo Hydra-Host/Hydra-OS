@@ -193,3 +193,10 @@ test('each outbound setting that the docs name is read by the hub, and each one 
     assert.deepEqual([...named(text)].sort(), [...hubSettings].sort(), label);
   }
 });
+
+test('the self-host page states the session rule for role mapping writes', () => {
+  const reference = read('content/self-host/configuration-reference.mdx');
+  assert.doesNotMatch(reference, /its own scope could assign/);
+  assert.match(reference, /answer `403` to every API key/);
+  assert.match(SERVICE, /Role mappings can be changed only from a signed-in session/);
+});

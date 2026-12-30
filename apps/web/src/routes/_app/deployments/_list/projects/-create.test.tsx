@@ -44,4 +44,23 @@ describe('CreateProjectRoute', () => {
     expect(mutateAsync).toHaveBeenCalledTimes(1);
     expect(mutateAsync).toHaveBeenCalledWith({ body: { name: 'duplicate-me' } });
   });
+
+  it('refuses a name with a slash or a direction control and creates nothing', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CreateProjectRoute />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.change(screen.getByLabelText('Project Name'), { target: { value: 'east/west' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }));
+
+    expect(await screen.findByText('Project name contains characters that are not allowed: /')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Project Name'), { target: { value: 'east\u2066' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }));
+
+    expect(await screen.findByText('Project name contains characters that are not allowed: U+2066')).toBeTruthy();
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
 });

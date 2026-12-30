@@ -93,7 +93,12 @@ describe.skipIf(!connectionString)('custom role name uniqueness (integration, li
 
       const results = await Promise.allSettled([
         create(name),
-        rbac.updateRolePermissionsAndMetadata(existing.id, organizationId, { name }, ACTOR),
+        rbac.updateRolePermissionsAndMetadata(
+          existing.id,
+          organizationId,
+          { name },
+          { userId: 'actor-user', permissions: ACTOR },
+        ),
       ]);
 
       expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);

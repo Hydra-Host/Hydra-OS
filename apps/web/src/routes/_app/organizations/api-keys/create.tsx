@@ -193,7 +193,7 @@ export function CreateApiKeyPage() {
                 control={form.control}
                 name="restrictPermissions"
                 label="Limit this key to specific permissions"
-                description="By default the key inherits your live grantable permissions. Select permissions to restrict it; explicit restrictions automatically narrow when your access is reduced."
+                description="By default the key carries your full live role, including permissions that an explicit selection can never hold. Select permissions to limit it; explicit selections automatically narrow when your access is reduced."
               />
 
               {restrictPermissions && (

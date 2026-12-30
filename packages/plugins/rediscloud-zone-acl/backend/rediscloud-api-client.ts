@@ -138,6 +138,21 @@ export class RedisCloudApiClient {
     return this.createResource('POST', '/acl/redisRules', { name, redisRule });
   }
 
+  async updateAclRule(
+    ruleId: number,
+    name: string,
+    redisRule: string,
+    database: DatabaseRef,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.waitForDatabaseActive(database, signal);
+    const path = `/acl/redisRules/${ruleId}`;
+    await this.awaitTask(
+      this.parse(TaskEnvelopeSchema, await this.request('PUT', path, { name, redisRule }), path),
+      path,
+    );
+  }
+
   async createAclRole(name: string, ruleName: string, database: DatabaseRef, signal?: AbortSignal): Promise<number> {
     await this.waitForDatabaseActive(database, signal);
     return this.createResource('POST', '/acl/roles', {

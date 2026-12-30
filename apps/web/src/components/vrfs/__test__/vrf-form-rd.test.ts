@@ -16,12 +16,12 @@ describe('vrfFormSchema rd', () => {
 
 describe('vrfEditFormSchema rd', () => {
   it('saves a vrf whose stored rd predates validation when rd is left unchanged', () => {
-    const schema = vrfEditFormSchema('70000:70000');
+    const schema = vrfEditFormSchema({ name: 'tenant', description: null, rd: '70000:70000' });
     expect(schema.safeParse({ ...emptyVrfForm, name: 'tenant', rd: '70000:70000' }).success).toBe(true);
   });
 
   it('reports a newly typed invalid rd', () => {
-    const schema = vrfEditFormSchema('70000:70000');
+    const schema = vrfEditFormSchema({ name: 'tenant', description: null, rd: '70000:70000' });
     expect(schema.safeParse({ ...emptyVrfForm, name: 'tenant', rd: 'zzz:1' }).success).toBe(false);
   });
 });

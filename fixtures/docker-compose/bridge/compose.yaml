@@ -82,7 +82,13 @@ services:
       # DHCP is configured entirely from the hub via atoms. Configure DHCP subnets
       # in the hub UI; the bridge applies them automatically on its reconcile loop.
     healthcheck:
-      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:${BRIDGE_PORT:-8000}/api/health']
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:${BRIDGE_PORT:-8000}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -108,7 +114,13 @@ services:
     volumes:
       - telegraf-conf:/telegraf.d
     healthcheck:
-      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:${TELEGRAF_MANAGER_PORT:-8090}/api/health']
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:${TELEGRAF_MANAGER_PORT:-8090}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
       interval: 10s
       timeout: 3s
       retries: 12
@@ -117,7 +129,7 @@ services:
   # Telegraf agent: loads the static output config (Prometheus remote_write) plus the manager-
   # rendered inputs from the shared volume, and ships device metrics to METRICS_REMOTE_WRITE_URL.
   telegraf:
-    image: telegraf:${TELEGRAF_VERSION:-1.40.3}
+    image: telegraf:${TELEGRAF_VERSION:-1.40.4}
     network_mode: host
     depends_on:
       - telegraf-manager

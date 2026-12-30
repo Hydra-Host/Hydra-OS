@@ -28,6 +28,15 @@ describe('isSecretKey', () => {
     }
   });
 
+  it('matches the short and vendor secret names', () => {
+    for (const key of ['psk', 'wifi_psk', 'bmc_pwd', 'snmp_community', 'PDU_SNMP_COMMUNITY']) {
+      expect(isSecretKey(key)).toBe(true);
+    }
+    for (const key of ['pinned', 'community_id']) {
+      expect(isSecretKey(key)).toBe(false);
+    }
+  });
+
   it('leaves non-secret keys alone', () => {
     for (const key of ['LOG_LEVEL', 'sql', 'keyboard', 'name', 'HUB_REPO_PATH']) {
       expect(isSecretKey(key)).toBe(false);

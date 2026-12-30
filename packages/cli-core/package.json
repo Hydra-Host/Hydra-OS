@@ -7,15 +7,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./cli-name": "./src/cli-name.ts",
+    "./hub-redirect": "./src/hub-redirect.ts",
     "./paths": "./src/paths.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@clack/prompts": "^0.9.0",
+    "@repo/utils": "workspace:*",
     "chalk": "^5.4.0",
     "commander": "^13.0.0",
     "ora": "^8.2.0",
@@ -25,8 +27,7 @@
     "@repo/typescript-config": "workspace:*",
     "@repo/eslint-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17",
-    "@typescript/native": "npm:typescript@^7.0.2"
+    "@typescript/native": "npm:typescript@^7.1.2"
   }
 }

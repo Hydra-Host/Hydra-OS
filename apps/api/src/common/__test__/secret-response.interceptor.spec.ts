@@ -55,7 +55,7 @@ describe('SecretResponseInterceptor', () => {
       providers: [{ provide: APP_INTERCEPTOR, useClass: SecretResponseInterceptor }],
     }).compile();
     app = moduleRef.createNestApplication();
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer();
   });
 

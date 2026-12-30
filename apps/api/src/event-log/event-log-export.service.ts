@@ -9,6 +9,7 @@ import {
   type EventLogExportQuery,
 } from '@repo/api-client';
 import { csvRow } from '@repo/utils';
+import { createHash, randomUUID } from 'node:crypto';
 import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -27,7 +28,7 @@ import {
 import { resolveRetentionDays } from './event-log-retention.cron';
 import { toEventLogFilter, type EventLogFilter } from './event-log.filters';
 import { EventLogRepository } from './event-log.repository';
-import { EventLogService } from './event-log.service';
+import { EVENT_LOG_EXPORTED_ACTION_KEY, EventLogService } from './event-log.service';
 
 export const CSV_ROW_LIMIT = 50_000;
 
@@ -92,11 +93,17 @@ export class EventLogExportService {
     const filter = this.authorizedFilter(query);
     const state = await this.openCursor(query, filter.organizationId);
 
-    const data = await this.repository.findAfterKey(filter, state.scanAfter, query.pageSize);
+    const pull = state.pull ?? randomUUID();
+    const pullHash = hashPull(pull);
+    await this.eventLog.recordExport({ format: 'json', cursor: Boolean(query.cursor), pullHash });
+    // A pull's own page rows stay out of it: each page writes one, so reading it back would keep every
+    // page full and move the cursor on an idle log. Rows of any other request are still delivered.
+    const scan: EventLogFilter = { ...filter, excludePull: { actionKey: EVENT_LOG_EXPORTED_ACTION_KEY, pullHash } };
+    const data = await this.repository.findAfterKey(scan, state.scanAfter, query.pageSize);
     const pageWasFull = data.length === query.pageSize;
     const next = advanceCursor(state, lastKeyOf(data), pageWasFull, LOOKBACK_MS);
 
-    return { data, cursor: encodeCursor(next), hasMore: pageWasFull };
+    return { data, cursor: encodeCursor({ ...next, pull }), hasMore: pageWasFull };
   }
 
   private async streamCsv(query: EventLogExportQuery, sink: EventLogExportSink): Promise<void> {
@@ -105,7 +112,7 @@ export class EventLogExportService {
 
     // Before the probe, not merely before the first byte: a disclosure that failed halfway still
     // happened, and the export records itself, so probing first would undercount by that row.
-    await this.eventLog.recordExport();
+    await this.eventLog.recordExport({ format: 'csv', cursor: Boolean(query.cursor) });
     const truncated = (await this.repository.countAfterKey(filter, start, CSV_ROW_LIMIT + 1)) > CSV_ROW_LIMIT;
 
     sink.status(HttpStatus.OK);
@@ -229,6 +236,10 @@ function resolveStatus(error: unknown): number {
 function describe(error: unknown, status: number): string {
   if (status >= HttpStatus.INTERNAL_SERVER_ERROR) return 'Event log export failed';
   return error instanceof Error ? error.message : 'Event log export failed';
+}
+
+function hashPull(pull: string): string {
+  return createHash('sha256').update(pull).digest('hex');
 }
 
 function csvFilename(organizationId: string): string {

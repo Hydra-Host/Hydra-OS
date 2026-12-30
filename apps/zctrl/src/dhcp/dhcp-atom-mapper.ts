@@ -2,8 +2,8 @@ import { ipInCidr } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils.js';
 import type { NetworkInterface } from '../zctrl-network/zctrl-ip-resolution.service.js';
-
 import type { DhcpAtomValue } from './dhcp-atom-value.schema.js';
+
 import { defaultBootfileByArch, defaultZctrlBootfile, resolveIpxeTarget } from './dhcp-boot-defaults.js';
 import {
   DEFAULT_DECLINE_BACKOFF_SECONDS,
@@ -222,8 +222,13 @@ export function atomServedInterfaceIps(
   return result;
 }
 
-export function relayedSubnetCidrs(relayed: readonly SubnetConfig[]): string[] {
-  return [...new Set(relayed.map((subnet) => subnet.cidr).filter((cidr): cidr is string => !!cidr))];
+export function relayedSubnetCidrs(subnets: readonly SubnetConfig[]): string[] {
+  const cidrs = subnets.flatMap((subnet) => {
+    const agent = subnet.relayAgentIp;
+    const agentOutside = !!agent && !(subnet.cidr && ipInCidr(agent, subnet.cidr));
+    return [subnet.serverId === '' ? subnet.cidr : undefined, agentOutside ? `${agent}/32` : undefined];
+  });
+  return [...new Set(cidrs.filter((cidr): cidr is string => !!cidr))];
 }
 
 /** Extract the subnet mask from a CIDR string, e.g. "10.0.1.0/24" -> "255.255.255.0". */

@@ -1,12 +1,10 @@
 import { Buffer } from 'node:buffer';
 
-import { isNonEmptyString, serializeAadFlat } from './aad-internal';
+import { assertNonEmptyStrings, serializeAadFlat } from './aad-internal';
 
 export const ZONE_ZCTRL_SETUP_AAD_VERSION = 1;
 
-/** The encrypted columns of the zone controller setup row: the four setup secrets and the three-part zone Redis
- * credential. The union (not a free string) makes a typo'd column name a compile error instead of a permanently
- * undecryptable envelope. */
+/** The encrypted columns of the zone controller setup row; a union, so a typo'd column is a compile error. */
 export type ZoneZctrlSetupColumn =
   | 'secretIdEncrypted'
   | 'userPasswordEncrypted'
@@ -24,11 +22,7 @@ export interface ZoneZctrlSetupAadFields {
 /** Binds a zone controller setup envelope to its row and column (same canonical form as
  * deviceSecretAad): copying ciphertext to another zone's row or another column fails closed. */
 export function zoneZctrlSetupAad(fields: ZoneZctrlSetupAadFields): Buffer {
-  for (const key of ['zoneId', 'column'] as const) {
-    if (!isNonEmptyString(fields[key])) {
-      throw new Error(`zoneZctrlSetupAad.${key} must be a non-empty string`);
-    }
-  }
+  assertNonEmptyStrings('zoneZctrlSetupAad', fields, ['zoneId', 'column']);
   return serializeAadFlat({
     aad_v: ZONE_ZCTRL_SETUP_AAD_VERSION,
     column: fields.column,

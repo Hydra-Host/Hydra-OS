@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { z } from 'zod';
 
 import type {
@@ -37,7 +37,7 @@ import type {
 import { VAR_DELETE_DEADLINE_MS, VAR_MERGE_DEADLINE_MS } from '../schemas';
 import { BRIDGE_SERVICES_JOBSPEC_ID, loadJobspec } from './jobspecs';
 import { NomadClient } from './nomad.client';
-import { isNomadNotFound } from './nomad.errors';
+import { isNomadNotFound, NomadInvalidIdError } from './nomad.errors';
 import { DEFAULT_HARD_TIMEOUT_MS, DEFAULT_SOFT_TIMEOUT_MS, evaluateNomadStartup } from './startup-status';
 import type {
   NomadAllocStub,
@@ -237,6 +237,8 @@ export class NomadJobsService {
         jobId,
       };
     } catch (error) {
+      // The ID comes from the request's job, so the request is at fault, as for an ID that a route schema refuses.
+      if (error instanceof NomadInvalidIdError) throw new BadRequestException(error.message);
       return {
         status: 'error',
         error: errorMessage(error),

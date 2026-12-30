@@ -6,6 +6,8 @@ import {
   JobType,
   LayerKind,
   LifecycleJobPhase,
+  ZoneEastWestNetworkType,
+  ZoneInfinibandPartitionManager,
 } from '@repo/database';
 import { mockDeploymentLifecycleActionWithUser } from 'src/prisma/fixtures';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +22,7 @@ function installJob(
     id: 'job-1',
     jobType: JobType.Provision,
     phase: LifecycleJobPhase.COMPLETED,
+    deferredBy: null,
     createdAt: new Date('2023-01-02T00:00:00.000Z'),
     updatedAt: new Date('2023-01-02T01:00:00.000Z'),
     ...over,
@@ -243,6 +246,23 @@ describe('DeploymentPresenter', () => {
       });
       const result = DeploymentPresenter.toResponse(aggregate);
       expect(result.status).toEqual({ value: 'awaiting_approval', label: 'Awaiting approval' });
+    });
+
+    it.each([
+      ['the hub holds for its InfiniBand partition', null, { value: 'queued', label: 'Queued' }],
+      ['a plugin parked', 'operator-hub', { value: 'awaiting_approval', label: 'Awaiting approval' }],
+    ])('shows a provision that %s in a brokkr InfiniBand zone', (_holder, deferredBy, status) => {
+      const aggregate = createMockDeploymentAggregate({
+        lifecycleJobs: [installJob({ phase: LifecycleJobPhase.DEFERRED, deferredBy })],
+      });
+      aggregate.server.device.zone = {
+        ...aggregate.server.device.zone,
+        eastWestNetworkType: ZoneEastWestNetworkType.INFINIBAND,
+        infinibandPartitionManager: ZoneInfinibandPartitionManager.BROKKR,
+      };
+
+      expect(DeploymentPresenter.toResponse(aggregate).status).toEqual(status);
+      expect(DeploymentPresenter.isRescueModeEligible(aggregate)).toBe(false);
     });
 
     it('reports the newest completed install and labels an open reprovision', () => {

@@ -43,10 +43,8 @@ export class ResolveDeployTargetStep {
     const ipxeUrl = lifecycleData['ipxe_url'] ?? null;
 
     if (ipxeUrl) {
-      await this.logger.info(`Custom iPXE URL provided: ${String(ipxeUrl)} — skipping OS deploy steps`, {
-        jobId: ctx.jobId,
-      });
-      return { skipped: true, reason: 'ipxe_url provided', ipxe_url: ipxeUrl };
+      await this.logger.info('Custom iPXE URL provided — skipping OS deploy steps', { jobId: ctx.jobId });
+      return { skipped: true, reason: 'ipxe_url provided' };
     }
 
     const platform = asMapping(payload['platform']);

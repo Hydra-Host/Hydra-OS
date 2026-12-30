@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DeploymentType, JobStatus, JobType, LayerKind, RequestSource } from '@repo/database';
 import { ServerSpecHelper } from '@repo/device-domain';
@@ -6,6 +6,8 @@ import { LayerRecord } from '@repo/layers';
 import { getErrorMessage } from 'src/common/error-utils';
 import { DeploymentsService } from 'src/deployments/services/deployments.service';
 import { BaremetalRecord } from 'src/devices/baremetal.record';
+import { hasDeprovisionInFlight } from 'src/lifecycle/deprovision-in-flight';
+import { DeviceLifecycleClaim } from 'src/lifecycle/device-lifecycle-claim';
 import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { LifecyclePreparationService } from 'src/zctrl/lifecycle/lifecycle-preparation.service';
@@ -24,6 +26,7 @@ export class StackProvisioningService {
     private readonly deployments: DeploymentsService,
     private readonly lifecyclePrep: LifecyclePreparationService,
     private readonly lifecycle: LifecycleService,
+    private readonly deviceClaim: DeviceLifecycleClaim,
   ) {}
 
   /** Idempotent: a Server that already has an active STACK deployment is left alone. */
@@ -88,16 +91,12 @@ export class StackProvisioningService {
     try {
       // The deployment must exist before dispatch: provisionDevice writes its layer rows
       // and installed_os resolves from its base layer.
-      const deployment = await this.deployments.createDeployment({
-        nickname: `stack-${serverId.slice(0, 8)}`,
-        customIpxeScript: false,
-        sshKeyIds: [],
+      const deploymentId = await this.claimStackDeployment({
+        serverId,
         deviceId: server.deviceId,
         baseLayerId: baseLayer.id,
         deployerId,
-        customerId: organizationId,
-        type: DeploymentType.STACK,
-        diskEncryptionEnabled: false,
+        organizationId,
       });
 
       // prepareForProvision sets the deployment's rescue OS, so it must run after createDeployment.
@@ -117,11 +116,11 @@ export class StackProvisioningService {
           customizations: null,
         },
         osSlug,
-        deployment.id,
+        deploymentId,
       );
       this.log.log(
         `provision enqueued for stack host ${serverId} (device ${server.deviceId}, os ${osSlug}, ` +
-          `deployment ${deployment.id}, job ${jobId})`,
+          `deployment ${deploymentId}, job ${jobId})`,
       );
     } catch (error) {
       this.log.error(`provision failed for ${serverId}: ${getErrorMessage(error)}`);
@@ -130,6 +129,33 @@ export class StackProvisioningService {
           this.log.warn(`failed to settle job ${jobId} after a failed provision: ${getErrorMessage(settleError)}`),
       );
     }
+  }
+
+  private async claimStackDeployment(host: {
+    serverId: string;
+    deviceId: string;
+    baseLayerId: string;
+    deployerId: string;
+    organizationId: string;
+  }): Promise<string> {
+    const { serverId, deviceId, baseLayerId, deployerId, organizationId } = host;
+    return this.deviceClaim.runExclusive(deviceId, async () => {
+      if (await hasDeprovisionInFlight(deviceId)) {
+        throw new ConflictException(`Device ${deviceId} has a deprovision in progress`);
+      }
+      const deployment = await this.deployments.createDeployment({
+        nickname: `stack-${serverId.slice(0, 8)}`,
+        customIpxeScript: false,
+        sshKeyIds: [],
+        deviceId,
+        baseLayerId,
+        deployerId,
+        customerId: organizationId,
+        type: DeploymentType.STACK,
+        diskEncryptionEnabled: false,
+      });
+      return deployment.id;
+    });
   }
 
   /** Best-effort per host: one failed deprovision doesn't block the rest. */

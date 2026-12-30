@@ -2,6 +2,7 @@ import { initContract } from '@ts-rest/core';
 import { z } from 'zod';
 import { ErrorResponseSchema } from '../schemas/index';
 import { createPaginatedResponseSchema, PaginationQuerySchema } from '../schemas/pagination';
+import { PLAIN_TEXT_RULES } from '../schemas/plain-text';
 import { CreateSshKeyRequestSchema, SshKeySchema, SshKeyWithUserSchema } from '../schemas/sshkeys';
 import { type RouteMetadata } from './metadata';
 import { authedErrorResponses } from './responses';
@@ -62,8 +63,7 @@ export const sshkeysRoutes = c.router({
       400: ErrorResponseSchema,
     },
     summary: 'Create new SSH key',
-    description:
-      'Registers a new SSH public key for the authenticated user. The key is validated and its fingerprint is computed on the server.',
+    description: `Registers a new SSH public key for the authenticated user. The key is validated and its fingerprint is computed on the server. The name is plain text: ${PLAIN_TEXT_RULES}`,
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

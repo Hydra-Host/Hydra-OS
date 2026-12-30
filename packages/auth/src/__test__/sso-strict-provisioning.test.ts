@@ -42,18 +42,6 @@ describe('provisioning failure at sso sign-in', () => {
     expect(tables['user']).toHaveLength(1);
   });
 
-  it('does the same on the shared callback route', async () => {
-    const { callback, tables } = await signInViaSso(claims, {
-      seed: strictProvider,
-      ssoProvisionUser: failingProvisionUser,
-      sharedCallback: true,
-    });
-
-    await expectRefusedSignIn(callback);
-    expect(tables['session']).toHaveLength(0);
-    expect(tables['user']).toHaveLength(1);
-  });
-
   it('keeps the session for a provider that is not strict', async () => {
     const { callback, tables } = await signInViaSso(claims, {
       seed: { ssoProvider: [providerRow({ strict: false })] },

@@ -5,6 +5,7 @@ import {
 } from '@hydrahost/plugin-webvm-terminal/server';
 import { resolveBrand } from '@hydrahost/plugins-config/brand';
 import { BROWSER_SHARED_PACKAGES } from '@hydrahost/plugins-config/shared';
+import { contractTextStrip } from '@repo/vite-config/contract-text-strip';
 import { REACT_SINGLETON_DEDUPE } from '@repo/vite-config/dedupe';
 import {
   DEV_PROXY_FORWARDING,
@@ -147,6 +148,7 @@ export default defineConfig(() => {
       sharedPackageGuard(),
       entrySizeBudget(),
       pluginImportGuard(),
+      contractTextStrip(),
     ],
     resolve: {
       alias: {

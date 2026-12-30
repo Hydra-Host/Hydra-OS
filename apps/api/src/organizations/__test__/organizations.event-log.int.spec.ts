@@ -157,7 +157,8 @@ describe.skipIf(!connectionString)('organization settings event capture (integra
     const before = await currentName();
     const service = buildService(realEventLog());
 
-    await runInContext(() => service.update({ name: `it-renamed-${randomUUID().slice(0, 8)}` }));
+    const newName = `it-renamed-${randomUUID().slice(0, 8)}`;
+    await runInContext(() => service.update({ name: newName }));
 
     const rows = await eventsFor(organizationId);
     expect(rows).toHaveLength(1);
@@ -175,11 +176,11 @@ describe.skipIf(!connectionString)('organization settings event capture (integra
       method: 'PATCH',
       path: '/api/v1/organizations',
     });
-    expect(rows[0].metadata).toEqual({ changedFields: ['name'] });
+    expect(rows[0].metadata).toEqual({ changedFields: ['name'], newName });
     await prisma.eventLog.deleteMany({ where: { organizationId } });
   });
 
-  it('records the changed field names and none of the submitted values', async () => {
+  it('records the changed field names and the new name, and no other submitted value', async () => {
     const canary = `zz-canary-${randomUUID().replace(/-/g, '')}`;
     const service = buildService(realEventLog());
 
@@ -189,8 +190,9 @@ describe.skipIf(!connectionString)('organization settings event capture (integra
 
     const rows = await eventsFor(organizationId);
     expect(rows).toHaveLength(1);
-    expect(rows[0].metadata).toEqual({ changedFields: ['name', 'email', 'metadata'] });
-    expect(JSON.stringify(rows[0])).not.toContain(canary);
+    expect(rows[0].metadata).toEqual({ changedFields: ['name', 'email', 'metadata'], newName: canary });
+    expect(JSON.stringify(rows[0])).not.toContain(`${canary}@example.com`);
+    expect(JSON.stringify(rows[0])).not.toContain('vatId');
     await prisma.eventLog.deleteMany({ where: { organizationId } });
   });
 

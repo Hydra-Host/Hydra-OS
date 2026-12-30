@@ -1,6 +1,6 @@
 {
   "name": "@hydrahost/plugin-sdk",
-  "version": "1.5.0",
+  "version": "2.0.0",
   "description": "Contract types and helpers for Hydra OS plugin authors. Used by both plugins and the host runtime.",
   "license": "Apache-2.0",
   "repository": {
@@ -110,10 +110,10 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 --watch -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc --watch -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "oxlint .",
     "test": "vitest run",
     "check:pack": "node scripts/check-pack.mjs",
     "stable-api:write": "node scripts/check-pack.mjs --write-stable-api"
@@ -148,10 +148,9 @@
     "@ts-rest/core": "^3.51.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "jsdom": "^27.4.0",
     "react": "^19.2.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17",
     "zod": "^3.25.0"
   }

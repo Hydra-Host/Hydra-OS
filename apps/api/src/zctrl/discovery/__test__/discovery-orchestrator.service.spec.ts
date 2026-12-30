@@ -4,6 +4,8 @@ import {
   DeviceRole,
   EgressType,
   JobType,
+  LifecycleJobPhase,
+  ServerLifecycleStatus,
   TeeCapability,
   ZoneEastWestNetworkType,
   ZoneNetworkType,
@@ -719,5 +721,64 @@ describe('DiscoveryOrchestratorService', () => {
     const updateCalls = prisma.discoveryRun.update.mock.calls;
     expect(updateCalls[updateCalls.length - 1][0]).toMatchObject({ data: { status: 'FAILED' } });
     expect(eventEmit).toHaveBeenCalledWith(DiscoveryEvent.RunFailed, expect.objectContaining({ phase: 'commit' }));
+  });
+
+  it('forwards jobId into applyMutations so an unrented OFFLINE server resets while excluding its own InventoryCollection job', async () => {
+    const { orchestrator, prisma, composerRegistry } = makeHarness();
+    const offlineDevice = {
+      ...fakeDevice,
+      server: { id: 'srv-1', lifecycleStatus: ServerLifecycleStatus.OFFLINE },
+    };
+    prisma.device.findUnique.mockResolvedValue(offlineDevice);
+
+    const lifecycleJobFindFirst = vi.fn().mockResolvedValue(null);
+    const deploymentFindFirst = vi.fn().mockResolvedValue(null);
+    const jobFindFirst = vi.fn().mockResolvedValue(null);
+    const serverUpdateMany = vi.fn().mockResolvedValue({ count: 1 });
+    prisma.$transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) =>
+      cb({
+        $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
+          const sql = strings.join('?');
+          if (sql.includes('FROM "Device"')) return [{ id: 'dev-uuid-1' }];
+          if (sql.includes('FROM "Server"')) return [{ id: 'srv-1', lifecycleStatus: ServerLifecycleStatus.OFFLINE }];
+          return [];
+        }),
+        device: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue(null) },
+        server: { updateMany: serverUpdateMany },
+        deployment: { findFirst: deploymentFindFirst },
+        lifecycleJob: { findFirst: lifecycleJobFindFirst },
+        job: { findFirst: jobFindFirst },
+      }),
+    );
+
+    const lifecycleComposer = COMPOSERS.find((C) => C.name === 'LifecycleComposer');
+    expect(lifecycleComposer).toBeDefined();
+    composerRegistry.register(new lifecycleComposer!());
+
+    await orchestrator.runDiscovery({
+      deviceId: 'dev-uuid-1',
+      zonePrefix: 'zp',
+      jobId: 'plan-ic-99',
+      bundle: {},
+      collectorCount: 0,
+    });
+
+    expect(lifecycleJobFindFirst).toHaveBeenCalledWith({
+      where: {
+        deviceId: 'dev-uuid-1',
+        phase: { notIn: [LifecycleJobPhase.COMPLETED, LifecycleJobPhase.FAILED, LifecycleJobPhase.ABORTED] },
+        NOT: { id: 'plan-ic-99', jobType: JobType.InventoryCollection },
+      },
+      select: { id: true, jobType: true, phase: true },
+    });
+    expect(serverUpdateMany).toHaveBeenCalledWith({
+      where: {
+        deviceId: 'dev-uuid-1',
+        lifecycleStatus: {
+          in: [ServerLifecycleStatus.DEPROVISIONING, ServerLifecycleStatus.INVENTORY, ServerLifecycleStatus.OFFLINE],
+        },
+      },
+      data: { lifecycleStatus: ServerLifecycleStatus.INVENTORY },
+    });
   });
 });

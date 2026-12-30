@@ -1,7 +1,7 @@
 #!/bin/sh
 # The turbo build of an app image: `turbo run "$@"` behind the remote cache guard.
 # usage: turbo-build.sh [--digest operator-root|proto|plugin-docs]... -- <turbo run arguments>
-# With the cache credentials (a CI build) tsc6 emits without its type check, and an image build has no
+# With the cache credentials (a CI build) tsc emits without its type check, and an image build has no
 # git, so --digest passes a $TURBO_ROOT$ input to turbo as a variable: see "Image build stages" in
 # docs/architecture/ci.md.
 set -eu

@@ -57,7 +57,7 @@ const versions: () => VersionInfo = () => ({
 
 function makeService(cache: LeaderCache): LeaderElectionService {
   const config = buildLeaderConfig({ BRIDGE_HOSTNAME: 'metrics-instance' });
-  return new LeaderElectionService(cache, emptyInterfaces, versions, new ContextLogger(), config, 'metrics');
+  return new LeaderElectionService(cache, emptyInterfaces, versions, new ContextLogger(), config);
 }
 
 describe('LeaderElectionService telemetry', () => {

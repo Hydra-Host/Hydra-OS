@@ -4,6 +4,7 @@ import {
   EqlSingle,
   LabelMatchers,
   LabelName,
+  LineComment,
   MatchOp,
   MatrixSelector,
   Neq,
@@ -30,6 +31,7 @@ export type PromqlViolation =
   | { kind: 'open_regex'; selector: string; pattern: string }
   | { kind: 'at_modifier'; expression: string }
   | { kind: 'unsupported_duration'; duration: string }
+  | { kind: 'invalid_character'; offset: number; codePoint: number }
   | { kind: 'syntax_error'; offset: number; message: string };
 
 export class PromqlAccessError extends Error {
@@ -250,31 +252,113 @@ export function findHostnameMatchers(query: string, hostnameLabel = 'hostname'):
   return found;
 }
 
-export function assertPromqlQueryAllowed(query: string, policy: PromqlAccessPolicy): void {
-  const trimmed = query.trim();
-  if (!trimmed) {
-    throw new PromqlAccessError('Empty PromQL query.', {
-      kind: 'syntax_error',
-      offset: 0,
-      message: 'Empty query string',
-    });
+function isDisallowedCodePoint(code: number): boolean {
+  return (
+    (code <= 0x1f && code !== 0x09 && code !== 0x0a) ||
+    (code >= 0x7f && code <= 0x9f) ||
+    code === 0x2028 ||
+    code === 0x2029
+  );
+}
+
+function isTerminatedStringLiteral(literal: string): boolean {
+  const quote = literal[0];
+  if (literal.length < 2 || (quote !== '"' && quote !== "'" && quote !== '`')) return false;
+  for (let i = 1; i < literal.length; i++) {
+    if (literal[i] === '\\' && quote !== '`') {
+      i++;
+      continue;
+    }
+    if (literal[i] === quote) return i === literal.length - 1;
+  }
+  return false;
+}
+
+function rawOffsetMapper(rawQuery: string): (offset: number) => number {
+  const crlfAt: number[] = [];
+  for (let i = rawQuery.indexOf('\r\n'); i !== -1; i = rawQuery.indexOf('\r\n', i + 2)) crlfAt.push(i);
+  return (offset) => {
+    let shift = 0;
+    while (shift < crlfAt.length && (crlfAt[shift] ?? 0) - shift < offset) shift++;
+    return offset + shift;
+  };
+}
+
+function syntaxError(offset: number): PromqlAccessError {
+  return new PromqlAccessError(`PromQL syntax error at offset ${offset}.`, {
+    kind: 'syntax_error',
+    offset,
+    message: `Syntax error at offset ${offset}`,
+  });
+}
+
+function emptyQueryError(): PromqlAccessError {
+  return new PromqlAccessError('Empty PromQL query.', {
+    kind: 'syntax_error',
+    offset: 0,
+    message: 'Empty query string',
+  });
+}
+
+/** The one text that is validated and forwarded: CRLF as LF, no other control characters or parse errors, comments replaced by a space. */
+export function canonicalizePromql(rawQuery: string): string {
+  const query = rawQuery.replaceAll('\r\n', '\n');
+  const toRawOffset = rawOffsetMapper(rawQuery);
+  for (let offset = 0; offset < query.length; offset++) {
+    const codePoint = query.charCodeAt(offset);
+    if (isDisallowedCodePoint(codePoint)) {
+      const rawOffset = toRawOffset(offset);
+      throw new PromqlAccessError(`Query contains a character that is not allowed at offset ${rawOffset}.`, {
+        kind: 'invalid_character',
+        offset: rawOffset,
+        codePoint,
+      });
+    }
   }
 
-  const tree = parser.parse(trimmed);
+  if (!query.trim()) {
+    throw emptyQueryError();
+  }
+
+  const tree = parser.parse(query);
   const errorOffset = firstSyntaxErrorOffset(tree);
+  if (errorOffset !== null) throw syntaxError(toRawOffset(errorOffset));
 
-  if (errorOffset !== null) {
-    throw new PromqlAccessError(`PromQL syntax error at offset ${errorOffset}.`, {
-      kind: 'syntax_error',
-      offset: errorOffset,
-      message: `Syntax error at offset ${errorOffset}`,
-    });
+  const comments: Array<{ from: number; to: number }> = [];
+  let unterminatedAt: number | null = null;
+  tree.iterate({
+    enter(node) {
+      if (node.type.id === LineComment) {
+        comments.push({ from: node.from, to: node.to });
+      } else if (node.type.id === StringLiteral && unterminatedAt === null) {
+        if (!isTerminatedStringLiteral(query.slice(node.from, node.to))) unterminatedAt = node.from;
+      }
+    },
+  });
+  if (unterminatedAt !== null) throw syntaxError(toRawOffset(unterminatedAt));
+
+  let canonical = '';
+  let cursor = 0;
+  for (const { from, to } of comments) {
+    canonical += `${query.slice(cursor, from)} `;
+    cursor = to;
   }
+  canonical = (canonical + query.slice(cursor)).trim();
+
+  if (!canonical) {
+    throw emptyQueryError();
+  }
+  return canonical;
+}
+
+export function assertPromqlQueryAllowed(query: string, policy: PromqlAccessPolicy): void {
+  const canonical = canonicalizePromql(query);
+  const tree = parser.parse(canonical);
 
   tree.iterate({
     enter(node) {
       if (node.type.id === VectorSelector) {
-        validateVectorSelector(trimmed, node.node, policy);
+        validateVectorSelector(canonical, node.node, policy);
       }
     },
   });
@@ -348,7 +432,7 @@ function durationChildMs(input: string, node: SyntaxNode): number {
 // Deepest read below the evaluation timestamp, in ms, excluding Prometheus' 5m lookback-delta (callers floor it).
 // `@` is rejected: no evaluation-time clamp can bound an absolute timestamp.
 export function maxQueryLookbackMs(query: string): number {
-  const trimmed = query.trim();
+  const trimmed = canonicalizePromql(query);
   const tree = parser.parse(trimmed);
   const stack: number[] = [];
   let reach = 0;

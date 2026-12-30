@@ -106,7 +106,7 @@ teardown() {
   wait
   values=$(for f in "$BATS_TEST_TMPDIR"/out.*; do cat "$f"; echo; done | sort -n | paste -sd, -)
   [ "$values" = "0,1,2,3,4,5" ]
-  for f in "$XDG_STATE_HOME"/brokkr-local/stacks/stack-*.json; do
+  for f in "$XDG_STATE_HOME"/hydraos-local/stacks/stack-*.json; do
     python3 -m json.tool "$f" >/dev/null
   done
 }
@@ -358,7 +358,7 @@ PY
 
 @test "stack-claim records the claim under DEVENV_ROOT, not the tree the script sits in" {
   mkdir -p "$WTB/devenv/lib"
-  cp devenv/lib/stack-registry.sh devenv/lib/with-hardlink-lock.sh "$WTB/devenv/lib/"
+  cp devenv/lib/stack-registry.sh devenv/lib/with-hardlink-lock.sh devenv/lib/local-state.sh "$WTB/devenv/lib/"
   mock_bin devenv 'printf "%s\n" "{\"stack.slot\": 0}"'
   run env DEVENV_ROOT="$WTB" DEVENV_RUNTIME="$BATS_TEST_TMPDIR/rt" DEVENV_STATE="$BATS_TEST_TMPDIR/st" \
     bash devenv/scripts/stack-claim.sh

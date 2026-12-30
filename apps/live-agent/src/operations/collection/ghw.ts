@@ -243,6 +243,33 @@ async function dropHiddenDisks(data: unknown): Promise<unknown> {
   };
 }
 
+// arm64 /proc/cpuinfo has no "model name", so ghwc reports model '' there and the hub
+// stores no cpu without one; lscpu resolves the name from the MIDR part number.
+async function fillMissingCpuModels(data: unknown): Promise<unknown> {
+  const parsed = GHW_FACT_SCHEMAS.cpu.safeParse(data);
+  if (!parsed.success) return data;
+
+  const processors = parsed.data.cpu.processors;
+  if (!processors?.some((p) => !p.model)) return data;
+
+  let model: string | undefined;
+  try {
+    const { stdout, exit_code } = await run('lscpu', [], { timeout_ms: 15_000 });
+    if (exit_code === 0) model = /^\s*Model name:\s*(.+)$/m.exec(stdout)?.[1]?.trim();
+  } catch (error) {
+    logger.warn('lscpu threw while resolving the cpu model', { error: getErrorMessage(error) });
+  }
+  if (!model) {
+    logger.warn('ghwc reported a cpu without a model and lscpu has no model name');
+    return data;
+  }
+
+  return {
+    ...parsed.data,
+    cpu: { ...parsed.data.cpu, processors: processors.map((p) => (p.model ? p : { ...p, model })) },
+  };
+}
+
 const GHWC_CANDIDATES = ['/usr/bin/ghwc', '/usr/local/bin/ghwc'];
 
 async function findGhwc(): Promise<string | null> {
@@ -289,7 +316,9 @@ export function registerGhwCollector(): void {
         }
         const check = GHW_FACT_SCHEMAS[fact].safeParse(parsed);
         if (check.success) {
-          results[key] = fact === 'block' ? await dropHiddenDisks(check.data) : check.data;
+          if (fact === 'block') results[key] = await dropHiddenDisks(check.data);
+          else if (fact === 'cpu') results[key] = await fillMissingCpuModels(check.data);
+          else results[key] = check.data;
         } else {
           logger.warn('ghwc output failed schema validation', {
             fact,

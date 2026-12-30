@@ -9,6 +9,18 @@ export interface IntentSource {
   drainIntents(): PermissionIntent[];
 }
 
+function deduplicateIntents(intents: PermissionIntent[]): PermissionIntent[] {
+  const seen = new Set<string>();
+  const unique: PermissionIntent[] = [];
+  for (const intent of intents) {
+    const key = `${intent.resource}\0${intent.action}\0${intent.denied}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(intent);
+  }
+  return unique;
+}
+
 /** `options` is the @AuditAction decorator's fallback pair, taken structurally so this stays
  *  independent of the event-log module. */
 export function selectIntents(
@@ -26,7 +38,10 @@ export function selectIntents(
       (intent) =>
         intent.denied || isMutatingPermission(HUB_APP_PERMISSIONS, permissionKey(intent.resource, intent.action)),
     );
-  if (drained.length > 0 || superseded || !options) return drained;
+  // Explicit service requirePermission calls and the active-record policy proxy can both record
+  // the same gate within one request; collapse duplicates so the event log emits one row per action.
+  if (drained.length > 0) return deduplicateIntents(drained);
+  if (superseded || !options) return drained;
 
   return [{ id: 'synthetic', resource: options.resource, action: options.action, denied: false, finalized: false }];
 }

@@ -172,18 +172,24 @@ const RENDERED: Readonly<Record<PatternClass, (candidate: string) => boolean>> =
   email: (candidate) => candidate.toLowerCase().endsWith('@example.test'),
 };
 
+// the patterns anchor on the end of the path, so a query or a fragment must not hide a resource from them
 export function isNeverAllowed(uri: string): boolean {
-  return NEVER_ALLOWED.some((pattern) => pattern.test(uri));
+  const path = uri.replace(/[?#].*$/s, '');
+  return NEVER_ALLOWED.some((pattern) => pattern.test(path) || pattern.test(uri));
+}
+
+export function allowlistedResponseHeaders(headers: Readonly<Record<string, string>>): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (RESPONSE_HEADER_ALLOWLIST.has(name.toLowerCase())) kept[name] = value;
+  }
+  return kept;
 }
 
 export function filterResponseHeaders(headers: Readonly<Record<string, string>>): Record<string, string> {
-  const kept: Record<string, string> = {};
-  for (const [name, value] of Object.entries(headers)) {
-    const lower = name.toLowerCase();
-    if (FORBIDDEN_RESPONSE_HEADERS.has(lower)) throw new Error(`response header ${name} must never be stored`);
-    if (RESPONSE_HEADER_ALLOWLIST.has(lower)) kept[name] = value;
-  }
-  return kept;
+  const forbidden = Object.keys(headers).find((name) => FORBIDDEN_RESPONSE_HEADERS.has(name.toLowerCase()));
+  if (forbidden !== undefined) throw new Error(`response header ${forbidden} must never be stored`);
+  return allowlistedResponseHeaders(headers);
 }
 
 function unredactedClasses(value: string, key: string | null): string[] {

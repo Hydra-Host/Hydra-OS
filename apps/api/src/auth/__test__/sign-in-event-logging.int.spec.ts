@@ -81,7 +81,10 @@ describe.skipIf(!connectionString)('sign-in event logging (integration, real bet
       relaxBreachCheck: true,
       relaxEmailVerification: true,
       relaxRateLimit: true,
-      onSignIn: buildOnSignIn(eventLog, contextService as never, { findStrictByBreakGlassUser: async () => [] }),
+      onSignIn: buildOnSignIn(eventLog, contextService as never, {
+        findStrictByBreakGlassUser: async () => [],
+        findOrganizationIdOfProvider: async () => null,
+      }),
     });
     return auth;
   }

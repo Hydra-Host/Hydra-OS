@@ -30,6 +30,7 @@ import {
   WorkResponseStatus,
   type AgentRegistrationRequest,
   type AgentServicerDeps,
+  type AgentSessionEvent,
   type BootstrapExchangePort,
   type BundleChunkMsg,
   type BundleRequestMsg,
@@ -184,6 +185,12 @@ export class AgentServicer {
 
   async *OpenSession(request: AgentRegistrationRequest, context: ServicerContextLike): AsyncIterable<unknown> {
     if (request.protocolVersion !== PROTOCOL_VERSION) {
+      await this._record_session(
+        this.deps.authContext.currentSubject(),
+        'rejected',
+        this._caller_peer_ip(context),
+        'protocol_version',
+      );
       await context.abort(
         GrpcStatusCode.FAILED_PRECONDITION,
         `unsupported protocol_version ${request.protocolVersion}; the zone controller speaks ${PROTOCOL_VERSION}`,
@@ -195,6 +202,7 @@ export class AgentServicer {
     let effectiveDeviceId: string;
     if (isSubjectDevice(subject)) {
       if (request.deviceId !== subject.deviceId) {
+        await this._record_session(subject, 'rejected', this._caller_peer_ip(context), 'device_mismatch');
         await context.abort(
           GrpcStatusCode.PERMISSION_DENIED,
           `registration device_id=${request.deviceId} does not match authenticated device_id=${subject.deviceId}`,
@@ -237,7 +245,15 @@ export class AgentServicer {
     }
     const readinessStr = readinessNameValue.replace(/^READINESS_/, '').toLowerCase();
     const peerIp = this._caller_peer_ip(context);
-    if (await this._peer_refused(subjectBinding(subject), peerIp, 'OpenSession', effectiveDeviceId, context)) return;
+    const refused = await this._peer_refused(
+      subjectBinding(subject),
+      peerIp,
+      'OpenSession',
+      effectiveDeviceId,
+      context,
+      () => this._record_session(subject, 'rejected', peerIp, 'peer_mismatch'),
+    );
+    if (refused) return;
     if (this.deps.sessionIntegrity !== undefined && isSubjectDevice(subject) && subject.bootId === null) {
       const unbound = decideRefusal('observe', 'unbound_session', `rpc=OpenSession device_id=${effectiveDeviceId}`);
       if (unbound.line !== null) await this.deps.logger.warning(unbound.line);
@@ -251,6 +267,7 @@ export class AgentServicer {
       planId: binding.planId,
     });
     context.onCancelled?.(() => handle.cancelled.set());
+    await this._record_session(subject, 'open', peerIp);
     // the live-contact wait's only evidence from a light image, which never calls the health check
     if (isSubjectDiscovery(subject)) {
       try {
@@ -371,6 +388,7 @@ export class AgentServicer {
       // Flip cancelled BEFORE unregister so concurrent dispatchers see the handle as stale immediately.
       handle.cancelled.set();
       await this.deps.registry.unregister(effectiveDeviceId, handle);
+      await this._record_session(subject, 'close', peerIp);
       await this.deps.logger.info(`agent OpenSession closed device_id=${effectiveDeviceId}`);
     }
   }
@@ -602,6 +620,31 @@ export class AgentServicer {
     return {};
   }
 
+  // a recorder failure never refuses or ends the session it describes
+  private async _record_session(
+    subject: unknown,
+    kind: AgentSessionEvent['kind'],
+    peerIp: string | null,
+    reason?: string,
+  ): Promise<void> {
+    const record = this.deps.recordAgentSession;
+    if (record === undefined || !isSubjectDevice(subject)) return;
+    try {
+      await record({
+        deviceId: subject.deviceId,
+        kind,
+        peerIp,
+        bootId: subject.bootId,
+        planId: subject.planId,
+        ...(reason === undefined ? {} : { reason }),
+      });
+    } catch (exc) {
+      await this.deps.logger.warning(
+        `agent session ${kind} record failed device_id=${subject.deviceId}: ${getErrorMessage(exc)}`,
+      );
+    }
+  }
+
   private _caller_peer_ip(context: ServicerContextLike): string | null {
     const metadata = context.metadata;
     return parsePeerIp(context.peer(), metadata === undefined ? undefined : (key) => metadata(key));
@@ -614,6 +657,7 @@ export class AgentServicer {
     rpcName: string,
     subjectId: string,
     context: ServicerContextLike,
+    beforeAbort?: () => Promise<void>,
   ): Promise<boolean> {
     if (peerMatches(binding.peerIp, callerPeerIp)) return false;
     const decision = decideRefusal(
@@ -623,6 +667,7 @@ export class AgentServicer {
     );
     if (decision.line !== null) await this.deps.logger.warning(decision.line);
     if (!decision.refuse) return false;
+    await beforeAbort?.();
     await context.abort(GrpcStatusCode.PERMISSION_DENIED, 'session peer address does not match the token');
     return true;
   }

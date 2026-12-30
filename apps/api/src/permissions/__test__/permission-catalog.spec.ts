@@ -119,7 +119,7 @@ describe('permission catalog', () => {
     }
   });
 
-  it('marks exactly the cross-tenant keys and the instance-wide catalog writes of the core catalog as operator-scope', () => {
+  it('marks exactly the cross-tenant keys, the instance-wide catalog writes and the cross-organization bulk upsert of the core catalog as operator-scope', () => {
     const operatorScopeKeys = CORE_APP_PERMISSIONS.filter((p) => p.scope === 'operator').map((p) =>
       key(p.resource, p.action),
     );
@@ -130,6 +130,7 @@ describe('permission catalog', () => {
       'admin.servers:read',
       'admin.zones:maintenance',
       'admin.zones:read',
+      'bulk-upsert:write',
       'device-model:create',
       'device-model:delete',
       'device-model:update',
@@ -174,6 +175,7 @@ describe('permission catalog', () => {
   it.each([
     ['admin.ssh-keys:read', 'read-only'],
     ['admin.ssh-keys:create', 'mutating'],
+    ['admin.zones:update', 'mutating'],
   ])('leaves %s to the hydra-infra plugin, classified %s, and out of the core catalog', (k, audit) => {
     expect(coreKeySet.has(k)).toBe(false);
     const hydraInfraInstalled = pluginsConfig.some((entry) => entry.plugin.id === 'hydra-infra');

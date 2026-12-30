@@ -12,25 +12,20 @@ import {
 } from '../monitoring/device-health/device-health.service';
 import { MonitoringIcmpServiceModule } from '../monitoring/icmp/icmp-service.module';
 import { ICMP_SERVICE_FACTORY, type IcmpServiceFactory as IcmpModuleFactory } from '../monitoring/icmp/icmp.types';
+import { singlePingAdapter } from '../monitoring/icmp/ping-once';
 import { registerSagaDef } from '../saga-framework/saga-registry';
 
 import { buildDeviceHealthCheckSaga } from './device-health-check.workflow';
 import { CheckDeviceHealthStep } from './steps/check-device-health.step';
 
 function adaptIcmpFactory(factory: IcmpModuleFactory): DeviceHealthIcmpFactory {
+  const singlePing = singlePingAdapter(factory);
   return {
     create: (jobId: string) => {
-      const svc = factory.create(jobId);
+      const svc = singlePing.create(jobId);
       return {
         executePingTest: async (args) => {
-          const res = await svc.executePingTest({
-            ip: args.ip,
-            count: args.count,
-            timeout: args.timeout,
-            packetSize: 56,
-            interval: 1,
-            extendedMetrics: false,
-          });
+          const res = await svc.executePingTest(args);
           const out: Record<string, unknown> = Object.fromEntries(Object.entries(res));
           if (typeof out.metrics === 'object' && out.metrics !== null) {
             out.metrics = Object.fromEntries(Object.entries(out.metrics));

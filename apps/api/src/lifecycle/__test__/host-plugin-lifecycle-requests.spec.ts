@@ -220,6 +220,44 @@ describe('HostPluginLifecycleRequests', () => {
     expect(ref.jobId).toBe('job-1');
   });
 
+  describe('expected rental', () => {
+    const actor = { deviceId: 'device-1', userId: 'user-1', source: RequestSource.UI };
+    const owned = { ...actor, organizationId: 'org-1' };
+
+    it('forwards the deployment id, and null for none', async () => {
+      await adapter.requestDeprovision({ ...owned, expectedDeploymentId: 'dep-1' });
+      await adapter.requestLifecycleDeprovision({ ...actor, expectedDeploymentId: null });
+
+      expect(lifecycle.requestDeprovision.mock.calls[0][0]).toHaveProperty('expectedDeploymentId', 'dep-1');
+      expect(lifecycle.requestDeprovisionWithoutDeployment.mock.calls[0][0]).toHaveProperty(
+        'expectedDeploymentId',
+        null,
+      );
+    });
+
+    it('keeps an omitted value undefined', async () => {
+      await adapter.requestDeprovision(owned);
+      await adapter.requestLifecycleDeprovision(actor);
+
+      expect(lifecycle.requestDeprovision.mock.calls[0][0].expectedDeploymentId).toBeUndefined();
+      expect(lifecycle.requestDeprovisionWithoutDeployment.mock.calls[0][0].expectedDeploymentId).toBeUndefined();
+    });
+
+    it.each([null, '', 7])('refuses %j as the rental to end', async (value) => {
+      const invalid = JSON.parse(JSON.stringify({ ...owned, expectedDeploymentId: value }));
+
+      await expect(adapter.requestDeprovision(invalid)).rejects.toThrow();
+      expect(lifecycle.requestDeprovision).not.toHaveBeenCalled();
+    });
+
+    it('refuses a deployment id on a wipe', async () => {
+      const invalid = JSON.parse(JSON.stringify({ ...actor, expectedDeploymentId: 'dep-1' }));
+
+      await expect(adapter.requestLifecycleDeprovision(invalid)).rejects.toThrow();
+      expect(lifecycle.requestDeprovisionWithoutDeployment).not.toHaveBeenCalled();
+    });
+  });
+
   describe('operator surface under maintenance', () => {
     const reprovisionInput = {
       deviceId: 'device-1',

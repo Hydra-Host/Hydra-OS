@@ -2,9 +2,11 @@ import { getErrorMessage } from '../common/error-utils.js';
 import { logDebug } from '../logger/logger.service.js';
 import type { NetworkInterface } from '../zctrl-network/self-network.js';
 
+import { countSourceDrop } from './dhcp-engine-helpers.js';
 import type { DhcpLogger } from './dhcp-manager-types.js';
-import { FrameParseError, parseFrame } from './l2/frame.js';
+import { FrameParseError, bufferToIp, bufferToMac, isBroadcastFromOtherMac, parseFrame } from './l2/frame.js';
 import type { NativeSocketResult, PacketSocket } from './l2/packet-socket.js';
+import { RateLimitedLog } from './rate-limited-log.js';
 
 export interface PacketSocketEntry {
   socket: PacketSocket;
@@ -26,13 +28,25 @@ export class PacketSocketSet implements PacketSocketView {
   // Set to true once the AF_PACKET addon/capability is confirmed unavailable (host-wide), so the
   // reconcile stops re-probing and re-logging every pass (e.g. addon absent on macOS dev).
   private afpacketDisabled = false;
+  private readonly spoofedSourceLog: RateLimitedLog;
 
   constructor(
     private readonly createPacketSocket: (ifname: string) => NativeSocketResult,
     private readonly resolveIfindex: (ifname: string) => number | null,
     private readonly logger: DhcpLogger,
-    private readonly onPayload: (ifindex: number, ifname: string, payload: Buffer, jobId: string) => void,
-  ) {}
+    private readonly onPayload: (
+      ifindex: number,
+      ifname: string,
+      payload: Buffer,
+      jobId: string,
+      sourceIp: string,
+    ) => void,
+    // Must match the pipeline's answer gate (leader and hydrated): a standby forwards every frame unjudged.
+    private readonly isServing: () => boolean,
+    nowMs: () => number = Date.now,
+  ) {
+    this.spoofedSourceLog = new RateLimitedLog((message) => this.logger.warn(message, { jobId: '' }), nowMs);
+  }
 
   get size(): number {
     return this.byName.size;
@@ -100,7 +114,16 @@ export class PacketSocketSet implements PacketSocketView {
       ps.onFrame((raw) => {
         try {
           const parsed = parseFrame(raw.frame);
-          this.onPayload(raw.ifindex, ifname, parsed.payload, jobId);
+          if (this.isServing() && isBroadcastFromOtherMac(parsed)) {
+            countSourceDrop('ethernet-source');
+            const source = bufferToMac(parsed.srcMac);
+            this.spoofedSourceLog.log(
+              ifname,
+              `DHCP AF_PACKET broadcasts on ${ifname} dropped for an Ethernet source that does not match a 6-byte client hardware address, the latest from ${source}`,
+            );
+            return;
+          }
+          this.onPayload(raw.ifindex, ifname, parsed.payload, jobId, bufferToIp(parsed.srcIp));
         } catch (error) {
           if (error instanceof FrameParseError) {
             this.logger.warn(`DHCP AF_PACKET malformed frame on ${ifname}: ${getErrorMessage(error)}`, { jobId });

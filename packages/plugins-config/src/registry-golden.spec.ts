@@ -34,6 +34,7 @@ const VALUES: Record<string, Record<string, string>> = {
     NETBIRD_GROUP_BRIDGES: 'Golden Bridges',
     NETBIRD_GROUP_SUPPORT: 'Golden Support',
     NETBIRD_MODE: 'plan',
+    NETBIRD_ROUTER_MASQUERADE: 'false',
     HYDRAOS_OPERATOR_ORG_ID: 'admin-org',
   },
   netris: {

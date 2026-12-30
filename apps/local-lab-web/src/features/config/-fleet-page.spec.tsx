@@ -221,7 +221,7 @@ function fleetConfig(): FleetConfig {
     nodes: [],
     zones: ['local'],
     network: {
-      name: 'brokkr-net',
+      name: 'hydraos-net',
       cidr: '192.168.200.0/24',
       bmcCidr: '192.168.105.0/24',
       domain: 'sim.local',
@@ -533,7 +533,7 @@ describe('ConfigFleetPage — the network section', () => {
   it('exposes every plane field, not just the two cidrs', () => {
     openFleet({}, [vmNode('cpu-1', 'sim-zone')]);
 
-    expect(screen.getByDisplayValue('brokkr-net')).toBeTruthy();
+    expect(screen.getByDisplayValue('hydraos-net')).toBeTruthy();
     expect(screen.getByDisplayValue('sim.local')).toBeTruthy();
     expect(screen.getByDisplayValue('192.168.200.0/24')).toBeTruthy();
     expect(screen.getByDisplayValue('192.168.105.0/24')).toBeTruthy();

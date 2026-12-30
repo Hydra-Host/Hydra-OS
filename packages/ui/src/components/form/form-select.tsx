@@ -77,7 +77,7 @@ function FormSelect<T extends FieldValues>({
                   <span className={cn('truncate', !field.value && 'text-text-dim')}>
                     {field.value ? (options.find((o) => o.value === field.value)?.label ?? field.value) : placeholder}
                   </span>
-                  {field.value && (
+                  {field.value && !disabled && (
                     <span
                       role="button"
                       tabIndex={0}

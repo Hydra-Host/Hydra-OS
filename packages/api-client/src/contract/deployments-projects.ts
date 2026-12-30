@@ -8,6 +8,7 @@ import {
 } from '../schemas/deployments-projects';
 import { ErrorResponseSchema } from '../schemas/index';
 import { createPaginatedResponseSchema, PaginationQuerySchema } from '../schemas/pagination';
+import { PLAIN_TEXT_RULES } from '../schemas/plain-text';
 import { type RouteMetadata } from './metadata';
 import { authedRoleGatedErrorResponses } from './responses';
 
@@ -24,8 +25,7 @@ export const deploymentsProjectsRoutes = c.router({
       400: ErrorResponseSchema,
     },
     summary: 'Create a new project',
-    description:
-      'Creates a new deployment project for the current organization. Projects are used to group related deployments.',
+    description: `Creates a new deployment project for the current organization. Projects are used to group related deployments. The name is plain text: ${PLAIN_TEXT_RULES}`,
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -70,7 +70,7 @@ export const deploymentsProjectsRoutes = c.router({
     },
     summary: 'Update a deployment project',
     description:
-      'Updates the name and default status of a deployment project. Setting isDefault to true makes this the default project for new deployments.',
+      'Updates the name and default status of a deployment project; omit the name to keep it. Setting isDefault to true makes this the default project for new deployments.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

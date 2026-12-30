@@ -625,7 +625,7 @@ hydraos deployments:projects --json
 
 ### `hydraos deployments:create-project [--name <name>] [--json]`
 
-Create a deployment project. Interactive mode prompts for the name.
+Create a deployment project. Interactive mode prompts for the name. The name is 1 to 100 characters of plain text: `<`, `>`, `"`, `'`, `/`, `\`, HTML entities and bidi control characters are rejected before the request is sent.
 
 ```bash
 hydraos deployments:create-project                          # Interactive
@@ -1550,7 +1550,7 @@ hydraos org retry-delivery <id> --json                              # JSON outpu
 
 ### `hydraos org webhooks stats [--json]`
 
-Show aggregate webhook statistics.
+Show webhook counts (`total`, `active`, and `failed` — active webhooks with at least one recorded failure) and up to 20 recent deliveries.
 
 **JSON output shape** (`--json`):
 
@@ -2063,7 +2063,7 @@ hydraos account profile --json       # JSON output
 
 ### `hydraos account profile update`
 
-Update your profile. Only the fields you provide are changed. Omitted flags are prompted interactively with the current value pre-filled. All three flags provided = no prompts (one-shot mode).
+Update your profile. Only the fields you provide are changed. Omitted flags are prompted interactively with the current value pre-filled. All three flags provided = no prompts (one-shot mode). Requires an email/password session login; API keys are refused with a 403, including a key saved by an earlier `hydraos login -k` or `--api-key` login (unset `HYDRAOS_API_KEY` and log in again without `-k`/`--api-key`).
 
 ```bash
 hydraos account profile update                                                # interactive: prompts for all three fields
@@ -2133,7 +2133,7 @@ hydraos account ssh-keys <id> --json  # key detail as JSON
 
 ### `hydraos account ssh-keys add`
 
-Register a new SSH public key. Omitted flags are prompted interactively.
+Register a new SSH public key. Omitted flags are prompted interactively. The name is 1 to 100 characters of plain text: `<`, `>`, `"`, `'`, `/`, `\`, HTML entities and bidi control characters are rejected before the request is sent.
 
 ```bash
 hydraos account ssh-keys add                                           # interactive

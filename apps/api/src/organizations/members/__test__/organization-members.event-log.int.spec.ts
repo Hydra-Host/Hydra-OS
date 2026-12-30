@@ -297,6 +297,9 @@ describe.skipIf(!connectionString)('member event capture (integration, live DB)'
   describe('role change', () => {
     it('persists one atomic evidence row alongside the assignment', async () => {
       const membership = await makeMembership();
+      const { assignedRoleId: previousRoleId } = await prisma.member.findUniqueOrThrow({
+        where: { id: membership.id },
+      });
       const service = buildService(realEventLog());
 
       await runInContext(() =>
@@ -315,7 +318,11 @@ describe.skipIf(!connectionString)('member event capture (integration, live DB)'
         targetId: membership.id,
         targetLabel: membership.email,
       });
-      expect(rows[0].metadata).toEqual({ userId: membership.userId, assignedRoleId: systemMemberRoleId });
+      expect(rows[0].metadata).toEqual({
+        userId: membership.userId,
+        assignedRoleId: systemMemberRoleId,
+        previousRoleId,
+      });
 
       const row = await prisma.member.findUniqueOrThrow({ where: { id: membership.id } });
       expect(row.assignedRoleId).toBe(systemMemberRoleId);

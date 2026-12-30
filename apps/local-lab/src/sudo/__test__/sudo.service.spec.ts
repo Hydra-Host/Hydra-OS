@@ -16,8 +16,9 @@ vi.mock('node:fs', async (importOriginal) => {
   return { ...actual, readdirSync: readdirMock };
 });
 
-const HELPER = '/nix/store/y6mcb9q49kmw23xv3jcnpaah4k43c7fa-brokkr-sim-priv/bin/brokkr-sim-priv';
-const HELPER_DROPIN = 'brokkr-sim-y6mcb9q49kmw';
+const HELPER = '/nix/store/y6mcb9q49kmw23xv3jcnpaah4k43c7fa-hydraos-sim-priv/bin/hydraos-sim-priv';
+const HELPER_DROPIN = 'hydraos-sim-y6mcb9q49kmw';
+const LEGACY_DROP_IN = 'brokkr-sim';
 
 let written: string[];
 
@@ -309,12 +310,12 @@ describe('sudoersDropInName', () => {
   });
 
   it('gives two helper revisions two different names', () => {
-    const other = '/nix/store/zzz0000000001111111111111111111z-brokkr-sim-priv/bin/brokkr-sim-priv';
+    const other = '/nix/store/zzz0000000001111111111111111111z-hydraos-sim-priv/bin/hydraos-sim-priv';
     expect(sudoersDropInName(other)).not.toBe(sudoersDropInName(HELPER));
   });
 
   it('returns null for a helper outside the nix store', () => {
-    expect(sudoersDropInName('/usr/local/bin/brokkr-sim-priv')).toBeNull();
+    expect(sudoersDropInName('/usr/local/bin/hydraos-sim-priv')).toBeNull();
   });
 });
 
@@ -324,15 +325,19 @@ describe('sudoersDrift', () => {
   });
 
   it("reports drift when only a sibling checkout's drop-in is installed", () => {
-    expect(sudoersDrift({ helperBin: HELPER, installed: ['brokkr-sim-aaaaaaaaaaaa'] })).toMatch(/other checkouts/);
+    expect(sudoersDrift({ helperBin: HELPER, installed: ['hydraos-sim-aaaaaaaaaaaa'] })).toMatch(/other checkouts/);
+  });
+
+  it("reports drift when only a pre-rebrand checkout's drop-in is installed", () => {
+    expect(sudoersDrift({ helperBin: HELPER, installed: [`${LEGACY_DROP_IN}-aaaaaaaaaaaa`] })).toMatch(/other checkouts/);
   });
 
   it('reports drift when the legacy unsuffixed drop-in owns the host', () => {
-    expect(sudoersDrift({ helperBin: HELPER, installed: ['brokkr-sim'] })).toMatch(/legacy host-wide/);
+    expect(sudoersDrift({ helperBin: HELPER, installed: [LEGACY_DROP_IN] })).toMatch(/legacy host-wide/);
   });
 
   it('reports drift when the legacy drop-in is installed alongside this checkout, not instead of it', () => {
-    expect(sudoersDrift({ helperBin: HELPER, installed: ['brokkr-sim', HELPER_DROPIN] })).toMatch(/legacy host-wide/);
+    expect(sudoersDrift({ helperBin: HELPER, installed: [LEGACY_DROP_IN, HELPER_DROPIN] })).toMatch(/legacy host-wide/);
   });
 
   it('reports drift when no sim drop-in is installed at all', () => {
@@ -344,7 +349,7 @@ describe('sudoersDrift', () => {
   });
 
   it('pins nothing when the helper is not a nix store path', () => {
-    expect(sudoersDrift({ helperBin: '/usr/local/bin/brokkr-sim-priv', installed: [] })).toBeNull();
+    expect(sudoersDrift({ helperBin: '/usr/local/bin/hydraos-sim-priv', installed: [] })).toBeNull();
   });
 
   it('pins nothing when sudoers.d cannot be listed', () => {
@@ -411,7 +416,7 @@ describe('SudoService.preflight', () => {
 
   it("refuses when a sibling checkout's drop-in owns the host policy, even though sudo -n succeeds", async () => {
     exitWith(0);
-    readdirMock.mockReturnValue(['brokkr-sim-aaaaaaaaaaaa']);
+    readdirMock.mockReturnValue(['hydraos-sim-aaaaaaaaaaaa']);
 
     const pf = await svc.preflight();
 
@@ -422,7 +427,7 @@ describe('SudoService.preflight', () => {
 
   it('names the legacy shadow rather than the generic probe failure when both drop-ins are installed', async () => {
     exitWith(1);
-    readdirMock.mockReturnValue(['brokkr-sim', HELPER_DROPIN]);
+    readdirMock.mockReturnValue([LEGACY_DROP_IN, HELPER_DROPIN]);
 
     const pf = await svc.preflight();
 

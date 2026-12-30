@@ -7,7 +7,6 @@ import { expectAppShell, ownerApi, page, parseResponse } from './organizations.j
 const PRIVATE_ASN_MIN = 4_200_000_000;
 const PRIVATE_ASN_SPAN = 94_967_294;
 
-const IdBody = z.object({ id: z.string() });
 const NamedBody = z.object({ id: z.string(), name: z.string() });
 const AsnBody = z.object({ id: z.string(), asn: z.number() });
 const AddressBody = z.object({

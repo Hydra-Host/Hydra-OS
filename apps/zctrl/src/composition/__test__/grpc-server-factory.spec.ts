@@ -27,6 +27,7 @@ import {
   buildAuthInterceptorDepsFromInjected,
   buildGatewayModuleOptions,
   liveMarkerStore,
+  agentConnectionCheck,
   PEER_ANCHOR_RESOLVER,
   ZCTRL_REGISTRY_READER,
   type AgentServicerCollaborators,
@@ -57,7 +58,11 @@ function buildFakeCollaborators(): AgentServicerCollaborators {
     liveMarkers: {
       exists: async () => false,
       set: async () => 'OK',
+      hget: async () => null,
+      hset: async () => 1,
+      hgetall: async () => ({}),
     },
+    isAgentConnected: () => false,
   } satisfies AgentServicerCollaborators;
 }
 
@@ -70,7 +75,7 @@ async function compileGatewayTestingModule(overrides: { transportFactory?: GrpcT
     bind: vi.fn().mockImplementation(async <T>(_s: unknown, fn: () => Promise<T>) => fn()),
     currentSubject: vi.fn().mockReturnValue(null),
   };
-  const fakeRegistry = {} as ConnectionRegistry;
+  const fakeRegistry = { isConnected: vi.fn().mockReturnValue(false) } as unknown as ConnectionRegistry;
   const fakePublisher = {} as ResultPublisherService;
   const fakeReader = {
     getAllZctrlHostnames: vi.fn().mockResolvedValue([]),
@@ -80,6 +85,9 @@ async function compileGatewayTestingModule(overrides: { transportFactory?: GrpcT
     secretGet: vi.fn().mockResolvedValue(null),
     exists: vi.fn().mockResolvedValue(false),
     set: vi.fn().mockResolvedValue('OK'),
+    hget: vi.fn().mockResolvedValue(null),
+    hset: vi.fn().mockResolvedValue(1),
+    hgetall: vi.fn().mockResolvedValue({}),
   } as unknown as RedisService;
   const fakeResultsAdapter = {
     enqueuePhoneHome: vi.fn().mockResolvedValue(true),
@@ -222,7 +230,96 @@ describe('grpc-server-factory wiring', () => {
   });
 
   it('rejects a redis cache that cannot hold the live markers', () => {
-    expect(() => liveMarkerStore({ secretGet: async () => null })).toThrow('live markers');
+    expect(() => liveMarkerStore({ secretGet: async () => null })).toThrow('live marker');
+  });
+
+  it('rejects a registry that cannot say whether an agent is connected', () => {
+    expect(() => agentConnectionCheck({})).toThrow('isConnected');
+  });
+
+  it('wires the servicer agent session recorder over the injected redis and registry', async () => {
+    const redis = {
+      secretGet: vi.fn(async () => null),
+      exists: vi.fn(async () => true),
+      set: vi.fn(async () => 'OK'),
+      hget: vi.fn(async (_key: string, _field: string) => null),
+      hset: vi.fn(async (_key: string, _mapping: Record<string, string>, _ttl?: number) => 1),
+      hgetall: vi.fn(async () => ({})),
+    };
+    const registry = { isConnected: vi.fn((_deviceId: string) => true) };
+    const options = buildGatewayModuleOptions({
+      tokenServiceToken: AgentTokenService,
+      authContextServiceToken: AuthContextService,
+      connectionRegistryToken: ConnectionRegistry,
+      resultPublisherToken: ResultPublisherService,
+      zctrlRegistryReaderToken: ZCTRL_REGISTRY_READER,
+      peerAnchorResolverToken: PEER_ANCHOR_RESOLVER,
+      redisCacheToken: RedisService,
+      resultsAdapterToken: Symbol('FAKE_RESULTS_ADAPTER'),
+      agentUpgradeServiceToken: AGENT_UPGRADE_SERVICE,
+      autoCollectionServiceToken: AutoCollectionService,
+    });
+    const injected = (options.agentServicerDepsInject ?? []).map((token) =>
+      token === RedisService ? redis : token === ConnectionRegistry ? registry : {},
+    );
+
+    await options.agentServicerDeps(...injected).recordAgentSession?.({
+      deviceId: 'dev-1',
+      kind: 'open',
+      peerIp: '10.0.1.60',
+      bootId: null,
+      planId: null,
+    });
+
+    expect(registry.isConnected).toHaveBeenCalledWith('dev-1');
+    const [key, mapping, ttl] = redis.hset.mock.calls[0] ?? [];
+    expect(key).toBe('agent:session:dev-1');
+    expect(ttl).toBe(86_400);
+    expect(Object.values(mapping ?? {}).map((raw) => JSON.parse(raw))).toEqual([
+      expect.objectContaining({ connected: true, held: true, peerIp: '10.0.1.60' }),
+    ]);
+  });
+
+  it('forwards the recorded session events to the hub through the injected results adapter', async () => {
+    const redis = {
+      secretGet: vi.fn(async () => null),
+      exists: vi.fn(async () => true),
+      set: vi.fn(async () => 'OK'),
+      hget: vi.fn(async (_key: string, _field: string) => null),
+      hset: vi.fn(async (_key: string, _mapping: Record<string, string>, _ttl?: number) => 1),
+      hgetall: vi.fn(async () => ({})),
+    };
+    const registry = { isConnected: vi.fn((_deviceId: string) => false) };
+    const results = { enqueueAgentSession: vi.fn(async (_args: unknown) => true) };
+    const resultsToken = Symbol('FAKE_RESULTS_ADAPTER');
+    const options = buildGatewayModuleOptions({
+      tokenServiceToken: AgentTokenService,
+      authContextServiceToken: AuthContextService,
+      connectionRegistryToken: ConnectionRegistry,
+      resultPublisherToken: ResultPublisherService,
+      zctrlRegistryReaderToken: ZCTRL_REGISTRY_READER,
+      peerAnchorResolverToken: PEER_ANCHOR_RESOLVER,
+      redisCacheToken: RedisService,
+      resultsAdapterToken: resultsToken,
+      agentUpgradeServiceToken: AGENT_UPGRADE_SERVICE,
+      autoCollectionServiceToken: AutoCollectionService,
+    });
+    const injected = (options.agentServicerDepsInject ?? []).map((token) =>
+      token === RedisService ? redis : token === ConnectionRegistry ? registry : token === resultsToken ? results : {},
+    );
+
+    await options.agentServicerDeps(...injected).recordAgentSession?.({
+      deviceId: 'dev-1',
+      kind: 'close',
+      peerIp: '10.0.1.60',
+      bootId: 'boot-1',
+      planId: 'plan-1',
+    });
+
+    expect(redis.hset).toHaveBeenCalledOnce();
+    expect(results.enqueueAgentSession).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ device_id: 'dev-1', kind: 'close', boot_id: 'boot-1', plan_id: 'plan-1' }),
+    );
   });
 
   it('wires the servicer live session recorder over the injected redis', async () => {
@@ -230,6 +327,9 @@ describe('grpc-server-factory wiring', () => {
       secretGet: vi.fn(async () => null),
       exists: vi.fn(async (_key: string) => true),
       set: vi.fn(async (_key: string, _value: string, _ttl?: number) => 'OK'),
+      hget: vi.fn(async () => null),
+      hset: vi.fn(async () => 1),
+      hgetall: vi.fn(async () => ({})),
     };
     const options = buildGatewayModuleOptions({
       tokenServiceToken: AgentTokenService,
@@ -243,7 +343,9 @@ describe('grpc-server-factory wiring', () => {
       agentUpgradeServiceToken: AGENT_UPGRADE_SERVICE,
       autoCollectionServiceToken: AutoCollectionService,
     });
-    const injected = (options.agentServicerDepsInject ?? []).map((token) => (token === RedisService ? redis : {}));
+    const injected = (options.agentServicerDepsInject ?? []).map((token) =>
+      token === RedisService ? redis : token === ConnectionRegistry ? { isConnected: () => false } : {},
+    );
 
     await options.agentServicerDeps(...injected).recordLiveSession('AA:BB:CC:DD:EE:01', '10.0.1.50');
 

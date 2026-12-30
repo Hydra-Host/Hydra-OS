@@ -1,12 +1,14 @@
 import {
   type InterfaceLinkType,
   type InterfaceType,
+  JobType,
   Prisma,
   ServerLifecycleStatus,
   ZoneNetworkType,
 } from '@repo/database';
 import { formatMacAddress } from '@repo/database/extensions/mac-address';
 import { deviceModelSlug } from '@repo/device-domain';
+import { TERMINAL_PHASES } from '@repo/lifecycle';
 import { guidStorageForms, guidsEqual, normalizeGuid, sleep, slugify } from '@repo/utils';
 import { randomUUID } from 'node:crypto';
 import { getErrorMessage } from 'src/common/error-utils';
@@ -17,6 +19,7 @@ import { isPoolTimeout, isTransactionConflict } from 'src/common/transaction-ret
 import { deviceOwningOrganizationId } from 'src/common/zone-ownership';
 import type { LoggerService } from 'src/logger/logger.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
+import { OPEN_JOB_STATUSES } from 'src/utils/settle-commission-job';
 import type {
   CollectorNameV2,
   DeviceMutation,
@@ -38,6 +41,7 @@ interface ApplyMutationsOptions {
   baseBackoffMs?: number;
   resolveInterfaceName?: InterfaceNameResolver;
   networkRows?: NetworkRowsMode;
+  jobId?: string;
 }
 
 // two interface names the run's name map does not relate reported one MAC: `owner` keeps it, `twin` is stored without one
@@ -84,41 +88,140 @@ export async function applyMutations(
   const resolveInterfaceName = options.resolveInterfaceName ?? ((name) => name);
   const networkRows = options.networkRows ?? 'apply';
 
+  const { value: result, attempts } = await runWithTransactionRetry(
+    prisma,
+    'applyMutations',
+    deviceId,
+    logger,
+    { maxRetries, baseBackoffMs, timeout: 30_000, maxWait: 10_000, jobId: options.jobId },
+    (tx) => runMutation(tx, deviceId, mutation, resolveInterfaceName, logger, networkRows),
+  );
+
+  // after commit: the device-effects hook fans out transitions on this write, which must not fire for a rolled-back tx
+  if (mutation.resetLifecycle) {
+    await resetLifecycleIfIdle(prisma, deviceId, logger, {
+      jobId: options.jobId,
+      maxRetries,
+      baseBackoffMs,
+    });
+  }
+
+  return { ...result, attempts };
+}
+
+async function runWithTransactionRetry<T>(
+  prisma: PrismaClient,
+  label: string,
+  deviceId: string,
+  logger: LoggerService,
+  options: { maxRetries: number; baseBackoffMs: number; timeout: number; maxWait: number; jobId?: string },
+  txFn: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<{ value: T; attempts: number }> {
   let attempt = 0;
-  let result: Omit<ApplyMutationsResult, 'attempts'>;
 
   while (true) {
     attempt += 1;
     try {
-      result = await prisma.$transaction(
-        async (tx) => runMutation(tx, deviceId, mutation, resolveInterfaceName, logger, networkRows),
-        {
-          timeout: 30_000,
-          maxWait: 10_000,
-        },
-      );
-      break;
+      const value = await prisma.$transaction(txFn, {
+        timeout: options.timeout,
+        maxWait: options.maxWait,
+      });
+      return { value, attempts: attempt };
     } catch (error) {
-      if (attempt > maxRetries || !isRetryable(error)) {
+      if (attempt > options.maxRetries || !isRetryable(error)) {
         throw error;
       }
-      const backoff = baseBackoffMs * 2 ** (attempt - 1);
+      const backoff = options.baseBackoffMs * 2 ** (attempt - 1);
       logger.warn(
-        `applyMutations retryable failure (attempt ${attempt}/${maxRetries}) for device ${deviceId}: ${getErrorMessage(error)} — retrying in ${backoff}ms`,
+        `${label} retryable failure (attempt ${attempt}/${options.maxRetries}) for device ${deviceId}: ${getErrorMessage(error)} — retrying in ${backoff}ms`,
+        options.jobId,
       );
       await sleep(backoff);
     }
   }
+}
 
-  // after commit: the device-effects hook fans out transitions on this write, which must not fire for a rolled-back tx
-  if (mutation.resetLifecycle) {
-    await prisma.server.updateMany({
-      where: { deviceId, lifecycleStatus: { in: LIFECYCLE_RESET_FROM } },
-      data: { lifecycleStatus: ServerLifecycleStatus.INVENTORY },
-    });
-  }
+async function resetLifecycleIfIdle(
+  prisma: PrismaClient,
+  deviceId: string,
+  logger: LoggerService,
+  options: { jobId?: string; maxRetries: number; baseBackoffMs: number },
+): Promise<boolean> {
+  const { value } = await runWithTransactionRetry(
+    prisma,
+    'resetLifecycleIfIdle',
+    deviceId,
+    logger,
+    {
+      maxRetries: options.maxRetries,
+      baseBackoffMs: options.baseBackoffMs,
+      timeout: 15_000,
+      maxWait: 10_000,
+      jobId: options.jobId,
+    },
+    async (tx) => {
+      // FOR UPDATE (not NO KEY UPDATE) conflicts with FK KEY SHARE taken by concurrent INSERT INTO
+      // LifecycleJob, Job, and Deployment; Device-before-Server matches the repo-wide lock order.
+      const [lockedDevice] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "Device" WHERE id = ${deviceId} AND "deletedAt" IS NULL FOR UPDATE
+      `;
+      if (!lockedDevice) return false;
 
-  return { ...result, attempts: attempt };
+      const [lockedServer] = await tx.$queryRaw<{ id: string; lifecycleStatus: ServerLifecycleStatus }[]>`
+        SELECT id, "lifecycleStatus" FROM "Server" WHERE "deviceId" = ${deviceId} FOR UPDATE
+      `;
+      if (!lockedServer || !LIFECYCLE_RESET_FROM.includes(lockedServer.lifecycleStatus)) {
+        return false;
+      }
+
+      const activeRental = await tx.deployment.findFirst({
+        where: { serverId: lockedServer.id, endDate: null },
+        select: { id: true },
+      });
+      if (activeRental) {
+        logger.log(
+          `Skipping discovery lifecycle reset for device ${deviceId} (${lockedServer.lifecycleStatus}): active rental ${activeRental.id}`,
+          options.jobId,
+        );
+        return false;
+      }
+
+      const openLifecycleJob = await tx.lifecycleJob.findFirst({
+        where: {
+          deviceId,
+          phase: { notIn: [...TERMINAL_PHASES] },
+          ...(options.jobId ? { NOT: { id: options.jobId, jobType: JobType.InventoryCollection } } : {}),
+        },
+        select: { id: true, jobType: true, phase: true },
+      });
+      if (openLifecycleJob) {
+        logger.log(
+          `Skipping discovery lifecycle reset for device ${deviceId} (${lockedServer.lifecycleStatus}): open lifecycle job ${openLifecycleJob.id} (${openLifecycleJob.jobType}, ${openLifecycleJob.phase})`,
+          options.jobId,
+        );
+        return false;
+      }
+
+      const openLegacyJob = await tx.job.findFirst({
+        where: { deviceId, status: { in: OPEN_JOB_STATUSES } },
+        select: { id: true, jobType: true, status: true },
+      });
+      if (openLegacyJob) {
+        logger.log(
+          `Skipping discovery lifecycle reset for device ${deviceId} (${lockedServer.lifecycleStatus}): open job ${openLegacyJob.id} (${openLegacyJob.jobType}, ${openLegacyJob.status})`,
+          options.jobId,
+        );
+        return false;
+      }
+
+      const updated = await tx.server.updateMany({
+        where: { deviceId, lifecycleStatus: { in: LIFECYCLE_RESET_FROM } },
+        data: { lifecycleStatus: ServerLifecycleStatus.INVENTORY },
+      });
+      return updated.count > 0;
+    },
+  );
+  return value;
 }
 
 async function runMutation(

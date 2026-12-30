@@ -17,6 +17,34 @@ const VALID_ATOM: DhcpAtom = {
   relay: null,
 };
 
+describe('DhcpAtomSchema seal', () => {
+  const SEAL = {
+    zoneKeyId: '00000000-0000-0000-0000-0000000000e1',
+    keyGen: 2,
+    ephPub: 'AAAA',
+    ciphertext: 'BBBB',
+    tag: 'CCCC',
+  };
+
+  it('accepts an atom with a seal and keeps it', () => {
+    const parsed = DhcpAtomSchema.parse({ ...VALID_ATOM, seal: SEAL });
+    expect(parsed.seal).toEqual(SEAL);
+  });
+
+  it('accepts an atom without a seal', () => {
+    expect(DhcpAtomSchema.parse(VALID_ATOM).seal).toBeUndefined();
+  });
+
+  it.each([
+    ['an unknown key', { ...SEAL, extra: 1 }],
+    ['a non-uuid zoneKeyId', { ...SEAL, zoneKeyId: 'enrollment' }],
+    ['a negative keyGen', { ...SEAL, keyGen: -1 }],
+    ['non-base64 ciphertext', { ...SEAL, ciphertext: '***' }],
+  ])('rejects a seal with %s', (_name, seal) => {
+    expect(DhcpAtomSchema.safeParse({ ...VALID_ATOM, seal }).success).toBe(false);
+  });
+});
+
 describe('DhcpAtomSchema', () => {
   it('accepts a fully populated valid atom', () => {
     const result = DhcpAtomSchema.safeParse(VALID_ATOM);

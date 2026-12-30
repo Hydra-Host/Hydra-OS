@@ -1,3 +1,4 @@
+import { envFallback } from '@repo/utils/env-fallback';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -52,8 +53,15 @@ export function getConfigFile(): string {
   return join(getConfigDir(), 'config.json');
 }
 
+// npm builds bake process.env.HYDRAOS_DEFAULT_ENV, so it is read by name before the fallback.
+export function getDefaultEnvName(): string {
+  return (
+    process.env.HYDRAOS_DEFAULT_ENV || envFallback('HYDRAOS_DEFAULT_ENV', 'BROKKR_DEFAULT_ENV', process.env) || 'local'
+  );
+}
+
 export function getActiveEnvName(): string {
-  const fallback = process.env.BROKKR_DEFAULT_ENV ?? 'local';
+  const fallback = getDefaultEnvName();
   const configFile = getConfigFile();
   try {
     if (!existsSync(configFile)) return validateEnvName(fallback);

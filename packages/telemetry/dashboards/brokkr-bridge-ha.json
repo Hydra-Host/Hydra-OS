@@ -770,8 +770,8 @@
         },
         {
           "refId": "B",
-          "expr": "max(v8js_memory_heap_limit_bytes{job=\"brokkr-bridge\"})",
-          "legendFormat": "heap limit"
+          "expr": "sum(v8js_memory_heap_space_size_bytes{job=\"brokkr-bridge\"})",
+          "legendFormat": "heap allocated"
         }
       ],
       "options": {

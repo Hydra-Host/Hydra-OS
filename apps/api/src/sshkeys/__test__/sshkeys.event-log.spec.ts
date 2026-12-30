@@ -41,6 +41,7 @@ function build() {
       findUnique: vi.fn().mockResolvedValue(CREATED),
       create: vi.fn().mockResolvedValue(CREATED),
       update: vi.fn().mockResolvedValue({ ...CREATED, dateDeleted: new Date() }),
+      updateManyAndReturn: vi.fn().mockResolvedValue([{ ...CREATED, dateDeleted: new Date() }]),
     },
     $executeRaw: vi.fn(),
     $transaction: vi.fn(),
@@ -214,11 +215,10 @@ describe('SshKeysService event capture', () => {
 
   it('emits nothing when the key does not belong to the caller', async () => {
     const { service, prisma, writes, run } = build();
-    prisma.sshKeys.findUnique.mockResolvedValue(null);
+    prisma.sshKeys.updateManyAndReturn.mockResolvedValue([]);
 
     await run(['ssh-key:delete'], () => service.deleteSshKey('k-1'));
 
     expect(writes).toHaveLength(0);
-    expect(prisma.sshKeys.update).not.toHaveBeenCalled();
   });
 });

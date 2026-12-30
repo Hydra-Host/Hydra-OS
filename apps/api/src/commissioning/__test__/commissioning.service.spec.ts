@@ -618,6 +618,7 @@ function makeMutationService(
     scan: vi.fn(async (..._args: unknown[]) => ['0', []] as [string, string[]]),
     get: vi.fn(async (_key: string) => null as string | null),
     set: vi.fn(async (..._args: unknown[]) => 'OK'),
+    eval: vi.fn(async (..._args: unknown[]) => 1),
     del: vi.fn(async (..._args: unknown[]) => 1),
     pipeline: vi.fn(() => ({ get: vi.fn(), exec: vi.fn(async () => [] as unknown[]) })),
   };
@@ -1392,9 +1393,9 @@ describe('CommissioningService retryCommissioning (reuse the row in place)', () 
     redis.scan.mockResolvedValue(['0', [key]]);
     redis.get.mockImplementation(async (k: string) => (k === key ? JSON.stringify(plan) : null));
     const order: string[] = [];
-    redis.set.mockImplementation(async () => {
+    redis.eval.mockImplementation(async () => {
       order.push('set');
-      return 'OK';
+      return 1;
     });
     commissionDevice.mockImplementation(async () => {
       order.push('enqueue');
@@ -1402,13 +1403,21 @@ describe('CommissioningService retryCommissioning (reuse the row in place)', () 
 
     await service.retryCommissioning(ZONE_ID, DEVICE_ID, retryInput as never);
 
-    const written = redis.set.mock.calls.map((call) => [call[0], JSON.parse(String(call[1])), call[2]]);
-    const recorded = written.find(([, value]) =>
+    const written = redis.eval.mock.calls.map((call) => ({
+      script: String(call[0]),
+      numkeys: call[1],
+      key: call[2],
+      expected: call[3],
+      value: JSON.parse(String(call[4])),
+    }));
+    const recorded = written.find(({ value }) =>
       value.steps.some((step: { step_name: string }) => step.step_name === 'cancelled_attempt'),
     );
-    expect(recorded?.[0]).toBe(key);
-    expect(recorded?.[2]).toBe('KEEPTTL');
-    expect(recorded?.[1].steps).toEqual([
+    expect(recorded?.numkeys).toBe(1);
+    expect(recorded?.key).toBe(key);
+    expect(recorded?.script).toContain('KEEPTTL');
+    expect(recorded?.expected).toBe(JSON.stringify(plan));
+    expect(recorded?.value.steps).toEqual([
       {
         step_name: 'verify_power_on',
         status: 'failed',
@@ -1641,6 +1650,22 @@ describe('CommissioningService pollEnrichmentStatus', () => {
     await expect(service.pollEnrichmentStatus(ZONE_ID, PLAN_ID)).resolves.toEqual({ status: 'expired', error: null });
   });
 
+  it('reports the failed step of a cancelled plan instead of expired', async () => {
+    const { service, redis } = makeMutationService();
+    redis.get.mockResolvedValueOnce(
+      JSON.stringify({
+        plan_id: PLAN_ID,
+        status: 'cancelled',
+        steps: [{ step_name: 'validate_ipmi', status: 'failed', error: 'IPMI credential validation failed' }],
+      }),
+    );
+
+    await expect(service.pollEnrichmentStatus(ZONE_ID, PLAN_ID)).resolves.toEqual({
+      status: 'failed',
+      error: 'IPMI credential validation failed',
+    });
+  });
+
   it('returns unknown (not pending, not a 500) when the stored plan is corrupt non-JSON', async () => {
     const { service, redis } = makeMutationService();
     redis.get.mockResolvedValueOnce('}not json{');
@@ -1822,16 +1847,17 @@ describe('CommissioningService cancelEnrichment', () => {
     expect(lifecycleInbound.recordPlanCancelled).toHaveBeenCalledWith(PLAN_ID, 'Cancelled by operator');
   });
 
-  it('marks a live Redis enrich plan cancelled with KEEPTTL', async () => {
+  it('marks a live Redis enrich plan cancelled with a conditional KEEPTTL write', async () => {
     const { service, redis } = makeMutationService();
     redis.get.mockResolvedValueOnce(JSON.stringify({ plan_id: PLAN_ID, status: 'running', steps: [] }));
 
     await service.cancelEnrichment(ZONE_ID, PLAN_ID);
 
-    const setCall = redis.set.mock.calls.find(([key]) => key === `${ZONE_ID}:bridge:jobs:plan:${PLAN_ID}`);
+    const setCall = redis.eval.mock.calls.find(([, , key]) => key === `${ZONE_ID}:bridge:jobs:plan:${PLAN_ID}`);
     expect(setCall).toBeDefined();
-    expect(setCall?.[1]).toContain('"status":"cancelled"');
-    expect(setCall?.[2]).toBe('KEEPTTL');
+    expect(setCall?.[0]).toContain('KEEPTTL');
+    expect(setCall?.[4]).toContain('"status":"cancelled"');
+    expect(redis.set).not.toHaveBeenCalled();
   });
 
   it('404s a plan id that is not an enrichment job of this zone without touching redis or the queues', async () => {
@@ -2524,5 +2550,152 @@ describe('CommissioningService getCommissioningProgress', () => {
       stage: null,
       detail: 'The installed OS never phoned home within 30m 0s',
     });
+  });
+});
+
+describe('hub plan writes against a concurrent zone controller write', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const KEY = `${ZONE_ID}:bridge:jobs:plan:${DEVICE_ID}`;
+  const stepOf = (name: string, status: string) => ({ step_name: name, operation: name, status });
+
+  function planWith(status: string, steps: ReturnType<typeof stepOf>[]) {
+    return JSON.stringify({ plan_id: DEVICE_ID, device_id: DEVICE_ID, job_class: 'commission', status, steps });
+  }
+
+  function planStore(mutation: ReturnType<typeof makeMutationService>, initial: string) {
+    const store = new Map<string, string>([[KEY, initial]]);
+    const state = { beforeEval: [] as Array<() => void>, evalCalls: 0 };
+    mutation.redis.scan.mockResolvedValue(['0', [KEY]]);
+    mutation.redis.get.mockImplementation(async (key: string) => store.get(key) ?? null);
+    mutation.redis.eval.mockImplementation(async (...args: unknown[]) => {
+      state.evalCalls += 1;
+      state.beforeEval.shift()?.();
+      const [, numkeys, key, expected, next] = args;
+      if (numkeys !== 1 || typeof key !== 'string' || typeof next !== 'string' || store.get(key) !== expected) {
+        return 0;
+      }
+      store.set(key, next);
+      return 1;
+    });
+    return { store, state };
+  }
+
+  it('keeps a step write that lands between the read and the cancel, and still cancels the plan', async () => {
+    const mutation = makeMutationService();
+    const { store, state } = planStore(mutation, planWith('running', [stepOf('power_on', 'running')]));
+    state.beforeEval.push(() => store.set(KEY, planWith('running', [stepOf('power_on', 'complete')])));
+
+    await mutation.service.cancelCommissioning(ZONE_ID, DEVICE_ID);
+
+    const stored = JSON.parse(store.get(KEY) ?? '{}');
+    expect(stored.status).toBe('cancelled');
+    expect(stored.steps).toEqual([stepOf('power_on', 'complete')]);
+    expect(state.evalCalls).toBe(2);
+    expect(mutation.redis.set).not.toHaveBeenCalled();
+  });
+
+  it('does not cancel a plan that finished between the read and the write', async () => {
+    const mutation = makeMutationService();
+    const { store, state } = planStore(mutation, planWith('running', [stepOf('power_on', 'running')]));
+    const finished = planWith('complete', [stepOf('power_on', 'complete')]);
+    state.beforeEval.push(() => store.set(KEY, finished));
+
+    await mutation.service.cancelCommissioning(ZONE_ID, DEVICE_ID);
+
+    expect(store.get(KEY)).toBe(finished);
+  });
+
+  it('cancels a failed plan that still has a pending step, which the zone controller may rewind', async () => {
+    const mutation = makeMutationService();
+    const { store } = planStore(
+      mutation,
+      planWith('failed', [stepOf('wipe', 'complete'), stepOf('install', 'failed'), stepOf('verify', 'pending')]),
+    );
+
+    await mutation.service.cancelCommissioning(ZONE_ID, DEVICE_ID);
+
+    expect(JSON.parse(store.get(KEY) ?? '{}').status).toBe('cancelled');
+  });
+
+  it('cancels a failed plan whose last step failed, which the zone controller may rewind', async () => {
+    const mutation = makeMutationService();
+    const { store } = planStore(
+      mutation,
+      planWith('failed', [
+        stepOf('power_off', 'complete'),
+        stepOf('wait_power_off', 'complete'),
+        stepOf('verify_power_off', 'failed'),
+      ]),
+    );
+
+    await mutation.service.cancelCommissioning(ZONE_ID, DEVICE_ID);
+
+    expect(JSON.parse(store.get(KEY) ?? '{}').status).toBe('cancelled');
+  });
+
+  it('cancels an enrich plan that changed between the read and the write', async () => {
+    vi.spyOn(LifecycleJobRecord, 'findByIdUnscoped').mockResolvedValue(enrichmentJob());
+    const mutation = makeMutationService();
+    const enrichKey = `${ZONE_ID}:bridge:jobs:plan:${ENRICH_JOB_ID}`;
+    const initial = JSON.stringify({ plan_id: ENRICH_JOB_ID, status: 'running', steps: [stepOf('wait', 'running')] });
+    const store = new Map<string, string>([[enrichKey, initial]]);
+    mutation.redis.get.mockImplementation(async (key: string) => store.get(key) ?? null);
+    let raced = false;
+    mutation.redis.eval.mockImplementation(async (...args: unknown[]) => {
+      if (!raced) {
+        raced = true;
+        store.set(
+          enrichKey,
+          JSON.stringify({ plan_id: ENRICH_JOB_ID, status: 'running', steps: [stepOf('wait', 'complete')] }),
+        );
+      }
+      const [, numkeys, key, expected, next] = args;
+      if (numkeys !== 1 || typeof key !== 'string' || typeof next !== 'string' || store.get(key) !== expected) {
+        return 0;
+      }
+      store.set(key, next);
+      return 1;
+    });
+
+    await mutation.service.cancelEnrichment(ZONE_ID, ENRICH_JOB_ID);
+
+    const stored = JSON.parse(store.get(enrichKey) ?? '{}');
+    expect(stored.status).toBe('cancelled');
+    expect(stored.steps).toEqual([stepOf('wait', 'complete')]);
+  });
+
+  it('records the cancelled attempt on top of a step write that landed in between', async () => {
+    const mutation = makeMutationService({ serverLifecycle: ServerLifecycleStatus.FAILED });
+    const { store, state } = planStore(mutation, planWith('failed', [stepOf('power_on', 'failed')]));
+    state.beforeEval.push(() => store.set(KEY, planWith('failed', [stepOf('power_on', 'failed'), stepOf('late', 'complete')])));
+
+    await mutation.service.retryCommissioning(ZONE_ID, DEVICE_ID, {
+      bmcMac: 'AA:BB:CC:DD:EE:01',
+      bmcUsername: 'admin',
+      bmcPassword: 'secret',
+    } as never);
+
+    const stored = JSON.parse(store.get(KEY) ?? '{}');
+    expect(stored.steps.map((step: { step_name: string }) => step.step_name)).toEqual([
+      'power_on',
+      'late',
+      'cancelled_attempt',
+    ]);
+  });
+
+  it('gives up with a warning after a bounded number of refused writes and never writes unconditionally', async () => {
+    const mutation = makeMutationService();
+    const { store, state } = planStore(mutation, planWith('running', [stepOf('power_on', 'running')]));
+    for (let i = 0; i < 10; i++) {
+      state.beforeEval.push(() => store.set(KEY, planWith('running', [stepOf('power_on', `running-${i}`)])));
+    }
+
+    await mutation.service.cancelCommissioning(ZONE_ID, DEVICE_ID);
+
+    expect(state.evalCalls).toBe(5);
+    expect(mutation.redis.set).not.toHaveBeenCalled();
+    expect(JSON.parse(store.get(KEY) ?? '{}').status).toBe('running');
+    expect(mutation.logger.warn).toHaveBeenCalledWith(expect.stringContaining('Gave up writing saga plan'));
   });
 });

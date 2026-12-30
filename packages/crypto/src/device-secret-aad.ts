@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 
-import { isNonEmptyString, serializeAadFlat } from './aad-internal';
+import { assertKeyGen, assertNonEmptyStrings, serializeAadFlat } from './aad-internal';
 
 export const DEVICE_SECRET_AAD_VERSION = 1;
 
@@ -14,20 +14,9 @@ export interface DeviceSecretAadFields {
   keyGen: number;
 }
 
-function validateFields(fields: DeviceSecretAadFields): void {
-  for (const key of ['zoneId', 'zoneKeyId', 'deviceId', 'purpose', 'kind'] as const) {
-    if (!isNonEmptyString(fields[key])) {
-      throw new Error(`deviceSecretAad.${key} must be a non-empty string`);
-    }
-  }
-  const { keyGen } = fields;
-  if (typeof keyGen !== 'number' || !Number.isInteger(keyGen) || keyGen < 0) {
-    throw new Error('deviceSecretAad.keyGen must be a non-negative integer');
-  }
-}
-
 export function deviceSecretAad(fields: DeviceSecretAadFields): Buffer {
-  validateFields(fields);
+  assertNonEmptyStrings('deviceSecretAad', fields, ['zoneId', 'zoneKeyId', 'deviceId', 'purpose', 'kind']);
+  assertKeyGen('deviceSecretAad', fields.keyGen);
   return serializeAadFlat({
     aad_v: DEVICE_SECRET_AAD_VERSION,
     device_id: fields.deviceId,

@@ -18,6 +18,8 @@ export interface MemberRoleChangedEvent {
   organizationId: string;
   membershipId: string;
   roleId: string;
+  /** The role the membership held before the change; absent when the membership was created with the role. */
+  previousRoleId?: string | null;
   actor: MemberRoleChangedActor;
   request?: RequestFields;
   requestId: string | null;
@@ -35,7 +37,7 @@ export async function recordMemberRoleChanged(
     where: { id: event.membershipId },
     select: { userId: true, user: { select: { email: true } } },
   });
-  const target = memberRoleChangedFields(member, event.roleId);
+  const target = memberRoleChangedFields(member, event.roleId, event.previousRoleId);
 
   await eventLog.recordInTransaction(tx, {
     organizationId: event.organizationId,

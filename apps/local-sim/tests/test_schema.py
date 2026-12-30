@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 VALID_FLEET = {
     "network": {
-        "name": "brokkr-net",
+        "name": "hydraos-net",
         "cidr": "192.168.200.0/24",
         "domain": "sim.local",
         "bmc_cidr": "192.168.105.0/24",
@@ -38,7 +38,7 @@ VALID_FLEET = {
 
 def test_valid_fleet_parses():
     fleet = Fleet.model_validate(VALID_FLEET)
-    assert fleet.network.name == "brokkr-net"
+    assert fleet.network.name == "hydraos-net"
     assert fleet.network.bmc_cidr == "192.168.105.0/24"
     assert len(fleet.nodes) == 2
     assert fleet.nodes[0].name == "gpu-1"

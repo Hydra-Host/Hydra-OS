@@ -7,7 +7,7 @@ import { useFillScrollParent } from '@repo/ui/hooks/use-fill-scroll-parent';
 import { cn } from '@repo/ui/utils';
 import { useQuery } from '@tanstack/react-query';
 import type { Table } from '@tanstack/react-table';
-import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { LifeBuoy, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { isForbiddenError } from '../hooks/api-errors';
 import { diagnosticsKeys, useDiagnosticsApi, type DiagnosticsApi } from '../hooks/use-diagnostics-api';
@@ -62,6 +62,7 @@ interface RailJob {
   jobType: string;
   phase: string;
   createdAt: string;
+  rescue?: LifecycleJobSummary['rescue'];
 }
 
 const LIST_FOLDED_KEY = 'jobs-console-list-folded';
@@ -125,7 +126,7 @@ function JobRail({
             type="button"
             aria-current={selected ? 'true' : undefined}
             aria-label={`${job.jobType} job ${job.id.slice(0, 8)}, ${job.phase}`}
-            title={`${job.jobType} · ${formatDate(job.createdAt)}`}
+            title={`${job.jobType}${job.rescue ? ` · Rescue ${job.rescue === 'enter' ? 'on' : 'off'}` : ''} · ${formatDate(job.createdAt)}`}
             onClick={() => onSelectJob(job.id)}
             className={cn(
               'border-border-dim hover:bg-hover-bg/70 flex items-center gap-1.5 rounded-sm border px-1.5 py-1 font-mono text-[10px] uppercase',
@@ -134,6 +135,7 @@ function JobRail({
           >
             <span className={cn('h-1.5 w-1.5 shrink-0 rounded-full', phaseDot(job.phase))} aria-hidden />
             {job.jobType.slice(0, 3)}
+            {job.rescue && <LifeBuoy className="h-3 w-3 shrink-0" aria-hidden />}
           </button>
         );
       })}

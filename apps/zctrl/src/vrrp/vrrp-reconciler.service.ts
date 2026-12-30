@@ -7,10 +7,10 @@ import { createRunExclusive } from '../common/async/run-exclusive';
 import { getErrorMessage, hasErrnoCode } from '../common/error-utils';
 import { CommandFailed, run, type CommandResult } from '../common/process/run-command';
 import { GatedScan, type ConfigScanGate } from '../common/redis/config-generation-gate';
-import { vrrpConfigScanPattern } from '../common/redis/redis-keys';
 import { RedisService } from '../common/redis/redis.service';
 import { readAtom } from '../device-record/atom/atom-fetcher';
 import { ContextLogger } from '../logger/logger.service';
+import { vrrpConfigScanPattern } from '../wire';
 
 import { VrrpValueSchema } from './vrrp-value.schema';
 

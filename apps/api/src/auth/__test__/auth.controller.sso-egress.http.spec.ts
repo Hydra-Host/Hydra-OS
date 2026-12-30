@@ -25,7 +25,7 @@ describe('AuthController SSO outbound guard (HTTP)', () => {
       ],
     }).compile();
     app = moduleRef.createNestApplication({ bodyParser: false });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
   });
 

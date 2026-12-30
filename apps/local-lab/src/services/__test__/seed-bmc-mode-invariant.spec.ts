@@ -3,7 +3,12 @@ import { readFileSync } from 'node:fs';
 import { execBodyFrom, SPOKE_NIX } from './spoke-nix';
 
 const TASK_KEY = '"zone-crypto:seed-bmc" = {';
-const MODE_FREE_INTERPOLATIONS = ['cdRepo "HUB_REPO_PATH"', 'exportSimTaskEnv', 'config.devenv.root'];
+const MODE_FREE_INTERPOLATIONS = [
+  'cdRepo "HUB_REPO_PATH"',
+  'exportSimTaskEnv',
+  'config.devenv.root',
+  'lib.escapeShellArg config.zoneCrypto.hubPrivateKey',
+];
 
 function seedBmcTaskSource(): string {
   const src = readFileSync(SPOKE_NIX, 'utf8');

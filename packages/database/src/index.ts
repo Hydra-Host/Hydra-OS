@@ -1,11 +1,27 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { FEED_SIDE_PATTERN } from '@repo/utils/feed-side';
 import { isRecord } from '@repo/utils/type-guards';
-import { Prisma, PrismaClient, UserKind, type IpamRole, type PrefixStatus } from '../generated/js/client.js';
+import {
+  JobType,
+  LifecycleJobPhase,
+  Prisma,
+  PrismaClient,
+  UserKind,
+  ZoneEastWestNetworkType,
+  ZoneInfinibandPartitionManager,
+  type IpamRole,
+  type LifecycleJob,
+  type PrefixStatus,
+  type Zone,
+} from '../generated/js/client.js';
 import type { AdvancedFilterFieldConfig } from './pagination/paginate.js';
 
 export * from '../generated/js/client.js';
 export { PrismaPg };
+
+/** Days an "EventLog" row stays. For any role but a superuser the database guard refuses to delete a younger one; a
+ *  superuser is exempt, and a table owner can lift the guard by disabling its triggers. */
+export const EVENT_LOG_RETENTION_FLOOR_DAYS = 365;
 
 export interface CreatePrismaClientOptions {
   connectionString: string;
@@ -22,14 +38,53 @@ export const createPrismaClient = (options: CreatePrismaClientOptions): PrismaCl
 
 export const humanUserWhere = { kind: UserKind.Human } satisfies Prisma.UserWhereInput;
 
+// The hub holds a provision until the zone's east-west fabric has written its partition. No plugin deferred it, and
+// only a zone whose InfiniBand partitions brokkr manages holds one, so an older deferral elsewhere never matches.
+export const fabricHoldZoneWhere = {
+  eastWestNetworkType: ZoneEastWestNetworkType.INFINIBAND,
+  infinibandPartitionManager: ZoneInfinibandPartitionManager.BROKKR,
+} satisfies Prisma.ZoneWhereInput;
+
+export const fabricHoldWhere = {
+  phase: LifecycleJobPhase.DEFERRED,
+  deferredBy: null,
+  jobType: JobType.Provision,
+  device: { zone: fabricHoldZoneWhere },
+} satisfies Prisma.LifecycleJobWhereInput;
+
+export function isBrokkrInfinibandZone(
+  zone: Pick<Zone, 'eastWestNetworkType' | 'infinibandPartitionManager'> | null | undefined,
+): boolean {
+  return (
+    zone?.eastWestNetworkType === fabricHoldZoneWhere.eastWestNetworkType &&
+    zone.infinibandPartitionManager === fabricHoldZoneWhere.infinibandPartitionManager
+  );
+}
+
+export function isFabricHold(
+  job: Pick<LifecycleJob, 'phase' | 'deferredBy' | 'jobType'>,
+  zone: Pick<Zone, 'eastWestNetworkType' | 'infinibandPartitionManager'> | null | undefined,
+): boolean {
+  return (
+    job.phase === fabricHoldWhere.phase &&
+    job.deferredBy === null &&
+    job.jobType === fabricHoldWhere.jobType &&
+    isBrokkrInfinibandZone(zone)
+  );
+}
+
 const SERIALIZATION_PG_CODES = new Set(['40001', '40P01']);
+
+// serialization failure, deadlock and lock timeout: the transient states a caller may retry
+export const RETRYABLE_SQLSTATES = new Set(['40001', '40P01', '55P03']);
 
 // The pg driver adapter nests the SQLSTATE under driverAdapterError; `code` is the pre-adapter shape.
 export function postgresErrorCode(meta: unknown): string | null {
   if (!isRecord(meta)) return null;
   const adapterError = meta.driverAdapterError;
-  if (isRecord(adapterError) && isRecord(adapterError.cause) && typeof adapterError.cause.originalCode === 'string') {
-    return adapterError.cause.originalCode;
+  if (isRecord(adapterError) && isRecord(adapterError.cause)) {
+    if (typeof adapterError.cause.originalCode === 'string') return adapterError.cause.originalCode;
+    if (typeof adapterError.cause.code === 'string') return adapterError.cause.code;
   }
   return typeof meta.code === 'string' ? meta.code : null;
 }
@@ -38,13 +93,21 @@ export function postgresErrorCode(meta: unknown): string | null {
 function isSerializationCause(cause: unknown): boolean {
   if (!isRecord(cause)) return false;
   if (cause.kind === 'TransactionWriteConflict') return true;
-  return typeof cause.originalCode === 'string' && SERIALIZATION_PG_CODES.has(cause.originalCode);
+  const code = typeof cause.originalCode === 'string' ? cause.originalCode : cause.code;
+  return typeof code === 'string' && SERIALIZATION_PG_CODES.has(code);
 }
 
 export function isSerializationConflict(error: unknown): boolean {
   if (isRecord(error) && error.name === 'DriverAdapterError') return isSerializationCause(error.cause);
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
   if (error.code === 'P2034') return true;
+  if (
+    isRecord(error.meta) &&
+    isRecord(error.meta.driverAdapterError) &&
+    isSerializationCause(error.meta.driverAdapterError.cause)
+  ) {
+    return true;
+  }
   const pgCode = postgresErrorCode(error.meta);
   return pgCode !== null && SERIALIZATION_PG_CODES.has(pgCode);
 }

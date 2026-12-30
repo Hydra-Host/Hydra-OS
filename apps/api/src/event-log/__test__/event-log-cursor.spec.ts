@@ -25,6 +25,25 @@ describe('event-log cursor encoding', () => {
     expect(decodeCursor(encodeCursor(state))).toEqual(state);
   });
 
+  it('round-trips the pull of a cursor and leaves it out when there is none', () => {
+    const state: CursorState = { replayFrom: floorKey('11:00:00'), scanAfter: key('11:45:30', 'evt-2') };
+    const pull = '6f1c2a54-3a0e-4f4b-9c0e-1d7a8d2f9b10';
+
+    expect(decodeCursor(encodeCursor({ ...state, pull })).pull).toBe(pull);
+    expect(decodeCursor(encodeCursor(state))).not.toHaveProperty('pull');
+  });
+
+  it('rejects a cursor whose pull is not a uuid', () => {
+    const payload = {
+      v: 1,
+      replayFrom: { createdAt: at('11:00:00').toISOString(), id: '' },
+      scanAfter: { createdAt: at('11:00:00').toISOString(), id: '' },
+      pull: 'not-a-uuid',
+    };
+
+    expect(() => decodeCursor(base64url(payload))).toThrow(CursorFormatError);
+  });
+
   it('carries a version marker in the encoded payload', () => {
     const encoded = encodeCursor(initialCursor(at('12:00:00'), HOUR));
 

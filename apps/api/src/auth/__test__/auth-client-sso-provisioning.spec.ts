@@ -47,7 +47,7 @@ const buildClient = (refusalFor?: RefusalFor, requestId: string | null = null) =
     { provision },
     eventLogService as never,
     contextService as never,
-    { findStrictByBreakGlassUser: vi.fn(async () => []) },
+    { findStrictByBreakGlassUser: vi.fn(async () => []), findOrganizationIdOfProvider: vi.fn(async () => null) },
     null,
     null,
     refusalFor ? { refusalFor } : null,

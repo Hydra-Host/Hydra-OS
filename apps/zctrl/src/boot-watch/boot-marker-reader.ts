@@ -10,17 +10,7 @@ import {
   type IpxeChainMarker,
   type IpxeGiveupMarker,
 } from '../common/redis/boot-markers.schema';
-import {
-  deviceRecord,
-  dhcpPxeDecision,
-  dhcpPxeDecisionPattern,
-  discoveryPending,
-  discoveryPendingPattern,
-  ipxeChainHit,
-  ipxeGiveup,
-} from '../common/redis/redis-keys';
 import type { RedisService } from '../common/redis/redis.service';
-import { atomEnvelopeOkSchema } from '../device-record/atom/atom-envelope';
 import { deviceRecordSchema, isPlaceholder } from '../device-record/device-record.schema';
 import { lookupKey } from '../device-record/device-record.service';
 import {
@@ -33,6 +23,16 @@ import {
   type LiveEvidenceMemo,
   type RecordedBoot,
 } from '../hydraos-live/live-cause.diagnostic';
+import {
+  atomEnvelopeOkSchema,
+  deviceRecord,
+  dhcpPxeDecision,
+  dhcpPxeDecisionPattern,
+  discoveryPending,
+  discoveryPendingPattern,
+  ipxeChainHit,
+  ipxeGiveup,
+} from '../wire';
 
 export type { BootMarkerStore, RecordedBoot } from '../hydraos-live/live-cause.diagnostic';
 

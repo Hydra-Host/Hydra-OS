@@ -207,9 +207,9 @@ describe('renderOwnedDevicesConf exporter metric names', () => {
         intervals: { icmp: '600s', cdu: '60s', sensors: '300s' },
       },
     );
-    const inputs = conf.split('[[inputs.http]]').filter((b) => b.includes('"kind": "cdu"'));
-    const fast = inputs.find((b) => b.includes('"group": "chassis_status"'));
-    const slow = inputs.find((b) => b.includes('"group": "sensors"'));
+    const inputs = conf.split('[[inputs.http]]').filter((b) => b.includes('\\"kind\\":\\"cdu\\"'));
+    const fast = inputs.find((b) => b.includes('\\"group\\":\\"chassis_status\\"'));
+    const slow = inputs.find((b) => b.includes('\\"group\\":\\"sensors\\"'));
 
     expect(inputs).toHaveLength(2);
     expect(fast).toContain('interval = "60s"');
@@ -295,5 +295,118 @@ describe('renderOwnedDevicesConf device identity', () => {
 
     expect(identityOf(conf).every((name) => name === 'h100-0042')).toBe(true);
     expect(conf).not.toContain('10.0.0.9');
+  });
+});
+
+const tableHeaders = (conf: string): string[] =>
+  [...conf.matchAll(/^\s*(\[\[?[\w.]+\]\]?)\s*$/gm)].map((match) => match[1] ?? '');
+
+describe('renderOwnedDevicesConf escapes and validates device values', () => {
+  beforeEach(() => resetTelegrafRendererForTests());
+
+  const AWKWARD = 'a"b\\c\'d\ne]f';
+
+  it.each([
+    ['a double quote', 'x"y'],
+    ['a backslash', 'x\\y'],
+    ['a single quote', "x'y"],
+    ['a newline', 'x\ny'],
+    ['a closing bracket', 'x]y'],
+  ])('renders an id and a name holding %s as escaped strings that add no table', (_label, awkward) => {
+    const baseline = tableHeaders(render(SERVER));
+    const conf = render({ ...SERVER, device_id: awkward, internal_name: awkward });
+
+    expect(tableHeaders(conf)).toEqual(baseline);
+    expect(conf).toContain(`# ─── device ${jsonstrBody(awkward)} ──`);
+    expect(conf).toContain(`hostname = "${jsonstrBody(awkward)}"`);
+    expect(conf).toContain(`body = "{\\"device_id\\":${JSON.stringify(JSON.stringify(awkward)).slice(1, -1)}`);
+  });
+
+  it('renders the group body of an http input as one basic string on a single line', () => {
+    const conf = render({ ...SERVER, device_id: AWKWARD });
+    const bodies = conf.split('\n').filter((line) => line.startsWith('  body = '));
+
+    expect(bodies.length).toBeGreaterThan(0);
+    for (const line of bodies) expect(line).toMatch(/^ {2}body = ".*"$/);
+  });
+
+  it.each([
+    ['a quote', '10.0.0.1"]\n[[inputs.other]]'],
+    ['a hostname', 'bmc.example.com'],
+    ['a bracketed address', '[::1]'],
+    ['an address with a zone index', 'fe80::1%eth0'],
+    ['an empty string', ''],
+  ])('leaves out an ICMP family whose address is %s', (_label, address) => {
+    const conf = render({ ...SERVER, icmp_addresses: { ipmi: address, private: '10.9.0.4' } });
+
+    expect(conf).not.toContain(address === '' ? 'urls = [""]' : address);
+    expect(conf).toContain('urls = ["10.9.0.4"]');
+    expect(tableHeaders(conf).filter((header) => header === '[[inputs.ping]]')).toHaveLength(1);
+  });
+
+  it.each([
+    ['a hostname', 'switch.example.com'],
+    ['a quoted string', '10.0.0.1"]\n[[inputs.other]]'],
+    ['null', null],
+  ])('renders no snmp input for a device whose management address is %s', (_label, bmcIp) => {
+    const conf = renderOwnedDevicesConf(
+      [{ device_id: 'pdu-1', kind: 'pdu', pdu_profile: 'apc', bmc_ip: bmcIp, internal_name: 'pdu-1' }],
+      CONFIG,
+    );
+
+    expect(tableHeaders(conf)).not.toContain('[[inputs.snmp]]');
+    expect(conf).not.toContain('udp://');
+  });
+
+  it('writes an IPv4 snmp agent plainly and brackets an IPv6 one', () => {
+    const pdu = (id: string, bmcIp: string): OwnedDevice => ({
+      device_id: id,
+      kind: 'pdu',
+      pdu_profile: 'apc',
+      bmc_ip: bmcIp,
+      internal_name: id,
+    });
+    const conf = renderOwnedDevicesConf([pdu('pdu-a', '10.0.0.9'), pdu('pdu-b', '2001:db8::9')], CONFIG);
+
+    expect(conf).toContain('agents = ["udp://10.0.0.9:161"]');
+    expect(conf).toContain('agents = ["udp://[2001:db8::9]:161"]');
+  });
+
+  it('renders only the tables of the device kinds it was given', () => {
+    const conf = render({ ...SERVER, device_id: AWKWARD, internal_name: AWKWARD });
+
+    expect(new Set(tableHeaders(conf).filter((header) => header.startsWith('[[inputs.')))).toEqual(
+      new Set([
+        '[[inputs.ping]]',
+        '[[inputs.http]]',
+        '[[inputs.http.json_v2]]',
+        '[[inputs.http.json_v2.field]]',
+        '[[inputs.http.json_v2.object]]',
+      ]),
+    );
+  });
+});
+
+function jsonstrBody(value: string): string {
+  return JSON.stringify(value).slice(1, -1);
+}
+
+describe('renderOwnedDevicesConf with a PDU profile name that is not a known profile', () => {
+  beforeEach(() => resetTelegrafRendererForTests());
+
+  it.each(['constructor', 'unknown-vendor', null])('renders a PDU with the profile %j without a profile', (pduProfile) => {
+    const pdu: OwnedDevice = {
+      device_id: 'pdu-9',
+      internal_name: 'p9',
+      kind: 'pdu',
+      pdu_profile: pduProfile,
+      bmc_ip: '10.0.0.9',
+    };
+
+    const conf = renderOwnedDevicesConf([pdu], CONFIG);
+
+    expect(conf).toContain('# ─── device pdu-9');
+    expect(conf).not.toContain('[[inputs.snmp');
+    expect(conf).not.toContain('10.0.0.9:161');
   });
 });

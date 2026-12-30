@@ -132,7 +132,7 @@ export type WebhookDeliveryResponse = z.infer<typeof WebhookDeliverySchema>;
 export const WebhookStatsSchema = z.object({
   total: z.number().describe('Total number of registered webhooks'),
   active: z.number().describe('Number of currently active webhooks'),
-  failed: z.number().describe('Number of recent failed deliveries'),
+  failed: z.number().describe('Number of active webhooks with at least one recorded failure'),
   recentDeliveries: z
     .array(
       z.object({
@@ -157,7 +157,7 @@ export const WebhookStatsSchema = z.object({
           .describe('Associated webhook summary'),
       }),
     )
-    .describe('List of recent webhook deliveries'),
+    .describe('Up to 20 most recent webhook deliveries across all webhooks'),
 });
 
 export type WebhookStats = z.infer<typeof WebhookStatsSchema>;

@@ -58,6 +58,8 @@ export interface DhcpServerDeps {
   publishAtomServedIps?: (ips: Array<{ interface: string; ip: string; cidr: string }>, relayedCidrs?: string[]) => void;
   /** Releases composition-owned resources (the atom/lease Redis client) on stop. */
   onStop?: () => Promise<void>;
+  /** Admits a :4011 or unicast :67 request by source address; defaults to loopback and private sources; composition also admits the served device networks. */
+  acceptSource?: (address: string) => boolean;
   recordPxeDecision?: (mac: string, decision: PxeDecision, mode: PxeDecisionMode, atMs: number) => Promise<void>;
   recordClientLease?: (
     mac: string,

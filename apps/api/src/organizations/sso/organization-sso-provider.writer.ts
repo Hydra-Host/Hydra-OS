@@ -100,10 +100,9 @@ function buildOidcConfig(
     userInfoEndpoint: readsIdToken ? undefined : discovered.userInfoEndpoint,
     tokenEndpointAuthentication: discovered.tokenEndpointAuthentication,
     // better-auth only forwards fields named in `mapping.extraFields` to provisionUser's userInfo;
-    // id/email/name repeat its own unmapped defaults, required whenever `mapping` is set at all.
+    // email/name repeat its own unmapped defaults, required whenever `mapping` is set at all.
     mapping: readsIdToken
       ? {
-          id: 'sub',
           email: 'email',
           name: 'name',
           ...(extra?.entra ? { emailVerified: ENTRA_EMAIL_VERIFIED_CLAIM } : {}),

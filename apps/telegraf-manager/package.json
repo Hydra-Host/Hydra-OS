@@ -5,13 +5,13 @@
   "private": true,
   "description": "Hydra OS telegraf manager — profiles devices and renders the Telegraf owned.conf, reading Redfish directly with zone controller-supplied BMC credentials. Deploys independently of the zone controller.",
   "scripts": {
-    "dev": "nest start --watch",
-    "build": "nest build",
-    "start": "nest start",
+    "dev": "node ../../packages/typescript-config/swc-dev.mjs",
+    "build": "swc src --cli-config-file swc-cli.json",
+    "start": "pnpm build && node --enable-source-maps dist/main",
     "start:prod": "NODE_ENV=production node dist/main",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "lint": "oxlint --type-aware -c ../../packages/eslint-config/oxlint-nest.json src",
+    "lint": "oxlint --type-aware src",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -20,9 +20,9 @@
     "@nestjs/platform-fastify": "^11.1.11",
     "@repo/ipmi": "workspace:*",
     "@repo/monitoring-common": "workspace:*",
+    "@repo/redfish-identity": "workspace:*",
     "@repo/utils": "workspace:*",
     "fastify": "^5.0.0",
-    "ioredis": "^5.10.1",
     "nunjucks": "^3.2.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
@@ -30,20 +30,17 @@
     "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@nestjs/cli": "^11.0.5",
-    "@nestjs/schematics": "^11.0.0",
     "@nestjs/testing": "^11.1.11",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@repo/vite-config": "workspace:*",
-    "@swc/cli": "^0.6.0",
+    "@swc/cli": "^0.8.1",
     "@swc/core": "^1.10.7",
     "@types/node": "^22.10.5",
-    "@types/nunjucks": "^3.2.6",
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@types/nunjucks": "^3.2.7",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "@vitest/coverage-v8": "^4.0.17",
-    "eslint": "^9.31.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "chokidar": "^5.0.0",
     "unplugin-swc": "^1.5.5",
     "vitest": "^4.0.17"
   }

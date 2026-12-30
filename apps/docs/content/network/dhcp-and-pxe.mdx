@@ -49,7 +49,7 @@ A prefix's DHCP policy reaches the wire only when all of the following hold. Hyd
 
 **Custom DHCP options** accept up to 32 code/value pairs. Codes range from 1 to 254 and values are limited to 255 characters. The zone controller rejects duplicate codes. Reserved codes are auto-managed and cannot be set manually. These are the codes the zone controller computes itself, such as the subnet mask, routers, DNS servers, and the lease timers. For any other code, your value takes precedence over the value the zone controller would have generated.
 
-**DHCP relay agent IP** identifies this prefix for relayed traffic. When a relay forwards requests from another segment, the zone controller matches the relay's address to this field to select the prefix. An active associated prefix requires this address.
+**DHCP relay agent IP** identifies this prefix for relayed traffic. When a relay forwards requests from another segment, the zone controller matches the relay's address to this field to select the prefix. The zone controller serves a relayed request only when its relay agent address is set on a served prefix and the packet was sent from that address, so configure the relay to send from it. It drops and logs any other relayed request, including a DHCPINFORM whose relay agent address is 255.255.255.255. An active associated prefix requires this address.
 
 A restarting zone controller rehydrates its lease table from the zone's lease store and does not answer until hydration succeeds. When a client declines an address, it quarantines it rather than re-offering it immediately.
 

@@ -62,7 +62,7 @@ describe('ZctrlResultsConsumer — deploy_os complete rescue-os clear', () => {
     prisma = {
       device: {
         update: vi.fn().mockResolvedValue({}),
-        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID }),
+        findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1' }),
       },
       server: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }) },

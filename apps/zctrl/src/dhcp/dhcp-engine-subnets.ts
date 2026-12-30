@@ -1,6 +1,13 @@
-import { SUBOPT_RELAY_LINK_SELECTION, ZERO_IP, decodeIpSafe, optionIp } from './dhcp-engine-helpers.js';
+import {
+  SUBOPT_RELAY_LINK_SELECTION,
+  type SourceDrop,
+  ZERO_IP,
+  decodeIpSafe,
+  optionIp,
+  requestedIpHint,
+} from './dhcp-engine-helpers.js';
 import type { IngressInfo, SharedNetwork } from './dhcp-engine.types.js';
-import { DHCPDISCOVER, OPT_RELAY_AGENT_INFO, OPT_REQUESTED_IP } from './dhcp-options.js';
+import { DHCPDISCOVER, DHCPREQUEST, OPT_RELAY_AGENT_INFO, OPT_REQUESTED_IP } from './dhcp-options.js';
 import type { DhcpMode } from './dhcp.config.js';
 import type { DhcpMessage } from './protocol.js';
 import type { Subnet } from './subnet.js';
@@ -56,15 +63,20 @@ export function findSubnetByIp(
   return null;
 }
 
-// Kea shared-network selection order: link selection, giaddr (relay) → ciaddr (renew) → requested-IP →
-// ingress-interface group allocation; null when nothing matches (drop).
+// Kea shared-network selection order: link selection, giaddr (relay) → ciaddr (renew) → requested-IP → group
+// allocation; null drops. A relayed packet selects only through a configured relay that sent it.
 export function selectSubnetFor(
   request: DhcpMessage,
   ingress: IngressInfo | null,
   allSubnets: readonly Subnet[],
   sharedNetworks: readonly SharedNetwork[],
+  sourceIp: string | null,
 ): SubnetSelection {
   if (request.giaddr !== ZERO_IP) {
+    const relaySubnet = isRelayOf(allSubnets, request.giaddr, sourceIp ?? ZERO_IP)
+      ? configuredRelaySubnet(allSubnets, request.giaddr)
+      : null;
+    if (relaySubnet === null) return { subnet: null };
     // RFC 3527: a relay whose giaddr is not on the client's link names that link in sub-option 5
     const relayInfo = request.options.get(OPT_RELAY_AGENT_INFO);
     for (let i = 0; relayInfo !== undefined && i + 2 <= relayInfo.length; i += 2 + relayInfo.readUInt8(i + 1)) {
@@ -72,11 +84,7 @@ export function selectSubnetFor(
       const linked = findSubnetByIp(allSubnets, decodeIpSafe(relayInfo.subarray(i + 2, i + 6)));
       if (linked !== null) return { subnet: linked };
     }
-    return {
-      subnet:
-        allSubnets.find((subnet) => subnet.config.relayAgentIp === request.giaddr) ??
-        findSubnetByIp(allSubnets, request.giaddr, (subnet) => subnet.config.relayAgentIp === undefined),
-    };
+    return { subnet: relaySubnet };
   }
 
   if (request.ciaddr !== ZERO_IP) {
@@ -113,7 +121,7 @@ function groupAllocate(
   if (candidates.length === 0) return { subnet: null };
 
   for (const subnet of candidates) {
-    if (subnet.hasBindingForMac(mac)) {
+    if (subnet.hasBindingForMac(mac) || subnet.offeredTo(mac) !== null) {
       return { subnet, groupHint: null };
     }
   }
@@ -127,4 +135,44 @@ function groupAllocate(
 
   // All subnets exhausted — return the first (NAK/drop logic handles it).
   return { subnet: candidates[0] ?? null, groupHint: null };
+}
+
+// The subnet whose IPAM relay address is `giaddr`; null when no served subnet names it.
+export function configuredRelaySubnet(allSubnets: readonly Subnet[], giaddr: string): Subnet | null {
+  return allSubnets.find((subnet) => subnet.config.relayAgentIp === giaddr) ?? null;
+}
+
+// True when `source` is a configured relay that stamped `giaddr`; any served subnet naming it counts, because a
+// link-selecting relay is off the client link.
+export function isRelayOf(allSubnets: readonly Subnet[], giaddr: string, source: string): boolean {
+  return giaddr !== ZERO_IP && source === giaddr && configuredRelaySubnet(allSubnets, giaddr) !== null;
+}
+
+// A packet of a client that may have no address yet: from 0.0.0.0, from `address`, or through the relay.
+export function isSentFromClientOrRelay(
+  allSubnets: readonly Subnet[],
+  giaddr: string,
+  source: string | null,
+  address: string,
+): boolean {
+  return source === null || source === ZERO_IP || source === address || isRelayOf(allSubnets, giaddr, source);
+}
+
+// Why a packet must not reach the engine. A direct DISCOVER or a REQUEST with option 50 must carry no ciaddr (RFC 2131),
+// except on the PXE port, where a proxy REQUEST carries one; a null source passes for direct packets only.
+export function screenSource(
+  allSubnets: readonly Subnet[],
+  request: DhcpMessage,
+  sourceIp: string | null,
+  onPxePort = false,
+): SourceDrop | null {
+  if (request.giaddr !== ZERO_IP) {
+    if (configuredRelaySubnet(allSubnets, request.giaddr) === null) return 'relay-not-configured';
+    return sourceIp === request.giaddr ? null : 'relay-source-mismatch';
+  }
+  const asksForAddress =
+    request.messageType === DHCPDISCOVER || (request.messageType === DHCPREQUEST && requestedIpHint(request) !== null);
+  if (!onPxePort && asksForAddress && request.ciaddr !== ZERO_IP) return 'unexpected-ciaddr';
+  if (sourceIp === null || sourceIp === ZERO_IP) return null;
+  return findSubnetByIp(allSubnets, sourceIp) === null ? 'source-outside-served' : null;
 }

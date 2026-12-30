@@ -58,12 +58,12 @@
     "frontend"
   ],
   "scripts": {
-    "build": "sh -c 'tsc6 --build tsconfig.backend.json & tsc6 --build tsconfig.frontend.json; v=$?; wait $! && exit $v'",
-    "dev": "tsc6 --build --watch",
-    "typecheck": "tsc6 --build",
+    "build": "sh -c 'tsc --build tsconfig.backend.json & tsc --build tsconfig.frontend.json; v=$?; wait $! && exit $v'",
+    "dev": "tsc --build --watch",
+    "typecheck": "tsc --build",
     "test": "vitest run",
     "test:int": "vitest run --config vitest.config.int.ts",
-    "lint": "eslint ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*",
@@ -101,13 +101,13 @@
     "@types/node": "^22.0.0",
     "@types/pg": "^8.15.0",
     "@types/react": "^19.2.0",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "jsdom": "^27.4.0",
     "lucide-react": "^0.562.0",
-    "pg": "^8.17.0",
+    "pg": "^8.23.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-hook-form": "^7.0.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.0.17"
   }

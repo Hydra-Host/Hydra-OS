@@ -1,9 +1,10 @@
 import type * as dgram from 'node:dgram';
 
+import { isPrivateIpv4 } from '../common/device-network-source.js';
 import { getErrorMessage } from '../common/error-utils.js';
 import { logDebug } from '../logger/logger.service.js';
 
-import { type ResolveDeps, isPrivateIpv4, resolveQuery } from './dns-server-resolve.js';
+import { type ResolveDeps, resolveQuery } from './dns-server-resolve.js';
 import type { DnsLogger } from './dns-server-types.js';
 import type { DnsConfig } from './dns.config.js';
 import type { InterfaceIp } from './interfaces.js';

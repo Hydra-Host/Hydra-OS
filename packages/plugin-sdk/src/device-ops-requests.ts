@@ -1,4 +1,6 @@
-/** Host-provided token for device operations outside the `LifecycleJob` state machine.
+import type { PluginLifecycleActor } from './lifecycle-requests';
+
+/** Host-provided token for device operations outside the `LifecycleJob` request surface; the rescue-mode toggles create a `Reboot` lifecycle job.
  * Trust boundary matches `PLUGIN_LIFECYCLE_REQUESTS` — the plugin must gate callers itself. */
 export const PLUGIN_DEVICE_OPS_REQUESTS = Symbol.for('@hydrahost/plugin-sdk/PLUGIN_DEVICE_OPS_REQUESTS');
 
@@ -32,17 +34,14 @@ export type PluginRunGpuValidationResult =
   | { enqueued: true; planId: string; testRunId: string }
   | { enqueued: false; skipped: true };
 
-export interface PluginActivateRescueModeRequest {
-  /** Device whose active deployment is rebooted into the rescue OS. */
-  deviceId: string;
+/** `deviceId` is the device whose active deployment is rebooted into the rescue OS. */
+export interface PluginActivateRescueModeRequest extends PluginLifecycleActor {
   /** Rescue OS layer slug to boot; the host defaults this when omitted. */
   rescueOsSlug?: string;
 }
 
-export interface PluginDeactivateRescueModeRequest {
-  /** Device whose active deployment is rebooted back to its primary OS. */
-  deviceId: string;
-}
+/** `deviceId` is the device whose active deployment is rebooted back to its primary OS. */
+export type PluginDeactivateRescueModeRequest = PluginLifecycleActor;
 
 export interface PluginRequestDeviceHealthCheckRequest {
   /** Device the zone controller probes now instead of at the next scheduled check. */
@@ -55,7 +54,7 @@ export interface PluginRequestDeviceHealthCheckResult {
   jobId: string;
 }
 
-/** Request-side device operations that fall outside the `LifecycleJob` state machine. */
+/** Request-side device operations outside the `LifecycleJob` request surface. The rescue-mode toggles reject with 409 while another lifecycle job is in flight. */
 export interface PluginDeviceOpsRequests {
   /** Manually enqueue the `inventory_collection` saga (the same saga the hourly cron runs). */
   requestForceDiscovery(input: PluginForceDiscoveryRequest): Promise<PluginForceDiscoveryResult>;
@@ -63,10 +62,10 @@ export interface PluginDeviceOpsRequests {
   /** Enqueue the `gpu_validation` saga, which runs gpuval on the device and stores its report. */
   requestRunGpuValidation(input: PluginRunGpuValidationRequest): Promise<PluginRunGpuValidationResult>;
 
-  /** Boot the device's active deployment into a rescue OS. Requires an active, unlocked deployment. */
+  /** Boot the device's active deployment into a rescue OS through a `Reboot` lifecycle job. Requires an active, unlocked deployment. */
   requestActivateRescueMode(input: PluginActivateRescueModeRequest): Promise<void>;
 
-  /** Clear the rescue OS and reboot the device's active deployment back to its primary OS. */
+  /** Clear the rescue OS and reboot the device's active deployment back to its primary OS through a `Reboot` lifecycle job. */
   requestDeactivateRescueMode(input: PluginDeactivateRescueModeRequest): Promise<void>;
 
   /** Enqueue one `device_health_check` saga now; the host refuses offline, non-server, zoneless, rejected-credential and recently checked devices. */

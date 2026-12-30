@@ -43,7 +43,7 @@ export function changedFiles(base, committed, cwd = root) {
 }
 
 const codeInput = /\.(?:[cm]?[jt]sx?|jsonc?|prisma|proto|mdx|graphql|gql|wasm|vue|svelte)$/i;
-const lintConfig = /(?:^|\/)(?:eslint\.config\.[cm]?js|\.oxlintrc\.json|oxlint-[^/]+\.json)$/;
+const lintConfig = /(?:^|\/)(?:\.oxlintrc\.json|oxlint-[^/]+\.(?:json|js))$/;
 const spec = /\.(test-d|test|spec)\.[cm]?[jt]sx?$/;
 
 export function codeChange(file) {
@@ -127,9 +127,9 @@ export function listPackages(filters = null) {
 }
 
 export function readConfig() {
-  const ts = createRequire(import.meta.url)('typescript');
-  const { config, error } = ts.readConfigFile(resolve(root, 'turbo.json'), ts.sys.readFile);
-  if (error) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'));
+  const { API } = createRequire(import.meta.url)('@typescript/native/sync');
+  const { config, error } = new API().readConfigFile(resolve(root, 'turbo.json'));
+  if (error) throw new Error(error.text);
   return config;
 }
 

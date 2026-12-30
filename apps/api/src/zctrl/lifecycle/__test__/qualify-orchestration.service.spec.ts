@@ -7,6 +7,7 @@ import { REDIS_CLIENT } from 'src/common/redis';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { SanitizationReportService } from 'src/sanitization-reports/sanitization-report.service';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { DeviceRecordPublisher } from '../../device-record/device-record-publisher.service';
 import { ZctrlCommissioningService } from '../commissioning.service';
 import { ZctrlDeprovisionService } from '../deprovision.service';
 import { LifecyclePreparationService } from '../lifecycle-preparation.service';
@@ -34,6 +35,7 @@ describe('QualifyOrchestrationService', () => {
   let jobCreate: Mock;
   let configGet: Mock;
   let persistPending: Mock;
+  let republishBestEffort: Mock;
 
   beforeEach(async () => {
     qualifyLookup = vi.fn();
@@ -45,13 +47,14 @@ describe('QualifyOrchestrationService', () => {
     deploymentUpdateMany = vi.fn().mockResolvedValue({ count: 0 });
     redisEval = vi.fn().mockResolvedValue(1);
     redisGet = vi.fn().mockResolvedValue(null);
-    enqueueQualifyProvision = vi.fn().mockResolvedValue(undefined);
+    enqueueQualifyProvision = vi.fn().mockResolvedValue({ success: true });
     prepareForDeprovision = vi.fn().mockResolvedValue(undefined);
     deprovisionDevice = vi.fn().mockResolvedValue({ success: true });
     jobFindUnique = vi.fn().mockResolvedValue(null);
     jobCreate = vi.fn().mockResolvedValue({});
     configGet = vi.fn().mockReturnValue(undefined);
     persistPending = vi.fn().mockResolvedValue(undefined);
+    republishBestEffort = vi.fn().mockResolvedValue(undefined);
 
     const prisma = {
       device: {
@@ -78,6 +81,7 @@ describe('QualifyOrchestrationService', () => {
         { provide: ZctrlCommissioningService, useValue: { enqueueQualifyProvision } },
         { provide: LifecyclePreparationService, useValue: { prepareForDeprovision } },
         { provide: SanitizationReportService, useValue: { persistPending } },
+        { provide: DeviceRecordPublisher, useValue: { republishBestEffort } },
         { provide: ConfigService, useValue: { get: configGet } },
         { provide: REDIS_CLIENT, useValue: { eval: redisEval, get: redisGet } },
         {
@@ -137,6 +141,17 @@ describe('QualifyOrchestrationService', () => {
       });
       expect(enqueueQualifyProvision).toHaveBeenCalledOnce();
       expect(enqueueQualifyProvision).toHaveBeenCalledWith(DEVICE_ID, expect.any(String));
+    });
+
+    it('leaves the server alone when another request took it before the qualify rental', async () => {
+      qualifyLookup.mockResolvedValue({ id: DEVICE_ID });
+      serverUpdateMany.mockResolvedValueOnce({ count: 1 });
+      enqueueQualifyProvision.mockResolvedValueOnce(null);
+
+      await service.handleDiscoveryCompleteForCommission(DEVICE_ID, ZONE_PREFIX, JOB_ID, null);
+
+      expect(enqueueQualifyProvision).toHaveBeenCalledOnce();
+      expect(update.mock.calls.filter((c) => JSON.stringify(c[0]).includes('FAILED'))).toEqual([]);
     });
 
     it('copies the Commission job live OS onto the server row it creates', async () => {
@@ -461,6 +476,16 @@ describe('QualifyOrchestrationService', () => {
       });
     });
 
+    it('ends the boot intent of a failed run by a republish after the FAILED write', async () => {
+      qualifyLookup.mockResolvedValueOnce({ id: DEVICE_ID });
+      findUnique.mockResolvedValueOnce({ server: { lifecycleStatus: ServerLifecycleStatus.DEPROVISIONING } });
+
+      await service.handleQualifyFailure(DEVICE_ID, 'wipe failed');
+
+      expect(republishBestEffort).toHaveBeenCalledExactlyOnceWith(expect.anything(), DEVICE_ID, 'qualify failed');
+      expect(update.mock.invocationCallOrder[0]).toBeLessThan(republishBestEffort.mock.invocationCallOrder[0]);
+    });
+
     it('upserts (create path) to FAILED when the device has no Server row', async () => {
       qualifyLookup.mockResolvedValueOnce({ id: DEVICE_ID });
       findUnique.mockResolvedValueOnce({ server: null });
@@ -622,6 +647,27 @@ describe('QualifyOrchestrationService', () => {
           server: { update: { lifecycleStatus: ServerLifecycleStatus.INVENTORY } },
         },
       });
+    });
+
+    it('ends the boot intent of the wipe by a republish after the INVENTORY write', async () => {
+      qualifyLookup.mockResolvedValue({ id: DEVICE_ID });
+      findUnique
+        .mockResolvedValueOnce({
+          id: DEVICE_ID,
+          lastJobId: JOB_ID,
+          server: { lifecycleStatus: ServerLifecycleStatus.DEPROVISIONING },
+        })
+        .mockResolvedValue({ zoneId: ZONE_PREFIX });
+
+      await service.promoteQualifyDevice(DEVICE_ID);
+
+      expect(republishBestEffort).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        DEVICE_ID,
+        'qualify promotion',
+        JOB_ID,
+      );
+      expect(update.mock.invocationCallOrder[0]).toBeLessThan(republishBestEffort.mock.invocationCallOrder[0]);
     });
 
     it('keeps the promotion when the step annotation cannot be written', async () => {

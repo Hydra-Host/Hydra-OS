@@ -36,11 +36,11 @@
     "backend"
   ],
   "scripts": {
-    "build": "tsc6 --build tsconfig.backend.json",
-    "dev": "tsc6 --build --watch",
-    "typecheck": "tsc6 --build",
+    "build": "tsc --build tsconfig.backend.json",
+    "dev": "tsc --build --watch",
+    "typecheck": "tsc --build",
     "test": "vitest run",
-    "lint": "oxlint --type-aware -c ../../eslint-config/oxlint-nest.json ."
+    "lint": "oxlint --type-aware ."
   },
   "dependencies": {
     "@hydrahost/plugin-sdk": "workspace:*",
@@ -53,7 +53,7 @@
     "@nestjs/common": "^11.1.11",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "unplugin-swc": "^1.5.9",
     "vitest": "^4.0.17"
   }

@@ -4,6 +4,7 @@ import * as path from 'node:path';
 
 import { NULL_LOGGER, type LoggerPort } from '@repo/utils';
 
+import { createDropLogLatch } from '../common/drop-log-latch.js';
 import { getErrorMessage } from '../common/error-utils.js';
 
 import { StructUnpackError, UnicodeDecodeError } from './tftp-packet-types.js';
@@ -76,6 +77,7 @@ export interface TftpServerOptions {
   flock?: boolean;
   sessionFactory: TftpSessionFactory;
   onSessionEnd?: (host: string, outcome: TftpSessionOutcome) => void;
+  acceptSource?: (address: string) => boolean;
   logger?: LoggerPort;
 }
 
@@ -112,6 +114,8 @@ export class TftpServer {
   private readonly log: LoggerPort;
   private readonly sessionFactory: TftpSessionFactory;
   private readonly onSessionEnd: ((host: string, outcome: TftpSessionOutcome) => void) | null;
+  private readonly acceptSource: ((address: string) => boolean) | null;
+  private readonly dropLog = createDropLogLatch();
   private readonly queued: QueuedPackets = { main: [], sessions: new Map() };
   private wakeWaiter: (() => void) | null = null;
   private fatalSocketError: Error | null = null;
@@ -124,6 +128,7 @@ export class TftpServer {
     this.dynFileFunc = options.dynFileFunc ?? null;
     this.sessionFactory = options.sessionFactory;
     this.onSessionEnd = options.onSessionEnd ?? null;
+    this.acceptSource = options.acceptSource ?? null;
 
     if (this.dynFileFunc && typeof this.dynFileFunc !== 'function') {
       throw new TftpException('dyn_file_func supplied, but it is not callable.');
@@ -348,6 +353,13 @@ export class TftpServer {
 
           if (this.shutdownGracefully) {
             this.log.warn('Discarding data on main port, in graceful shutdown mode');
+            continue;
+          }
+
+          if (this.acceptSource !== null && !this.acceptSource(rinfo.address)) {
+            if (this.dropLog.shouldLog(rinfo.address)) {
+              this.log.warn(`Discarding request from ${rinfo.address}: source outside the device networks`);
+            }
             continue;
           }
 

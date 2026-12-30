@@ -19,7 +19,7 @@ import type { ZodType, ZodTypeDef } from 'zod';
 
 import zctrlPluginsConfig from './plugins.config.js';
 
-import { ConnectionRegistry, Dispatcher } from '@repo/agent-channel-server';
+import { ConnectionRegistry, Dispatcher, type AgentSessionForwardArgs } from '@repo/agent-channel-server';
 import { AdminModule } from './admin/admin.module.js';
 import { AgentRevokeModule } from './agent-revoke/agent-revoke.module.js';
 import { ConnectionRegistryModule } from './agent/connection-registry/connection-registry.module.js';
@@ -44,7 +44,6 @@ import { BULLMQ_QUEUE_FACTORY, BullmqQueueService } from './bullmq/queue.service
 import { ResultsService } from './bullmq/results.service.js';
 import { CollectionModule } from './collection/collection.module.js';
 import { CommissionModule } from './commission/commission.module.js';
-import { RpcExceptionFilter } from './common/errors/rpc-exception.filter.js';
 import { JobIdModule } from './common/job-id.module.js';
 import { AccessLogMiddleware } from './common/middleware/access-log.middleware.js';
 import { ClientIpMiddleware } from './common/middleware/client-ip.middleware.js';
@@ -127,6 +126,7 @@ import { TelegrafModule } from './monitoring/telegraf/telegraf.module.js';
 import { NetworkScanModule } from './network-scan/network-scan.module.js';
 import { OobModule } from './oob/oob.module.js';
 import { resolveZctrlPluginBackends } from './plugin-host/resolve-plugin-backends.js';
+import { RpcExceptionFilter } from './plugin-host/rpc-exception.filter.js';
 import { ZctrlPluginHostModule } from './plugin-host/zctrl-plugin-host.module.js';
 import { PowerOpsModule } from './power-ops/power-ops.module.js';
 import { ProvisionModule } from './provision/provision.module.js';
@@ -344,6 +344,7 @@ const resultsAdapterProvider: Provider = {
   provide: RESULTS_ADAPTER,
   useFactory: (results: ResultsService) => ({
     enqueuePhoneHome: (args: { deviceId: string; bootId: string }) => results.enqueuePhoneHome(args),
+    enqueueAgentSession: (args: AgentSessionForwardArgs) => results.enqueueAgentSession(args),
     writeCollectorToResultsCache: async (args: { deviceId: string; collector: string; data: unknown }) => {
       const [ok, kept] = await results.writeCollectorToResultsCache(args);
       return { ok, kept };
@@ -384,6 +385,7 @@ const planManagerRedisProvider: Provider = {
   useFactory: (redis: RedisService): RedisLike => ({
     get: (key) => redis.get(key),
     set: (key, value, opts) => redis.set(key, value, opts?.ex),
+    setIfUnchanged: (key, expected, value, opts) => redis.setIfUnchanged(key, expected, value, opts.ex),
     scan: (pattern) => redis.scan(pattern),
   }),
   inject: [RedisService],

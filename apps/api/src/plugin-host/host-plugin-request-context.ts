@@ -117,6 +117,8 @@ export class HostPluginRequestContext implements PluginRequestContext {
     const request = this.contextService.requestFields();
     const actor = this.contextService.actorFields();
     return {
+      method: request.method,
+      path: request.path,
       ipAddress: request.ipAddress,
       userAgent: request.userAgent,
       apiKeyId: actor.apiKeyId,

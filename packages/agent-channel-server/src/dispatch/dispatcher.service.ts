@@ -94,10 +94,6 @@ export interface AgentVersionGate {
   }): void;
 }
 
-export interface CancelWorkEncoder {
-  encode(workId: string, reason: string): Uint8Array;
-}
-
 // Wrapper key must be the camelCase oneof field name proto-loader (keepCase:false) serialises against ServerMessage; value is the structured oneof message, not pre-encoded bytes.
 export interface DispatcherWorkRequestEnvelope {
   workRequest: DispatchWorkRequestFields;
@@ -117,6 +113,11 @@ export interface DispatchOptions {
   signal?: AbortSignal;
 }
 
+interface HandleSelection {
+  handle: SessionHandle | null;
+  line: string | null;
+}
+
 // Framework-free: constructed via the app module's useFactory.
 export class Dispatcher {
   private readonly defaultTimeoutS = DEFAULT_TIMEOUT_S;
@@ -126,9 +127,12 @@ export class Dispatcher {
     private readonly publisher: ResultPublisher,
     private readonly logger: DispatchLogger,
     private readonly versionGate: AgentVersionGate,
-    private readonly cancelEncoder: CancelWorkEncoder,
     private readonly bootPort?: SessionBootPort,
   ) {}
+
+  async canDispatch(deviceId: string): Promise<boolean> {
+    return (await this.selectHandle(deviceId)).handle !== null;
+  }
 
   async dispatch(deviceId: string, operation: string, input: unknown, options: DispatchOptions = {}): Promise<unknown> {
     const jobId = options.jobId ?? null;
@@ -511,64 +515,53 @@ export class Dispatcher {
     }
   }
 
-  private async logDecision(decision: RefusalDecision, jobId: string | null): Promise<void> {
-    if (decision.line !== null) await this.logger.warn(decision.line, { jobId });
+  private async pickHandle(deviceId: string, jobId: string | null): Promise<SessionHandle> {
+    const { handle, line } = await this.selectHandle(deviceId);
+    if (line !== null) await this.logger.warn(line, { jobId });
+    if (handle === null) throw new AgentNotConnected(deviceId);
+    return handle;
   }
 
-  private async pickHandle(deviceId: string, jobId: string | null): Promise<SessionHandle> {
+  private async selectHandle(deviceId: string): Promise<HandleSelection> {
     const port = this.bootPort;
-    if (port === undefined) return this.pickNewest(deviceId);
+    if (port === undefined) return { handle: this.registry.get(deviceId), line: null };
+
+    const newestUnlessRefused = ({ refuse, line }: RefusalDecision): HandleSelection => ({
+      handle: refuse ? null : this.registry.get(deviceId),
+      line,
+    });
 
     let expected: ExpectedBoot | null;
     try {
       expected = await port.expectedBoot(deviceId);
     } catch {
-      const decision = decideRefusal(port.mode, 'boot_mismatch', `device_id=${deviceId} cause=lookup`);
-      await this.logDecision(decision, jobId);
-      if (decision.refuse) throw new AgentNotConnected(deviceId);
-      return this.pickNewest(deviceId);
+      return newestUnlessRefused(decideRefusal(port.mode, 'boot_mismatch', `device_id=${deviceId} cause=lookup`));
     }
 
     if (expected === null) {
-      if (deviceId !== NIL_DEVICE_ID) {
-        const decision = decideRefusal(port.mode, 'token_gone', `device_id=${deviceId} cause=dispatch`);
-        await this.logDecision(decision, jobId);
-        if (decision.refuse) throw new AgentNotConnected(deviceId);
-      }
-      return this.pickNewest(deviceId);
+      if (deviceId === NIL_DEVICE_ID) return { handle: this.registry.get(deviceId), line: null };
+      return newestUnlessRefused(decideRefusal(port.mode, 'token_gone', `device_id=${deviceId} cause=dispatch`));
     }
     if (expected.revoked) {
-      await this.logger.warn(`REFUSED reason=revoked device_id=${deviceId} cause=dispatch`, { jobId });
-      throw new AgentNotConnected(deviceId);
+      return { handle: null, line: `REFUSED reason=revoked device_id=${deviceId} cause=dispatch` };
     }
 
     const expectedBootId = expected.bootId;
     if (expectedBootId === null) {
-      const decision = port.allowUnboundSessions
-        ? decideRefusal('observe', 'unbound_session', `device_id=${deviceId} cause=dispatch`)
-        : decideRefusal(port.mode, 'unbound_session', `device_id=${deviceId} cause=dispatch`);
-      await this.logDecision(decision, jobId);
-      if (decision.refuse) throw new AgentNotConnected(deviceId);
-      return this.pickNewest(deviceId);
+      const mode = port.allowUnboundSessions ? 'observe' : port.mode;
+      return newestUnlessRefused(decideRefusal(mode, 'unbound_session', `device_id=${deviceId} cause=dispatch`));
     }
 
     const intentPlanId = expected.intentPlanId;
     const eligible = (h: SessionHandle): boolean =>
       h.bootId === expectedBootId && (intentPlanId === null || h.planId === intentPlanId);
     const handle = this.registry.get(deviceId, eligible);
-    if (handle !== null) return handle;
+    if (handle !== null) return { handle, line: null };
+    if (this.registry.get(deviceId) === null) return { handle: null, line: null };
 
-    const fallback = this.pickNewest(deviceId);
-    const decision = decideRefusal(port.mode, 'boot_mismatch', `device_id=${deviceId} expected_boot=${expectedBootId}`);
-    await this.logDecision(decision, jobId);
-    if (decision.refuse) throw new AgentNotConnected(deviceId);
-    return fallback;
-  }
-
-  private pickNewest(deviceId: string): SessionHandle {
-    const handle = this.registry.get(deviceId);
-    if (handle === null) throw new AgentNotConnected(deviceId);
-    return handle;
+    return newestUnlessRefused(
+      decideRefusal(port.mode, 'boot_mismatch', `device_id=${deviceId} expected_boot=${expectedBootId}`),
+    );
   }
 
   private ensureVersionMatches(deviceId: string, handle: SessionHandle, jobId: string | null): SessionHandle {

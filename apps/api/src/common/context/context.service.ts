@@ -6,6 +6,7 @@ import {
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import type { Session } from '@repo/auth';
 import { OrganizationMembershipRole, RequestSource, TenantType } from '@repo/database';
 import { isRecord } from '@repo/utils';
 import { AsyncLocalStorage } from 'async_hooks';
@@ -59,6 +60,8 @@ export interface RequestFields {
   userAgent: string | null;
 }
 
+type CurrentSession = Pick<Session['session'], 'id' | 'token'>;
+
 export interface RequestContext {
   requestId: string;
   identity?: IdentityContext;
@@ -66,6 +69,8 @@ export interface RequestContext {
   sessionUser?: SessionUser;
   /** the session facts on a @SessionOnly route, where no identity carries the session */
   sessionOnlyFacts?: SessionFacts;
+  /** the session that sent a @SessionOnly request; the token is a bearer secret, never log or audit it */
+  currentSession?: CurrentSession;
   system?: boolean;
   systemOrganizationId?: string;
   intents?: PermissionIntent[];
@@ -248,6 +253,18 @@ export class ContextService {
 
   set sessionOnlyFacts(sessionOnlyFacts: SessionFacts) {
     this.als.getStore()!.sessionOnlyFacts = sessionOnlyFacts;
+  }
+
+  set currentSession(currentSession: CurrentSession) {
+    this.als.getStore()!.currentSession = currentSession;
+  }
+
+  get requireCurrentSession(): CurrentSession {
+    const currentSession = this.als.getStore()?.currentSession;
+    if (!currentSession) {
+      throw new UnauthorizedException('Current session context is missing');
+    }
+    return currentSession;
   }
 
   get requireSessionUser(): SessionUser {

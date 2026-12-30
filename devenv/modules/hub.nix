@@ -58,9 +58,14 @@ let
   # Remote keeps nonEmptyOr (dev/stg resolve real values). Control-center stackOverrides still win:
   # they merge over secretEnv in hubEnv below.
   localPinned = name: derived: if localStack then derived else nonEmptyOr name derived;
-  # GUARD: every key in [profiles.default] is rendered into the hub process env — keep that table
-  # SECRETS-ONLY. Non-secret posture vars belong in baseHubEnv (local) or profiles.nix (dev/stg).
-  secretEnv = (lib.genAttrs (builtins.attrNames contract.profiles.default) resolved) // {
+  # GUARD: every key in [profiles.default] except the names in adminAuthEnv is rendered into the hub process env —
+  # keep that table SECRETS-ONLY. Non-secret posture vars belong in baseHubEnv (local) or profiles.nix (dev/stg).
+  # ADMIN_BETTER_AUTH_SECRET is rendered into hub-admin alone (adminAuthEnv), never into hub-api or hub-web.
+  adminAuthEnv = lib.genAttrs [ "ADMIN_BETTER_AUTH_SECRET" ] resolved;
+  hubSecretNames = builtins.attrNames (
+    builtins.removeAttrs contract.profiles.default (builtins.attrNames adminAuthEnv)
+  );
+  secretEnv = (lib.genAttrs hubSecretNames resolved) // {
     DATABASE_URL = localPinned "DATABASE_URL" pgUrl;
     PGBOUNCER_CONNECTION_STRING = localPinned "PGBOUNCER_CONNECTION_STRING" pgUrl;
     REDIS_URL = localPinned "REDIS_URL" P.urls.redis;
@@ -433,7 +438,13 @@ in
         [ -e node_modules/.modules.yaml ] || exit 1
         [ node_modules/.modules.yaml -nt pnpm-lock.yaml ] || exit 1
         [ -x node_modules/.bin/turbo ] || exit 1
-        fp="$(${hubInitFingerprint})" || exit 1
+        # Every process runner asks at the same moment on a cold start, so the runners share one
+        # computation (devenv/lib/with-shared-result.sh): none reads a result older than its question.
+        . "${config.devenv.root}/devenv/lib/with-shared-result.sh"
+        hub_init_fingerprint() {
+          ${hubInitFingerprint}
+        }
+        fp="$(shared_result "$stamp.last" hub_init_fingerprint)" || exit 1
         [ -n "$fp" ] || exit 1
         [ "$fp" = "$(cat "$stamp")" ] || exit 1
         exit 0
@@ -537,14 +548,14 @@ in
   };
 
   # The admin panel is now a standalone app with its own dist, so the old
-  # shared-dist race with hub-api's `nest --watch` (which forced the `node --watch
-  # dist/main.admin.js` workaround) is gone — it runs its own `nest start --watch`. It still
+  # shared-dist race with hub-api's watch (which forced the `node --watch
+  # dist/main.admin.js` workaround) is gone — it runs its own swc watch. It still
   # gates on hub-api healthy: hub-api owns hub:migrate + sql-seed:notify, and healthy ⟺
   # migrations applied + schema seeded, which ported admin endpoints will rely on.
   processes.hub-admin = lib.mkIf adminApiPresent {
     after = [ "hub:init" ];
     process-compose = {
-      environment = renderEnv ++ lib.mapAttrsToList (n: v: "${n}=${v}") zoneAtRestEnv;
+      environment = renderEnv ++ lib.mapAttrsToList (n: v: "${n}=${v}") (zoneAtRestEnv // adminAuthEnv);
       depends_on.hub-api.condition = "process_healthy";
       namespace = "hub";
       description = "Hydra OS Admin API";

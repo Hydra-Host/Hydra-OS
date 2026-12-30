@@ -314,6 +314,24 @@ describe('scanner positive controls', () => {
     expect(isNeverAllowed('/redfish/v1/Systems/1/Bios')).toBe(false);
   });
 
+  it.each([
+    '/redfish/v1/SessionService?$expand=.',
+    '/redfish/v1/SessionService#Sessions',
+    '/redfish/v1/AccountService?$expand=*($levels=1)',
+    '/redfish/v1/CertificateService?$select=CertificateLocations',
+    '/redfish/v1/Managers/1/NetworkProtocol?$select=SNMP',
+    '/redfish/v1/Managers/1/NetworkProtocol/?$select=SNMP',
+    '/redfish/v1/EventService/Subscriptions?$expand=.#Members',
+  ])('flags the never-allowed resource in %s by its path', (uri) => {
+    expect(isNeverAllowed(uri)).toBe(true);
+  });
+
+  it('keeps an allowed path with a query and still flags a query that names a never-allowed resource', () => {
+    expect(isNeverAllowed('/redfish/v1/Systems/1/Bios?$select=Attributes')).toBe(false);
+    expect(isNeverAllowed('/redfish/v1/Systems/1/Bios#/Attributes')).toBe(false);
+    expect(isNeverAllowed('/redfish/v1/Managers/1?$select=NetworkProtocol/SNMP')).toBe(true);
+  });
+
   it('flags the Dell and Supermicro OEM license resources and keeps the Dell system attributes', () => {
     expect(isNeverAllowed('/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLicenses')).toBe(true);
     expect(isNeverAllowed('/redfish/v1/Managers/iDRAC.Embedded.1/Oem/Dell/DellLicenseManagementService')).toBe(true);

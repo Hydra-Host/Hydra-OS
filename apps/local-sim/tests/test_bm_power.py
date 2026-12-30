@@ -727,3 +727,12 @@ def test_cli_commission_error_is_named_not_a_traceback(monkeypatch):
     monkeypatch.setattr(bm_power.log, "error", lambda m: errors.append(m))
     assert bm_power.main([_PXE_MAC, _EXPECTED_UUID, "--status"]) == 1
     assert errors == ["no bare-metal nodes in fleet.yaml"]
+
+
+@pytest.mark.parametrize("path", ["@bmc.example.com/redfish/v1", ".example.com/redfish/v1", "/other", ""])
+def test_redfish_request_refuses_a_path_outside_redfish(monkeypatch, path):
+    rec = _RedfishRecorder({})
+    _install_redfish(monkeypatch, rec)
+    with pytest.raises(bm_power._RedfishUnusable, match="not a path under /redfish/"):
+        bm_power._redfish_request("https://198.51.100.250", path, "Basic x", method="GET", timeout=5)
+    assert rec.requests == []

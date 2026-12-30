@@ -42,6 +42,8 @@ function build(authType: AuthType, ownerCapable = true) {
     transferOwnership: vi.fn().mockResolvedValue({}),
     assignRoleToMember: vi.fn().mockResolvedValue({}),
     listAllPermissions: vi.fn().mockReturnValue([]),
+    listOrganizationRoles: vi.fn().mockResolvedValue([]),
+    getRoleById: vi.fn().mockResolvedValue(null),
   };
   const logger = { log: vi.fn() };
   const eventLog = { recordInTransaction: vi.fn().mockResolvedValue(undefined) };
@@ -86,6 +88,41 @@ describe('OrganizationRolesService owner-management gates', () => {
     for (const [message] of logger.log.mock.calls) {
       expect(() => JSON.parse(message)).not.toThrow();
     }
+  });
+});
+
+describe('OrganizationRolesService reads', () => {
+  it('requires member:read before listing roles and reading one by id', async () => {
+    const { service, context, rbac } = build(AuthType.Session);
+
+    await service.list();
+    await service.getById('role-1');
+
+    expect(context.requirePermission).toHaveBeenCalledTimes(2);
+    expect(context.requirePermission).toHaveBeenNthCalledWith(1, 'member', 'read');
+    expect(context.requirePermission).toHaveBeenNthCalledWith(2, 'member', 'read');
+    expect(rbac.listOrganizationRoles).toHaveBeenCalledWith('org-1');
+    expect(rbac.getRoleById).toHaveBeenCalledWith('role-1', 'org-1');
+  });
+
+  it('does not read roles when member:read is missing', () => {
+    const { service, context, rbac } = build(AuthType.Session);
+    context.requirePermission.mockImplementation(() => {
+      throw new ForbiddenException('Missing permission: member:read');
+    });
+
+    expect(() => service.list()).toThrow(ForbiddenException);
+    expect(() => service.getById('role-1')).toThrow(ForbiddenException);
+    expect(rbac.listOrganizationRoles).not.toHaveBeenCalled();
+    expect(rbac.getRoleById).not.toHaveBeenCalled();
+  });
+
+  it('lists the permission catalog without a permission check', () => {
+    const { service, context } = build(AuthType.Session);
+
+    service.listPermissions();
+
+    expect(context.requirePermission).not.toHaveBeenCalled();
   });
 });
 
@@ -165,7 +202,10 @@ describe('OrganizationRolesService operator-scope key of a resolved actor', () =
         count: vi.fn().mockResolvedValue(0),
         findFirst: vi.fn().mockResolvedValue(null),
         create,
-        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: 'role-new' }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          id: 'role-new',
+          rolePermissions: [{ permission: { resource: 'scope-probe', action: 'read' } }],
+        }),
       },
     };
     const rbacPrisma = {

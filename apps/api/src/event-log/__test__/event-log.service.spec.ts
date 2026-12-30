@@ -23,7 +23,13 @@ async function buildService(repository: Partial<EventLogRepository>) {
       EventLogService,
       { provide: EventLogRepository, useValue: repository },
       { provide: `LoggerService${EventLogService.name}`, useValue: logger },
-      { provide: ContextService, useValue: { requirePermission: vi.fn(), organizationId: 'org-1' } },
+      { provide: ContextService, useValue: {
+          requirePermission: vi.fn(),
+          organizationId: 'org-1',
+          actorFields: () => ({ actorType: 'UI', actorId: 'u-1' }),
+          requestFields: () => ({}),
+        },
+      },
     ],
   }).compile();
 
@@ -59,6 +65,31 @@ describe('EventLogService', () => {
     await service.recordBestEffort({ ...baseWrite, organizationId: 'org-42' });
 
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('org-42'));
+  });
+
+  it('writes an ATOMIC EVIDENCE exported row carrying the export metadata', async () => {
+    const insert = vi.fn().mockResolvedValue(undefined);
+    const { service } = await buildService({ insert });
+
+    await service.recordExport({ format: 'json', cursor: true });
+
+    expect(insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tier: 'EVIDENCE',
+        durability: 'ATOMIC',
+        actionKey: 'event-log.exported',
+        metadata: { format: 'json', cursor: true },
+      }),
+    );
+  });
+
+  it('writes the csv exported row without a pull hash', async () => {
+    const insert = vi.fn().mockResolvedValue(undefined);
+    const { service } = await buildService({ insert });
+
+    await service.recordExport({ format: 'csv', cursor: false });
+
+    expect(insert.mock.calls[0][0].metadata).toEqual({ format: 'csv', cursor: false });
   });
 
   it('writes through the supplied transaction client', async () => {

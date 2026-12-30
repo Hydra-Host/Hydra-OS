@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -12,6 +13,7 @@ import { PRISMA_CLIENT } from './rbac-resolver.service';
 import type {
   PermissionAudienceOptions,
   RbacConfig,
+  RoleAssignmentEmit,
   RolePermissionSource,
   RoleUpdateEmit,
   TransactionEmit,
@@ -165,7 +167,9 @@ export class RbacService {
       assignedRole: RolePermissionSource;
     },
   ): void {
-    this.assertRoleVisible(target.assignedRole);
+    if (!this.roleBelongsToCatalog(target.assignedRole)) {
+      throw new ForbiddenException('Members with a managed role cannot be modified through this flow');
+    }
     if (this.roleIsOwnerCapable(target.assignedRole)) {
       throw new ForbiddenException('Owner-capable members require the dedicated owner-management flow');
     }
@@ -285,10 +289,11 @@ export class RbacService {
   async updateRolePermissionsAndMetadata(
     roleId: string,
     organizationId: string,
-    data: { permissions?: string[]; name?: string; description?: string | null },
-    actorPermissions: ReadonlySet<string>,
+    data: { permissions?: string[]; name?: string; description?: string | null; expectedUpdatedAt?: Date },
+    actor: { userId: string; permissions: ReadonlySet<string> },
     emit?: RoleUpdateEmit,
   ) {
+    const actorPermissions = actor.permissions;
     if (data.permissions) {
       this.validatePermissionKeys(data.permissions);
       this.assertPermissionsWithinActor(actorPermissions, data.permissions);
@@ -314,6 +319,9 @@ export class RbacService {
         throw new ForbiddenException('System roles cannot be modified');
       }
       this.assertRoleManageableBy(role, actorPermissions);
+      if (data.expectedUpdatedAt !== undefined && data.expectedUpdatedAt.getTime() !== role.updatedAt.getTime()) {
+        throw new ConflictException('The role changed since it was loaded. Reload it and apply the change again.');
+      }
 
       if (data.name !== undefined && data.name !== role.name) {
         await this.lockCustomRoleCatalog(tx, organizationId);
@@ -325,6 +333,22 @@ export class RbacService {
           throw new ForbiddenException(
             'Role owner capability can only change through dedicated owner-management flows',
           );
+        }
+        const currentKeys = rolePermissionKeys(role);
+        const next = new Set(data.permissions);
+        if (
+          currentKeys.some((key) => !next.has(key)) &&
+          !strictlyDominates(this.config.permissions, actor.permissions, currentKeys)
+        ) {
+          const otherHolder = await tx.member.findFirst({
+            where: { assignedRoleId: roleId, organizationId, deletedAt: null, userId: { not: actor.userId } },
+            select: { id: true },
+          });
+          if (otherHolder) {
+            throw new ForbiddenException(
+              'Cannot remove permissions from a role that other members hold unless you strictly dominate the role',
+            );
+          }
         }
         const replaceableIds = role.rolePermissions
           .filter((rp) => catalogKeys.has(permissionKey(rp.permission.resource, rp.permission.action)))
@@ -341,6 +365,7 @@ export class RbacService {
         data: {
           ...(data.name !== undefined ? { name: data.name } : {}),
           ...(data.description !== undefined ? { description: data.description } : {}),
+          updatedAt: new Date(),
         },
         include: {
           rolePermissions: { include: { permission: true } },
@@ -421,7 +446,7 @@ export class RbacService {
     memberId: string,
     roleId: string,
     actor: { userId: string; permissions: ReadonlySet<string> },
-    emit?: TransactionEmit,
+    emit?: RoleAssignmentEmit,
   ) {
     return this.assignOrdinaryRole(organizationId, memberId, roleId, actor, humanUserWhere, emit);
   }
@@ -432,7 +457,7 @@ export class RbacService {
     memberId: string,
     roleId: string,
     actor: { userId: string; permissions: ReadonlySet<string> },
-    emit?: TransactionEmit,
+    emit?: RoleAssignmentEmit,
   ) {
     return this.assignOrdinaryRole(organizationId, memberId, roleId, actor, {}, emit);
   }
@@ -443,7 +468,7 @@ export class RbacService {
     roleId: string,
     actor: { userId: string; permissions: ReadonlySet<string> },
     userWhere: Prisma.UserWhereInput,
-    emit?: TransactionEmit,
+    emit?: RoleAssignmentEmit,
   ) {
     return this.withOwnerLock(organizationId, async (tx) => {
       const [member, role] = await Promise.all([this.loadMember(tx, memberId, userWhere), this.loadRole(tx, roleId)]);
@@ -454,7 +479,7 @@ export class RbacService {
         data: { assignedRoleId: roleId },
         include: memberRoleInclude,
       });
-      await emit?.(tx);
+      await emit?.(tx, { previousRoleIdByMemberId: new Map([[memberId, member.assignedRoleId]]) });
       return updated;
     });
   }
@@ -464,7 +489,7 @@ export class RbacService {
     memberId: string,
     ownerRoleId: string,
     actorPermissions: ReadonlySet<string>,
-    emit?: TransactionEmit,
+    emit?: RoleAssignmentEmit,
   ) {
     this.assertOwnerCapableActor(actorPermissions);
     return this.withOwnerLock(organizationId, async (tx) => {
@@ -485,7 +510,7 @@ export class RbacService {
         data: { assignedRoleId: ownerRoleId },
         include: memberRoleInclude,
       });
-      await emit?.(tx);
+      await emit?.(tx, { previousRoleIdByMemberId: new Map([[memberId, member.assignedRoleId]]) });
       return granted;
     });
   }
@@ -495,7 +520,7 @@ export class RbacService {
     memberId: string,
     replacementRoleId: string,
     actorPermissions: ReadonlySet<string>,
-    emit?: TransactionEmit,
+    emit?: RoleAssignmentEmit,
   ) {
     this.assertOwnerCapableActor(actorPermissions);
     return this.withOwnerLock(organizationId, async (tx) => {
@@ -514,7 +539,7 @@ export class RbacService {
         data: { assignedRoleId: replacementRoleId },
         include: memberRoleInclude,
       });
-      await emit?.(tx);
+      await emit?.(tx, { previousRoleIdByMemberId: new Map([[memberId, member.assignedRoleId]]) });
       return revoked;
     });
   }
@@ -526,7 +551,7 @@ export class RbacService {
     ownerRoleId: string,
     sourceReplacementRoleId: string,
     actorPermissions: ReadonlySet<string>,
-    emit?: TransactionEmit,
+    emit?: RoleAssignmentEmit,
   ) {
     this.assertOwnerCapableActor(actorPermissions);
     if (sourceMemberId === recipientMemberId) {
@@ -563,7 +588,12 @@ export class RbacService {
         where: { id: sourceMemberId },
         data: { assignedRoleId: sourceReplacementRoleId },
       });
-      await emit?.(tx);
+      await emit?.(tx, {
+        previousRoleIdByMemberId: new Map([
+          [sourceMemberId, source.assignedRoleId],
+          [recipientMemberId, recipient.assignedRoleId],
+        ]),
+      });
       return {
         source: await this.loadMember(tx, sourceMemberId),
         recipient: await this.loadMember(tx, recipientMemberId),
@@ -576,7 +606,7 @@ export class RbacService {
     member: MemberWithRole | null,
     role: RoleWithPermissions | null,
     actor: { userId: string; permissions: ReadonlySet<string> },
-  ): void {
+  ): asserts member is MemberWithRole {
     this.assertMemberInOrganization(member, organizationId);
     this.assertRoleInOrganization(role, organizationId);
     this.assertOrdinaryMemberActionAllowed(actor, member);

@@ -1,4 +1,12 @@
-import { isRecord } from '@repo/utils';
+import {
+  decideStack,
+  IDENTITY_RULES,
+  isAcceleratorMember,
+  isHostSystemPath,
+  readIdentityDocuments,
+  type IdentityWarning,
+} from '@repo/redfish-identity';
+import { isRecord, type BmcStackId } from '@repo/utils';
 
 import { logInfo, logWarning } from '../../logger';
 
@@ -73,11 +81,6 @@ const HGX_GPU_PLAIN_RE = /^HGX_GPU_\d+$/;
 const HGX_GPU_SXM_RE = /^HGX_GPU_SXM_\d+$/;
 const NVSWITCH_CHASSIS_RE = /^HGX_NVSwitch_\d+$/i;
 
-// Accelerator/baseboard-subcomponent chassis, never the host: AMI's MI300X HMC lists only OAM_0..7,
-// UBB, RETIMER_*, EROT and *_FPGA; HGX exposes an HGX_Baseboard_N GPU baseboard with no NICs/storage.
-const ACCELERATOR_CHASSIS_RE =
-  /^(?:OAM|UBB|HGX|GPU|RETIMER|NVSWITCH|NVLINK|EROT|PCIESWITCH)(?:[_-]?\d+)?$|^HGX[_-]Baseboard(?:[_-]?\d+)?$|FPGA$/i;
-
 const LENOVO_GPU_RE = /\/Processors\/GPU\d+\/?$/;
 const SUPERMICRO_GPU_RE = /\/PCIeDevices\/GPU\d+\/?$/;
 
@@ -124,10 +127,41 @@ function mapPcieTempSensorsBySlot(collection: Record<string, unknown>): Map<numb
   return bySlot;
 }
 
-// A Systems-collection member that is the host, not an accelerator baseboard (AMI's MI300X "UBB"):
-// its sub-collection GETs hang on the slow GPU-baseboard link and overload the BMC into root timeouts.
-function isHostSystemPath(path: string): boolean {
-  return !ACCELERATOR_CHASSIS_RE.test(path.replace(/\/+$/, '').split('/').pop() ?? '');
+const SERVICE_ROOT = '/redfish/v1/';
+
+type GpuProbe = 'dellGpuSensors' | 'lenovoProcessors' | 'supermicroSlots' | 'graphicsControllers' | 'none';
+
+type LayoutRule = { readonly probe: GpuProbe; readonly trailingSlash: boolean };
+
+const NO_GPU_PROBE: LayoutRule = { probe: 'none', trailingSlash: false };
+
+const STACK_LAYOUT_RULE = {
+  idrac9: { probe: 'dellGpuSensors', trailingSlash: false },
+  xcc2: { probe: 'lenovoProcessors', trailingSlash: false },
+  ilo4: { probe: 'none', trailingSlash: true },
+  'cisco-cbmc': NO_GPU_PROBE,
+  supermicro: { probe: 'supermicroSlots', trailingSlash: false },
+  'supermicro-openbmc': { probe: 'supermicroSlots', trailingSlash: false },
+  // hgx hosts such as the nationgate nh9246 list their gpus only under GraphicsControllers
+  'ami-megarac': { probe: 'graphicsControllers', trailingSlash: false },
+  'aivres-ast2600': { probe: 'graphicsControllers', trailingSlash: false },
+  'aivres-openbmc': { probe: 'graphicsControllers', trailingSlash: false },
+  unknown: 'serviceRootVendor',
+} as const satisfies Record<BmcStackId, LayoutRule | 'serviceRootVendor'>;
+
+// a board that no identity rule names, or whose identity reads fail, still gets a layout from its vendor
+const VENDOR_LAYOUT_RULE: ReadonlyMap<string, LayoutRule> = new Map<string, LayoutRule>([
+  ['dell', STACK_LAYOUT_RULE.idrac9],
+  ['lenovo', STACK_LAYOUT_RULE.xcc2],
+  ['hp', STACK_LAYOUT_RULE.ilo4],
+  ['supermicro', STACK_LAYOUT_RULE.supermicro],
+  ['ami', STACK_LAYOUT_RULE['ami-megarac']],
+  ['aivres', STACK_LAYOUT_RULE['aivres-ast2600']],
+]);
+
+export function layoutRuleFor(stack: BmcStackId, vendor: string): LayoutRule {
+  const rule = STACK_LAYOUT_RULE[stack];
+  return rule === 'serviceRootVendor' ? (VENDOR_LAYOUT_RULE.get(vendor) ?? NO_GPU_PROBE) : rule;
 }
 
 export interface RedfishProbeClient {
@@ -217,7 +251,7 @@ export function pickBaselineChassisId(memberIds: readonly string[]): string {
   }
   // No conventional host chassis (AMI's MI300X HMC exposes none); the sole non-accelerator member is
   // the host baseboard — BMC_0 on that firmware — where thermal/power live. Guess '1' only if unclear.
-  const hostLike = memberIds.filter((c) => !ACCELERATOR_CHASSIS_RE.test(c));
+  const hostLike = memberIds.filter((c) => !isAcceleratorMember(c));
   if (hostLike.length === 1) return hostLike[0];
   return '1';
 }
@@ -226,7 +260,22 @@ export function pickBaselineChassisId(memberIds: readonly string[]): string {
 // known accelerator/baseboard — an unrecognised chassis that may carry telemetry we skip.
 export function unrecognizedChassisMembers(memberIds: readonly string[], baselineChassisId: string): string[] {
   if (KNOWN_BASELINE_CHASSIS_IDS.includes(baselineChassisId)) return [];
-  return memberIds.filter((c) => c !== baselineChassisId && !ACCELERATOR_CHASSIS_RE.test(c));
+  return memberIds.filter((c) => c !== baselineChassisId && !isAcceleratorMember(c));
+}
+
+type ProbeTarget = {
+  readonly bmcIp: string;
+  readonly username: string;
+  readonly password: string;
+  readonly deviceId: string;
+};
+
+type GpuLayoutHints = Pick<VendorHints, 'gpuLayout' | 'gpuCount' | 'gpuSlots' | 'gpuChassisIds'>;
+
+const NO_GPU_LAYOUT: GpuLayoutHints = { gpuLayout: GpuLayout.NONE, gpuCount: 0, gpuSlots: [], gpuChassisIds: [] };
+
+function countedLayout(gpuLayout: GpuLayout, gpuCount: number): GpuLayoutHints {
+  return gpuCount > 0 ? { ...NO_GPU_LAYOUT, gpuLayout, gpuCount } : NO_GPU_LAYOUT;
 }
 
 export class RedfishDeviceVendorHints {
@@ -250,15 +299,10 @@ export class RedfishDeviceVendorHints {
     }
   }
 
-  private async discover(args: {
-    bmcIp: string;
-    username: string;
-    password: string;
-    deviceId: string;
-  }): Promise<VendorHints> {
+  private async discover(args: ProbeTarget): Promise<VendorHints> {
     const { bmcIp, username, password, deviceId } = args;
 
-    const root = await this.probe.get(bmcIp, '/redfish/v1/', { username, password, jobId: deviceId });
+    const root = await this.probe.get(bmcIp, SERVICE_ROOT, { username, password, jobId: deviceId });
     if (root === null) {
       logWarning(`vendor-hints: /redfish/v1/ unreachable for ${deviceId}`, {
         appClassName: APP_CLASS_NAME,
@@ -292,54 +336,24 @@ export class RedfishDeviceVendorHints {
     const nvswitchChassisIds = chassisMemberIds.filter((c) => NVSWITCH_CHASSIS_RE.test(c)).sort();
     const ciscoGpuCount = chassisMemberIds.reduce((acc, c) => acc + (CISCO_GPU_CHASSIS_RE.test(c) ? 1 : 0), 0);
 
-    let gpuLayout: GpuLayout = GpuLayout.NONE;
-    let gpuCount = 0;
-    let gpuSlots: readonly number[] = [];
-    let gpuChassisIds: readonly string[] = [];
+    let layout: GpuLayoutHints = NO_GPU_LAYOUT;
+    let stack: BmcStackId | null = null;
     let baselineUrlTrailingSlash = false;
 
     if (hgxChassisIds.length > 0) {
-      gpuLayout = GpuLayout.NVIDIA_HGX;
-      gpuChassisIds = hgxChassisIds;
+      layout = { ...NO_GPU_LAYOUT, gpuLayout: GpuLayout.NVIDIA_HGX, gpuChassisIds: hgxChassisIds };
     } else if (ciscoGpuCount) {
-      gpuLayout = GpuLayout.CISCO_CBMC;
-      gpuCount = ciscoGpuCount;
-    } else if (vendor === 'dell') {
-      const n = await this.probeDellGpuCount(bmcIp, username, password, deviceId);
-      if (n) {
-        gpuLayout = GpuLayout.DELL_IDRAC9;
-        gpuCount = n;
-      }
-    } else if (vendor === 'lenovo') {
-      const n = await this.probeLenovoGpuCount(bmcIp, username, password, deviceId);
-      if (n) {
-        gpuLayout = GpuLayout.LENOVO_XCC;
-        gpuCount = n;
-      }
-    } else if (vendor === 'supermicro') {
-      const slots = await this.probeSupermicroSlots(bmcIp, username, password, deviceId);
-      if (slots.length > 0) {
-        gpuLayout = GpuLayout.SUPERMICRO_ASPEED;
-        gpuSlots = slots;
-      }
-    } else if (vendor === 'aivres' || vendor === 'ami') {
-      // ami: hgx hosts such as the nationgate nh9246 list their gpus only under GraphicsControllers
-      const n = await this.probeGraphicsControllerGpus(bmcIp, username, password, deviceId);
-      if (n) {
-        gpuLayout = GpuLayout.GRAPHICS_CONTROLLER;
-        gpuCount = n;
-      }
-    } else if (vendor === 'hp') {
-      baselineUrlTrailingSlash = true;
-    }
-
-    if (gpuLayout === GpuLayout.NONE && vendor === '') {
-      const n = await this.probeGraphicsControllerGpus(bmcIp, username, password, deviceId);
-      if (n) {
-        gpuLayout = GpuLayout.GRAPHICS_CONTROLLER;
-        gpuCount = n;
+      layout = { ...NO_GPU_LAYOUT, gpuLayout: GpuLayout.CISCO_CBMC, gpuCount: ciscoGpuCount };
+    } else {
+      stack = await this.resolveStack(args, root);
+      const rule = layoutRuleFor(stack, vendor);
+      baselineUrlTrailingSlash = rule.trailingSlash;
+      layout = await this.probeGpuLayout(args, rule.probe);
+      if (layout.gpuLayout === GpuLayout.NONE && vendor === '' && rule.probe !== 'graphicsControllers') {
+        layout = await this.probeGpuLayout(args, 'graphicsControllers');
       }
     }
+    const { gpuLayout, gpuCount, gpuSlots, gpuChassisIds } = layout;
 
     // Both HGX naming styles, not just the Sensors-preferred one: the SXM form is the
     // stub for sensors but still carries the Links.Processors association.
@@ -374,7 +388,7 @@ export class RedfishDeviceVendorHints {
         : [];
 
     logInfo(
-      `vendor-hints: ${deviceId} vendor=${vendor || 'unknown'} layout=${gpuLayout} baseline=${baselineChassisId} ` +
+      `vendor-hints: ${deviceId} vendor=${vendor || 'unknown'} stack=${stack ?? 'not-read'} layout=${gpuLayout} baseline=${baselineChassisId} ` +
         `gpus=${gpuCount || gpuChassisIds.length || gpuSlots.length} nvswitches=${nvswitchChassisIds.length} ` +
         `gpuProcessors=${gpuProcessorPaths.length} cpus=${cpuProcessorPaths.length} drives=${drivePaths.length} nics=${nicPaths.length}`,
       { appClassName: APP_CLASS_NAME, jobId: deviceId },
@@ -397,6 +411,49 @@ export class RedfishDeviceVendorHints {
     };
   }
 
+  private async resolveStack(target: ProbeTarget, root: Record<string, unknown>): Promise<BmcStackId> {
+    const { bmcIp, username, password, deviceId } = target;
+    const { documents, failure } = await readIdentityDocuments(SERVICE_ROOT, async (path) => {
+      const body =
+        path === SERVICE_ROOT ? root : await this.probe.get(bmcIp, path, { username, password, jobId: deviceId });
+      return body === null ? { kind: 'failed', reason: 'noResponse' } : { kind: 'read', body };
+    });
+    if (failure !== null) return this.unknownStack(deviceId, failure);
+    const decision = decideStack(documents, (stack) => IDENTITY_RULES[stack]);
+    return decision.kind === 'resolved' ? decision.match.stack : this.unknownStack(deviceId, decision.warning);
+  }
+
+  private unknownStack(deviceId: string, warning: IdentityWarning): 'unknown' {
+    logWarning(
+      `vendor-hints: no BMC stack for ${deviceId}, so its ServiceRoot vendor picks the GPU layout: ${JSON.stringify(warning)}`,
+      { appClassName: APP_CLASS_NAME, jobId: deviceId },
+    );
+    return 'unknown';
+  }
+
+  private async probeGpuLayout(target: ProbeTarget, probe: GpuProbe): Promise<GpuLayoutHints> {
+    const { bmcIp, username, password, deviceId } = target;
+    switch (probe) {
+      case 'dellGpuSensors':
+        return countedLayout(GpuLayout.DELL_IDRAC9, await this.probeDellGpuCount(bmcIp, username, password, deviceId));
+      case 'lenovoProcessors':
+        return countedLayout(GpuLayout.LENOVO_XCC, await this.probeLenovoGpuCount(bmcIp, username, password, deviceId));
+      case 'supermicroSlots': {
+        const gpuSlots = await this.probeSupermicroSlots(bmcIp, username, password, deviceId);
+        return gpuSlots.length > 0
+          ? { ...NO_GPU_LAYOUT, gpuLayout: GpuLayout.SUPERMICRO_ASPEED, gpuSlots }
+          : NO_GPU_LAYOUT;
+      }
+      case 'graphicsControllers':
+        return countedLayout(
+          GpuLayout.GRAPHICS_CONTROLLER,
+          await this.probeGraphicsControllerGpus(bmcIp, username, password, deviceId),
+        );
+      case 'none':
+        return NO_GPU_LAYOUT;
+    }
+  }
+
   // Drive and NIC member paths: Systems -> Storage -> each controller's Drives, and
   // Systems -> EthernetInterfaces.
   private async probeStorageAndNicPaths(
@@ -411,6 +468,8 @@ export class RedfishDeviceVendorHints {
     const get = (path: string) => this.probe.get(bmcIp, path, { username, password, jobId: deviceId });
 
     const systems = await get('/redfish/v1/Systems');
+    // GETs below an accelerator baseboard (AMI's MI300X "UBB") hang on the slow GPU-baseboard link and
+    // overload the BMC into root timeouts
     const hostSystems = extractMemberPaths(systems ?? {}).filter(isHostSystemPath);
     for (const systemPath of hostSystems.slice(0, MAX_SYSTEMS_WALKED)) {
       const nicCollection = await get(`${systemPath}/EthernetInterfaces`);

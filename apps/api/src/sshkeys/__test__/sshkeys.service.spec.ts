@@ -41,6 +41,7 @@ describe('SshKeysService', () => {
       findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      updateManyAndReturn: vi.fn(),
     },
     member: {
       findMany: vi.fn(),
@@ -151,29 +152,44 @@ describe('SshKeysService', () => {
   });
 
   describe('deleteSshKey (userId-scoped)', () => {
-    it('soft-deletes only when the key belongs to the current user', async () => {
-      mockPrisma.sshKeys.findUnique.mockResolvedValue({ id: 'k1', userId: CURRENT_USER_ID });
-      mockPrisma.sshKeys.update.mockResolvedValue({ id: 'k1' });
+    it('soft-deletes atomically only when the active key belongs to the current user', async () => {
+      mockPrisma.sshKeys.updateManyAndReturn.mockResolvedValue([
+        { id: 'k1', name: 'workstation', userId: CURRENT_USER_ID, dateDeleted: new Date() },
+      ]);
 
       await service.deleteSshKey('k1');
       expect(mockContext.requirePermission).toHaveBeenCalledWith('ssh-key', 'delete');
-
-      expect(mockPrisma.sshKeys.findUnique).toHaveBeenCalledWith({
+      expect(mockPrisma.sshKeys.findUnique).not.toHaveBeenCalled();
+      expect(mockPrisma.sshKeys.updateManyAndReturn).toHaveBeenCalledWith({
         where: { id: 'k1', userId: CURRENT_USER_ID, dateDeleted: null },
+        data: { dateDeleted: expect.any(Date) },
       });
-      expect(mockPrisma.sshKeys.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: 'k1', userId: CURRENT_USER_ID },
-          data: expect.objectContaining({ dateDeleted: expect.any(Date) }),
-        }),
-      );
+      expect(mockEventLog.recordInTransaction).toHaveBeenCalledOnce();
     });
 
-    it('throws NotFoundException and does not delete a key owned by another user', async () => {
-      mockPrisma.sshKeys.findUnique.mockResolvedValue(null);
+    it('throws NotFoundException and emits no audit event when no active key matches', async () => {
+      mockPrisma.sshKeys.updateManyAndReturn.mockResolvedValue([]);
 
       await expect(service.deleteSshKey('k1')).rejects.toBeInstanceOf(NotFoundException);
-      expect(mockPrisma.sshKeys.update).not.toHaveBeenCalled();
+      expect(mockEventLog.recordInTransaction).not.toHaveBeenCalled();
+    });
+
+    it('allows only one concurrent delete to succeed and emit an audit event', async () => {
+      let deleted = false;
+      mockPrisma.sshKeys.updateManyAndReturn.mockImplementation(async () => {
+        if (deleted) return [];
+        deleted = true;
+        return [{ id: 'k1', name: 'workstation', userId: CURRENT_USER_ID, dateDeleted: new Date() }];
+      });
+
+      const results = await Promise.allSettled([service.deleteSshKey('k1'), service.deleteSshKey('k1')]);
+
+      const fulfilled = results.filter((r) => r.status === 'fulfilled');
+      const rejected = results.filter((r) => r.status === 'rejected');
+      expect(fulfilled).toHaveLength(1);
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].reason).toBeInstanceOf(NotFoundException);
+      expect(mockEventLog.recordInTransaction).toHaveBeenCalledTimes(1);
     });
   });
 

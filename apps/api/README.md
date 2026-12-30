@@ -10,7 +10,7 @@ pnpm --filter api dev
 
 The API listens on `:3000` by default (`HUB_PORT`). Build the workspace packages first (`pnpm build`) before you build or test this app on its own.
 
-`dev` runs `dev.mjs`: swc compiles `src` into `dist` and watches it, and the hub restarts after each compiled change. It does not type-check: run `pnpm --filter api typecheck`. `build` runs the swc CLI with the options in `swc-cli.json`. That file holds three compiler options that are not in `.swcrc`, because the Vitest transform reads `.swcrc`.
+`dev` runs `packages/typescript-config/swc-dev.mjs`: swc compiles `src` into `dist` and watches it, and the hub restarts after each compiled change. It does not type-check: run `pnpm --filter api typecheck`. `build` runs the swc CLI with the options in `swc-cli.json`. That file holds three compiler options that are not in `.swcrc`, because the Vitest transform reads `.swcrc`.
 
 ## Deployment: trusted proxy & client IP
 

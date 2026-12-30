@@ -234,6 +234,36 @@ describe('DHCP atom hot-swap', () => {
     await expect(start).resolves.toBeUndefined();
   });
 
+  it('publishes the relay agent address of an attached subnet when it lies outside that subnet', async () => {
+    vi.useFakeTimers();
+    const publishSpy = vi.fn();
+    const atoms = new Map([['prefix-1', makeAtom({ relay: { relayAgentIp: '192.0.2.1' } })]]);
+    const service = new DhcpServerService({
+      config: makeRuntimeConfig(),
+      resolvePrimary: resolverFrom([iface('eth0', '10.0.1.5')]),
+      resolveInterfaces: () => selfInterfaces({ clientFacingOnly: false }, () => [iface('eth0', '10.0.1.5')]),
+      isLeader: () => true,
+      createSocket: () => makeFakeSocket() as unknown as dgram.Socket,
+      createReplySocket: () => makeFakeSocket() as unknown as dgram.Socket,
+      createPacketSocket: () => ({ kind: 'addon-unavailable' as const, reason: 'test' }),
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      leaseStore: new InMemoryLeaseStore(),
+      readAtoms: vi.fn().mockResolvedValue(atoms),
+      publishAtomServedIps: publishSpy,
+    });
+
+    const start = service.start('job-1');
+    await flush();
+
+    expect(publishSpy).toHaveBeenCalled();
+    const [ips, relayedCidrs] = publishSpy.mock.calls.at(-1)!;
+    expect(ips).toContainEqual({ interface: 'eth0', ip: '10.0.1.5', cidr: '10.0.1.0/24' });
+    expect(relayedCidrs).toEqual(['192.0.2.1/32']);
+
+    service.stop('job-1');
+    await expect(start).resolves.toBeUndefined();
+  });
+
   it('does not update publishAtomServedIps when pool validation fails', async () => {
     vi.useFakeTimers();
     const publishSpy = vi.fn();

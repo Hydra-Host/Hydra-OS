@@ -67,6 +67,19 @@ export class OrganizationInvitationsRepository {
     });
   }
 
+  /** Soft-deleted rows are returned: the caller tells "removed" from "never a member". Twin of `OrganizationMembershipsRepository.findByUserIdAndOrganizationIdIncludingRemoved`. */
+  findInviterMembership(inviterId: string, organizationId: string, tx?: Prisma.TransactionClient) {
+    return (tx ?? this.prisma).member.findUnique({
+      where: { userId_organizationId: { userId: inviterId, organizationId } },
+      select: {
+        id: true,
+        deletedAt: true,
+        assignedRoleId: true,
+        user: { select: { banned: true, banExpires: true } },
+      },
+    });
+  }
+
   findActiveOrganizationName(organizationId: string) {
     return this.prisma.organization.findUnique({
       where: { id: organizationId, deletedAt: null },

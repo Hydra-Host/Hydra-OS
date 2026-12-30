@@ -218,6 +218,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
     dnsServers: ['10.0.0.1'],
     serverId: '10.0.0.1',
     tftpServer: '10.0.0.1',
+    relayAgentIp: '10.0.0.2',
   });
 
   const SUBNET_RELAYED = makeSubnetConfig({
@@ -228,6 +229,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
     dnsServers: ['8.8.8.8'],
     serverId: '10.0.1.1',
     tftpServer: '10.0.1.1',
+    relayAgentIp: '10.0.1.1',
   });
 
   it('giaddr selects the correct relayed subnet with no local interface', () => {
@@ -237,7 +239,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       relayed: [SUBNET_RELAYED],
     });
 
-    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '10.0.1.1' }), SERVER_ID, false, ETH0_INGRESS);
+    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '10.0.1.1' }), SERVER_ID, false, ETH0_INGRESS, '10.0.1.1');
     expect(offer).not.toBeNull();
     const decoded = decodeReply(offer!.reply);
     expect(decoded.messageType).toBe(DHCPOFFER);
@@ -252,10 +254,10 @@ describe('DHCP relay (giaddr) subnet selection', () => {
     });
 
     const offerLocal = engine.handle(
-      request(DHCPDISCOVER, { giaddr: '10.0.0.1', chaddr: 'ee:ee:ee:ee:ee:01' }),
+      request(DHCPDISCOVER, { giaddr: '10.0.0.2', chaddr: 'ee:ee:ee:ee:ee:01' }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, '10.0.0.2',
     );
     expect(offerLocal).not.toBeNull();
     expect(decodeReply(offerLocal!.reply).yiaddr).toBe('10.0.0.10');
@@ -264,7 +266,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       request(DHCPDISCOVER, { giaddr: '10.0.1.1', chaddr: 'ee:ee:ee:ee:ee:02' }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, '10.0.1.1',
     );
     expect(offerRelay).not.toBeNull();
     expect(decodeReply(offerRelay!.reply).yiaddr).toBe('10.0.1.10');
@@ -277,7 +279,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       relayed: [SUBNET_RELAYED],
     });
 
-    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '10.0.1.1' }), SERVER_ID, false, ETH0_INGRESS);
+    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '10.0.1.1' }), SERVER_ID, false, ETH0_INGRESS, '10.0.1.1');
     expect(offer).not.toBeNull();
     expect(offer!.target).toEqual({ address: '10.0.1.1', port: 67 });
   });
@@ -289,7 +291,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       relayed: [SUBNET_RELAYED],
     });
 
-    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '10.0.1.1' }), SERVER_ID, false, ETH0_INGRESS);
+    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '10.0.1.1' }), SERVER_ID, false, ETH0_INGRESS, '10.0.1.1');
     expect(offer).not.toBeNull();
     const decoded = decodeReply(offer!.reply);
 
@@ -311,7 +313,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       request(DHCPDISCOVER, { giaddr: relayGiaddr, chaddr: mac }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, relayGiaddr,
     );
     expect(offer).not.toBeNull();
     const offeredIp = decodeReply(offer!.reply).yiaddr;
@@ -329,7 +331,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, relayGiaddr,
     );
     expect(ack).not.toBeNull();
     const ackDecoded = decodeReply(ack!.reply);
@@ -357,7 +359,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, relayGiaddr,
     );
 
     expect(nak).not.toBeNull();
@@ -375,7 +377,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
     const relayGiaddr = '10.0.1.1';
     const mac = 'ff:ff:ff:ff:ff:02';
 
-    engine.handle(request(DHCPDISCOVER, { giaddr: relayGiaddr, chaddr: mac }), SERVER_ID, false, ETH0_INGRESS);
+    engine.handle(request(DHCPDISCOVER, { giaddr: relayGiaddr, chaddr: mac }), SERVER_ID, false, ETH0_INGRESS, relayGiaddr);
     engine.handle(
       request(DHCPREQUEST, {
         giaddr: relayGiaddr,
@@ -387,7 +389,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, relayGiaddr,
     );
 
     const renew = engine.handle(
@@ -398,7 +400,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, relayGiaddr,
     );
     expect(renew).not.toBeNull();
     expect(decodeReply(renew!.reply).messageType).toBe(DHCPACK);
@@ -428,7 +430,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       request(DHCPDISCOVER, { giaddr: '192.168.99.1', options: new Map([[OPT_RELAY_AGENT_INFO, linkSelection]]) }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, '192.168.99.1',
     );
     expect(decodeReply(offer!.reply).yiaddr).toBe('10.0.2.10');
     expect(offer!.target).toEqual({ address: '192.168.99.1', port: 67 });
@@ -446,7 +448,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       request(DHCPDISCOVER, { giaddr: '192.168.99.1', options: new Map([[OPT_RELAY_AGENT_INFO, linkSelection]]) }),
       SERVER_ID,
       false,
-      ETH0_INGRESS,
+      ETH0_INGRESS, '192.168.99.1',
     );
     expect(decodeReply(offer!.reply).yiaddr).toBe('10.0.1.10');
   });
@@ -457,7 +459,7 @@ describe('DHCP relay (giaddr) subnet selection', () => {
       networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_LOCAL] }],
     });
 
-    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '192.168.99.1' }), SERVER_ID, false, ETH0_INGRESS);
+    const offer = engine.handle(request(DHCPDISCOVER, { giaddr: '192.168.99.1' }), SERVER_ID, false, ETH0_INGRESS, '192.168.99.1');
     expect(offer).toBeNull();
   });
 });

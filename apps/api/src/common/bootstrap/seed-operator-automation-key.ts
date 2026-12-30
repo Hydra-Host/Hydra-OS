@@ -356,6 +356,8 @@ async function seedOwnedRole(
   }
   if (restored) {
     await tx.organizationMemberRole.update({ where: { id }, data: metadata });
+  } else if (dropped.length > 0 || added.length > 0) {
+    await tx.organizationMemberRole.update({ where: { id }, data: { updatedAt: new Date() } });
   }
   if (dropped.length > 0) {
     await tx.rolePermission.deleteMany({ where: { roleId: id, permissionId: { in: dropped } } });

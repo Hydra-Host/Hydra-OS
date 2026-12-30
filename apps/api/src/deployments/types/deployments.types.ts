@@ -91,6 +91,8 @@ const deploymentServerInclude = () =>
           select: {
             ...deviceZoneSelect,
             layerBuildId: true,
+            eastWestNetworkType: true,
+            infinibandPartitionManager: true,
             region: { select: { name: true } },
             maintenanceRecords: customerMaintenanceWindowInclude,
           },
@@ -147,12 +149,13 @@ export const deploymentAggregateInclude = () =>
       include: { requestedBy: true },
       orderBy: { createdAt: 'desc' as const },
     },
-    // Newest installs: deferred is awaiting approval, an open row is in flight, the newest COMPLETED row is lastProvision.
+    // Newest installs: deferred is awaiting approval or a fabric hold, an open row is in flight, the newest COMPLETED
+    // row is lastProvision.
     lifecycleJobs: {
       where: { jobType: { in: [...INSTALL_JOB_TYPES] } },
       orderBy: { createdAt: 'desc' as const },
       take: 50,
-      select: { id: true, jobType: true, phase: true, createdAt: true, updatedAt: true },
+      select: { id: true, jobType: true, phase: true, deferredBy: true, createdAt: true, updatedAt: true },
     },
     deploymentProject: true,
     deviceDiagnostics: { orderBy: { createdAt: 'desc' as const } },

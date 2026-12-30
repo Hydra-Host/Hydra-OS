@@ -251,6 +251,8 @@ export type { PluginDeviceTelemetry, PluginDeviceTelemetryMarkOptions } from './
 export type { PluginDocument, PluginDocumentHeaders } from './plugin-document';
 export { PLUGIN_EMAIL } from './plugin-email';
 export type { PluginEmail } from './plugin-email';
+export { EMAIL_ADDRESS_NOT_ALLOWED_MESSAGE, PLUGIN_EMAIL_ADDRESS_POLICY } from './plugin-email-address-policy';
+export type { PluginEmailAddressPolicy } from './plugin-email-address-policy';
 export { PLUGIN_ENABLED_IDS } from './plugin-enabled-ids';
 export type { PluginEnabledIds } from './plugin-enabled-ids';
 export type { PluginFrontendManifest } from './plugin-frontend-manifest';

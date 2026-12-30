@@ -41,3 +41,28 @@ export const BYPASS_4_SERIES_MATCH_PARAM: ThanosLiveResult = {
   expectedViolationKind: 'unauthorized_hostname',
   expectedViolatingHostname: '2028',
 };
+
+export interface ControlCharacterSeparator {
+  name: string;
+  separator: string;
+}
+
+export const CONTROL_CHARACTER_SEPARATORS: readonly ControlCharacterSeparator[] = [
+  { name: 'CR', separator: '\r' },
+  { name: 'VT', separator: '\u000b' },
+  { name: 'FF', separator: '\u000c' },
+  { name: 'NEL', separator: '\u0085' },
+  { name: 'U+2028', separator: '\u2028' },
+  { name: 'U+2029', separator: '\u2029' },
+  { name: 'NUL', separator: '\u0000' },
+  { name: 'DEL', separator: '\u007f' },
+];
+
+export const SECOND_SELECTOR = 'count by (hostname) (up)';
+
+export const UNTERMINATED_STRING_QUERIES: readonly string[] = [
+  '"',
+  "'",
+  '"abc\\"',
+  'up{hostname="2397"} + "tail',
+];

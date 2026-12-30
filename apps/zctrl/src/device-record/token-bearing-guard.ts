@@ -25,7 +25,7 @@ export function describeBootIntentMode(mode: BootIntentMode): string | null {
   return (
     `${BOOT_INTENT_MODE_ENV} is 'observe': a boot that the hub did not start is LOGGED BUT NOT REFUSED, ` +
     "so a device with no open job still gets a device credential. Review the 'WOULD REFUSE' lines, " +
-    'then remove the setting.'
+    `then set ${BOOT_INTENT_MODE_ENV} to 'enforce'.`
   );
 }
 

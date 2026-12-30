@@ -1,18 +1,14 @@
 import { z } from 'zod';
 
+import { PERSON_NAME_RULES, personNameInputSchema } from './person-name';
+
 export const UpdateUserRequestSchema = z.object({
-  firstName: z
-    .string()
-    .trim()
-    .min(1, 'First name is required')
+  firstName: personNameInputSchema('First name')
     .optional()
-    .describe('Updated first name for the user, trimmed and not blank'),
-  lastName: z
-    .string()
-    .trim()
-    .min(1, 'Last name is required')
+    .describe(`Updated first name for the user, trimmed and not blank. ${PERSON_NAME_RULES}`),
+  lastName: personNameInputSchema('Last name')
     .optional()
-    .describe('Updated last name for the user, trimmed and not blank'),
+    .describe(`Updated last name for the user, trimmed and not blank. ${PERSON_NAME_RULES}`),
 });
 
 export type UpdateUserRequest = z.infer<typeof UpdateUserRequestSchema>;

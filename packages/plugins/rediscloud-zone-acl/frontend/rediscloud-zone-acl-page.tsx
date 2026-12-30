@@ -1,19 +1,23 @@
 import type { PluginRouteProps } from '@hydrahost/plugin-sdk';
+import { usePluginPermissions } from '@hydrahost/plugin-sdk/react';
+import { PageHeader } from '@repo/ui/components/page-header';
 import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 import { unwrapErrorMessage } from '@repo/utils';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { REDISCLOUD_ACTIONS, REDISCLOUD_RESOURCE } from '../permissions';
 import type { ZoneRow } from '../schemas';
 import { apiClient, STATUS_QUERY_KEY, tsr, ZONES_QUERY_KEY } from './client';
 import { CredentialDialog, type RevealedCredential } from './credential-dialog';
 import { StatusCard } from './status-card';
 import { ZonesTable } from './zones-table';
 
-export function RediscloudZoneAclPage({ pluginId }: PluginRouteProps) {
-  useDocumentTitle('RedisCloud Zone ACLs');
+export function RediscloudZoneAclPage(_props: PluginRouteProps) {
+  useDocumentTitle('RedisCloud');
   const queryClient = useQueryClient();
+  const permissions = usePluginPermissions();
 
   const [revealed, setRevealed] = useState<RevealedCredential | null>(null);
   const [revealingZoneId, setRevealingZoneId] = useState<string | null>(null);
@@ -24,6 +28,7 @@ export function RediscloudZoneAclPage({ pluginId }: PluginRouteProps) {
       query.state.data?.status === 200 && query.state.data.body.running !== null ? 5_000 : 30_000,
   });
   const status = statusQuery.data?.status === 200 ? statusQuery.data.body : null;
+  const statusError = statusQuery.isError ? unwrapErrorMessage(statusQuery.error) : null;
   const running = status?.running ?? null;
 
   const zonesQuery = tsr.rediscloudZoneAclZones.useQuery({ queryKey: ZONES_QUERY_KEY });
@@ -82,22 +87,21 @@ export function RediscloudZoneAclPage({ pluginId }: PluginRouteProps) {
   const busy = running !== null || reconcile.isPending || provision.isPending;
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="space-y-1">
-        <div className="text-muted-foreground text-xs tracking-wide uppercase">plugin · {pluginId}</div>
-        <h1 className="text-2xl font-semibold tracking-tight">RedisCloud Zone ACLs</h1>
-        <p className="text-muted-foreground text-sm">
-          Per-zone RedisCloud ACL users for zone controller spokes, and the credentials zone controllers read as zone
-          secrets.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="RedisCloud"
+        description="Review and reconcile the per-zone RedisCloud ACL users, roles and rules the hub keeps for every zone, and the credentials zone controllers read as zone secrets."
+      />
 
       <StatusCard
         status={status}
         statusPending={statusQuery.isPending}
+        statusError={statusError}
         zoneNames={zoneNames}
         busy={busy}
         reconcile={reconcile}
+        reconcileGate={permissions.gate(REDISCLOUD_RESOURCE, REDISCLOUD_ACTIONS.reconcile)}
+        cancelGate={permissions.gate(REDISCLOUD_RESOURCE, REDISCLOUD_ACTIONS.cancel)}
       />
 
       <ZonesTable
@@ -108,6 +112,8 @@ export function RediscloudZoneAclPage({ pluginId }: PluginRouteProps) {
         onProvision={(zone) => provision.mutate({ params: { zoneId: zone.zoneId }, body: {} })}
         onReveal={(zone) => void reveal(zone)}
         revealingZoneId={revealingZoneId}
+        provisionGate={permissions.gate(REDISCLOUD_RESOURCE, REDISCLOUD_ACTIONS.provision)}
+        revealGate={permissions.gate(REDISCLOUD_RESOURCE, REDISCLOUD_ACTIONS.revealCredential)}
       />
 
       <CredentialDialog revealed={revealed} onClose={() => setRevealed(null)} />

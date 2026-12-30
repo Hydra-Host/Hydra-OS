@@ -244,6 +244,56 @@ describe('IPAM resource repositories validations', () => {
     ).rejects.toBeInstanceOf(ConflictException);
   });
 
+  it('rejects VLAN move to a different VRF when active prefixes in another VRF reference it', async () => {
+    const queryRawSpy = vi.fn();
+    queryRawSpy
+      .mockResolvedValueOnce([makeVlanRow({ vrfId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 'prefix-1' }]);
+    const moduleRef = await createModule(queryRawSpy);
+    const service = moduleRef.get(VlanService);
+
+    await expect(
+      service.updateVlan('vlan-1', {
+        vrfId: null,
+      }),
+    ).rejects.toThrow(
+      new ConflictException('Cannot move VLAN to a different VRF while active prefixes in another VRF reference it'),
+    );
+    expect(queryRawSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it('allows VLAN move to a different VRF when no active prefixes in another VRF reference it', async () => {
+    const queryRawSpy = vi.fn();
+    queryRawSpy
+      .mockResolvedValueOnce([makeVlanRow({ vrfId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' })])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([makeVlanRow({ vrfId: null })]);
+    const moduleRef = await createModule(queryRawSpy);
+    const service = moduleRef.get(VlanService);
+
+    const updated = await service.updateVlan('vlan-1', { vrfId: null });
+
+    expect(updated.vrfId).toBeNull();
+    expect(queryRawSpy).toHaveBeenCalledTimes(4);
+  });
+
+  it('skips cross-VRF prefix check when vrfId is unchanged', async () => {
+    const queryRawSpy = vi.fn();
+    queryRawSpy
+      .mockResolvedValueOnce([makeVlanRow({ vrfId: null })])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([makeVlanRow({ vrfId: null })]);
+    const moduleRef = await createModule(queryRawSpy);
+    const service = moduleRef.get(VlanService);
+
+    const updated = await service.updateVlan('vlan-1', { vrfId: null });
+
+    expect(updated.vrfId).toBeNull();
+    expect(queryRawSpy).toHaveBeenCalledTimes(3);
+  });
+
   it('rejects VLAN creation in a VLAN group owned by another organization', async () => {
     const moduleRef = await createModule(vi.fn());
     const service = moduleRef.get(VlanService);

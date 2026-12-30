@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 
 import { getErrorMessage } from '../../common/error-utils';
-import { deviceIpxeUrl } from '../../common/redis/redis-keys';
 import { logWarning } from '../../logger/logger.service';
 import type { SagaContext } from '../../saga-framework/saga.types';
+import { deviceIpxeUrl } from '../../wire';
 
 interface CustomIpxeBootCache {
   delete(key: string, jobId?: string): Promise<number>;

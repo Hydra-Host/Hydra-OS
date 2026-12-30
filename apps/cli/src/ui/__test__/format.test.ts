@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatStorageLine, parseCustomizationsFlag } from '../format.js';
+import { CreateSshKeyRequestSchema, DeploymentProjectNameSchema } from '@repo/api-client';
+import { firstSchemaIssue, formatStorageLine, parseCustomizationsFlag } from '../format.js';
 
 const exitSpy = vi.spyOn(process, 'exit').mockImplementation(() => {
   throw new Error('process.exit');
@@ -83,5 +84,21 @@ describe('parseCustomizationsFlag', () => {
 
   it('accepts an empty object and returns it as-is', () => {
     expect(parseCustomizationsFlag('{}')).toEqual({});
+  });
+});
+
+describe('firstSchemaIssue', () => {
+  it('returns nothing for a plain name', () => {
+    expect(firstSchemaIssue(CreateSshKeyRequestSchema.shape.name, 'My Laptop')).toBeUndefined();
+    expect(firstSchemaIssue(DeploymentProjectNameSchema, 'Production')).toBeUndefined();
+  });
+
+  it('returns the schema message for a refused character', () => {
+    expect(firstSchemaIssue(CreateSshKeyRequestSchema.shape.name, "Alice's laptop")).toMatch(/not allowed/);
+    expect(firstSchemaIssue(DeploymentProjectNameSchema, 'R&amp;D')).toMatch(/not allowed/);
+  });
+
+  it('returns the required message for a blank name', () => {
+    expect(firstSchemaIssue(CreateSshKeyRequestSchema.shape.name, '   ')).toBe('Name is required');
   });
 });

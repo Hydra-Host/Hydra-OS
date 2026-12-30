@@ -1,14 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { JobStatus, JobType } from '@repo/database';
+import { RequestSource } from '@repo/database';
 import { LayerRecord } from '@repo/layers';
 import { ConfigAtomWriter } from 'src/common/redis/config-atom-writer.service';
-import { BaremetalRecord } from 'src/devices/baremetal.record';
+import { LifecycleService } from 'src/lifecycle/lifecycle.service';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
-import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
 import { LiveOsReader } from 'src/zctrl/device-record/live-os.reader';
-import { ZctrlPowerControlService } from 'src/zctrl/lifecycle/power-control.service';
-import { ServerTokenService } from 'src/zctrl/server-token/server-token.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeploymentPresenter } from '../deployment.presenter';
 import { RescueModeService } from '../rescue-mode.service';
@@ -16,20 +13,21 @@ import { RescueModeService } from '../rescue-mode.service';
 describe('RescueModeService', () => {
   let service: RescueModeService;
   const atomWriter = { setString: vi.fn(), delKey: vi.fn() };
-  const record = { setRescueLayer: vi.fn(), save: vi.fn() };
   const liveOsReader = { forDevice: vi.fn() };
-  const powerControl = { rebootDevice: vi.fn() };
+  const lifecycle = { requestReboot: vi.fn() };
+  const logger = { warn: vi.fn(), log: vi.fn(), error: vi.fn() };
+  const actor = { userId: 'user-1', organizationId: 'org-1', source: RequestSource.UI };
 
   beforeEach(async () => {
     vi.restoreAllMocks();
     atomWriter.setString.mockReset();
     atomWriter.delKey.mockReset();
-    record.setRescueLayer.mockReset();
-    record.save.mockReset();
+    logger.warn.mockReset();
     liveOsReader.forDevice.mockReset().mockResolvedValue({ slug: 'brokkr-live', source: 'default' });
-    powerControl.rebootDevice.mockReset();
-    vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: 'job-1' } as never);
-    vi.spyOn(BaremetalRecord, 'settleDispatchedJob').mockResolvedValue({ count: 1 });
+    lifecycle.requestReboot.mockReset().mockImplementation(async (input: { prepare?: () => Promise<void> }) => {
+      await input.prepare?.();
+      return { data: { id: 'job-1' } };
+    });
     vi.spyOn(DeploymentPresenter, 'isRescueModeEligible').mockReturnValue(true);
     vi.spyOn(DeploymentPresenter, 'extractSshKeys').mockReturnValue([]);
 
@@ -41,70 +39,51 @@ describe('RescueModeService', () => {
           useValue: { resolveZoneContext: vi.fn().mockResolvedValue({ zoneId: 'zone-1' }) },
         },
         { provide: ConfigAtomWriter, useValue: atomWriter },
-        { provide: ServerTokenService, useValue: { writeForDeviceBestEffort: vi.fn() } },
-        { provide: DeviceRecordPublisher, useValue: { writeForDevice: vi.fn().mockResolvedValue({ written: true }) } },
-        { provide: ZctrlPowerControlService, useValue: powerControl },
+        { provide: LifecycleService, useValue: lifecycle },
         { provide: LiveOsReader, useValue: liveOsReader },
-        { provide: 'LoggerServiceRescueModeService', useValue: { warn: vi.fn(), log: vi.fn(), error: vi.fn() } },
+        { provide: 'LoggerServiceRescueModeService', useValue: logger },
       ],
     }).compile();
     service = module.get(RescueModeService);
   });
 
-  it('reboots under the id of a job row created for the device', async () => {
+  it('activates through a Reboot lifecycle job that carries the new and the prior boot target', async () => {
     vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
 
     const planId = await service.activate({
       deviceId: 'device-1',
-      aggregate: { isLocked: false, rescueLayer: null } as never,
-      record,
+      aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
       access: 'renter',
-      opLabel: 'rescue activate',
+      actor,
+      lifecycleOptions: { bypassMaintenanceGate: true },
     });
 
-    expect(BaremetalRecord.createJob).toHaveBeenCalledTimes(1);
-    expect(BaremetalRecord.createJob).toHaveBeenCalledWith({
-      deviceId: 'device-1',
-      jobType: JobType.Reboot,
-      job: { reason: 'rescue_boot_target' },
-      status: JobStatus.InProgress,
-    });
+    expect(lifecycle.requestReboot).toHaveBeenCalledTimes(1);
+    expect(lifecycle.requestReboot).toHaveBeenCalledWith(
+      {
+        ...actor,
+        deviceId: 'device-1',
+        deploymentId: 'dep-1',
+        rescue: { deploymentId: 'dep-1', layerId: 'layer-live', priorLayerId: null },
+        prepare: expect.any(Function),
+      },
+      { bypassMaintenanceGate: true },
+    );
     expect(planId).toBe('job-1');
-    expect(powerControl.rebootDevice).toHaveBeenCalledWith('device-1', 'job-1', { bootDevice: 'pxe' });
   });
 
-  it('sends no reboot when the job row cannot be created', async () => {
+  it('surfaces a lifecycle refusal to the caller', async () => {
     vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
-    vi.spyOn(BaremetalRecord, 'createJob').mockRejectedValue(new Error('db down'));
+    lifecycle.requestReboot.mockRejectedValue(new Error('another lifecycle request is in flight'));
 
     await expect(
       service.activate({
         deviceId: 'device-1',
-        aggregate: { isLocked: false, rescueLayer: null } as never,
-        record,
+        aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
         access: 'renter',
-        opLabel: 'rescue activate',
+        actor,
       }),
-    ).rejects.toThrow('db down');
-
-    expect(powerControl.rebootDevice).not.toHaveBeenCalled();
-  });
-
-  it('settles the job row Failed and rethrows when the reboot dispatch fails', async () => {
-    vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
-    powerControl.rebootDevice.mockRejectedValue(new Error('queue down'));
-
-    await expect(
-      service.activate({
-        deviceId: 'device-1',
-        aggregate: { isLocked: false, rescueLayer: null } as never,
-        record,
-        access: 'renter',
-        opLabel: 'rescue activate',
-      }),
-    ).rejects.toThrow('queue down');
-
-    expect(BaremetalRecord.settleDispatchedJob).toHaveBeenCalledWith('job-1', JobStatus.Failed, 'queue down');
+    ).rejects.toThrow('another lifecycle request is in flight');
   });
 
   it('boots `brokkr-live` when no slug is given', async () => {
@@ -112,14 +91,12 @@ describe('RescueModeService', () => {
 
     await service.activate({
       deviceId: 'device-1',
-      aggregate: { isLocked: false, rescueLayer: null } as never,
-      record,
+      aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
       access: 'renter',
-      opLabel: 'rescue activate',
+      actor,
     });
 
     expect(findBySlug).toHaveBeenCalledWith('brokkr-live');
-    expect(record.setRescueLayer).toHaveBeenCalledWith('layer-live');
   });
 
   it('boots the device resolved live OS when no slug is given', async () => {
@@ -128,15 +105,14 @@ describe('RescueModeService', () => {
 
     await service.activate({
       deviceId: 'device-1',
-      aggregate: { isLocked: false, rescueLayer: null } as never,
-      record,
+      aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
       access: 'renter',
-      opLabel: 'rescue activate',
+      actor,
     });
 
     expect(liveOsReader.forDevice).toHaveBeenCalledWith('device-1');
     expect(findBySlug).toHaveBeenCalledWith('brokkr-live-light');
-    expect(record.setRescueLayer).toHaveBeenCalledWith('layer-light');
+    expect(lifecycle.requestReboot.mock.calls[0][0].rescue.layerId).toBe('layer-light');
   });
 
   it('refuses a slug that is not a live OS before it writes anything', async () => {
@@ -145,16 +121,16 @@ describe('RescueModeService', () => {
     await expect(
       service.activate({
         deviceId: 'device-1',
-        aggregate: { isLocked: false, rescueLayer: null } as never,
-        record,
+        aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
         rescueOsSlug: 'ubuntu-rescue-os',
         access: 'operator',
-        opLabel: 'admin rescue activate',
+        actor,
       }),
     ).rejects.toThrow(BadRequestException);
 
     expect(findBySlug).not.toHaveBeenCalled();
     expect(atomWriter.setString).not.toHaveBeenCalled();
+    expect(lifecycle.requestReboot).not.toHaveBeenCalled();
   });
 
   it('writes the deployment keys for a renter-started rescue', async () => {
@@ -162,10 +138,9 @@ describe('RescueModeService', () => {
 
     await service.activate({
       deviceId: 'device-1',
-      aggregate: { isLocked: false, rescueLayer: null } as never,
-      record,
+      aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
       access: 'renter',
-      opLabel: 'rescue activate',
+      actor,
     });
 
     expect(atomWriter.setString).toHaveBeenCalledWith('zone-1', 'device:device-1:rescue:ssh_pub_keys', '', 86400);
@@ -177,56 +152,98 @@ describe('RescueModeService', () => {
 
     await service.activate({
       deviceId: 'device-1',
-      aggregate: { isLocked: false, rescueLayer: null } as never,
-      record,
+      aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
       access: 'operator',
-      opLabel: 'admin rescue activate',
+      actor,
     });
 
     expect(atomWriter.delKey).toHaveBeenCalledWith('zone-1', 'device:device-1:rescue:ssh_pub_keys');
     expect(atomWriter.setString).not.toHaveBeenCalled();
-    expect(record.setRescueLayer).toHaveBeenCalledWith('layer-live');
+    expect(lifecycle.requestReboot).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses an operator-started rescue it cannot clear the renter keys for', async () => {
+  it('keeps the rescue keys untouched when the activate job is refused, so the running rescue OS stays reachable', async () => {
     vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
-    atomWriter.delKey.mockRejectedValue(new Error('redis down'));
+    lifecycle.requestReboot.mockRejectedValue(new Error('another lifecycle request is in flight'));
 
-    await expect(
-      service.activate({
-        deviceId: 'device-1',
-        aggregate: { isLocked: false, rescueLayer: null } as never,
-        record,
-        access: 'operator',
-        opLabel: 'admin rescue activate',
-      }),
-    ).rejects.toThrow('redis down');
+    for (const access of ['renter', 'operator'] as const) {
+      await expect(
+        service.activate({
+          deviceId: 'device-1',
+          aggregate: { id: 'dep-1', isLocked: false, rescueLayer: { id: 'layer-other' } } as never,
+          access,
+          actor,
+        }),
+      ).rejects.toThrow('another lifecycle request is in flight');
+    }
 
-    expect(record.setRescueLayer).not.toHaveBeenCalled();
+    expect(atomWriter.setString).not.toHaveBeenCalled();
+    expect(atomWriter.delKey).not.toHaveBeenCalled();
   });
+
+  it.each(['renter', 'operator'] as const)(
+    'fails a %s-started rescue it cannot update the keys for, inside the job and before the reboot',
+    async (access) => {
+      vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue({ id: 'layer-live' } as never);
+      atomWriter.setString.mockRejectedValue(new Error('redis down'));
+      atomWriter.delKey.mockRejectedValue(new Error('redis down'));
+
+      await expect(
+        service.activate({
+          deviceId: 'device-1',
+          aggregate: { id: 'dep-1', isLocked: false, rescueLayer: null } as never,
+          access,
+          actor,
+        }),
+      ).rejects.toThrow('redis down');
+
+      expect(lifecycle.requestReboot).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('refuses to deactivate the lifecycle boot override', async () => {
     await expect(
       service.deactivate({
         deviceId: 'device-1',
-        aggregate: { isLocked: false, rescueLayer: { slug: 'brokkr-discovery' } } as never,
-        record,
-        opLabel: 'rescue deactivate',
+        aggregate: { id: 'dep-1', isLocked: false, rescueLayer: { id: 'layer-disc', slug: 'brokkr-discovery' } } as never,
+        actor,
       }),
     ).rejects.toThrow('Deployment is not in rescue mode');
 
-    expect(record.setRescueLayer).not.toHaveBeenCalled();
+    expect(lifecycle.requestReboot).not.toHaveBeenCalled();
   });
 
-  it('deactivates a rescue on a live OS and deletes the rescue keys', async () => {
-    await service.deactivate({
+  it('deactivates through a Reboot lifecycle job that can restore the rescue layer, then deletes the rescue keys', async () => {
+    const planId = await service.deactivate({
       deviceId: 'device-1',
-      aggregate: { isLocked: false, rescueLayer: { slug: 'brokkr-live' } } as never,
-      record,
-      opLabel: 'rescue deactivate',
+      aggregate: { id: 'dep-1', isLocked: false, rescueLayer: { id: 'layer-live', slug: 'brokkr-live' } } as never,
+      actor,
     });
 
-    expect(record.setRescueLayer).toHaveBeenCalledWith(null);
+    expect(lifecycle.requestReboot).toHaveBeenCalledWith(
+      {
+        ...actor,
+        deviceId: 'device-1',
+        deploymentId: 'dep-1',
+        rescue: { deploymentId: 'dep-1', layerId: null, priorLayerId: 'layer-live' },
+      },
+      undefined,
+    );
+    expect(planId).toBe('job-1');
     expect(atomWriter.delKey).toHaveBeenCalledWith('zone-1', 'device:device-1:rescue:ssh_pub_keys');
+  });
+
+  it('keeps the rescue keys when the deactivate job is refused, so the running rescue OS stays reachable', async () => {
+    lifecycle.requestReboot.mockRejectedValue(new Error('another lifecycle request is in flight'));
+
+    await expect(
+      service.deactivate({
+        deviceId: 'device-1',
+        aggregate: { id: 'dep-1', isLocked: false, rescueLayer: { id: 'layer-live', slug: 'brokkr-live' } } as never,
+        actor,
+      }),
+    ).rejects.toThrow('another lifecycle request is in flight');
+
+    expect(atomWriter.delKey).not.toHaveBeenCalled();
   });
 });

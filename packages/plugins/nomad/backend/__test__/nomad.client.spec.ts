@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { NomadConfig } from '../../schemas';
 import { NomadClient } from '../nomad.client';
-import { NomadHttpError } from '../nomad.errors';
+import { NomadHttpError, NomadInvalidIdError } from '../nomad.errors';
 
 const { AgentMock, undiciFetchMock } = vi.hoisted(() => ({
   AgentMock: vi.fn(),
@@ -553,5 +553,66 @@ describe('NomadClient', () => {
       name: 'NomadHttpError',
       status: 0,
     });
+  });
+
+  it.each([301, 302, 303, 307, 308])('does not follow a %i from Nomad', async (status) => {
+    const fetchMock = stubJsonFetch(status, '<html>moved</html>');
+    const client = new NomadClient(config);
+
+    const error = await client.planJob({ jobId: 'web', job: { ID: 'web' } }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(NomadHttpError);
+    expect(error).toMatchObject({
+      status,
+      body: null,
+      message: `Nomad POST /v1/job/web/plan?namespace=default failed: HTTP ${status} redirect, which is not followed`,
+    });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
+  });
+
+  it('does not follow a redirect when tlsSkipVerify uses undici fetch', async () => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    undiciFetchMock.mockResolvedValue({ ok: false, status: 307, text: async () => '' });
+    const client = new NomadClient({ ...config, tlsSkipVerify: true });
+
+    await expect(client.getJob({ jobId: 'web' })).rejects.toMatchObject({ name: 'NomadHttpError', status: 307 });
+
+    expect(undiciFetchMock).toHaveBeenCalledOnce();
+    expect(undiciFetchMock.mock.calls[0]?.[1]).toMatchObject({ redirect: 'manual' });
+  });
+
+  it.each(['.', '..', ''])('planJob refuses the job ID %j without a request', async (jobId) => {
+    const fetchMock = stubJsonFetch(200, { JobModifyIndex: 1 });
+    const client = new NomadClient(config);
+
+    await expect(client.planJob({ jobId, job: { ID: jobId } })).rejects.toBeInstanceOf(NomadInvalidIdError);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each<[string, (client: NomadClient) => Promise<unknown>]>([
+    ['getEvaluation', (client) => client.getEvaluation({ evalId: '..' })],
+    ['getJobAllocations', (client) => client.getJobAllocations({ jobId: '..' })],
+    ['getJob', (client) => client.getJob({ jobId: '..' })],
+    ['readJob', (client) => client.readJob({ jobId: '..' })],
+    ['deregisterJob', (client) => client.deregisterJob({ jobId: '..' })],
+    ['dispatchJob', (client) => client.dispatchJob({ jobId: '..' })],
+    ['getNode', (client) => client.getNode({ nodeId: '..' })],
+    ['getAllocLogs', (client) => client.getAllocLogs({ allocId: '..', task: 'web', type: 'stdout' })],
+  ])('%s refuses a dot segment as its ID without a request', async (_name, send) => {
+    const fetchMock = stubJsonFetch(200, {});
+
+    await expect(send(new NomadClient(config))).rejects.toThrow('Nomad ID is not valid: ID must not be "." or ".."');
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('planJob keeps a slash in a job ID inside one path segment', async () => {
+    const fetchMock = stubJsonFetch(200, { JobModifyIndex: 1, FailedTGAllocs: null });
+
+    await new NomadClient(config).planJob({ jobId: 'facts/dispatch-1', job: { ID: 'facts/dispatch-1' } });
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('http://nomad.test:4646/v1/job/facts%2Fdispatch-1/plan?namespace=default');
   });
 });

@@ -24,6 +24,11 @@ function memoryRedis(): RedisLike {
       store.set(key, value);
       return 'OK';
     },
+    setIfUnchanged: async (key, expected, value) => {
+      if ((store.get(key) ?? null) !== expected) return false;
+      store.set(key, value);
+      return true;
+    },
     scan: async () => [...store.keys()],
   };
 }

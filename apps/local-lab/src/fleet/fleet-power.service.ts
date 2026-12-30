@@ -15,7 +15,7 @@ import { OverlayStoreService } from '../services/overlay-store';
 import { FleetOpRegistry } from './fleet-op-registry';
 import { resolveRoster, type RosterNode } from './fleet-roster';
 import { FleetTopologyService } from './fleet-topology.service';
-import { managedTagForSlot } from './managed-tag';
+import { managedTagsForSlot, SIM_DOMAIN_NAMESPACES } from './managed-tag';
 
 const execFileP = promisify(execFile);
 
@@ -245,20 +245,27 @@ export class FleetPowerService {
     });
   }
 
-  private static readonly HYDRAOS_NS = 'https://brokkr.local/sim/v1';
+  private async isHydraOsManaged(name: string): Promise<boolean> {
+    // the >tag< framing stops slot 0's tag from matching a sibling slot's '<tag>-sN'.
+    const tags = managedTagsForSlot(STACK_SLOT).map((tag) => `>${tag}<`);
+    for (const ns of SIM_DOMAIN_NAMESPACES) {
+      const metadata = await this.domainMetadata(name, ns);
+      if (tags.some((tag) => metadata.includes(tag))) return true;
+    }
+    return false;
+  }
 
-  private isHydraOsManaged(name: string): Promise<boolean> {
+  private domainMetadata(name: string, ns: string): Promise<string> {
     return new Promise((resolve) => {
       let out = '';
-      const c = spawn('virsh', ['-c', LIBVIRT_URI, 'metadata', name, '--uri', FleetPowerService.HYDRAOS_NS], {
+      const c = spawn('virsh', ['-c', LIBVIRT_URI, 'metadata', name, '--uri', ns], {
         stdio: ['ignore', 'pipe', 'ignore'],
         timeout: VIRSH_TIMEOUT_MS,
         killSignal: 'SIGKILL',
       });
       c.stdout.on('data', (b) => (out += b.toString()));
-      c.on('error', () => resolve(false));
-      // the >tag< framing stops slot 0's 'brokkr-local' from matching a sibling slot's 'brokkr-local-sN'.
-      c.on('close', () => resolve(out.includes(`>${managedTagForSlot(STACK_SLOT)}<`)));
+      c.on('error', () => resolve(''));
+      c.on('close', () => resolve(out));
     });
   }
 

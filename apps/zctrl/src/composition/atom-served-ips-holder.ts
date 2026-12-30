@@ -1,6 +1,8 @@
 // Written by the DHCP manager's reconcile loop; read by the DNS server's listInterfaces.
 // No atoms -> empty array -> DNS binds nothing (hub-authoritative fail-closed).
 
+import { isDeviceNetworkSource } from '../common/device-network-source.js';
+
 interface AtomServedIp {
   interface: string;
   ip: string;
@@ -22,6 +24,10 @@ export function getAtomServedIps(): AtomServedIp[] {
 
 export function getAtomServedCidrs(): string[] {
   return servedCidrs;
+}
+
+export function acceptDeviceNetworkSource(address: string): boolean {
+  return isDeviceNetworkSource(address, servedCidrs);
 }
 
 export function resetAtomServedIpsForTests(): void {

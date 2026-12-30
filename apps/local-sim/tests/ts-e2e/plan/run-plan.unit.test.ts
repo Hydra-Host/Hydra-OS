@@ -24,7 +24,7 @@ vi.mock('../hub-db', () => ({
 }));
 
 const FLEET: Fleet = {
-  network: { name: 'brokkr-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
+  network: { name: 'hydraos-net', cidr: '192.168.200.0/24', domain: 'sim', bmc_cidr: '192.168.105.0/24' },
   nodes: [],
   baremetal: null,
   planes: { vm: false, baremetal: false },

@@ -10,8 +10,8 @@ const ENTRY = 'src/redfish';
 const SCAN_ROOTS = ['src', 'test', 'scripts'];
 const TOOL_ROOTS = ['test', 'scripts'];
 const ENV_HOME = 'src/redfish/redfish.config.ts';
-const PRODUCTION_PACKAGES = new Set(['undici', 'zod', '@repo/utils']);
-const TEST_PACKAGES = new Set([...PRODUCTION_PACKAGES, 'vitest']);
+const PRODUCTION_PACKAGES = new Set(['undici', 'zod', '@repo/redfish-identity', '@repo/utils']);
+const TEST_PACKAGES = new Set([...PRODUCTION_PACKAGES, '@repo/redfish-identity/testing', 'vitest']);
 const LEGACY_FILES = new Set([
   'src/redfish/bmc-coordinates.ts',
   'src/redfish/index.ts',
@@ -297,16 +297,25 @@ describe('redfish boundary rules', () => {
     ]);
   });
 
-  it('accepts node builtins, undici, zod, @repo/utils and tree-relative imports in production files', () => {
+  it('accepts node builtins, the allowed packages and tree-relative imports in production files', () => {
     const source = [
       "import { createHash } from 'node:crypto';",
       "import { Agent } from 'undici';",
       "import { z } from 'zod';",
+      "import { decideStack } from '@repo/redfish-identity';",
       "import { isRecord } from '@repo/utils';",
       "import type { JsonRecord } from '../vendor/base/base.js';",
       "import { BMC_STACKS } from '../stacks/index.js';",
     ].join('\n');
     expect(findingsFor('src/redfish/bios/planner.ts', source)).toEqual([]);
+  });
+
+  it('accepts the identity vectors in tree tests and refuses them in production files', () => {
+    const source = "import { IDENTITY_VECTORS } from '@repo/redfish-identity/testing';";
+    expect(findingsFor('src/redfish/__test__/new.spec.ts', source)).toEqual([]);
+    expect(findingsFor('src/redfish/session/new.ts', source)).toEqual([
+      'outbound src/redfish/session/new.ts -> @repo/redfish-identity/testing',
+    ]);
   });
 
   it('accepts vitest, src/__test__ helpers and JSON fixtures in tree tests and refuses other app imports', () => {

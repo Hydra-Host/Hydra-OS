@@ -12,7 +12,7 @@ from local.schema import Fleet
 
 _FLEET = {
     "network": {
-        "name": "brokkr-net",
+        "name": "hydraos-net",
         "cidr": "192.168.200.0/24",
         "domain": "sim.local",
         "bmc_cidr": "192.168.105.0/24",
@@ -152,8 +152,8 @@ def test_ensure_data_plane_bridge_calls_bridge_ensure_with_gateway(monkeypatch):
     fleet_mod.ensure_data_plane_bridge(_fleet())
 
     assert calls == [
-        ("bridge-ensure", "br-brokkr", "192.168.200.1", "24"),
-        ("bridge-nat", "br-brokkr", "192.168.200.0/24"),
+        ("bridge-ensure", "br-hydraos", "192.168.200.1", "24"),
+        ("bridge-nat", "br-hydraos", "192.168.200.0/24"),
     ]
 
 
@@ -230,7 +230,7 @@ def test_setup_one_node_keeps_a_running_seed_none_node_running(monkeypatch):
 
 
 def _managed_xml(tag: str) -> str:
-    return f"<brokkr:managed xmlns:brokkr='https://brokkr.local/sim/v1'>{tag}</brokkr:managed>"
+    return f"<hydraos:managed xmlns:hydraos='https://hydraos.local/sim/v1'>{tag}</hydraos:managed>"
 
 
 def _stub_reclaim_virsh(monkeypatch, replies: dict[tuple[str, str], str]) -> list[tuple]:
@@ -263,11 +263,11 @@ def test_reclaim_leaves_a_domain_another_slot_tags(monkeypatch, slot3):
         {
             ("domname", _target_uuid()): "onb-1",
             ("domuuid", "onb-1"): _target_uuid(),
-            ("metadata", "onb-1"): _managed_xml("brokkr-local-s1"),
+            ("metadata", "onb-1"): _managed_xml("hydraos-local-s1"),
         },
     )
 
-    with pytest.raises(process_utils.SlotConflictError, match=r"onb-1.*brokkr-local-s1"):
+    with pytest.raises(process_utils.SlotConflictError, match=r"onb-1.*hydraos-local-s1"):
         fleet_mod._reclaim_stale_uuid(_fleet().nodes[0])
     assert not [c for c in calls if c[0] in ("destroy", "undefine")]
 
@@ -278,7 +278,7 @@ def test_reclaim_undefines_a_stale_domain_this_slot_tags(monkeypatch, slot3):
         {
             ("domname", _target_uuid()): "old-1",
             ("domuuid", "old-1"): _target_uuid(),
-            ("metadata", "old-1"): _managed_xml("brokkr-local-s3"),
+            ("metadata", "old-1"): _managed_xml("hydraos-local-s3"),
         },
     )
 
@@ -303,12 +303,12 @@ def test_setup_one_node_names_the_owning_slot_when_the_domain_name_is_taken(monk
         monkeypatch,
         {
             ("domuuid", "gpu-1"): "11111111-2222-3333-4444-555555555555",
-            ("metadata", "gpu-1"): _managed_xml("brokkr-local"),
+            ("metadata", "gpu-1"): _managed_xml("hydraos-local"),
         },
     )
     fleet = _fleet()
 
-    with pytest.raises(process_utils.SlotConflictError, match="brokkr-local"):
+    with pytest.raises(process_utils.SlotConflictError, match="hydraos-local"):
         fleet_mod._setup_one_node(fleet, fleet.nodes[0], 0)
     assert "define" not in [c[0] for c in calls]
 
@@ -323,9 +323,9 @@ def _setup_over_same_name_same_uuid(monkeypatch, metadata: str | None) -> tuple[
 
 
 def test_setup_one_node_refuses_a_same_name_same_uuid_domain_another_slot_tags(monkeypatch, slot3):
-    fleet, calls = _setup_over_same_name_same_uuid(monkeypatch, _managed_xml("brokkr-local"))
+    fleet, calls = _setup_over_same_name_same_uuid(monkeypatch, _managed_xml("hydraos-local"))
 
-    with pytest.raises(process_utils.SlotConflictError, match=r"gpu-1.*brokkr-local"):
+    with pytest.raises(process_utils.SlotConflictError, match=r"gpu-1.*hydraos-local"):
         fleet_mod._setup_one_node(fleet, fleet.nodes[0], 0)
     assert not [c for c in calls if c[0] in ("define", "destroy", "undefine")]
 
@@ -339,7 +339,7 @@ def test_setup_one_node_refuses_an_untagged_same_name_same_uuid_domain(monkeypat
 
 
 def test_setup_one_node_redefines_a_same_name_same_uuid_domain_this_slot_tags(monkeypatch, slot3):
-    fleet, calls = _setup_over_same_name_same_uuid(monkeypatch, _managed_xml("brokkr-local-s3"))
+    fleet, calls = _setup_over_same_name_same_uuid(monkeypatch, _managed_xml("hydraos-local-s3"))
 
     fleet_mod._setup_one_node(fleet, fleet.nodes[0], 0)
 
@@ -411,7 +411,7 @@ def test_orphaned_nic_recovery_power_cycles_only_the_domains_this_slot_owns(monk
         return SimpleNamespace(stdout="running" if a[0] == "domstate" else "<domain/>")
 
     monkeypatch.setattr(network_mod, "virsh", virsh)
-    owners = {"gpu-1": "brokkr-local-s1", "gpu-2": "brokkr-local", "gpu-3": ""}
+    owners = {"gpu-1": "hydraos-local-s1", "gpu-2": "hydraos-local", "gpu-3": ""}
     monkeypatch.setattr(process_utils, "_domain_tag", lambda name: owners[name])
 
     assert network_mod._recover_orphaned_nics(["gpu-1", "gpu-2", "gpu-3"]) == ["gpu-2"]

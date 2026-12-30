@@ -183,7 +183,7 @@ async function startApp(drainTimeoutMs: number): Promise<{ port: number; shutDow
 
   const server: http.Server = started.getHttpServer();
   server.on('close', httpClosed);
-  await started.listen(0);
+  await started.listen(0, '127.0.0.1');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('the server is not listening on a TCP port');
   agent = new http.Agent({ keepAlive: true });

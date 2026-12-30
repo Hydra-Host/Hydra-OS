@@ -6,7 +6,7 @@ import { DesignationOperatorPolicy } from 'src/common/authz/operator-policy';
 import { ContextService } from 'src/common/context/context.service';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { cursorAt, encodeCursor } from '../event-log-cursor';
+import { cursorAt, decodeCursor, encodeCursor } from '../event-log-cursor';
 import {
   CSV_ROW_LIMIT,
   CSV_TRAILER_PREFIX,
@@ -225,6 +225,88 @@ describe.skipIf(!connectionString)('event-log export (integration, live DB)', ()
     const { ids } = await drainJson(organizationId, { pageSize: 3 });
 
     expect(new Set(ids)).toEqual(new Set(seeded.map((entry) => entry.id)));
+  });
+
+  it('ends a page-size-one drain of an unfiltered pull and records one row per page', async () => {
+    const organizationId = newOrganization();
+    await seedSpan(organizationId, new Date(Date.now() - 30 * MINUTE_MS), 3, 1_000);
+
+    const { ids } = await drainJson(organizationId, { resource: undefined, pageSize: 1 }, 10);
+    const exported = await prisma.eventLog.count({ where: { organizationId, actionKey: 'event-log.exported' } });
+
+    expect(ids).toHaveLength(3);
+    expect(exported).toBe(4);
+  });
+
+  it('leaves an idle unfiltered feed empty and its cycle where it was on the next pull', async () => {
+    const organizationId = newOrganization();
+    await seedSpan(organizationId, new Date(Date.now() - 30 * MINUTE_MS), 3, 1_000);
+
+    const first = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+    const second = jsonPage(
+      await pullJson(organizationId, { resource: undefined, pageSize: 100, cursor: first.cursor }),
+    );
+
+    expect(first.data).toHaveLength(3);
+    expect(second.data).toEqual([]);
+    expect(decodeCursor(second.cursor).replayFrom).toEqual(decodeCursor(first.cursor).replayFrom);
+  });
+
+  it('still delivers the export rows of another principal to an unfiltered pull', async () => {
+    const organizationId = newOrganization();
+    await prisma.eventLog.create({
+      data: row(organizationId, new Date(Date.now() - MINUTE_MS), {
+        resource: 'event-log',
+        actionKey: 'event-log.exported',
+        actorId: 'u-other',
+      }),
+    });
+
+    const page = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+
+    expect(page.data.map((entry) => entry.actorId)).toEqual(['u-other']);
+  });
+
+  it('delivers the export rows of a separate pull by the same principal', async () => {
+    const organizationId = newOrganization();
+    const first = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+    const second = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+
+    expect(first.data).toEqual([]);
+    expect(second.data.map((entry) => [entry.actionKey, entry.actorId])).toEqual([
+      ['event-log.exported', 'u-export'],
+    ]);
+  });
+
+  it('delivers the export rows of an interleaved pull to a pull that continues from its cursor', async () => {
+    const organizationId = newOrganization();
+    const first = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+    await pullJson(organizationId, { resource: undefined, pageSize: 100 });
+
+    const next = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100, cursor: first.cursor }));
+
+    expect(next.data.map((entry) => entry.actionKey)).toEqual(['event-log.exported']);
+  });
+
+  it('delivers the export row of a csv download by the same principal to a json pull', async () => {
+    const organizationId = newOrganization();
+    await pullCsv(organizationId, { resource: undefined });
+
+    const page = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+
+    expect(page.data.map((entry) => entry.metadata)).toEqual([{ format: 'csv', cursor: false }]);
+  });
+
+  it('records a hash of the pull and never the pull secret', async () => {
+    const organizationId = newOrganization();
+    const first = jsonPage(await pullJson(organizationId, { resource: undefined, pageSize: 100 }));
+
+    const { pull } = decodeCursor(first.cursor);
+    const written = await prisma.eventLog.findMany({ where: { organizationId, actionKey: 'event-log.exported' } });
+
+    expect(written).toHaveLength(1);
+    expect(JSON.stringify(written[0].metadata)).not.toContain(pull!);
+    expect(written[0].metadata).toMatchObject({ pullHash: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it('delivers rows in ascending key order within a page', async () => {

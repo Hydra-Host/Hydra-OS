@@ -142,7 +142,7 @@ describe('releaseDrift', () => {
 
   it('ignores version, devDependencies and scripts in the manifest', () => {
     expect(
-      driftOf({ ...BASE_MANIFEST, version: '1.1.0', devDependencies: {}, scripts: { build: 'tsc6' } }),
+      driftOf({ ...BASE_MANIFEST, version: '1.1.0', devDependencies: {}, scripts: { build: 'tsc' } }),
     ).toEqual([]);
   });
 

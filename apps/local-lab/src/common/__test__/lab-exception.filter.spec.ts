@@ -108,7 +108,7 @@ describe('LabExceptionFilter', () => {
 
   beforeAll(async () => {
     app = await NestFactory.create(SpecModule, { logger: false });
-    await app.listen(0);
+    await app.listen(0, '127.0.0.1');
     const addr: unknown = app.getHttpServer().address();
     if (typeof addr !== 'object' || addr === null || !('port' in addr)) throw new Error('expected an AddressInfo');
     base = `http://127.0.0.1:${String(addr.port)}`;

@@ -60,6 +60,16 @@ describe('ZoneDhcpCard', () => {
     expect(screen.queryByText(/No prefixes assigned/)).not.toBeInTheDocument();
   });
 
+  it('says permission denied instead of a load failure on a 403', async () => {
+    renderWithDhcp(
+      <ZoneDhcpCard zoneId="z1" canEdit={false} />,
+      fakeDhcpApi({ zonePrefixes: vi.fn().mockRejectedValue({ status: 403 }) }),
+    );
+
+    expect(await screen.findByText('Permission denied')).toBeInTheDocument();
+    expect(screen.queryByText(/Failed to load/)).not.toBeInTheDocument();
+  });
+
   it('renders the prefix as plain text when the app has no detail page for it', async () => {
     const api = fakeDhcpApi({ zonePrefixes: vi.fn().mockResolvedValue([summary()]) });
     api.hrefs.prefixDhcp = () => null;

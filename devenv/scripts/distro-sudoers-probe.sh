@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the REAL brokkr-sim-priv `dropin-current` verb against a REAL distro whose
+# Exercise the REAL hydraos-sim-priv `dropin-current` verb against a REAL distro whose
 # /etc/sudoers.d denies search to an unprivileged user (0750 on Fedora and Arch, 0755 on macOS and
 # the apt family). Nothing else in the repo covers that: the CI toolchain image ships no sudo and
 # no /etc/sudoers.d, and the one real-host job reimplements privileged ops with plain sudo.
@@ -41,12 +41,13 @@ for t in useradd runuser sudo base64 stat pkill ps; do
 done
 id dev >/dev/null 2>&1 || useradd -m dev
 
-store=/nix/store/aaaaaaaaaaaa1111-brokkr-sim-priv/bin
+store=/nix/store/aaaaaaaaaaaa1111-hydraos-sim-priv/bin
 mkdir -p "$store"
-printf '%s' "$b64" | base64 -d >"$store/brokkr-sim-priv"
-chmod 0755 "$store/brokkr-sim-priv"
-H="$store/brokkr-sim-priv"
-NAME=brokkr-sim-aaaaaaaaaaaa
+printf '%s' "$b64" | base64 -d >"$store/hydraos-sim-priv"
+chmod 0755 "$store/hydraos-sim-priv"
+H="$store/hydraos-sim-priv"
+NAME=hydraos-sim-aaaaaaaaaaaa
+legacy_dropin=/etc/sudoers.d/brokkr-sim
 
 mkdir -p /etc/sudoers.d
 printf 'dev ALL=(root) NOPASSWD: %s\n' "$H" >"/etc/sudoers.d/$NAME"
@@ -65,12 +66,12 @@ ok 0 "$(as_dev "sudo -n $H dropin-current $NAME /home/dev/render")" "the verb re
 printf 'dev ALL=(root) NOPASSWD: /usr/bin/false\n' >/home/dev/stale
 chown dev:dev /home/dev/stale
 ok 3 "$(as_dev "sudo -n $H dropin-current $NAME /home/dev/stale")" "a differing render is not current, and exits 3 not 1"
-ok 3 "$(as_dev "sudo -n $H dropin-current brokkr-sim-zzzzzzzzzzzz /home/dev/render")" "an absent drop-in is not current"
+ok 3 "$(as_dev "sudo -n $H dropin-current hydraos-sim-zzzzzzzzzzzz /home/dev/render")" "an absent drop-in is not current"
 
-: >/etc/sudoers.d/brokkr-sim
-chmod 0440 /etc/sudoers.d/brokkr-sim
+: >"$legacy_dropin"
+chmod 0440 "$legacy_dropin"
 ok 3 "$(as_dev "sudo -n $H dropin-current $NAME /home/dev/render")" "a legacy unhashed drop-in is reported as not current"
-rm -f /etc/sudoers.d/brokkr-sim
+rm -f "$legacy_dropin"
 
 ok 64 "$(as_dev "sudo -n $H dropin-current ../shadow /home/dev/render")" "a name escaping the directory is refused"
 ok 64 "$(as_dev "sudo -n $H dropin-current $NAME")" "a missing candidate argument is refused"

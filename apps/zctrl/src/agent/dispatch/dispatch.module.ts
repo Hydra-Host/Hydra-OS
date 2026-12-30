@@ -2,7 +2,6 @@ import { DynamicModule, type ForwardReference, Module, Provider, type Type } fro
 
 import type {
   AgentVersionGate,
-  CancelWorkEncoder,
   DispatcherConnectionRegistry,
   DispatchLogger,
   DispatcherResultPublisher as ResultPublisher,
@@ -15,7 +14,6 @@ export interface DispatchModuleDeps {
   publisher: ResultPublisher;
   logger: DispatchLogger;
   versionGate: AgentVersionGate;
-  cancelEncoder: CancelWorkEncoder;
   bootPort?: SessionBootPort;
 }
 
@@ -35,14 +33,7 @@ export class DispatchModule {
       provide: Dispatcher,
       useFactory: (...injected: unknown[]) => {
         const deps = options.deps(...injected);
-        return new Dispatcher(
-          deps.registry,
-          deps.publisher,
-          deps.logger,
-          deps.versionGate,
-          deps.cancelEncoder,
-          deps.bootPort,
-        );
+        return new Dispatcher(deps.registry, deps.publisher, deps.logger, deps.versionGate, deps.bootPort);
       },
       inject: (options.inject ?? []) as DispatchInjectToken[],
     };

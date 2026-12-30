@@ -1,7 +1,7 @@
 import { getErrorMessage } from '../common/error-utils';
-import { jobLogs } from '../common/redis/redis-keys';
 import type { JobLogSinkPort } from '../logger/job-log-sink-registry';
 import { logWarning } from '../logger/logger.service';
+import { jobLogs } from '../wire';
 
 export const JOB_LOG_TTL_SECONDS = 2_592_000;
 export const JOB_LOG_MAX_STREAM_ENTRIES = 10_000;

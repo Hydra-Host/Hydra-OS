@@ -1,15 +1,22 @@
 import 'reflect-metadata';
 
-import { PLUGIN_REQUEST_CONTEXT, type PluginOperatorPolicy, type PluginRequestContext } from '@hydrahost/plugin-sdk';
+import {
+  PLUGIN_REQUEST_CONTEXT,
+  type OrganizationMembershipRole,
+  type PluginAuthType,
+  type PluginOperatorPolicy,
+  type PluginRequestContext,
+} from '@hydrahost/plugin-sdk';
 import { PLUGIN_OPERATOR_ADMIN_ORG, PluginOperatorGuard } from '@hydrahost/plugin-sdk/nest';
 import { createTestRequestContext } from '@hydrahost/plugin-sdk/testing';
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, Logger } from '@nestjs/common';
 import { GUARDS_METADATA, MODULE_METADATA } from '@nestjs/common/constants';
 import { Test } from '@nestjs/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { RedisCloudZoneAclConfig } from '../../schemas';
 import { REDISCLOUD_OPERATOR_ADMIN_ORG_PROVIDER, RedisCloudZoneAclModule } from '../rediscloud-zone-acl.module';
+import { ZoneAclOperatorService } from '../zone-acl-operator.service';
 import { ZoneAclProvisionerService } from '../zone-acl-provisioner.service';
 import { ZoneAclReconcileController } from '../zone-acl-reconcile.controller';
 import { ZoneAclReconciler } from '../zone-acl-reconciler.service';
@@ -25,11 +32,12 @@ const ALL_ACTIONS = ['reconcile', 'reveal-credential', 'status', 'list-zones', '
 interface Caller {
   organizationId: string;
   isInstanceOperator: boolean;
+  role?: OrganizationMembershipRole;
+  authType?: PluginAuthType;
 }
 
 const INSTANCE_OPERATOR: Caller = { organizationId: OPERATOR_ORG, isInstanceOperator: true };
 const ADMIN_ORG_MEMBER: Caller = { organizationId: ADMIN_ORG, isInstanceOperator: false };
-const TENANT: Caller = { organizationId: TENANT_ORG, isInstanceOperator: false };
 
 function makeCtx(caller: Caller, actions: string[]): PluginRequestContext {
   const refuse = () => {
@@ -41,7 +49,8 @@ function makeCtx(caller: Caller, actions: string[]): PluginRequestContext {
     firstName: 'Op',
     lastName: 'Erator',
     organizationId: caller.organizationId,
-    role: 'Owner',
+    role: caller.role ?? 'Owner',
+    authType: caller.authType ?? 'session',
     isInstanceOperator: caller.isInstanceOperator,
     requirePermission: vi.fn((resource: string, action: string) => {
       if (resource !== 'rediscloud' || !actions.includes(action)) {
@@ -63,7 +72,15 @@ function makeCtx(caller: Caller, actions: string[]): PluginRequestContext {
 function makeMocks() {
   return {
     reconciler: {
-      reconcile: vi.fn().mockResolvedValue({ createdZoneIds: [], deactivatedZoneIds: [], errors: [] }),
+      reconcile: vi.fn().mockResolvedValue({
+        createdZoneIds: [],
+        adoptedZoneIds: [],
+        deactivatedZoneIds: [],
+        ruleUpdatedZoneIds: [],
+        mode: 'apply',
+        errors: [],
+        drift: [],
+      }),
     },
     provisioner: { fetchCredential: vi.fn().mockResolvedValue({ zoneId: ZONE }) },
     runService: {
@@ -81,6 +98,7 @@ async function build(mocks: Mocks, ctx: PluginRequestContext, adminOrganizationI
   const moduleRef = await Test.createTestingModule({
     controllers: [ZoneAclReconcileController],
     providers: [
+      ZoneAclOperatorService,
       { provide: ZoneAclReconciler, useValue: mocks.reconciler },
       { provide: ZoneAclProvisionerService, useValue: mocks.provisioner },
       { provide: ZoneAclRunService, useValue: mocks.runService },
@@ -147,10 +165,22 @@ const OPERATORS: Array<[string, Caller]> = [
   ['a member of the admin organization on a hub where no organization is an instance operator', ADMIN_ORG_MEMBER],
 ];
 
+const CUSTOMER_CALLERS: Array<[string, Caller]> = (['Owner', 'Admin'] as const).flatMap((role) =>
+  (['session', 'api-key'] as const).map((authType): [string, Caller] => [
+    `a customer organization ${role} (${authType})`,
+    { organizationId: TENANT_ORG, isInstanceOperator: false, role, authType },
+  ]),
+);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe('ZoneAclReconcileController', () => {
   it('guards every route with the plugin operator guard, which the module provides', () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, ZoneAclReconcileController)).toEqual([PluginOperatorGuard]);
     expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, RedisCloudZoneAclModule)).toContain(PluginOperatorGuard);
+    expect(Reflect.getMetadata(MODULE_METADATA.PROVIDERS, RedisCloudZoneAclModule)).toContain(ZoneAclOperatorService);
   });
 
   it('binds the guard and the routes to the configured admin organization', () => {
@@ -174,15 +204,15 @@ describe('ZoneAclReconcileController', () => {
 
   it('covers every route of the contract', () => {
     const handlers = Object.getOwnPropertyNames(ZoneAclReconcileController.prototype).filter(
-      (name) => name !== 'constructor' && name !== 'authorize',
+      (name) => name !== 'constructor',
     );
 
     expect(ROUTES.map((route) => route.route).sort()).toEqual(handlers.sort());
   });
 
-  describe('a tenant organization', () => {
+  describe.each(CUSTOMER_CALLERS)('%s', (_name, caller) => {
     it('is refused by the operator guard', () => {
-      const guard = new PluginOperatorGuard(makeCtx(TENANT, ALL_ACTIONS), ADMIN_ORG);
+      const guard = new PluginOperatorGuard(makeCtx(caller, ALL_ACTIONS), ADMIN_ORG);
 
       expect(() => guard.canActivate()).toThrow(ForbiddenException);
     });
@@ -192,7 +222,7 @@ describe('ZoneAclReconcileController', () => {
       async (route) => {
         const mocks = makeMocks();
 
-        await expect(route.call(await build(mocks, makeCtx(TENANT, ALL_ACTIONS)))).rejects.toThrow(
+        await expect(route.call(await build(mocks, makeCtx(caller, ALL_ACTIONS)))).rejects.toThrow(
           'This action is restricted to the instance operator',
         );
         expect(route.service(mocks)).not.toHaveBeenCalled();
@@ -235,6 +265,16 @@ describe('ZoneAclReconcileController', () => {
       expect(mocks.provisioner.fetchCredential).toHaveBeenCalledWith(ZONE);
     });
 
+    it('is refused to the instance operator without the permission', async () => {
+      const mocks = makeMocks();
+      const others = ALL_ACTIONS.filter((action) => action !== 'reveal-credential');
+
+      await expect(CREDENTIAL_ROUTE.call(await build(mocks, makeCtx(INSTANCE_OPERATOR, others)))).rejects.toThrow(
+        'Missing permission',
+      );
+      expect(mocks.provisioner.fetchCredential).not.toHaveBeenCalled();
+    });
+
     it('is refused to the admin organization, even holding the permission', async () => {
       const mocks = makeMocks();
 
@@ -252,5 +292,61 @@ describe('ZoneAclReconcileController', () => {
       ForbiddenException,
     );
     expect(mocks.reconciler.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('logs the all-zones reconcile with its counts and the actor', async () => {
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const mocks = makeMocks();
+    mocks.reconciler.reconcile.mockResolvedValue({
+      createdZoneIds: ['a'],
+      adoptedZoneIds: ['b', 'c'],
+      deactivatedZoneIds: [],
+      ruleUpdatedZoneIds: ['e', 'f', 'g'],
+      mode: 'plan',
+      errors: [{ zoneId: 'd', message: 'boom' }],
+      drift: [],
+    });
+
+    await RECONCILE_ROUTE.call(await build(mocks, makeCtx(ADMIN_ORG_MEMBER, ['reconcile'])));
+
+    expect(log).toHaveBeenCalledWith(
+      'RedisCloud reconcile of every zone ran in plan mode (1 created, 2 adopted, 0 deactivated, 3 rules updated, 1 errors) | actor=op@brokkr.local (op-1)',
+    );
+  });
+
+  it.each(CUSTOMER_CALLERS)('logs no reconcile for %s', async (_name, caller) => {
+    const controller = await build(makeMocks(), makeCtx(caller, ALL_ACTIONS));
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    await expect(RECONCILE_ROUTE.call(controller)).rejects.toThrow(
+      ForbiddenException,
+    );
+
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('logs no reconcile for an operator without the permission', async () => {
+    const others = ALL_ACTIONS.filter((action) => action !== 'reconcile');
+    const controller = await build(makeMocks(), makeCtx(INSTANCE_OPERATOR, others));
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    await expect(RECONCILE_ROUTE.call(controller)).rejects.toThrow(
+      'Missing permission',
+    );
+
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it('logs no reconcile when the reconcile itself fails', async () => {
+    const mocks = makeMocks();
+    mocks.reconciler.reconcile.mockRejectedValue(new Error('RedisCloud API unavailable'));
+    const controller = await build(mocks, makeCtx(INSTANCE_OPERATOR, ['reconcile']));
+    const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+
+    await expect(RECONCILE_ROUTE.call(controller)).rejects.toThrow(
+      'RedisCloud API unavailable',
+    );
+
+    expect(log).not.toHaveBeenCalled();
   });
 });

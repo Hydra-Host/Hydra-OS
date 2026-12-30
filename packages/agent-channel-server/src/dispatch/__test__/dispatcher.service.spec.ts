@@ -8,7 +8,6 @@ import { BoundedAsyncQueue, CancelEvent, type SessionQueue } from '../../registr
 import {
   Dispatcher,
   type AgentVersionGate,
-  type CancelWorkEncoder,
   type ConnectionRegistry,
   type DispatchLogger,
   type DispatchMeta,
@@ -34,17 +33,6 @@ interface QueueEnvelope {
     tracestate?: string;
   };
   cancelWork?: { workId: string; reason: string };
-}
-
-class FakeCancelEncoder implements CancelWorkEncoder {
-  encode(workId: string, reason: string): Uint8Array {
-    const wId = TEXT_ENCODER.encode(workId);
-    const reasonBytes = TEXT_ENCODER.encode(reason);
-    const out: number[] = [];
-    out.push((1 << 3) | 2, wId.length, ...wId);
-    out.push((2 << 3) | 2, reasonBytes.length, ...reasonBytes);
-    return new Uint8Array(out);
-  }
 }
 
 function buildSuccessResponse(workId: string, output: unknown): Buffer {
@@ -243,7 +231,7 @@ function buildRig(): Rig {
   const registry = new FakeRegistry();
   const publisher = new FakePublisher();
   const logger = captureLogger();
-  const dispatcher = new Dispatcher(registry, publisher, logger, passiveVersionGate, new FakeCancelEncoder());
+  const dispatcher = new Dispatcher(registry, publisher, logger, passiveVersionGate);
   return { dispatcher, registry, publisher, logger };
 }
 
@@ -1287,7 +1275,7 @@ function bootRig(
     published.push({ bootId: args.bootId });
     await original(args);
   };
-  const dispatcher = new Dispatcher(registry, publisher, logger, passiveVersionGate, new FakeCancelEncoder(), port);
+  const dispatcher = new Dispatcher(registry, publisher, logger, passiveVersionGate, port);
   return { dispatcher, registry, publisher, logger, published };
 }
 
@@ -1442,10 +1430,53 @@ describe('Dispatcher boot binding', () => {
     );
   });
 
+  it.each([
+    { name: 'the session of the expected boot', expected: live('boot-a'), session: { bootId: 'boot-a' }, accepted: true },
+    { name: 'a session of another boot', expected: live('boot-new'), session: { bootId: 'boot-a' }, accepted: false },
+    {
+      name: 'a session of another plan',
+      expected: live('boot-a', 'plan-1'),
+      session: { bootId: 'boot-a', planId: 'plan-2' },
+      accepted: false,
+    },
+    { name: 'a device with no live token', expected: null, session: { bootId: 'boot-a' }, accepted: false },
+    {
+      name: 'a revoked token',
+      expected: { bootId: null, intentPlanId: null, revoked: true },
+      session: { bootId: 'boot-a' },
+      accepted: false,
+    },
+    { name: 'an unbound token', expected: live(null), session: { bootId: null }, accepted: false },
+    { name: 'a failed boot lookup', expected: new Error('redis down'), session: { bootId: 'boot-a' }, accepted: false },
+    { name: 'a device with no session', expected: live('boot-a'), session: null, accepted: false },
+  ])('canDispatch answers $accepted for $name in enforce and logs nothing', async ({ expected, session, accepted }) => {
+    const rig = bootRig(expected);
+    if (session !== null) rig.registry.add('dev-1', session.bootId, session.planId ?? null);
+
+    await expect(rig.dispatcher.canDispatch('dev-1')).resolves.toBe(accepted);
+    expect(rig.logger.warns).toEqual([]);
+  });
+
+  it('refuses a device with no session without a mismatch log', async () => {
+    const rig = bootRig(live('boot-a'));
+
+    await expect(rig.dispatcher.dispatch('dev-1', 'collection.architecture', {})).rejects.toMatchObject({
+      name: 'AgentNotConnected',
+    });
+    expect(rig.logger.warns).toEqual([]);
+  });
+
+  it('canDispatch accepts in observe each session that dispatch only logs', async () => {
+    const rig = bootRig(live('boot-new', 'plan-1'), { mode: 'observe' });
+    rig.registry.add('dev-1', 'boot-old');
+
+    await expect(rig.dispatcher.canDispatch('dev-1')).resolves.toBe(true);
+  });
+
   it('without a boot port every dispatch goes to the newest session', async () => {
     const registry = new MultiRegistry();
     const publisher = new FakePublisher();
-    const dispatcher = new Dispatcher(registry, publisher, captureLogger(), passiveVersionGate, new FakeCancelEncoder());
+    const dispatcher = new Dispatcher(registry, publisher, captureLogger(), passiveVersionGate);
     const handle = registry.add('dev-1', 'boot-old');
 
     const dispatchPromise = dispatcher.dispatch('dev-1', 'collection.architecture', {}, { timeoutS: 2.0 });

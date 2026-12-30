@@ -6,7 +6,7 @@
 # zone's `brokkr-spoke-<zoneId>` ACL user with a committed NON-SECRET
 # deterministic password, and every spoke's REDIS_URL carries that zone's
 # scoped credential — so the sim exercises the exact ACL rule self-hosters
-# get (`+@all -@admin -@dangerous +keys +info ~<zoneId>:* ~results:*`).
+# get (`~<zoneId>:* &<zoneId>:* +@all -@admin -@dangerous +info`).
 #
 # The devenv Redis default user stays open (no requirepass): the hub needs
 # ACL-admin access, and locking the default user down is out of scope for the

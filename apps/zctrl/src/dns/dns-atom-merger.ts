@@ -1,4 +1,5 @@
-import type { DnsConfigAtomValue, DnsPrefixOverrideAtomValue } from './dns-atom-value.schema';
+import type { DnsConfigAtomValue, DnsPrefixOverrideAtomValue } from './dns-atom-value.schema.js';
+
 import {
   DEFAULT_POLL_MS,
   DEFAULT_TCP_IDLE_TIMEOUT_MS,

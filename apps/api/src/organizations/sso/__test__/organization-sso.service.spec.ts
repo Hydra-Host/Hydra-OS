@@ -137,16 +137,21 @@ function build(
     deleteWithLinkedAccountsIfUnchanged: vi.fn((read: unknown): Promise<unknown> => Promise.resolve(read)),
   };
   const actorPermissions: ReadonlySet<string> = new Set(opts.actorPermissions ?? ['organization:configure-sso']);
+  const holds = (resource: string, action: string) =>
+    opts.permitted !== false && (opts.actorPermissions === undefined || actorPermissions.has(`${resource}:${action}`));
   const ctx = {
     organizationId: ORG_ID,
     identity: opts.apiKeyAuth
       ? { authType: AuthType.ApiKey, user: { id: 'api-key-user' }, permissions: actorPermissions }
       : { authType: AuthType.Session, permissions: actorPermissions },
     permissions: actorPermissions,
+    hasPermission: vi.fn(holds),
     requirePermission: vi.fn((resource: string, action: string) => {
-      const held = opts.actorPermissions === undefined || actorPermissions.has(`${resource}:${action}`);
-      if (opts.permitted === false || !held) throw new ForbiddenException('missing permission');
+      if (!holds(resource, action)) throw new ForbiddenException('missing permission');
+      return 'allowed-intent';
     }),
+    pushIntent: vi.fn(),
+    finalizeIntents: vi.fn(),
     userId: 'u1',
     requestId: 'req-1',
     actorFields: () => ({ actorType: 'UI', actorId: 'u1', actorLabel: 'a@example.com' }),
@@ -154,6 +159,7 @@ function build(
     buildAuditPayload: vi.fn(() => ({ triggeredBy: 'u1', triggeredByEmail: 'a@example.com', organizationId: ORG_ID })),
   } as unknown as ContextService;
   const discoveryBudget = { consume: vi.fn().mockResolvedValue(undefined), recordFailure: vi.fn().mockResolvedValue(undefined) };
+  const writeThrottle = { consume: vi.fn().mockResolvedValue(undefined) };
   const eventLog = { recordBestEffort: vi.fn().mockResolvedValue(undefined) };
   const claimRules = {
     refusalFor: vi.fn().mockResolvedValue(opts.claimRefusal ?? null),
@@ -173,6 +179,7 @@ function build(
   const roleMappings = {
     findAllForProvider: vi.fn().mockResolvedValue(opts.mappings ?? []),
     findByIdForProvider: vi.fn().mockResolvedValue(opts.mappingRow ?? null),
+    findByExternalValue: vi.fn().mockResolvedValue(null),
     upsert: vi.fn().mockImplementation((_providerId: string, externalValue: string, internalRoleId: string) =>
       Promise.resolve({
         id: 'mapping-1',
@@ -230,6 +237,7 @@ function build(
     discoveryBudget as never,
     eventLog as never,
     claimRules as never,
+    writeThrottle as never,
   );
   return {
     service,
@@ -243,6 +251,7 @@ function build(
     rbac,
     rbacResolver,
     discoveryBudget,
+    writeThrottle,
     eventLog,
     claimRules,
   };
@@ -293,10 +302,24 @@ describe('permission gate', () => {
     expect(repo.deleteWithLinkedAccountsIfUnchanged).not.toHaveBeenCalled();
   });
 
-  it('gates on organization:configure-sso', async () => {
+  it('gates getProvider on organization:configure-sso without recording an intent for an allowed read', async () => {
     const { service, ctx } = build({ existing: rowFixture() });
     await service.getProvider();
+    expect(ctx.hasPermission).toHaveBeenCalledWith('organization', 'configure-sso');
+    expect(ctx.requirePermission).not.toHaveBeenCalled();
+  });
+
+  it('records the refusal of getProvider through requirePermission', async () => {
+    const { service, ctx } = build({ permitted: false });
+    await expect(service.getProvider()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ctx.requirePermission).toHaveBeenCalledTimes(1);
     expect(ctx.requirePermission).toHaveBeenCalledWith('organization', 'configure-sso');
+  });
+
+  it('records no intent when getProvider answers 404', async () => {
+    const { service, ctx } = build();
+    await expect(service.getProvider()).rejects.toBeInstanceOf(NotFoundException);
+    expect(ctx.requirePermission).not.toHaveBeenCalled();
   });
 });
 
@@ -691,7 +714,7 @@ describe('upsertProvider create path', () => {
       service.upsertProvider({}, upsertDto({ issuer: 'https://idp.example.com:443/realms/secret-path?token=abc' })),
     ).rejects.toBeInstanceOf(BadRequestException);
 
-    expect(discoveryBudget.consume).toHaveBeenCalledWith(ORG_ID, 'u1');
+    expect(discoveryBudget.consume).toHaveBeenCalledWith(ORG_ID, 'u1', 'save');
     expect(discoveryBudget.recordFailure).toHaveBeenCalledWith(ORG_ID, 'u1');
     expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1130,7 +1153,7 @@ describe('upsertProvider update path', () => {
     expect(discover).toHaveBeenCalledWith('http://127.0.0.1:5556/dex');
     expect(repo.updateAndUnlinkAccountsIfUnchanged).not.toHaveBeenCalled();
     const written = JSON.parse(repo.updateIfUnchanged.mock.calls[0][1].oidcConfig);
-    expect(written.mapping).toEqual({ id: 'sub', email: 'email', name: 'name', extraFields: { app_roles: 'app_roles' } });
+    expect(written.mapping).toEqual({ email: 'email', name: 'name', extraFields: { app_roles: 'app_roles' } });
     expect(storedConfigForwardsClaim(repo.updateIfUnchanged.mock.calls[0][1].oidcConfig, 'app_roles')).toBe(true);
   });
 
@@ -1237,7 +1260,7 @@ describe('rolesClaimName', () => {
     const { service, registerSSOProvider } = build();
     await service.upsertProvider({}, upsertDto({ rolesClaimName: 'roles' }));
     const { mapping } = registerSSOProvider.mock.calls[0][0].body.oidcConfig;
-    expect(mapping).toEqual({ id: 'sub', email: 'email', name: 'name', extraFields: { roles: 'roles' } });
+    expect(mapping).toEqual({ email: 'email', name: 'name', extraFields: { roles: 'roles' } });
   });
 
   it('omits oidcConfig.mapping when no claim name is configured', async () => {
@@ -1257,7 +1280,7 @@ describe('rolesClaimName', () => {
     const { service, registerSSOProvider } = build();
     await service.upsertProvider({}, upsertDto({ issuer: 'https://login.microsoftonline.com/tenant-1/v2.0' }));
     const oidcConfig = registerSSOProvider.mock.calls[0][0].body.oidcConfig;
-    expect(oidcConfig.mapping).toEqual({ id: 'sub', email: 'email', name: 'name', emailVerified: 'xms_edov' });
+    expect(oidcConfig.mapping).toEqual({ email: 'email', name: 'name', emailVerified: 'xms_edov' });
     expect(oidcConfig.userInfoEndpoint).toBeUndefined();
   });
 
@@ -1268,7 +1291,6 @@ describe('rolesClaimName', () => {
       upsertDto({ issuer: 'https://login.microsoftonline.com/tenant-1/v2.0', rolesClaimName: 'roles' }),
     );
     expect(registerSSOProvider.mock.calls[0][0].body.oidcConfig.mapping).toEqual({
-      id: 'sub',
       email: 'email',
       name: 'name',
       emailVerified: 'xms_edov',
@@ -1293,7 +1315,7 @@ describe('rolesClaimName', () => {
     await service.upsertProvider({}, upsertDto({ rolesClaimName: 'app_roles' }));
     expect(repo.updateAndUnlinkAccountsIfUnchanged).not.toHaveBeenCalled();
     const written = JSON.parse(repo.updateIfUnchanged.mock.calls[0][1].oidcConfig);
-    expect(written.mapping).toEqual({ id: 'sub', email: 'email', name: 'name', extraFields: { app_roles: 'app_roles' } });
+    expect(written.mapping).toEqual({ email: 'email', name: 'name', extraFields: { app_roles: 'app_roles' } });
   });
 });
 
@@ -1304,9 +1326,24 @@ describe('role mapping CRUD', () => {
     expect(roleMappings.findAllForProvider).not.toHaveBeenCalled();
   });
 
-  it('404s listing when no provider is configured', async () => {
-    const { service } = build();
+  it('records the refusal of listing through requirePermission', async () => {
+    const { service, ctx } = build({ permitted: false });
+    await expect(service.listRoleMappings()).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ctx.requirePermission).toHaveBeenCalledTimes(1);
+    expect(ctx.requirePermission).toHaveBeenCalledWith('organization', 'configure-sso');
+  });
+
+  it('404s listing when no provider is configured and records no intent', async () => {
+    const { service, ctx } = build();
     await expect(service.listRoleMappings()).rejects.toBeInstanceOf(NotFoundException);
+    expect(ctx.requirePermission).not.toHaveBeenCalled();
+  });
+
+  it('records no intent for an allowed listing', async () => {
+    const { service, ctx } = build({ existing: rowFixture() });
+    await service.listRoleMappings();
+    expect(ctx.hasPermission).toHaveBeenCalledWith('organization', 'configure-sso');
+    expect(ctx.requirePermission).not.toHaveBeenCalled();
   });
 
   it('lists mappings for the configured provider', async () => {
@@ -1349,14 +1386,20 @@ describe('role mapping CRUD', () => {
     expect(roleMappings.delete).not.toHaveBeenCalled();
   });
 
-  it('deletes a mapping under api-key auth', async () => {
-    const { service, roleMappings } = build({
+  it('refuses an api key on delete and deletes nothing', async () => {
+    const { service, roleMappings, ctx } = build({
       apiKeyAuth: true,
       existing: rowFixture(),
       mappingRow: { id: 'mapping-1', externalValue: 'Admin' },
     });
-    await service.deleteRoleMapping('mapping-1');
-    expect(roleMappings.delete).toHaveBeenCalledWith('mapping-1');
+    await expect(service.deleteRoleMapping('mapping-1')).rejects.toThrow(
+      'Role mappings can be changed only from a signed-in session',
+    );
+    expect(ctx.finalizeIntents).toHaveBeenCalledWith(['allowed-intent']);
+    expect(ctx.pushIntent).toHaveBeenCalledTimes(1);
+    expect(ctx.pushIntent).toHaveBeenCalledWith('organization', 'configure-sso', true);
+    expect(roleMappings.findByIdForProvider).not.toHaveBeenCalled();
+    expect(roleMappings.delete).not.toHaveBeenCalled();
   });
 
   it('deletes an existing mapping and writes an audit line', async () => {
@@ -1365,7 +1408,7 @@ describe('role mapping CRUD', () => {
       mappingRow: { id: 'mapping-1', externalValue: 'Admin' },
     });
     await expect(service.deleteRoleMapping('mapping-1')).resolves.toEqual({ success: true });
-    expect(roleMappings.delete).toHaveBeenCalledWith('mapping-1');
+    expect(roleMappings.delete).toHaveBeenCalledWith('mapping-1', LOCK_TX);
     expect(ctx.buildAuditPayload).toHaveBeenCalled();
     expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('actor=a@example.com'));
   });
@@ -1448,6 +1491,17 @@ function buildWithRbac(opts: {
     ]),
   );
   built.roleMappings.findAllForProvider.mockImplementation(() => Promise.resolve([...stored.values()]));
+  built.roleMappings.findByIdForProvider.mockImplementation((id: string) =>
+    Promise.resolve([...stored.values()].find((row) => row.id === id) ?? null),
+  );
+  built.roleMappings.delete.mockImplementation((id: string) => {
+    rbacLock.writes.push(rbacLock.open);
+    for (const [key, row] of stored) if (row.id === id) stored.delete(key);
+    return Promise.resolve(undefined);
+  });
+  built.roleMappings.findByExternalValue.mockImplementation((_providerId: string, externalValue: string) =>
+    Promise.resolve(stored.get(externalValue) ?? null),
+  );
   built.roleMappings.upsert.mockImplementation((_providerId: string, externalValue: string, internalRoleId: string) => {
     rbacLock.writes.push(rbacLock.open);
     const row = mappingRow(externalValue, internalRoleId);
@@ -1498,22 +1552,21 @@ describe('upsertRoleMapping role assignability', () => {
     expect(logger.log).not.toHaveBeenCalled();
   });
 
-  it('maps a claim value under api-key auth when the key covers the role', async () => {
-    const { service, roleMappings } = buildWithRbac({ actorPermissions: ADMIN_KEYS, apiKeyAuth: true });
-    await service.upsertRoleMapping({ externalValue: 'Readers', internalRoleId: 'role-reader' });
-    expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'Readers', 'role-reader', expect.anything());
-  });
-
-  it('refuses a key scoped to configure-sso alone for a mapping to the role of its owner', async () => {
+  it('refuses every api key on upsert, whatever the key scope covers', async () => {
     const scope = { organization: ['configure-sso'] };
     const { permissions } = resolveEffectiveApiKeyPermissions(scope, new Set(ADMIN_KEYS));
-    const { service, roleMappings } = buildWithRbac({ actorPermissions: [...permissions], apiKeyAuth: true });
-    const rejection = expect(
-      service.upsertRoleMapping({ externalValue: 'Admins', internalRoleId: 'role-admin' }),
-    ).rejects;
-    await rejection.toBeInstanceOf(ForbiddenException);
-    await rejection.toThrow('Cannot grant permissions you do not hold: member:read');
-    expect(roleMappings.upsert).not.toHaveBeenCalled();
+    for (const actorPermissions of [ADMIN_KEYS, OWNER_KEYS, [...permissions]]) {
+      const { service, roleMappings, findRole, transaction, ctx } = buildWithRbac({ actorPermissions, apiKeyAuth: true });
+      await expect(
+        service.upsertRoleMapping({ externalValue: 'Readers', internalRoleId: 'role-reader' }),
+      ).rejects.toThrow('Role mappings can be changed only from a signed-in session');
+      expect(ctx.finalizeIntents).toHaveBeenCalledWith(['allowed-intent']);
+      expect(ctx.pushIntent).toHaveBeenCalledTimes(1);
+      expect(ctx.pushIntent).toHaveBeenCalledWith('organization', 'configure-sso', true);
+      expect(findRole).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+      expect(roleMappings.upsert).not.toHaveBeenCalled();
+    }
   });
 
   it('refuses a key without configure-sso before any read', async () => {
@@ -1569,15 +1622,106 @@ describe('upsertRoleMapping role assignability', () => {
     ]);
   });
 
-  it('lets an actor remap a claim value away from a role it could not assign', async () => {
-    const { service } = buildWithRbac({
+  it('refuses a re-point of a mapping that holds a role the actor could not assign', async () => {
+    const { service, roleMappings } = buildWithRbac({
       actorPermissions: ADMIN_KEYS,
       stored: [{ externalValue: 'Finance', internalRoleId: 'role-billing' }],
     });
-    await service.upsertRoleMapping({ externalValue: 'Finance', internalRoleId: 'role-reader' });
+    await expect(
+      service.upsertRoleMapping({ externalValue: 'Finance', internalRoleId: 'role-reader' }),
+    ).rejects.toThrow('Cannot grant permissions you do not hold: billing:manage');
+    expect(roleMappings.upsert).not.toHaveBeenCalled();
     await expect(service.listRoleMappings()).resolves.toMatchObject([
-      { externalValue: 'Finance', internalRoleId: 'role-reader' },
+      { externalValue: 'Finance', internalRoleId: 'role-billing' },
     ]);
+  });
+
+  it('refuses an Admin that re-points a mapping of an owner-capable role', async () => {
+    const { service, roleMappings } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: [{ externalValue: 'Owners', internalRoleId: 'role-owner' }],
+    });
+    await expect(
+      service.upsertRoleMapping({ externalValue: 'Owners', internalRoleId: 'role-reader' }),
+    ).rejects.toThrow('Only an owner-capable identity can grant owner access');
+    expect(roleMappings.upsert).not.toHaveBeenCalled();
+  });
+
+  it('lets an actor that can assign both roles re-point a mapping and logs the old and new role', async () => {
+    const { service, roleMappings, logger } = buildWithRbac({
+      actorPermissions: OWNER_KEYS,
+      stored: [{ externalValue: 'Owners', internalRoleId: 'role-owner' }],
+    });
+    await service.upsertRoleMapping({ externalValue: 'Owners', internalRoleId: 'role-reader' });
+    expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'Owners', 'role-reader', expect.anything());
+    expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('role=role-reader (was role-owner)'));
+  });
+
+  it('reads the stored mapping through the role lock transaction', async () => {
+    const { service, roleMappings, lockTx } = buildWithRbac({
+      actorPermissions: OWNER_KEYS,
+      stored: [{ externalValue: 'Owners', internalRoleId: 'role-owner' }],
+    });
+    await service.upsertRoleMapping({ externalValue: ' Owners ', internalRoleId: 'role-reader' });
+    expect(roleMappings.findByExternalValue).toHaveBeenCalledWith(PROVIDER_ID, 'Owners', lockTx);
+  });
+
+  it('lets an Admin change a mapping whose stored role is archived', async () => {
+    const { service, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: [{ externalValue: 'Finance', internalRoleId: 'role-billing' }],
+    });
+    findRole.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(
+        where.id === 'role-billing'
+          ? { ...roleRow('role-billing', ['billing:manage']), archivedAt: new Date('2026-01-01') }
+          : roleRow(where.id, ['member:read']),
+      ),
+    );
+    await service.upsertRoleMapping({ externalValue: 'Finance', internalRoleId: 'role-reader' });
+    expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'Finance', 'role-reader', expect.anything());
+  });
+
+  it('lets an Admin change a mapping whose stored role no longer exists', async () => {
+    const { service, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: [{ externalValue: 'Finance', internalRoleId: 'role-gone' }],
+    });
+    findRole.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(where.id === 'role-gone' ? null : roleRow(where.id, ['member:read'])),
+    );
+    await service.upsertRoleMapping({ externalValue: 'Finance', internalRoleId: 'role-reader' });
+    expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'Finance', 'role-reader', expect.anything());
+  });
+
+  it('rethrows a failure other than a missing role when it loads the stored role', async () => {
+    const { service, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: [{ externalValue: 'Finance', internalRoleId: 'role-billing' }],
+    });
+    findRole.mockImplementation(({ where }: { where: { id: string } }) =>
+      where.id === 'role-billing' ? Promise.reject(new Error('connection lost')) : Promise.resolve(roleRow(where.id, ['member:read'])),
+    );
+    await expect(
+      service.upsertRoleMapping({ externalValue: 'Finance', internalRoleId: 'role-reader' }),
+    ).rejects.toThrow('connection lost');
+    expect(roleMappings.upsert).not.toHaveBeenCalled();
+  });
+
+  it('loads no second role when the mapping already holds the requested role', async () => {
+    const { service, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: [{ externalValue: 'Readers', internalRoleId: 'role-reader' }],
+    });
+    await service.upsertRoleMapping({ externalValue: 'Readers', internalRoleId: 'role-reader' });
+    expect(findRole).toHaveBeenCalledTimes(1);
+    expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'Readers', 'role-reader', expect.anything());
+  });
+
+  it('loads no stored role for a value that has no mapping yet', async () => {
+    const { service, findRole } = buildWithRbac({ actorPermissions: ADMIN_KEYS });
+    await service.upsertRoleMapping({ externalValue: 'Readers', internalRoleId: 'role-reader' });
+    expect(findRole).toHaveBeenCalledTimes(1);
   });
 
   it('reads the role and writes the mapping inside the role lock of the organization', async () => {
@@ -1606,6 +1750,154 @@ describe('upsertRoleMapping role assignability', () => {
       service.upsertRoleMapping({ externalValue: 'Readers', internalRoleId: 'role-foreign' }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(roleMappings.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe('deleteRoleMapping role assignability', () => {
+  const stored = (internalRoleId: string) => [{ externalValue: 'Staff', internalRoleId }];
+  const mappingId = 'mapping-Staff';
+
+  it('refuses a caller whose permissions do not cover the mapped role, and keeps the mapping', async () => {
+    const { service, roleMappings } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: stored('role-billing'),
+    });
+    const rejection = expect(service.deleteRoleMapping(mappingId)).rejects;
+    await rejection.toBeInstanceOf(ForbiddenException);
+    await rejection.toThrow('Cannot grant permissions you do not hold: billing:manage');
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+    await expect(service.listRoleMappings()).resolves.toMatchObject([{ id: mappingId, internalRoleId: 'role-billing' }]);
+  });
+
+  it('refuses an owner-capable mapped role for a caller that is not owner-capable', async () => {
+    const { service, roleMappings } = buildWithRbac({ actorPermissions: ADMIN_KEYS, stored: stored('role-owner') });
+    const rejection = expect(service.deleteRoleMapping(mappingId)).rejects;
+    await rejection.toBeInstanceOf(ForbiddenException);
+    await rejection.toThrow('Only an owner-capable identity can grant owner access');
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+  });
+
+  it('lets an owner-capable caller delete a mapping to an owner-capable role', async () => {
+    const { service, roleMappings, lockTx } = buildWithRbac({
+      actorPermissions: OWNER_KEYS,
+      stored: stored('role-owner'),
+    });
+    await expect(service.deleteRoleMapping(mappingId)).resolves.toEqual({ success: true });
+    expect(roleMappings.delete).toHaveBeenCalledWith(mappingId, lockTx);
+  });
+
+  it('refuses every api key on delete, whatever the key scope covers', async () => {
+    const scope = { organization: ['configure-sso'] };
+    const { permissions } = resolveEffectiveApiKeyPermissions(scope, new Set(ADMIN_KEYS));
+    for (const actorPermissions of [ADMIN_KEYS, OWNER_KEYS, [...permissions]]) {
+      const { service, roleMappings, findRole, transaction, ctx } = buildWithRbac({
+        actorPermissions,
+        apiKeyAuth: true,
+        stored: stored('role-reader'),
+      });
+      await expect(service.deleteRoleMapping(mappingId)).rejects.toThrow(
+        'Role mappings can be changed only from a signed-in session',
+      );
+      expect(ctx.finalizeIntents).toHaveBeenCalledWith(['allowed-intent']);
+      expect(ctx.pushIntent).toHaveBeenCalledTimes(1);
+      expect(ctx.pushIntent).toHaveBeenCalledWith('organization', 'configure-sso', true);
+      expect(roleMappings.findByIdForProvider).not.toHaveBeenCalled();
+      expect(findRole).not.toHaveBeenCalled();
+      expect(transaction).not.toHaveBeenCalled();
+      expect(roleMappings.delete).not.toHaveBeenCalled();
+    }
+  });
+
+  it('deletes a mapping to a role the caller could assign, under the owner lock, and writes an audit line', async () => {
+    const { service, roleMappings, rbacLock, lockTx, ctx, logger } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: stored('role-reader'),
+    });
+    await expect(service.deleteRoleMapping(mappingId)).resolves.toEqual({ success: true });
+    expect(roleMappings.findByIdForProvider).toHaveBeenLastCalledWith(mappingId, PROVIDER_ID, lockTx);
+    expect(roleMappings.delete).toHaveBeenCalledWith(mappingId, lockTx);
+    expect(rbacLock.writes).toEqual([true]);
+    expect(ctx.buildAuditPayload).toHaveBeenCalledTimes(1);
+    expect(logger.log).toHaveBeenCalledWith(expect.stringContaining('actor=a@example.com'));
+  });
+
+  it('writes no audit line for a refused delete', async () => {
+    const { service, ctx, logger } = buildWithRbac({ actorPermissions: ADMIN_KEYS, stored: stored('role-billing') });
+    await expect(service.deleteRoleMapping(mappingId)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(ctx.buildAuditPayload).not.toHaveBeenCalled();
+    expect(logger.log).not.toHaveBeenCalled();
+  });
+
+  it('deletes a mapping whose role is gone from the catalog', async () => {
+    const { service, roleMappings } = buildWithRbac({
+      actorPermissions: ADMIN_KEYS,
+      stored: stored('role-deleted'),
+    });
+    await expect(service.deleteRoleMapping(mappingId)).resolves.toEqual({ success: true });
+    expect(roleMappings.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes a mapping whose role belongs to another organization', async () => {
+    const { service, roleMappings } = buildWithRbac({ actorPermissions: ADMIN_KEYS, stored: stored('role-foreign') });
+    await expect(service.deleteRoleMapping(mappingId)).resolves.toEqual({ success: true });
+    expect(roleMappings.delete).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows any other error of the role lookup and deletes nothing', async () => {
+    const { service, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: OWNER_KEYS,
+      stored: stored('role-reader'),
+    });
+    findRole.mockRejectedValueOnce(new Error('connection lost'));
+    await expect(service.deleteRoleMapping(mappingId)).rejects.toThrow('connection lost');
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+  });
+
+  it('404s when the mapping is gone at the re-read under the lock', async () => {
+    const { service, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: OWNER_KEYS,
+      stored: stored('role-reader'),
+    });
+    roleMappings.findByIdForProvider.mockImplementationOnce(() =>
+      Promise.resolve({ id: mappingId, externalValue: 'Staff', internalRoleId: 'role-reader' }),
+    );
+    roleMappings.findByIdForProvider.mockImplementationOnce(() => Promise.resolve(null));
+    await expect(service.deleteRoleMapping(mappingId)).rejects.toBeInstanceOf(NotFoundException);
+    expect(findRole).not.toHaveBeenCalled();
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+  });
+
+  it('checks the role that the mapping holds at the re-read, not the one seen before the lock', async () => {
+    const { service, roleMappings } = buildWithRbac({ actorPermissions: ADMIN_KEYS, stored: stored('role-reader') });
+    roleMappings.findByIdForProvider.mockImplementationOnce(() =>
+      Promise.resolve({ id: mappingId, externalValue: 'Staff', internalRoleId: 'role-reader' }),
+    );
+    roleMappings.findByIdForProvider.mockImplementationOnce(() =>
+      Promise.resolve({ id: mappingId, externalValue: 'Staff', internalRoleId: 'role-billing' }),
+    );
+    await expect(service.deleteRoleMapping(mappingId)).rejects.toThrow(
+      'Cannot grant permissions you do not hold: billing:manage',
+    );
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+  });
+
+  it('404s before any role read when the mapping does not exist', async () => {
+    const { service, findRole, roleMappings } = buildWithRbac({ actorPermissions: ADMIN_KEYS });
+    await expect(service.deleteRoleMapping('missing')).rejects.toBeInstanceOf(NotFoundException);
+    expect(findRole).not.toHaveBeenCalled();
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+  });
+
+  it('refuses a caller without configure-sso before any read', async () => {
+    const { service, repo, roleMappings, findRole } = buildWithRbac({
+      actorPermissions: ['member:read'],
+      stored: stored('role-reader'),
+    });
+    await expect(service.deleteRoleMapping(mappingId)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(roleMappings.findByIdForProvider).not.toHaveBeenCalled();
+    expect(findRole).not.toHaveBeenCalled();
+    expect(roleMappings.delete).not.toHaveBeenCalled();
+    expect(repo.findByProviderId).not.toHaveBeenCalled();
   });
 });
 
@@ -1911,6 +2203,43 @@ describe('testConnection', () => {
     const apiKey = build({ apiKeyAuth: true, existing: rowFixture() });
     await apiKey.service.testConnection();
     expect(apiKey.discover).toHaveBeenCalled();
+  });
+
+  it('counts the test on the connection-test budget of the organization', async () => {
+    const { service, discoveryBudget } = build({ existing: rowFixture() });
+
+    await service.testConnection();
+
+    expect(discoveryBudget.consume).toHaveBeenCalledWith(ORG_ID, 'u1', 'connection-test');
+  });
+
+  it('counts the test on the connection-test request budget before any lookup', async () => {
+    const { service, writeThrottle, repo, discoveryBudget } = build({ existing: rowFixture() });
+
+    await service.testConnection();
+
+    expect(writeThrottle.consume).toHaveBeenCalledWith(ORG_ID, 'u1', 'connection-test', expect.any(Function));
+    const [consumedAt] = writeThrottle.consume.mock.invocationCallOrder;
+    expect(consumedAt).toBeLessThan(repo.findByProviderId.mock.invocationCallOrder[0] ?? Infinity);
+    expect(consumedAt).toBeLessThan(discoveryBudget.consume.mock.invocationCallOrder[0] ?? Infinity);
+  });
+
+  it('counts nothing when the caller lacks configure-sso', async () => {
+    const { service, writeThrottle } = build({ permitted: false, existing: rowFixture() });
+
+    await expect(service.testConnection()).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(writeThrottle.consume).not.toHaveBeenCalled();
+  });
+
+  it('answers the refusal of the request budget before any lookup of the provider', async () => {
+    const { service, writeThrottle, repo, discover } = build({ existing: rowFixture() });
+    writeThrottle.consume.mockRejectedValue(new ThrottlerException());
+
+    await expect(service.testConnection()).rejects.toBeInstanceOf(ThrottlerException);
+
+    expect(repo.findByProviderId).not.toHaveBeenCalled();
+    expect(discover).not.toHaveBeenCalled();
   });
 
   it('answers 404 when no provider is configured', async () => {
@@ -2686,7 +3015,7 @@ describe('upsertProvider and deleteProvider identity provider permission', () =>
     await expect(service.listRoleMappings()).resolves.toMatchObject([{ id: 'm1', internalRoleId: 'role-reader' }]);
     await expect(service.deleteRoleMapping('m1')).resolves.toEqual({ success: true });
     expect(roleMappings.upsert).toHaveBeenCalledWith(PROVIDER_ID, 'Readers', 'role-reader', expect.anything());
-    expect(roleMappings.delete).toHaveBeenCalledWith('m1');
+    expect(roleMappings.delete).toHaveBeenCalledWith('m1', expect.anything());
     expect(ctx.requirePermission).not.toHaveBeenCalledWith('organization', 'manage-identity-provider');
   });
 
@@ -3524,5 +3853,90 @@ describe('upsertProvider strict options', () => {
       );
       expectNoWrite(repo);
     });
+  });
+});
+
+const FIRST_REFUSAL = { limit: 30, windowSeconds: 3600, retryAfterSeconds: 1800, firstRefusal: true };
+
+describe('refusal of the provider write budget', () => {
+  const refuseOnFirstHit = (writeThrottle: ReturnType<typeof build>['writeThrottle']) =>
+    writeThrottle.consume.mockImplementation(
+      async (
+        _organizationId: string,
+        _userId: string,
+        _purpose: string,
+        onFirstRefusal: (counter: string, details: typeof FIRST_REFUSAL) => Promise<void>,
+      ) => {
+        await onFirstRefusal('user', FIRST_REFUSAL);
+        throw new ThrottlerException(FIRST_REFUSAL);
+      },
+    );
+
+  it.each([
+    ['save', (service: OrganizationSsoService) => service.upsertProvider({}, upsertDto())],
+    ['connection-test', (service: OrganizationSsoService) => service.testConnection()],
+  ])('leaves one throttled event row on the first refusal of a %s', async (purpose, call) => {
+    const { service, writeThrottle, eventLog } = build({ existing: rowFixture() });
+    refuseOnFirstHit(writeThrottle);
+
+    await expect(call(service)).rejects.toBeInstanceOf(ThrottlerException);
+
+    expect(eventLog.recordBestEffort).toHaveBeenCalledTimes(1);
+    expect(eventLog.recordBestEffort).toHaveBeenCalledWith(
+      expect.objectContaining({
+        resource: 'sso-provider',
+        action: 'throttled',
+        actionKey: 'sso-provider.throttled',
+        outcome: 'FAILED',
+        actorId: 'u1',
+        targetId: PROVIDER_ID,
+        targetLabel: null,
+        metadata: { purpose, counter: 'user', limit: 30, windowSeconds: 3600 },
+      }),
+    );
+  });
+
+  it('writes no row for a later refusal of the same window', async () => {
+    const { service, writeThrottle, eventLog } = build({ existing: rowFixture() });
+    writeThrottle.consume.mockRejectedValue(new ThrottlerException({ ...FIRST_REFUSAL, firstRefusal: false }));
+
+    await expect(service.upsertProvider({}, upsertDto())).rejects.toBeInstanceOf(ThrottlerException);
+    await expect(service.testConnection()).rejects.toBeInstanceOf(ThrottlerException);
+
+    expect(eventLog.recordBestEffort).not.toHaveBeenCalled();
+  });
+});
+
+describe('upsertProvider request budget', () => {
+  it('counts the save on the save request budget after the configure-sso check', async () => {
+    const { service, writeThrottle, ctx, repo } = build({ existing: rowFixture() });
+
+    await service.upsertProvider({}, upsertDto());
+
+    expect(writeThrottle.consume).toHaveBeenCalledWith(ORG_ID, 'u1', 'save', expect.any(Function));
+    expect(vi.mocked(ctx.requirePermission).mock.invocationCallOrder[0]).toBeLessThan(
+      writeThrottle.consume.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(writeThrottle.consume.mock.invocationCallOrder[0]).toBeLessThan(
+      repo.findByProviderId.mock.invocationCallOrder[0] ?? Infinity,
+    );
+  });
+
+  it('counts nothing when the caller lacks configure-sso', async () => {
+    const { service, writeThrottle, repo } = build({ permitted: false, existing: rowFixture() });
+
+    await expect(service.upsertProvider({}, upsertDto())).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(writeThrottle.consume).not.toHaveBeenCalled();
+    expect(repo.findByProviderId).not.toHaveBeenCalled();
+  });
+
+  it('answers the refusal of the request budget before any lookup of the provider', async () => {
+    const { service, writeThrottle, repo } = build({ existing: rowFixture() });
+    writeThrottle.consume.mockRejectedValue(new ThrottlerException());
+
+    await expect(service.upsertProvider({}, upsertDto())).rejects.toBeInstanceOf(ThrottlerException);
+
+    expect(repo.findByProviderId).not.toHaveBeenCalled();
   });
 });

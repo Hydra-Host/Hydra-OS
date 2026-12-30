@@ -1,6 +1,7 @@
 import { AsyncSemaphore } from '@repo/utils';
 import * as snmp from 'net-snmp';
 
+import { getErrorMessage } from '../common/error-utils.js';
 import { NIL_JOB_ID } from '../logger/context/logging-context.constants.js';
 import { AuthData } from './auth.js';
 import { defaultSnmpLogger, SnmpLogger } from './snmp-logger.js';
@@ -44,9 +45,14 @@ export class SnmpEngine {
   createSession(target: string, port: number, authData: AuthData, options: SessionOptions): snmp.Session {
     this.ensureLive();
     const sessionOptions = { port, timeout: options.timeoutMs, retries: options.retries };
-    return authData.kind === 'community'
-      ? snmp.createSession(target, authData.community, { ...sessionOptions, version: authData.version })
-      : snmp.createV3Session(target, authData.user, sessionOptions);
+    const session =
+      authData.kind === 'community'
+        ? snmp.createSession(target, authData.community, { ...sessionOptions, version: authData.version })
+        : snmp.createV3Session(target, authData.user, sessionOptions);
+    session.on('error', (error: unknown) => {
+      void this.logger.warn(`SNMP reply from ${target} ignored: ${getErrorMessage(error)}`, { jobId: NIL_JOB_ID });
+    });
+    return session;
   }
 
   async start(): Promise<void> {

@@ -133,10 +133,11 @@ export const tagsRoutes = c.router({
       200: ObjectTagsResponseSchema,
       400: ErrorResponseSchema,
       404: ErrorResponseSchema,
+      409: ErrorResponseSchema,
     },
     summary: 'Replace the tags on an object',
     description:
-      'Sets the full tag set of one object in a single transaction and returns the new assigned and available lists. 400 when a tag is not visible to the caller, 404 when the object is not.',
+      'Sets the full tag set of one object in a single transaction and returns the new assigned and available lists. 400 when a tag is not visible to the caller, 404 when the object is not, 409 when a concurrent tag update conflicts after retries.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
   unassignTag: {

@@ -107,7 +107,7 @@ describe('ZctrlResultsConsumer — terminal-failure gate and recovered-saga resc
   beforeEach(async () => {
     counterAdd.mockClear();
     histogramRecord.mockClear();
-    deviceFindUnique = vi.fn().mockResolvedValue({ id: DEVICE, lastJobId: null });
+    deviceFindUnique = vi.fn().mockResolvedValue({ id: DEVICE, zoneId: ZONE, lastJobId: null });
     deviceUpdate = vi.fn().mockResolvedValue({});
     jobFindUnique = vi.fn().mockResolvedValue(null);
     lifecycleJobFindUnique = vi.fn().mockResolvedValue(null);

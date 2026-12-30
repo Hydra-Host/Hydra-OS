@@ -46,27 +46,24 @@
     "test:watch": "pnpm gen && vitest",
     "typecheck": "tsc --noEmit",
     "clean": "rm -rf src/gen *.tsbuildinfo",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json --ignore-pattern 'src/gen/**' ."
+    "lint": "oxlint ."
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.11.0",
-    "@connectrpc/connect": "^2.1.1",
-    "@connectrpc/connect-node": "^2.1.1",
+    "@bufbuild/protobuf": "^2.16.0",
+    "@connectrpc/connect": "^2.3.2",
+    "@connectrpc/connect-node": "^2.3.2",
     "@opentelemetry/api": "1.9.1",
     "@repo/utils": "workspace:*",
     "@repo/zctrl-agent-protocol": "workspace:*",
-    "js-yaml": "^4.3.0",
-    "zod": "^3.23.8"
+    "js-yaml": "^4.3.0"
   },
   "devDependencies": {
-    "@opentelemetry/context-async-hooks": "2.9.0",
+    "@opentelemetry/context-async-hooks": "2.12.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/js-yaml": "^4.0.9",
     "@types/node": "^22.9.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "eslint": "^9.31.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   }
 }

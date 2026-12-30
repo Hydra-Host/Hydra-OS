@@ -1,9 +1,12 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
-import { RescueModeService } from 'src/deployments/rescue-mode.service';
+import { RescueModeService, type RescueActor } from 'src/deployments/rescue-mode.service';
 import { GpuValidationService, type GpuValidationOptions } from 'src/zctrl/benchmarks/gpu-validation.service';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
 import { ZctrlInventoryCollectionService } from 'src/zctrl/lifecycle/inventory-collection.service';
+
+// the job is attributed to the deployment customer, which the host reads itself
+export type OperatorRescueActor = Omit<RescueActor, 'organizationId'>;
 
 // Operator equivalents of `DeploymentsService`'s customer-facing discovery/GPU validation/rescue
 // actions, keyed by deviceId and unscoped by tenant — the caller gates on instance-operator identity.
@@ -25,33 +28,25 @@ export class OperatorDeviceOpsService {
     return this.gpuValidationService.runGpuValidation(deviceId, options);
   }
 
-  async activateRescueMode(deviceId: string, rescueOsSlug?: string): Promise<void> {
+  async activateRescueMode(deviceId: string, actor: OperatorRescueActor, rescueOsSlug?: string): Promise<void> {
     const aggregate = await this.requireActiveDeploymentAggregate(deviceId);
-    const record = await DeploymentRecord.findOneUnscoped({ where: { id: aggregate.id, endDate: null } });
-    if (!record) {
-      throw new NotFoundException('Deployment not found');
-    }
     await this.rescueModeService.activate({
       deviceId,
       aggregate,
-      record,
       rescueOsSlug,
       access: 'operator',
-      opLabel: 'admin rescue activate',
+      actor: { ...actor, organizationId: aggregate.customerId },
+      lifecycleOptions: { bypassMaintenanceGate: true },
     });
   }
 
-  async deactivateRescueMode(deviceId: string): Promise<void> {
+  async deactivateRescueMode(deviceId: string, actor: OperatorRescueActor): Promise<void> {
     const aggregate = await this.requireActiveDeploymentAggregate(deviceId);
-    const record = await DeploymentRecord.findOneUnscoped({ where: { id: aggregate.id, endDate: null } });
-    if (!record) {
-      throw new NotFoundException('Deployment not found');
-    }
     await this.rescueModeService.deactivate({
       deviceId,
       aggregate,
-      record,
-      opLabel: 'admin rescue deactivate',
+      actor: { ...actor, organizationId: aggregate.customerId },
+      lifecycleOptions: { bypassMaintenanceGate: true },
     });
   }
 

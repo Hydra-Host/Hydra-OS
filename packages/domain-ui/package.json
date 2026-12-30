@@ -29,6 +29,10 @@
       "types": "./src/enum-options.ts",
       "import": "./src/enum-options.ts"
     },
+    "./gpu-validation-options": {
+      "types": "./src/gpu-validation-options.ts",
+      "import": "./src/gpu-validation-options.ts"
+    },
     "./mutation-cache": {
       "types": "./src/mutation-cache.ts",
       "import": "./src/mutation-cache.ts"
@@ -99,9 +103,9 @@
     }
   },
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 --watch -p tsconfig.build.json",
-    "lint": "eslint .",
+    "build": "tsc -p tsconfig.build.json $TSC_BUILD_FLAGS",
+    "dev": "tsc --watch -p tsconfig.build.json",
+    "lint": "oxlint .",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit"
@@ -140,15 +144,14 @@
     "@repo/typescript-config": "workspace:*",
     "@tanstack/react-query": "^5.90.20",
     "@tanstack/react-router": "^1.158.0",
-    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/jest-dom": "6.9.1",
     "@testing-library/react": "^16.3.0",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.8",
     "@types/react-dom": "^19.2.3",
-    "@typescript/native": "npm:typescript@^7.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^27.4.0",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^4.0.17"
   }
 }

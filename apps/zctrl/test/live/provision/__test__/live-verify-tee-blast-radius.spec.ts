@@ -2,7 +2,7 @@ import { isRecord } from '@repo/utils';
 import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { deviceIpxeUrl } from '../../../../src/common/redis/redis-keys';
+import { deviceIpxeUrl } from '../../../../src/common/redis/hub-wire-keys';
 import { disableTee, enableTee, verifyTee } from '../../../../src/oob/redfish-operations';
 import { TeeConfigStep } from '../../../../src/oob/redfish/steps/tee-config.step';
 import {

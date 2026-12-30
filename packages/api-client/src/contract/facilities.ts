@@ -35,18 +35,19 @@ export const facilitiesRoutes = c.router({
     method: 'GET',
     path: '/facilities',
     query: FacilityListQuerySchema,
-    responses: { ...authedErrorResponses, 200: FacilityListResponseSchema },
+    responses: { ...authedRoleGatedErrorResponses, 200: FacilityListResponseSchema },
     summary: 'List facilities',
-    description: 'Returns a paginated list of facilities (site operators) with their colocation and contact counts.',
+    description:
+      'Returns a paginated list of facilities (site operators) with their colocation and contact counts. Requires dcim:read.',
     metadata: internal,
   },
   getFacility: {
     method: 'GET',
     path: '/facilities/:facilityId',
     pathParams: FacilityParamSchema,
-    responses: { ...authedErrorResponses, 200: FacilityDetailSchema, 404: ErrorResponseSchema },
+    responses: { ...authedRoleGatedErrorResponses, 200: FacilityDetailSchema, 404: ErrorResponseSchema },
     summary: 'Get facility by ID',
-    description: 'Returns a single facility by its UUID together with its support contacts.',
+    description: 'Returns a single facility by its UUID together with its support contacts. Requires dcim:read.',
     metadata: internal,
   },
   createFacility: {

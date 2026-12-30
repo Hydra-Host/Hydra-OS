@@ -68,12 +68,12 @@ export const baremetalRoutes = c.router({
     path: '/servers/filter-options',
     query: ServerFilterOptionsQuerySchema,
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       200: ServerFilterOptionsSchema,
     },
     summary: 'Get pre-aggregated distinct values for the supplier devices filter dropdowns',
     description:
-      "Returns the full set of distinct values currently observed across the supplier's devices for each filterable field. Aggregated server-side so the response stays roughly constant regardless of fleet size.",
+      "Returns the full set of distinct values currently observed across the supplier's devices for each filterable field. Aggregated server-side so the response stays roughly constant regardless of fleet size. Requires device:read.",
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 
@@ -82,12 +82,12 @@ export const baremetalRoutes = c.router({
     path: '/servers/test-runs',
     query: DcimDeviceTestRunsQuerySchema,
     responses: {
-      ...authedErrorResponses,
+      ...authedRoleGatedErrorResponses,
       200: DcimDeviceTestRunsListResponseSchema,
     },
     summary: 'Get paginated device test runs for the current organization',
     description:
-      'Returns a paginated list of hardware test runs for devices owned by the authenticated organization. Optionally filter by a specific device UUID, test type, or status.',
+      'Returns a paginated list of hardware test runs for devices owned by the authenticated organization. Optionally filter by a specific device UUID, test type, or status. Requires device:read.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

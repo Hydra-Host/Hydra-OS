@@ -1,24 +1,45 @@
-// Reads `stack.yaml` from an oci:// or registry ref; dir:// and file:// read the hub's
-// own filesystem, so they are refused unless STACK_LOCAL_IMAGE_REFS=true (local dev only).
+// dir:// and file:// refs read the hub filesystem: refused unless STACK_LOCAL_IMAGE_REFS=true (local dev only).
+// Registry requests are https on 443, or on STACK_REGISTRY_ALLOWED_PORTS, which replaces 443. A layer over 64 MiB fails the image.
 
-import { isPublicHttpsUrl } from '@repo/api-client';
+import { Logger } from '@nestjs/common';
 import { isRecord } from '@repo/utils';
 import { readFile } from 'fs/promises';
 import { load as parseYaml } from 'js-yaml';
 import { homedir } from 'os';
 import { join } from 'path';
+import { getErrorMessage } from 'src/common/error-utils';
+import { resolveAuthBypassPolicy } from 'src/common/local-simulation';
 import { gunzipSync } from 'zlib';
 import { z } from 'zod';
+
+import { redactEgressUrl, resolveEgressPolicy, type EgressPolicy } from '../common/egress/egress-policy';
+import {
+  createGuardedFetch,
+  GUARDED_FETCH_LIMITS,
+  GuardedFetchError,
+  rawUrlOf,
+  type GuardedFetch,
+  type GuardedFetchLimits,
+  type GuardedFetchRequestRules,
+} from '../common/egress/guarded-fetch';
 
 /** True if `ref` looks like a stack image location (vs. inline YAML/JSON). */
 export function isStackImageRef(ref: string): boolean {
   return /^(oci|dir|file):\/\//.test(ref.trim());
 }
 
+export interface StackImageLoadOptions {
+  /** Test seam: builds the fetch that every registry request goes through. */
+  createFetch?: (policy: EgressPolicy, limits: GuardedFetchLimits) => GuardedFetch;
+}
+
 /** Stamps `metadata.image` with the ref so `path:` steps resolve back to this image. */
-export async function loadStackFromImage(ref: string): Promise<Record<string, unknown>> {
+export async function loadStackFromImage(
+  ref: string,
+  options: StackImageLoadOptions = {},
+): Promise<Record<string, unknown>> {
   const r = ref.trim();
-  const doc = parseYaml(await readStackYaml(r));
+  const doc = parseYaml(await readStackYaml(r, options));
   if (!isRecord(doc)) throw new Error('stack.yaml did not parse to an object');
   const metadata = isRecord(doc.metadata) ? doc.metadata : {};
   return { ...doc, metadata: { ...metadata, image: r } };
@@ -35,7 +56,7 @@ function isLocalImageRef(ref: string): boolean {
   return ref.startsWith('dir://') || ref.startsWith('file://');
 }
 
-async function readStackYaml(ref: string): Promise<string> {
+async function readStackYaml(ref: string, options: StackImageLoadOptions): Promise<string> {
   if (isLocalImageRef(ref) && process.env.STACK_LOCAL_IMAGE_REFS !== 'true') throw new LocalImageRefRefusedError();
   if (ref.startsWith('dir://')) {
     return readFile(join(ref.slice('dir://'.length), 'stack.yaml'), 'utf8');
@@ -46,7 +67,7 @@ async function readStackYaml(ref: string): Promise<string> {
     if (content === undefined) throw new Error('image tarball does not contain stack.yaml at its root');
     return content.toString('utf8');
   }
-  return readStackYamlFromRegistry(ref.replace(/^oci:\/\//, ''));
+  return readStackYamlFromRegistry(ref.replace(/^oci:\/\//, ''), options);
 }
 
 // ── native OCI registry v2 client ───────────────────────────────────────────
@@ -58,8 +79,86 @@ const MANIFEST_ACCEPT = [
   'application/vnd.docker.distribution.manifest.list.v2+json',
 ].join(', ');
 
+const logger = new Logger('StackImageLoad');
+
+const BLOB_LIMITS: GuardedFetchLimits = {
+  connectTimeoutMs: GUARDED_FETCH_LIMITS.connectTimeoutMs,
+  totalTimeoutMs: 60_000,
+  maxResponseBytes: 64 * 1024 * 1024,
+};
+const MAX_LAYER_BYTES = BLOB_LIMITS.maxResponseBytes;
+const MAX_LAYER_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+const MAX_IMAGE_LAYERS = 128;
+const MAX_BLOB_REDIRECTS = 3;
+
+// The registry is named by the caller of the API, so each of its requests is a guarded request.
+const PROBE_RULES: GuardedFetchRequestRules = { requireJson: false, forwardAuthorization: false };
+const TOKEN_RULES: GuardedFetchRequestRules = { requireJson: true, forwardAuthorization: true };
+const MANIFEST_RULES: GuardedFetchRequestRules = { requireJson: true, forwardAuthorization: true };
+const BLOB_RULES: GuardedFetchRequestRules = { requireJson: false, forwardAuthorization: true, returnRedirects: true };
+const BLOB_HOP_RULES: GuardedFetchRequestRules = {
+  requireJson: false,
+  forwardAuthorization: false,
+  returnRedirects: true,
+};
+
+interface RegistryFetch {
+  metadata: GuardedFetch;
+  blob: GuardedFetch;
+}
+
+function allowsLocalRegistries(): boolean {
+  return process.env.STACK_LOCAL_IMAGE_REFS === 'true' || resolveAuthBypassPolicy().relaxOrigins;
+}
+
+function registryPolicy(trustedOrigins: readonly string[]): EgressPolicy {
+  return resolveEgressPolicy(process.env, {
+    trustedOrigins,
+    allowAll: resolveAuthBypassPolicy().relaxOrigins,
+    allowedPortsVariable: 'STACK_REGISTRY_ALLOWED_PORTS',
+  });
+}
+
+/** Throws when the registry egress variables do not parse, so a bad value fails the boot and not a tenant's request. */
+export function assertRegistryPolicyConfigured(): void {
+  registryPolicy([]);
+}
+
+function registryFetch(base: string, local: boolean, createFetch: StackImageLoadOptions['createFetch']): RegistryFetch {
+  const create = createFetch ?? ((policy, limits) => createGuardedFetch({ policy, limits }));
+  // Plain http and loopback registries are for local development: the operator opts in, and only that one origin is exempt.
+  const localOrigin = local && allowsLocalRegistries() ? [new URL(base).origin] : [];
+  let policy: EgressPolicy;
+  try {
+    policy = registryPolicy(localOrigin);
+  } catch (error) {
+    logger.error(`stack image registry egress configuration is invalid: ${getErrorMessage(error)}`);
+    throw new Error('the stack image registry egress configuration is invalid');
+  }
+  const logged =
+    (fetcher: GuardedFetch): GuardedFetch =>
+    async (rules, input, init) => {
+      try {
+        return await fetcher(rules, input, init);
+      } catch (error) {
+        if (error instanceof GuardedFetchError) {
+          logger.warn(
+            `stack image registry request refused target=${JSON.stringify(redactEgressUrl(rawUrlOf(input)))} reason=${error.reason} detail=${JSON.stringify(error.detail)}`,
+          );
+        }
+        throw error;
+      }
+    };
+  return {
+    metadata: logged(create(policy, GUARDED_FETCH_LIMITS)),
+    blob: logged(create(policy, BLOB_LIMITS)),
+  };
+}
+
 const OciManifestSchema = z.object({
-  layers: z.array(z.object({ digest: z.string(), mediaType: z.string().optional() })).optional(),
+  layers: z
+    .array(z.object({ digest: z.string(), mediaType: z.string().optional(), size: z.number().optional() }))
+    .optional(),
   manifests: z
     .array(
       z.object({
@@ -90,24 +189,36 @@ const DockerConfigSchema = z.object({
 });
 
 /** Pull `ref` and return its root `stack.yaml` text via the registry v2 HTTP API. */
-async function readStackYamlFromRegistry(ref: string): Promise<string> {
+async function readStackYamlFromRegistry(ref: string, options: StackImageLoadOptions): Promise<string> {
   const { registry, repo, reference } = parseRef(ref);
-  const base = `${isLocalRegistry(registry) ? 'http' : 'https'}://${registry}`;
-  const auth = await authorize(base, registry, repo);
+  const local = isLocalHostname(registryHostname(registry));
+  const base = `${local && allowsLocalRegistries() ? 'http' : 'https'}://${registry}`;
+  const net = registryFetch(base, local, options.createFetch);
+  const auth = await authorize(net.metadata, base, registry, local, repo);
 
-  let manifest = await fetchManifest(base, repo, reference, auth);
+  let manifest = await fetchManifest(net.metadata, base, repo, reference, auth);
   if (manifest.manifests?.length) {
     const child = pickPlatformManifest(manifest);
     if (!child) throw new Error(`image index for "${ref}" has no usable manifest`);
-    manifest = await fetchManifest(base, repo, child.digest, auth);
+    manifest = await fetchManifest(net.metadata, base, repo, child.digest, auth);
   }
   const layers = manifest.layers ?? [];
   if (!layers.length) throw new Error(`image "${ref}" has no layers`);
 
+  if (layers.length > MAX_IMAGE_LAYERS) {
+    throw new Error(`image has more than the ${MAX_IMAGE_LAYERS} layers of the stack image limit`);
+  }
+  const oversized = layers.find((layer) => layer.size !== undefined && layer.size > MAX_LAYER_BYTES);
+  if (oversized) {
+    throw new Error(
+      `layer ${oversized.digest.slice(0, 19)}… is larger than the ${MAX_LAYER_BYTES} byte stack image limit`,
+    );
+  }
+
   // stack.yaml lives at the image root; later layers win (overlay semantics).
   let found: Buffer | undefined;
   for (const layer of layers) {
-    const tar = gunzipIfNeeded(await fetchBlob(base, repo, layer.digest, auth));
+    const tar = gunzipIfNeeded(await fetchBlob(net.blob, base, repo, layer.digest, auth));
     const content = fileFromTar(tar, 'stack.yaml');
     if (content !== undefined) found = content;
   }
@@ -150,21 +261,41 @@ function parseRef(ref: string): ParsedRef {
   return { registry, repo: rest, reference };
 }
 
+/** The host that the URL parser reads from the segment; a segment it reads as another host is refused. */
+function registryHostname(registry: string): string {
+  const invalid = new Error(`invalid registry host "${registry}"`);
+  if (/[#?@\\\s]/.test(registry)) throw invalid;
+  let url: URL;
+  try {
+    url = new URL(`https://${registry}`);
+  } catch {
+    throw invalid;
+  }
+  const lowered = registry.toLowerCase();
+  if (url.host !== lowered && `${url.host}:443` !== lowered) throw invalid;
+  return url.hostname;
+}
+
 /** Local registries serve plain HTTP. */
-function isLocalRegistry(registry: string): boolean {
-  const host = registry.split(':')[0].toLowerCase();
+function isLocalHostname(host: string): boolean {
   return (
     host === 'localhost' ||
     host === '127.0.0.1' ||
-    host === '::1' ||
+    host === '[::1]' ||
     host === 'host.docker.internal' ||
     host.endsWith('.localhost')
   );
 }
 
 /** Resolve an Authorization header for the repo: bearer-token dance or basic. */
-async function authorize(base: string, registry: string, repo: string): Promise<string | undefined> {
-  const probe = await fetch(`${base}/v2/`);
+async function authorize(
+  net: GuardedFetch,
+  base: string,
+  registry: string,
+  local: boolean,
+  repo: string,
+): Promise<string | undefined> {
+  const probe = await net(PROBE_RULES, `${base}/v2/`);
   if (probe.status !== 401) return undefined; // open registry (or error surfaced later)
   const challenge = probe.headers.get('www-authenticate') ?? '';
   const basic = await dockerBasicAuth(registry);
@@ -172,11 +303,11 @@ async function authorize(base: string, registry: string, repo: string): Promise<
     const realm = challengeParam(challenge, 'realm');
     if (!realm) throw new Error(`registry ${registry}: malformed bearer challenge`);
     const url = new URL(realm);
-    assertTrustedRealm(url, registry);
+    assertTrustedRealm(url, registry, local);
     const service = challengeParam(challenge, 'service');
     if (service) url.searchParams.set('service', service);
     url.searchParams.set('scope', `repository:${repo}:pull`);
-    const res = await fetch(url, { headers: basic ? { Authorization: `Basic ${basic}` } : {} });
+    const res = await net(TOKEN_RULES, url, { headers: basic ? { Authorization: `Basic ${basic}` } : {} });
     if (!res.ok) throw new Error(`auth token from ${url.host}: ${res.status} ${res.statusText}`);
     const body = RegistryTokenSchema.parse(await res.json());
     const token = body.token ?? body.access_token;
@@ -190,11 +321,10 @@ async function authorize(base: string, registry: string, repo: string): Promise<
   return undefined;
 }
 
-// The realm comes from the registry's own response, so a hostile registry could aim the hub's
-// token request at plain-http or internal endpoints (cloud metadata, cluster services).
-function assertTrustedRealm(realm: URL, registry: string): void {
-  if (isLocalRegistry(registry)) return;
-  if (!isPublicHttpsUrl(realm.href) || realm.hostname.toLowerCase().endsWith('.internal')) {
+// The realm comes from the registry's own response. The guarded fetch applies the address rules to it.
+function assertTrustedRealm(realm: URL, registry: string, local: boolean): void {
+  if (local) return;
+  if (realm.hostname.toLowerCase().endsWith('.internal')) {
     throw new Error(`registry ${registry}: refusing untrusted auth realm ${realm.host}`);
   }
 }
@@ -224,20 +354,51 @@ async function dockerBasicAuth(registry: string): Promise<string | undefined> {
   return undefined;
 }
 
-async function fetchManifest(base: string, repo: string, ref: string, auth?: string): Promise<OciManifest> {
-  const res = await fetch(`${base}/v2/${repo}/manifests/${ref}`, {
+async function fetchManifest(
+  net: GuardedFetch,
+  base: string,
+  repo: string,
+  ref: string,
+  auth?: string,
+): Promise<OciManifest> {
+  const res = await net(MANIFEST_RULES, `${base}/v2/${repo}/manifests/${ref}`, {
     headers: withAuth({ Accept: MANIFEST_ACCEPT }, auth),
   });
   if (!res.ok) throw new Error(`manifest "${ref}": ${res.status} ${res.statusText}`);
   return OciManifestSchema.parse(await res.json());
 }
 
-async function fetchBlob(base: string, repo: string, digest: string, auth?: string): Promise<Buffer> {
-  // Blob GETs commonly 307 to a CDN; fetch follows redirects and (per spec) drops
-  // Authorization on the cross-origin hop, which is exactly what the CDN expects.
-  const res = await fetch(`${base}/v2/${repo}/blobs/${digest}`, { headers: withAuth({}, auth) });
-  if (!res.ok) throw new Error(`blob ${digest.slice(0, 19)}…: ${res.status} ${res.statusText}`);
-  return Buffer.from(await res.arrayBuffer());
+// Blob GETs commonly 307 to a CDN. Each hop goes through the guarded fetch again, over https, and the
+// registry token goes only to the registry.
+async function fetchBlob(
+  net: GuardedFetch,
+  base: string,
+  repo: string,
+  digest: string,
+  auth?: string,
+): Promise<Buffer> {
+  let url = `${base}/v2/${repo}/blobs/${digest}`;
+  const name = `blob ${digest.slice(0, 19)}…`;
+  try {
+    let res = await net(BLOB_RULES, url, { headers: withAuth({}, auth) });
+    for (let hops = 0; res.status >= 300 && res.status < 400; hops++) {
+      if (hops >= MAX_BLOB_REDIRECTS) throw new Error(`${name}: too many redirects`);
+      const location = res.headers.get('location');
+      const next = location ? new URL(location, url) : undefined;
+      if (!next || next.protocol !== 'https:') throw new Error(`${name}: unusable redirect`);
+      url = next.href;
+      res = await net(BLOB_HOP_RULES, url);
+    }
+    if (!res.ok) throw new Error(`${name}: ${res.status} ${res.statusText}`);
+    return Buffer.from(await res.arrayBuffer());
+  } catch (error) {
+    if (error instanceof GuardedFetchError && (error.reason === 'too-large' || error.reason === 'timeout')) {
+      throw new Error(
+        `${name}: not downloaded within the stack image limits (${MAX_LAYER_BYTES} bytes, ${BLOB_LIMITS.totalTimeoutMs} ms)`,
+      );
+    }
+    throw error;
+  }
 }
 
 function withAuth(headers: Record<string, string>, auth?: string): Record<string, string> {
@@ -256,7 +417,13 @@ function pickPlatformManifest(index: OciManifest): NonNullable<OciManifest['mani
 // ── tar + gzip (in-process) ─────────────────────────────────────────────────
 
 function gunzipIfNeeded(buf: Buffer): Buffer {
-  return buf.length > 1 && buf[0] === 0x1f && buf[1] === 0x8b ? gunzipSync(buf) : buf;
+  if (buf.length < 2 || buf[0] !== 0x1f || buf[1] !== 0x8b) return buf;
+  try {
+    return gunzipSync(buf, { maxOutputLength: MAX_LAYER_UNCOMPRESSED_BYTES });
+  } catch (error) {
+    if (error instanceof RangeError) throw new Error('a layer expands beyond the stack image limit');
+    throw error;
+  }
 }
 
 // Handles ustar name+prefix and GNU long names; non-regular entries are skipped.

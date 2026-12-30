@@ -5,7 +5,9 @@ import { jobRedisKeys } from '@repo/lifecycle';
 import {
   COLLECTION_QUEUE_NAME,
   LIFECYCLE_QUEUE_NAME,
+  RESULTS_PREFIX,
   RESULTS_QUEUE_NAME,
+  resultsWorkDataKey,
 } from 'src/zctrl/constants/queue.constants';
 import { deviceDiscoveryCollectorKey } from 'src/zctrl/types/discovery.types';
 import { describe, expect, it } from 'vitest';
@@ -46,7 +48,7 @@ const CorpusSchema = z.object({
 
 const corpus = loadZctrlWireVectors(
   'hub-wire-keys-v1',
-  '5e9ffcbab11d35593702b4ceb06162bf96270b7fdac0e4ca5bbacc51d441112d', // gitleaks:allow
+  'f67db74681bd8ff76377c0903f69fddcf3b5a11dd60715cf2d26e19f85370613', // gitleaks:allow
   CorpusSchema,
 );
 
@@ -86,6 +88,7 @@ const HUB_BUILDERS: Readonly<Record<string, (args: string[]) => string>> = {
   dnsZoneConfigKey: () => `${Z}:${DNS_CONFIG_KEY}`,
   dhcpZoneConfigKey: () => `${Z}:${DHCP_ZONE_CONFIG_KEY}`,
   jobLogs: ([id = '']) => jobRedisKeys.jobLogs(Z, id),
+  resultsWorkData: ([refId = '']) => resultsWorkDataKey(Z, refId),
 };
 
 const HUB_OUTSIDE_KEYS: Readonly<Record<string, (args: string[]) => string>> = {
@@ -95,6 +98,8 @@ const HUB_OUTSIDE_KEYS: Readonly<Record<string, (args: string[]) => string>> = {
   lifecycleQueue: () => `${Z}:${LIFECYCLE_QUEUE_NAME}`,
   collectionQueue: () => `${Z}:${COLLECTION_QUEUE_NAME}`,
   resultsQueue: () => `${Z}:${RESULTS_QUEUE_NAME}`,
+  resultsQueueShared: () => `${RESULTS_PREFIX}:${RESULTS_QUEUE_NAME}`,
+  solLogs: ([planId = '']) => jobRedisKeys.solLogs(Z, planId),
 };
 
 describe('hub-wire-keys-v1 golden corpus (hub builders)', () => {

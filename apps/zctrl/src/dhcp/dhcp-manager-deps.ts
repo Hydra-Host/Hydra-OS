@@ -1,5 +1,6 @@
 import * as dgram from 'node:dgram';
 
+import { isDeviceNetworkSource } from '../common/device-network-source.js';
 import { getLeaderService } from '../leader-election/leader-election.service.js';
 import { type NetworkInterface, selfInterfaces, selfPrimary } from '../zctrl-network/self-network.js';
 
@@ -23,6 +24,7 @@ export type DhcpManagerDeps = Defaulted<
   | 'leaderTtlSeconds'
   | 'resolvePeerDnsIp'
   | 'resolvePeerServerIds'
+  | 'acceptSource'
 > &
   Nullable<'readAtoms' | 'readZoneOps' | 'publishAtomServedIps' | 'onStop'> &
   Pick<DhcpServerDeps, 'now' | 'leaseStore'> & { nowMs: () => number };
@@ -52,6 +54,7 @@ export function resolveDhcpManagerDeps(deps: DhcpServerDeps): DhcpManagerDeps {
     leaseStore: deps.leaseStore,
     resolvePeerDnsIp: deps.resolvePeerDnsIp ?? (async (): Promise<string | null> => null),
     resolvePeerServerIds: deps.resolvePeerServerIds ?? (async (): Promise<Set<string>> => new Set()),
+    acceptSource: deps.acceptSource ?? ((address: string): boolean => isDeviceNetworkSource(address, [])),
     readAtoms: deps.readAtoms ?? null,
     readZoneOps: deps.readZoneOps ?? null,
     publishAtomServedIps: deps.publishAtomServedIps ?? null,

@@ -1,7 +1,6 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 
 import { getErrorMessage } from '../common/error-utils';
-import { deviceSecret } from '../common/redis/redis-keys';
 import {
   DEFAULT_TIMEOUT_S,
   FORWARDING_LOGGER,
@@ -11,6 +10,7 @@ import {
   type AtomFetcherLogger,
   type EnqueueRenderRequest,
 } from '../device-record/atom/atom-fetcher';
+import { deviceSecret } from '../wire';
 import { getActiveZoneCryptoSnapshot } from './zone-crypto.service';
 
 import { zoneSnmpDefaultKey, type DeviceSnmpCredentials, type SnmpV3Credentials } from '@repo/monitoring-common';
@@ -64,11 +64,8 @@ export class DeviceSecretAtomFetcher {
     return this.getOpened(deviceId, 'SNMP', 'SNMP_V2C', openSnmpV2cSecret, options);
   }
 
-  /**
-   * The zone's default for one SNMP purpose, which every device without its own SNMP secret uses. The hub
-   * publishes and reconciles this atom, so a miss means the zone has no default: nothing is requested and an
-   * unreadable atom is left for the hub to replace.
-   */
+  /** The zone-wide default for one SNMP purpose, for every device without its own SNMP secret. The hub publishes and
+   * reconciles this atom: a miss means no default, nothing is requested, an unreadable atom is left for the hub. */
   async getZoneSnmpDefault(purpose: string, options: GetBmcSecretOptions = {}): Promise<DeviceSnmpCredentials | null> {
     const { jobId = '' } = options;
     const logger = this.logger ?? FORWARDING_LOGGER;

@@ -127,6 +127,13 @@ export class FakeCasRedis implements RedisDriver {
     }
     const key = keys[0];
     const token = args[0];
+    if (script.includes('"set",KEYS[1],ARGV[2],"EX"')) {
+      const existing = this.live(key);
+      const mustBeAbsent = args[3] === '1';
+      if (mustBeAbsent ? existing !== undefined : existing?.value !== token) return 0;
+      this.store.set(key, { value: args[1], expiresAt: Number(args[2]) > 0 ? this.now + Number(args[2]) : null });
+      return 1;
+    }
     if (script.includes('"NX"')) {
       const ttl = Number(args[1]);
       const existing = this.live(key);

@@ -1,3 +1,4 @@
+import { LIVE_AGENT_SIGNALS_KEY, type LiveAgentSignals } from '@repo/hub-zctrl-protocol';
 import { isRecord } from '@repo/utils';
 
 import {
@@ -54,6 +55,8 @@ export function agentWaitEvent(
   job: ProcessableJob<Record<string, unknown>>,
   state: HandoffDeferState,
   error: string,
+  agentLost?: { lost_at_ms: number; grace_seconds: number },
+  signals?: LiveAgentSignals,
 ): StepTransitionEvent {
   return {
     planId: String(job.data.plan_id ?? ''),
@@ -61,7 +64,11 @@ export function agentWaitEvent(
     status: JobStatus.FAILED,
     deviceId: deviceIdFromJob(job),
     error,
-    result: { agent_wait: state },
+    result: {
+      agent_wait: state,
+      ...(agentLost === undefined ? {} : { agent_lost: agentLost }),
+      ...(signals === undefined ? {} : { [LIVE_AGENT_SIGNALS_KEY]: signals }),
+    },
     metadata: metadataFromJob(job),
   };
 }

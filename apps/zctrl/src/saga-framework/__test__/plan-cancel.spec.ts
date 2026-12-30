@@ -15,21 +15,37 @@ interface Published {
   readonly hardwareTouched: boolean | undefined;
 }
 
-function memoryRedis(): RedisLike & { readonly store: Map<string, string> } {
+type MemoryRedis = RedisLike & { readonly store: Map<string, string>; beforeNextWrite: (() => void) | null };
+
+function memoryRedis(): MemoryRedis {
   const store = new Map<string, string>();
-  return {
+  const redis: MemoryRedis = {
     store,
+    beforeNextWrite: null,
     async get(key: string) {
       return store.get(key) ?? null;
     },
     async set(key: string, value: string) {
+      fireBeforeWrite();
       store.set(key, value);
       return 'OK';
+    },
+    async setIfUnchanged(key: string, expected: string | null, value: string) {
+      fireBeforeWrite();
+      if ((store.get(key) ?? null) !== expected) return false;
+      store.set(key, value);
+      return true;
     },
     async scan() {
       return [...store.keys()];
     },
   };
+  function fireBeforeWrite(): void {
+    const hook = redis.beforeNextWrite;
+    redis.beforeNextWrite = null;
+    hook?.();
+  }
+  return redis;
 }
 
 function hubCancels(redis: { readonly store: Map<string, string> }): void {
@@ -38,7 +54,7 @@ function hubCancels(redis: { readonly store: Map<string, string> }): void {
   redis.store.set(PLAN_KEY, JSON.stringify({ ...raw, status: 'cancelled', completed_at: 1_760_000_100 }));
 }
 
-async function run(stepsFor: (redis: { readonly store: Map<string, string> }) => SagaStepDef[]) {
+async function run(stepsFor: (redis: MemoryRedis) => SagaStepDef[]) {
   const redis = memoryRedis();
   const published: Published[] = [];
   const producer: ResultsQueueProducer = {
@@ -148,5 +164,123 @@ describe('cancel seam', () => {
       { stepName: 'disable_os_boot', eventType: 'job_failed', hardwareTouched: true },
       { stepName: '__plan__', eventType: 'job_failed', hardwareTouched: true },
     ]);
+  });
+
+  it('keeps a cancel that lands between the read and the write of a step result', async () => {
+    const ran: string[] = [];
+    const { finalPlan } = await run((redis) => [
+      {
+        name: 'first',
+        execute: async () => {
+          ran.push('first');
+          redis.beforeNextWrite = () => hubCancels(redis);
+          return { ok: true };
+        },
+      },
+      {
+        name: 'second',
+        execute: async () => {
+          ran.push('second');
+          return { ok: true };
+        },
+      },
+    ]);
+
+    expect(ran).toEqual(['first']);
+    expect(finalPlan?.status).toBe('cancelled');
+    expect(finalPlan?.steps[0]).toMatchObject({ status: 'complete' });
+    expect(finalPlan?.steps[1]?.status).toBe('pending');
+  });
+
+  it('keeps a cancel that lands between the failed write of a step and the rewind that recovers it', async () => {
+    const ran: string[] = [];
+    const { finalPlan } = await run((redis) => [
+      {
+        name: 'first',
+        maxAttempts: 2,
+        recovery: [{ rewindTo: 'first', description: 'run the step again' }],
+        execute: async () => {
+          ran.push('first');
+          redis.beforeNextWrite = () => {
+            redis.beforeNextWrite = () => hubCancels(redis);
+          };
+          throw new Error('step failed');
+        },
+      },
+      {
+        name: 'second',
+        execute: async () => {
+          ran.push('second');
+          return { ok: true };
+        },
+      },
+    ]);
+
+    expect(ran).toEqual(['first']);
+    expect(finalPlan?.status).toBe('cancelled');
+    expect(finalPlan?.steps[0]).toMatchObject({ status: 'failed', attempt: 0 });
+  });
+
+  it('keeps a cancel that lands after the failed write of the last step, which has a recovery', async () => {
+    const ran: string[] = [];
+    const { finalPlan } = await run((redis) => [
+      {
+        name: 'first',
+        execute: async () => {
+          ran.push('first');
+          return { ok: true };
+        },
+      },
+      {
+        name: 'last',
+        maxAttempts: 2,
+        recovery: [{ rewindTo: 'first', description: 'run the saga again' }],
+        execute: async () => {
+          ran.push('last');
+          redis.beforeNextWrite = () => {
+            redis.beforeNextWrite = () => hubCancels(redis);
+          };
+          throw new Error('step failed');
+        },
+      },
+    ]);
+
+    expect(ran).toEqual(['first', 'last']);
+    expect(finalPlan?.status).toBe('cancelled');
+    expect(finalPlan?.steps[1]).toMatchObject({ status: 'failed' });
+  });
+});
+
+describe('failPlan and a hub cancel', () => {
+  async function plannedManager() {
+    const redis = memoryRedis();
+    const manager = new PlanManagerService({ redisKeyPrefix: 't', defaultJobTtlSeconds: 60 }, redis, silent);
+    await manager.createPlanFromSaga({
+      planId: 'plan-cancel',
+      deviceId: 'device-1',
+      jobClass: 'demo',
+      sagaDef: { name: 'demo', steps: [{ name: 'only', execute: async () => ({}) }] },
+      queueName: 'lifecycle',
+    });
+    return { redis, manager };
+  }
+
+  it('leaves a cancelled plan cancelled when it fails the plan', async () => {
+    const { redis, manager } = await plannedManager();
+    hubCancels(redis);
+
+    await manager.failPlan('plan-cancel', 'lock lost');
+
+    expect((await manager.getPlan('plan-cancel'))?.status).toBe('cancelled');
+  });
+
+  it('leaves a cancel that lands during the write cancelled', async () => {
+    const { redis, manager } = await plannedManager();
+    redis.beforeNextWrite = () => hubCancels(redis);
+
+    await manager.failPlan('plan-cancel', 'lock lost');
+
+    const stored: unknown = JSON.parse(redis.store.get(PLAN_KEY) ?? '{}');
+    expect(isRecord(stored) && stored.status).toBe('cancelled');
   });
 });

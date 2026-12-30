@@ -33,6 +33,7 @@ export const KnownHydraConnectEventSchema = z.discriminatedUnion('type', [
   usage('zone.deactivated'),
   usage('zone.alert'),
   usage('bridge.alert'),
+  usage('zctrl.maintenance.changed'),
   usage('device.failed'),
   usage('device.diagnostics.failed'),
   usage('device.power_changed'),

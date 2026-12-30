@@ -1,3 +1,4 @@
+import { envFallback } from '@repo/utils/env-fallback';
 import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,10 +38,14 @@ const publishedPkg = {
   homepage: 'https://brokkr.hydrahost.com',
   repository: {
     type: 'git',
-    url: process.env.BROKKR_CLI_REPOSITORY_URL ?? 'https://github.com/Hydra-Host/Hydra-OS.git',
+    url:
+      envFallback('HYDRAOS_CLI_REPOSITORY_URL', 'BROKKR_CLI_REPOSITORY_URL', process.env) ??
+      'https://github.com/Hydra-Host/Hydra-OS.git',
   },
   bugs: {
-    url: process.env.BROKKR_CLI_BUGS_URL ?? 'https://github.com/Hydra-Host/Hydra-OS/issues',
+    url:
+      envFallback('HYDRAOS_CLI_BUGS_URL', 'BROKKR_CLI_BUGS_URL', process.env) ??
+      'https://github.com/Hydra-Host/Hydra-OS/issues',
   },
   keywords: ['brokkr', 'hydrahost', 'cli', 'mcp', 'infrastructure', 'baremetal', 'gpu'],
   type: 'module',

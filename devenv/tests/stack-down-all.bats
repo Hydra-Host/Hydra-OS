@@ -54,8 +54,11 @@ teardown() {
   bash devenv/scripts/stack-down-all.sh
   run grep -F "sudo -n $LOCAL_SIM_PRIV_BIN noop" "$MOCKLOG"
   [ "$status" -eq 0 ]
-  run grep -F "sudo $LOCAL_SIM_PRIV_BIN bootptab-section-remove brokkr-slot-0" "$MOCKLOG"
-  [ "$status" -eq 0 ]
+  . devenv/lib/sim-host-names.sh
+  for marker in "$SIM_BOOTPTAB_MARKER" "$LEGACY_SIM_BOOTPTAB_MARKER"; do
+    run grep -F "sudo $LOCAL_SIM_PRIV_BIN bootptab-section-remove $marker-0" "$MOCKLOG"
+    [ "$status" -eq 0 ]
+  done
   run grep -F 'sudo -n true' "$MOCKLOG"
   [ "$status" -ne 0 ]
 }

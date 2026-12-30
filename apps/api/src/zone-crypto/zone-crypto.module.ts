@@ -5,25 +5,22 @@ import { ZonesModule } from 'src/zones/zones.module';
 
 import { ZoneRegistrationTokenGuard } from './guards/zone-registration-token.guard';
 import { ZoneCryptoBackupService } from './zone-crypto-backup.service';
-import { ZoneCryptoConfig } from './zone-crypto.config';
+import { ZoneCryptoCoreModule } from './zone-crypto-core.module';
 import { ZoneCryptoController } from './zone-crypto.controller';
-import { ZoneCryptoRepository } from './zone-crypto.repository';
 import { ZoneCryptoService } from './zone-crypto.service';
 import { ZoneRegistrationTokenController } from './zone-registration-token.controller';
 import { ZoneRegistrationTokenService } from './zone-registration-token.service';
 
 @Module({
-  imports: [PrismaModule, ZonesModule],
+  imports: [PrismaModule, ZonesModule, ZoneCryptoCoreModule],
   controllers: [ZoneCryptoController, ZoneRegistrationTokenController],
   providers: [
     ZoneCryptoBackupService,
-    ZoneCryptoConfig,
-    ZoneCryptoRepository,
     ZoneCryptoService,
     ZoneRegistrationTokenGuard,
     ZoneRegistrationTokenService,
     InstanceOperatorGuard,
   ],
-  exports: [ZoneCryptoConfig, ZoneCryptoRepository],
+  exports: [ZoneCryptoCoreModule],
 })
 export class ZoneCryptoModule {}

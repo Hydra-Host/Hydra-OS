@@ -30,7 +30,8 @@ Hydra OS is **hub-and-spoke**:
 - **Shared protocol** (`packages/zctrl-agent-protocol`) — the Zod schemas for every
   zone controller↔agent operation; the single source of truth for request/response shapes.
 
-Results flow hub-ward through a shared `results:inbox` queue. A device reaches `provisioned`
+Results flow hub-ward through one `<zoneId>:inbox` queue per zone: a zone controller with a zone id
+publishes to its own, and one without uses the shared `results:inbox` queue. A device reaches `provisioned`
 only via the **phone-home callback** after its new OS boots — not from a successful saga.
 
 ```mermaid
@@ -40,7 +41,7 @@ flowchart LR
 
     subgraph shared[Shared Redis]
         sagaQ[["zone saga.run queues"]]
-        inbox[["results:inbox"]]
+        inbox[["per-zone results queues<br/>zoneId:inbox (+ shared results:inbox)"]]
     end
 
     hub -->|enqueue saga.run| sagaQ

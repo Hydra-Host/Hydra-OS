@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { NomadConfig } from '../../schemas';
@@ -101,6 +102,40 @@ describe('NomadJobsService', () => {
     expect(result.failedPlacements).toBe(false);
     expect(result.diffSummary).toBe('plan added');
     expect(result.jobId).toBe(BRIDGE_SERVICES_SAMPLE_VARIABLES.job_name);
+  });
+
+  it.each([
+    ['.', 'ID must not be "." or ".."'],
+    ['..', 'ID must not be "." or ".."'],
+    ['', 'String must contain at least 1 character(s)'],
+  ])('plan answers 400 for the job ID %j of a parsed job and sends nothing', async (id, reason) => {
+    const fetchMock = stubJsonFetch(() => ({ status: 200, body: { JobModifyIndex: 1 } }));
+    const service = new NomadJobsService(new NomadClient(config));
+
+    const error = await service.plan({ job: { ID: id } }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BadRequestException);
+    expect(error).toMatchObject({ status: 400, message: `Nomad ID is not valid: ${reason}` });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('plan answers 400 for a dot-segment job_name of a shipped jobspec and sends no plan', async () => {
+    const fetchMock = stubJsonFetch(() => ({ status: 200, body: { ID: 'bridge-services' } }));
+    const service = new NomadJobsService(new NomadClient(config));
+
+    const planned = service.plan({ variables: { ...BRIDGE_SERVICES_SAMPLE_VARIABLES, job_name: '..' } });
+
+    await expect(planned).rejects.toBeInstanceOf(BadRequestException);
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/jobs/parse']);
+  });
+
+  it('plan answers 400 for a dot-segment ID that inline HCL parses to and sends no plan', async () => {
+    const fetchMock = stubJsonFetch(() => ({ status: 200, body: { ID: '..' } }));
+    const service = new NomadJobsService(new NomadClient(config));
+
+    await expect(service.plan({ jobHCL: 'job ".." {}' })).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/jobs/parse']);
   });
 
   it('shipped jobspec aligns Job.Namespace and parse Variables with request namespace', async () => {

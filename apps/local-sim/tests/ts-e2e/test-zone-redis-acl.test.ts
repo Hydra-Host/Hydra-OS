@@ -5,10 +5,10 @@
  *
  *   - creating a zone via the API creates no Redis user; the first registration
  *     token mint returns a show-once credential and creates a
- *     `brokkr-spoke-<zoneId>` ACL user scoped to `~<zoneId>:* ~results:*`
- *   - the credential can write/read inside its zone namespace and the shared
- *     results namespace, but is denied other zones' keys and admin/dangerous
- *     commands
+ *     `brokkr-spoke-<zoneId>` ACL user scoped to `~<zoneId>:* &<zoneId>:*`
+ *   - the credential can write/read inside its zone namespace, but is denied
+ *     the shared results namespace, other zones' keys and admin/dangerous
+ *     commands, KEYS included
  *   - rotating replaces the password (old one stops authenticating)
  *   - deleting the zone removes the ACL user
  *
@@ -111,7 +111,7 @@ describe('zone redis acl', () => {
     expect(credential!.password.length).toBeGreaterThanOrEqual(24);
   });
 
-  it('ACL user exists and is scoped to the zone + results namespaces', async (ctx) => {
+  it('ACL user exists and is scoped to the zone namespace only', async (ctx) => {
     if (credential === null) ctx.skip();
 
     expect(await aclUsers()).toContain(credential!.username);
@@ -119,22 +119,24 @@ describe('zone redis acl', () => {
     const details = await adminRedis.call('ACL', 'GETUSER', credential!.username);
     const flat = JSON.stringify(details);
     expect(flat).toContain(`~${zoneId}:*`);
-    expect(flat).toContain('~results:*');
+    expect(flat).toContain(`&${zoneId}:*`);
+    expect(flat).not.toContain('~results:*');
+    expect(flat).not.toContain('&results:*');
   });
 
-  it('credential can read/write its own namespace and results, nothing else', async (ctx) => {
+  it('credential can read/write its own namespace, nothing else', async (ctx) => {
     if (credential === null) ctx.skip();
 
     const client = scopedClient(credential!.username, credential!.password);
     try {
       await client.connect();
 
-      // Allowed: own zone prefix + shared results namespace.
+      // Allowed: own zone prefix.
       await expect(client.set(`${zoneId}:e2e:probe`, 'ok', 'EX', 60)).resolves.toBe('OK');
       await expect(client.get(`${zoneId}:e2e:probe`)).resolves.toBe('ok');
-      await expect(client.set('results:e2e:probe', 'ok', 'EX', 60)).resolves.toBe('OK');
 
-      // Denied: another zone's namespace.
+      // Denied: the shared results namespace and another zone's namespace.
+      await expect(client.set('results:e2e:probe', 'ok', 'EX', 60)).rejects.toThrow(/NOPERM/i);
       await expect(client.set('00000000-0000-0000-0000-999999999999:e2e:probe', 'nope')).rejects.toThrow(/NOPERM/i);
 
       // Denied: admin (+@admin) and dangerous (-@dangerous) commands.
@@ -142,8 +144,10 @@ describe('zone redis acl', () => {
       await expect(client.call('FLUSHALL')).rejects.toThrow(/NOPERM/i);
       await expect(client.call('ACL', 'USERS')).rejects.toThrow(/NOPERM/i);
 
-      // Explicitly re-granted despite @dangerous: KEYS and INFO.
-      await expect(client.call('KEYS', `${zoneId}:e2e:*`)).resolves.toBeDefined();
+      // Denied with the rest of @dangerous: KEYS, even on the zone's own pattern.
+      await expect(client.call('KEYS', `${zoneId}:e2e:*`)).rejects.toThrow(/NOPERM/i);
+
+      // Explicitly re-granted despite @dangerous: INFO.
       await expect(client.call('INFO', 'server')).resolves.toBeDefined();
     } finally {
       client.disconnect();

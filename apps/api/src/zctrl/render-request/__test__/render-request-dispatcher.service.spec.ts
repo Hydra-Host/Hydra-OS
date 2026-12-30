@@ -37,6 +37,7 @@ describe('RenderRequestDispatcher', () => {
   let mintDeployForCtx: Mock;
   let writeDeployAtomForCtx: Mock;
   let resolveZoneContext: Mock;
+  let getDeviceZoneId: Mock;
   let deviceFindUnique: Mock;
   let writeRecordForDevice: Mock;
   let writePlaceholder: Mock;
@@ -63,6 +64,7 @@ describe('RenderRequestDispatcher', () => {
     mintDeployForCtx = vi.fn().mockResolvedValue({ deployment_os_token: 'dep_os', endpoint: 'https://hub/phone-home' });
     writeDeployAtomForCtx = vi.fn().mockResolvedValue(undefined);
     resolveZoneContext = vi.fn().mockResolvedValue(makeCtx());
+    getDeviceZoneId = vi.fn().mockResolvedValue(BASE.zone_id);
     deviceFindUnique = vi.fn().mockResolvedValue({ id: DEVICE_UUID });
     writeRecordForDevice = vi.fn().mockResolvedValue({ written: true });
     writePlaceholder = vi
@@ -85,7 +87,7 @@ describe('RenderRequestDispatcher', () => {
         },
         {
           provide: DeviceContextService,
-          useValue: { resolveZoneContext },
+          useValue: { resolveZoneContext, getDeviceZoneId },
         },
         {
           provide: DeviceRecordPublisher,
@@ -619,6 +621,35 @@ describe('RenderRequestDispatcher', () => {
       const [, , reasonArg, ttlArg] = writeAtomError.mock.calls[0];
       expect(reasonArg).toMatch(/no current platform/);
       expect(ttlArg).toBe(TTL_NEGATIVE_CACHE_SECONDS);
+    });
+
+    it.each([
+      ['a device of another zone', '99999999-9999-9999-9999-999999999999'],
+      ['a device with no zone or no live row', null],
+    ])('renders nothing for %s and writes one negative-cache envelope under the asking zone', async (_label, zone) => {
+      getDeviceZoneId.mockResolvedValueOnce(zone);
+
+      await dispatcher.dispatch({ ...BASE, domain: 'netplan', params: { entity_id: DEVICE_UUID } });
+
+      expect(getDeviceZoneId).toHaveBeenCalledWith(DEVICE_UUID);
+      expect(renderLiveNetplan).not.toHaveBeenCalled();
+      expect(writeAtomJson).not.toHaveBeenCalled();
+      expect(writeAtomError).toHaveBeenCalledTimes(1);
+      const [zoneArg, keyArg, , ttlArg] = writeAtomError.mock.calls[0];
+      expect(zoneArg).toBe(BASE.zone_id);
+      expect(keyArg).toBe(netplanConfig(DEVICE_UUID, 'live'));
+      expect(ttlArg).toBe(TTL_NEGATIVE_CACHE_SECONDS);
+    });
+
+    it('writes a negative-cache envelope and renders nothing when the zone lookup fails', async () => {
+      getDeviceZoneId.mockRejectedValueOnce(new Error('db down'));
+
+      await dispatcher.dispatch({ ...BASE, domain: 'netplan', params: { entity_id: DEVICE_UUID } });
+
+      expect(renderLiveNetplan).not.toHaveBeenCalled();
+      expect(writeAtomJson).not.toHaveBeenCalled();
+      expect(writeAtomError).toHaveBeenCalledTimes(1);
+      expect(writeAtomError.mock.calls[0][2]).toBe('db down');
     });
 
     it('throws BadRequestException when params.entity_id is missing or empty', async () => {

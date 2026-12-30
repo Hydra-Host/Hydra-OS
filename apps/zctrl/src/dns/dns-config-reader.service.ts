@@ -1,16 +1,16 @@
 import { getErrorMessage } from '../common/error-utils';
 import { GatedScan, type ConfigScanGate } from '../common/redis/config-generation-gate';
-import { dnsPrefixConfigScanPattern, dnsZoneConfigKey } from '../common/redis/redis-keys';
 import { readAtom } from '../device-record/atom/atom-fetcher';
 import type { AtomReaderRedis } from '../dhcp/dhcp-config-reader.service';
 import type { ContextLogger } from '../logger/logger.service';
-
+import { dnsPrefixConfigScanPattern, dnsZoneConfigKey } from '../wire';
 import {
   DnsConfigAtomValueSchema,
   DnsPrefixOverrideAtomValueSchema,
   type DnsConfigAtomValue,
   type DnsPrefixOverrideAtomValue,
-} from './dns-atom-value.schema';
+} from './dns-atom-value.schema.js';
+
 import type { DnsConfigSource, DnsPrefixOverrideReadResult, DnsZoneConfigReadResult } from './dns-config-source.port';
 
 export type { DnsPrefixOverrideReadResult, DnsZoneConfigReadResult };

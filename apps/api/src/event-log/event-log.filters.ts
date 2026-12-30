@@ -19,6 +19,8 @@ export interface EventLogFilter {
   targetId?: string;
   from?: Date;
   to?: Date;
+  /** Keyset export only: rows of this action recorded by one pull, named by the hash in their metadata, are left out of the scan. */
+  excludePull?: { actionKey: string; pullHash: string };
 }
 
 export function toEventLogFilter(organizationId: string, query: EventLogFilterQuery): EventLogFilter {
@@ -92,6 +94,12 @@ export function toEventLogSqlConditions(filter: EventLogFilter): Prisma.Sql[] {
   if (filter.hiddenActorTypes) {
     const hidden = filter.hiddenActorTypes.map((value) => Prisma.sql`${value}::"RequestSource"`);
     conditions.push(Prisma.sql`"actorType" NOT IN (${Prisma.join(hidden)})`);
+  }
+  if (filter.excludePull) {
+    const { actionKey, pullHash } = filter.excludePull;
+    conditions.push(
+      Prisma.sql`NOT ("actionKey" = ${actionKey} AND "metadata"->>'pullHash' IS NOT DISTINCT FROM ${pullHash}::text)`,
+    );
   }
   if (filter.from) conditions.push(Prisma.sql`"createdAt" >= ${filter.from}`);
   if (filter.to) conditions.push(Prisma.sql`"createdAt" <= ${filter.to}`);

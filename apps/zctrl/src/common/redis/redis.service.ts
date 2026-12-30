@@ -124,6 +124,16 @@ export class RedisService implements OnApplicationShutdown {
     return this.client.renewLockIfOwner(lockKey, expectedValue, ttl, jobId);
   }
 
+  async setIfUnchanged(
+    key: string,
+    expected: string | null,
+    value: string,
+    ttl: number,
+    jobId?: string,
+  ): Promise<boolean> {
+    return this.client.setIfUnchanged(key, expected, value, ttl, jobId);
+  }
+
   async deleteIfOwner(key: string, expectedValue: string, jobId?: string): Promise<boolean> {
     return this.client.deleteIfOwner(key, expectedValue, jobId);
   }

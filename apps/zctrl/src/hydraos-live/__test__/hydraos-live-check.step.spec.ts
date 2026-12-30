@@ -22,6 +22,7 @@ function makeStep(options: {
   connected?: boolean;
   probeError?: Error;
   mode?: ResultTrustMode;
+  canDispatch?: boolean;
 }) {
   const testDeviceConnectivity = vi.fn(async () => {
     if (options.probeError !== undefined) throw options.probeError;
@@ -30,7 +31,12 @@ function makeStep(options: {
   const factory = { create: vi.fn(async () => ({ testDeviceConnectivity })) };
   const logger = { info: vi.fn(async (_message: string) => undefined), warning: vi.fn(async (_message: string) => undefined) };
   const reader = makeBootReader(options.session === undefined ? PLAN_SESSION : options.session);
-  return { step: new HydraOsLiveCheckStep(factory, logger, reader, options.mode ?? 'observe'), logger };
+  const dispatcher = { canDispatch: vi.fn(async (_deviceId: string) => options.canDispatch ?? true) };
+  return {
+    step: new HydraOsLiveCheckStep(factory, logger, reader, options.mode ?? 'observe', dispatcher),
+    logger,
+    dispatcher,
+  };
 }
 
 describe('HydraOsLiveCheckStep', () => {
@@ -56,6 +62,17 @@ describe('HydraOsLiveCheckStep', () => {
       'WOULD REFUSE hydraos_live_check result for device dev-1: plan_mismatch',
     );
   });
+
+  it.each([PLAN_SESSION, { ...PLAN_SESSION, planId: null }])(
+    'is not ready when the dispatcher refuses the session of plan $planId in observe',
+    async (session) => {
+      const { step, logger, dispatcher } = makeStep({ session, canDispatch: false });
+      expect(await step.execute(ctx)).toEqual({ ready: false, reason: 'session_refused' });
+      expect(dispatcher.canDispatch).toHaveBeenCalledWith('dev-1');
+      expect(logger.warning).toHaveBeenCalledTimes(1);
+      expect(logger.warning.mock.calls[0][0]).toContain('refused by the dispatcher');
+    },
+  );
 
   it('is ready when connected and no session is listed', async () => {
     const { step } = makeStep({ session: null, mode: 'enforce' });

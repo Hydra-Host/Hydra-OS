@@ -1,4 +1,7 @@
-import ts from 'typescript';
+import * as ts from '@typescript/native/ast';
+import { API } from '@typescript/native/sync';
+
+const typescript = new API();
 
 export interface ModuleEdge {
   readonly specifier: string;
@@ -49,7 +52,7 @@ function isProcessEnv(node: ts.Node): boolean {
     ts.isElementAccessExpression(node) &&
     ts.isIdentifier(node.expression) &&
     node.expression.text === 'process' &&
-    ts.isStringLiteralLike(node.argumentExpression) &&
+    ts.isStringLiteralLikeNode(node.argumentExpression) &&
     node.argumentExpression.text === 'env'
   );
 }
@@ -60,12 +63,12 @@ function isClockRead(node: ts.Node, file: ts.SourceFile): boolean {
 }
 
 export function scanSource(fileName: string, source: string): SourceScan {
-  const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
+  const file = typescript.createSourceFile(fileName, source).sourceFile;
   const edges: ModuleEdge[] = [];
   let envReads = 0;
   let clockReads = 0;
   const addEdge = (specifier: ts.Node | undefined, typeOnly: boolean): void => {
-    if (specifier === undefined || !ts.isStringLiteralLike(specifier)) return;
+    if (specifier === undefined || !ts.isStringLiteralLikeNode(specifier)) return;
     edges.push({ specifier: specifier.text, typeOnly });
   };
   const visit = (node: ts.Node): void => {
@@ -82,7 +85,7 @@ export function scanSource(fileName: string, source: string): SourceScan {
     }
     if (isProcessEnv(node)) envReads += 1;
     if (isClockRead(node, file)) clockReads += 1;
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(file);
   const runtimeStatements = file.statements.filter((statement) => !TYPE_ONLY_STATEMENTS.has(statement.kind)).length;

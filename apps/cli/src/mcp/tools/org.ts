@@ -247,7 +247,7 @@ export function registerOrgTools(server: McpServer) {
 
   server.tool(
     'get_webhook_stats',
-    'Get webhook delivery statistics (total, active, failed counts) and recent delivery history.',
+    'Get webhook counts (total, active, active with failures) and up to 20 recent delivery attempts.',
     {},
     () => withClient(getWebhookStats),
   );

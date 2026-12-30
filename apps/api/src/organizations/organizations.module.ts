@@ -24,7 +24,7 @@ import { OrganizationSsoService } from './sso/organization-sso.service';
 import { SsoDiscoveryBudget } from './sso/sso-discovery-budget';
 import { SsoDomainCheckThrottleGuard } from './sso/sso-domain-check.guard';
 import { DnsSsoDomainTxtResolver, SSO_DOMAIN_TXT_RESOLVER } from './sso/sso-domain-txt-resolver';
-import { SsoProviderWriteThrottleGuard } from './sso/sso-provider-write.guard';
+import { SsoProviderWriteThrottle } from './sso/sso-provider-write-throttle';
 import { SsoRoleMappingModule } from './sso/sso-role-mapping.module';
 import { SsoVerifyDomainThrottleGuard } from './sso/sso-verify-domain.guard';
 import { OrganizationWebhooksController } from './webhooks/organization-webhooks.controller';
@@ -65,7 +65,7 @@ import { OrganizationWebhooksService } from './webhooks/organization-webhooks.se
     OrganizationSsoService,
     SsoDomainCheckThrottleGuard,
     SsoVerifyDomainThrottleGuard,
-    SsoProviderWriteThrottleGuard,
+    SsoProviderWriteThrottle,
     SsoDiscoveryBudget,
     { provide: SSO_DOMAIN_TXT_RESOLVER, useClass: DnsSsoDomainTxtResolver },
     { provide: OPERATOR_SSO_SEEDED_ROLE_MAPPINGS, useFactory: () => operatorSsoMappingsFromEnv() },

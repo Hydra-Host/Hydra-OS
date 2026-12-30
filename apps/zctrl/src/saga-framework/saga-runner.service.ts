@@ -1,11 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { SAGA_PLAN_STEP_NAME } from '@repo/utils';
+import { NULL_LOGGER, SAGA_PLAN_STEP_NAME } from '@repo/utils';
 
 import { ShutdownRequested } from '../common/async/shutdown-signal';
 import { getErrorMessage } from '../common/error-utils';
 import { emitZctrlPluginEvent } from '../plugin-host/zctrl-plugin-event-holder';
 
-import { AgentNotConnected, AgentNotResponsive } from '@repo/agent-channel-server';
+import { AgentNotConnected, AgentNotResponsive, pythonTruthy } from '@repo/agent-channel-server';
 import { NotificationsService, SagaLoggerLike } from './notifications.service';
 import { PlanManagerService, planHardwareTouched } from './plan-manager.service';
 import type { LifecyclePlan, LifecyclePlanStep } from './plan.types';
@@ -13,16 +12,6 @@ import type { SagaContext, SagaStepDef, SagaSteps, StepDeadline, StepWarning } f
 import { stepEffect } from './saga.types';
 import { JobStatus, TERMINAL_STATUSES } from './state.types';
 import { buildPlanManifest } from './step-groups';
-import { pythonTruthy } from './truthiness';
-
-function defaultLogger(name: string): SagaLoggerLike {
-  const nest = new Logger(name);
-  return {
-    info: (message: string) => nest.log(message),
-    warn: (message: string) => nest.warn(message),
-    error: (message: string) => nest.error(message),
-  };
-}
 
 export class LockLost extends Error {
   constructor(message: string) {
@@ -198,7 +187,6 @@ function planDurationSeconds(plan: LifecyclePlan): number | null {
   return Math.max(0, plan.completed_at - plan.created_at);
 }
 
-@Injectable()
 export class SagaRunnerService {
   private readonly logger: SagaLoggerLike;
 
@@ -207,7 +195,7 @@ export class SagaRunnerService {
     private readonly notifications: NotificationsService,
     logger?: SagaLoggerLike,
   ) {
-    this.logger = logger ?? defaultLogger(SagaRunnerService.name);
+    this.logger = logger ?? NULL_LOGGER;
   }
 
   // the step is still running: the local plan keeps the deadline as its running result, and a second RUNNING

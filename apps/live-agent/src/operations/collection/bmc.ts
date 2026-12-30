@@ -70,6 +70,42 @@ async function getIpv6(): Promise<string | null> {
   }
 }
 
+interface McInfo {
+  firmwareRevision: string | null;
+  manufacturerId: number | null;
+  manufacturerName: string | null;
+  productId: number | null;
+}
+
+const EMPTY_MC_INFO: McInfo = { firmwareRevision: null, manufacturerId: null, manufacturerName: null, productId: null };
+
+function extractInteger(pattern: RegExp, text: string): number | null {
+  const raw = extract(pattern, text);
+  if (raw === null) return null;
+  const value = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
+export function parseMcInfo(stdout: string): McInfo {
+  return {
+    firmwareRevision: extract(/^\s*Firmware Revision\s*:\s*(\S.*?)\s*$/m, stdout),
+    manufacturerId: extractInteger(/^\s*Manufacturer ID\s*:\s*(\d+)/m, stdout),
+    manufacturerName: extract(/^\s*Manufacturer Name\s*:\s*(\S.*?)\s*$/m, stdout),
+    productId: extractInteger(/^\s*Product ID\s*:\s*(\d+)/m, stdout),
+  };
+}
+
+async function getMcInfo(): Promise<McInfo> {
+  try {
+    const { stdout, exit_code } = await run('ipmitool', ['mc', 'info'], { timeout_ms: 30_000 });
+    return exit_code === 0 ? parseMcInfo(stdout) : EMPTY_MC_INFO;
+  } catch (error) {
+    if (error instanceof CommandAborted) throw error;
+    logger.warn('bmc collector: mc info failed', { message: getErrorMessage(error) });
+    return EMPTY_MC_INFO;
+  }
+}
+
 export function registerBmcCollector(): void {
   registerOperation('collection.bmc', async () => {
     let hasIpmi = false;
@@ -106,7 +142,8 @@ export function registerBmcCollector(): void {
       }
 
       const ipv6 = await getIpv6();
-      return { bmc: { ipv4, mac, ipv6 } };
+      const mcInfo = await getMcInfo();
+      return { bmc: { ipv4, mac, ipv6, ...mcInfo } };
     } catch (error) {
       if (error instanceof CommandAborted) throw error;
       logger.warn('bmc collector: ipmitool failed', { message: getErrorMessage(error) });

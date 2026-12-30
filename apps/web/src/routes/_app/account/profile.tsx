@@ -3,9 +3,9 @@ import { createFileRoute } from '@tanstack/react-router';
 import { Building2, User } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
 import { useForm } from 'react-hook-form';
+import { toast } from 'sonner';
 import { z } from 'zod';
 
-import { UpdateUserRequestSchema } from '@repo/api-client';
 import { useSession } from '@repo/auth/client';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@repo/ui/components/card';
 import { Label } from '@repo/ui/components/label';
@@ -15,10 +15,7 @@ import { FormSubmitButton } from '@repo/ui/form/form-submit-button';
 import { useDocumentTitle } from '@repo/ui/hooks/use-document-title';
 import { ORGANIZATIONS_QUERY } from '~/hooks/organizations-query';
 import { tsr } from '~/lib/api';
-
-const profileFormSchema = UpdateUserRequestSchema.pick({ firstName: true, lastName: true }).required();
-
-type ProfileFormData = z.infer<typeof profileFormSchema>;
+import { buildProfileFormSchema, changedProfileFields, type ProfileNames } from '~/lib/profile-name-form';
 
 export const Route = createFileRoute('/_app/account/profile')({
   staticData: { breadcrumb: 'User Profile' },
@@ -37,16 +34,29 @@ function ProfilePage() {
     meta: { successMessage: 'Profile updated successfully' },
   });
 
-  const form = useForm<ProfileFormData>({
-    resolver: zodResolver(profileFormSchema),
-    defaultValues: {
-      firstName: user?.firstName || user?.name?.split(' ')[0] || '',
-      lastName: user?.lastName || user?.name?.split(' ')[1] || '',
-    },
+  const stored: ProfileNames = {
+    firstName: user?.firstName || user?.name?.split(' ')[0] || '',
+    lastName: user?.lastName || user?.name?.split(' ')[1] || '',
+  };
+
+  const columns: ProfileNames = {
+    firstName: user?.firstName ?? '',
+    lastName: user?.lastName ?? '',
+  };
+
+  const form = useForm<ProfileNames>({
+    resolver: zodResolver(buildProfileFormSchema(columns)),
+    defaultValues: stored,
   });
 
-  const onSubmit = async (data: ProfileFormData) => {
-    await updateProfile({ body: data });
+  const onSubmit = async (data: ProfileNames) => {
+    const body = changedProfileFields(data, columns);
+    if (Object.keys(body).length === 0) {
+      toast.info('No changes to save');
+      return;
+    }
+
+    await updateProfile({ body });
 
     await refetchSession();
   };

@@ -156,15 +156,68 @@ describe('RbacService role visibility fencing', () => {
         hiddenRole.id,
         'org-1',
         { permissions: ['device:read'] },
-        new Set(['device:read']),
+        { userId: 'u-actor', permissions: new Set(['device:read']) },
       ),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(
-      service.updateRolePermissionsAndMetadata(hiddenRole.id, 'org-1', { name: 'hidden' }, new Set(['device:read'])),
+      service.updateRolePermissionsAndMetadata(
+        hiddenRole.id,
+        'org-1',
+        { name: 'hidden' },
+        { userId: 'u-actor', permissions: new Set(['device:read']) },
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.archiveCustomRole(hiddenRole.id, 'org-1', new Set(['device:read']))).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it('rejects assigning a visible role to a member holding a hidden managed role with 403 instead of Role not found', async () => {
+    const update = vi.fn();
+    const tx = {
+      $executeRaw: vi.fn(),
+      organizationMemberRole: {
+        findUnique: vi.fn().mockResolvedValue(visibleRole),
+      },
+      member: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: 'member-1',
+          userId: 'user-2',
+          organizationId: 'org-1',
+          deletedAt: null,
+          assignedRole: hiddenRole,
+          user: { banned: false, banExpires: null },
+        }),
+        update,
+      },
+    };
+    const service = new RbacService(
+      asPrisma({
+        organizationMemberRole: tx.organizationMemberRole,
+        $transaction: vi.fn((callback) => callback(tx)),
+      }),
+      baseCatalog,
+    );
+
+    await expect(
+      service.assignRoleToMember('org-1', 'member-1', visibleRole.id, {
+        userId: 'actor',
+        permissions: new Set(['device:read']),
+      }),
+    ).rejects.toThrow(ForbiddenException);
+    await expect(
+      service.assignRoleToMember('org-1', 'member-1', visibleRole.id, {
+        userId: 'actor',
+        permissions: new Set(['device:read']),
+      }),
+    ).rejects.toThrow('Members with a managed role cannot be modified through this flow');
+    expect(update).not.toHaveBeenCalled();
+    expect(
+      service.canPerformOrdinaryMemberAction(
+        { userId: 'actor', permissions: new Set(['device:read']) },
+        { userId: 'user-2', assignedRole: hiddenRole },
+      ),
+    ).toBe(false);
   });
 
   it('rejects a hidden role ID supplied through the custom-role template field', async () => {

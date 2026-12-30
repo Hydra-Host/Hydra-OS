@@ -1,7 +1,6 @@
 import type { DeviceJob, LifecycleJobSummary } from '@repo/api-client';
 import { Button } from '@repo/ui/components/button';
 import { ClickToCopyString } from '@repo/ui/components/click-to-copy-string';
-import { JobTypeBadge } from '@repo/ui/components/job-type-badge';
 import { Skeleton } from '@repo/ui/components/skeleton';
 import { SplitPane } from '@repo/ui/components/split-pane';
 import { cn } from '@repo/ui/utils';
@@ -11,7 +10,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useJobTimeline, type JobTimelineState } from '../hooks/saga-timeline';
 import { useDiagnosticsApi } from '../hooks/use-diagnostics-api';
 import { useSolLogTail } from '../hooks/use-sol-log-tail';
-import { formatDate, PENDING_PHASES, PhaseBadge } from './job-history-columns';
+import { formatDate, JobKindBadge, PENDING_PHASES, PhaseBadge } from './job-history-columns';
 import { JobOutputPane, LINK_HINT } from './job-output-pane';
 import { JobStepsPane, STEPS_SCROLLER_CLASS } from './job-steps-pane';
 import { logTimestampMs, type LogFocus, type LogWindow } from './log-stream-view';
@@ -28,6 +27,7 @@ export interface JobRef {
   completedAt: string | null;
   error: string | null;
   inFlight: boolean;
+  rescue?: LifecycleJobSummary['rescue'];
 }
 
 // device jobs carry either an engine phase or a legacy Job status; anything unrecognized reads as finished
@@ -42,6 +42,7 @@ export function jobRefFromSummary(job: LifecycleJobSummary): JobRef {
     completedAt: job.completedAt,
     error: job.error,
     inFlight: job.completedAt === null,
+    rescue: job.rescue,
   };
 }
 
@@ -120,7 +121,7 @@ export function JobDetail({ jobId, deviceId, job, footer, fill = false, logs = t
   return (
     <div className={cn('flex flex-col gap-4', fill && 'h-full min-h-0')}>
       <div className="flex flex-wrap items-center gap-2">
-        {job && <JobTypeBadge jobType={job.jobType} />}
+        {job && <JobKindBadge jobType={job.jobType} rescue={job.rescue} />}
         <ClickToCopyString value={jobId} className="font-mono text-xs" />
         {job && <PhaseBadge phase={job.phase} />}
         {job && (

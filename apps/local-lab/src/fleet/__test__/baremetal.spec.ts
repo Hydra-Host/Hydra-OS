@@ -82,7 +82,7 @@ const vmBody = (nodes: ReturnType<typeof node>[], nics = ['enp35s0'], vm = vmNod
 });
 
 const bmcNetwork = {
-  name: 'brokkr-net',
+  name: 'hydraos-net',
   cidr: '192.168.200.0/24',
   bmcCidr: '192.168.1.0/24',
   domain: 'sim.local',

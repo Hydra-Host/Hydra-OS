@@ -6,6 +6,11 @@ import { isRecord } from '@repo/utils';
 import { RedfishDevice } from '../../redfish/index.js';
 import type { SagaContext } from '../../saga-framework/saga.types';
 import type { RedfishCommandKwargs, RedfishService } from '../redfish.service';
+import {
+  type IdentityWarningSource,
+  NO_IDENTITY_WARNINGS,
+  withIdentityWarnings,
+} from '../redfish/identity-warning-ledger';
 import { credsFromContext } from './power-control-context';
 
 interface RedfishServiceFactoryLike {
@@ -22,9 +27,14 @@ export class RedfishCommandStep {
   constructor(
     private readonly factory: RedfishServiceFactoryLike,
     private readonly logger: LoggerLike,
+    private readonly identityWarnings: IdentityWarningSource = NO_IDENTITY_WARNINGS,
   ) {}
 
-  async execute(ctx: SagaContext): Promise<Record<string, unknown>> {
+  execute(ctx: SagaContext): Promise<Record<string, unknown>> {
+    return withIdentityWarnings(this.identityWarnings, ctx, (stepCtx) => this.run(stepCtx));
+  }
+
+  private async run(ctx: SagaContext): Promise<Record<string, unknown>> {
     const { payload, jobId } = ctx;
     const commandRaw: unknown = payload['command'];
     if (

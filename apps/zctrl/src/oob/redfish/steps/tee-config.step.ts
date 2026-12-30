@@ -7,6 +7,7 @@ import { jsonFlag } from '../../../saga-framework/dispatch-payload';
 import type { SagaContext } from '../../../saga-framework/saga.types';
 import { credsFromContext } from '../../steps/power-control-context';
 import { decideTeeAction } from '../decide-tee-action';
+import { type IdentityWarningSource, NO_IDENTITY_WARNINGS, withIdentityWarnings } from '../identity-warning-ledger';
 
 interface RedfishOperationsLike {
   enableTee(deviceId: string, bmcIp: string, username: string, password: string, jobId: string): Promise<TeeSetResult>;
@@ -36,9 +37,14 @@ export class TeeConfigStep {
   constructor(
     private readonly redfish: RedfishOperationsLike,
     private readonly logger: LoggerLike,
+    private readonly identityWarnings: IdentityWarningSource = NO_IDENTITY_WARNINGS,
   ) {}
 
-  async execute(ctx: SagaContext): Promise<TeeConfigResult> {
+  execute(ctx: SagaContext): Promise<TeeConfigResult> {
+    return withIdentityWarnings(this.identityWarnings, ctx, (stepCtx) => this.run(stepCtx));
+  }
+
+  private async run(ctx: SagaContext): Promise<TeeConfigResult> {
     const payload = ctx.payload;
     const platform = getWithDefault(payload, 'platform', {});
     const teeRequested = jsonFlag(getWithDefault(payload, 'tee_requested', false));

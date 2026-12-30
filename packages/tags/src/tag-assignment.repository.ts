@@ -1,5 +1,12 @@
-import { BadRequestException } from '@nestjs/common';
-import { Prisma, TagObjectType, type PrismaClient, type TagAssignment } from '@repo/database';
+import { BadRequestException, ConflictException, Logger } from '@nestjs/common';
+import {
+  isSerializationConflict,
+  Prisma,
+  retrySerializationConflicts,
+  TagObjectType,
+  type PrismaClient,
+  type TagAssignment,
+} from '@repo/database';
 import {
   buildPaginatedResponse,
   resolvePageSize,
@@ -39,6 +46,8 @@ function prismaErrorCode(error: unknown): string | null {
 // `TagAssignment.objectId` is polymorphic (no Prisma relation to the tagged model), so every
 // consumer resolves tags with a second query keyed by object id instead of an `include`.
 export class TagAssignmentRepository {
+  private readonly logger = new Logger(TagAssignmentRepository.name);
+
   constructor(private readonly prisma: TagAssignmentPrisma) {}
 
   async assign(tagId: string, objectType: TagObjectType, objectId: string): Promise<void> {
@@ -60,10 +69,12 @@ export class TagAssignmentRepository {
     const next = [...new Set(tagIds)];
     const where = { objectType, objectId, ...(tagScope ? { tag: tagScope } : {}) };
     // Serializable: two replacements that diff the same snapshot and touch disjoint rows would both
-    // commit under repeatable read (write skew); here the loser fails with P2034 and retries on a fresh read.
-    for (let attempt = 1; ; attempt++) {
-      try {
-        return await this.prisma.$transaction(
+    // commit under repeatable read (write skew); here the loser fails with a conflict and retries on a fresh read.
+    let attempts = 0;
+    try {
+      return await retrySerializationConflicts(() => {
+        attempts += 1;
+        return this.prisma.$transaction(
           async (tx) => {
             const current = (await tx.tagAssignment.findMany({ where, select: { tagId: true } })).map(
               (row) => row.tagId,
@@ -83,12 +94,17 @@ export class TagAssignmentRepository {
           },
           { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
         );
-      } catch (error) {
-        const code = prismaErrorCode(error);
-        // The caller checked tag visibility before this transaction; a tag deleted in between fails the FK.
-        if (code === 'P2003') throw new BadRequestException('A tag was deleted while saving; reload and retry');
-        if (code !== 'P2034' || attempt >= REPLACE_ATTEMPTS) throw error;
+      }, REPLACE_ATTEMPTS);
+    } catch (error) {
+      // The caller checked tag visibility before this transaction; a tag deleted in between fails the FK.
+      if (prismaErrorCode(error) === 'P2003') {
+        throw new BadRequestException('A tag was deleted while saving; reload and retry');
       }
+      if (isSerializationConflict(error)) {
+        this.logger.warn(`Tag replacement conflict exhausted ${attempts} attempts for ${objectType}:${objectId}`);
+        throw new ConflictException('Concurrent tag update conflict; retry the request', { cause: error });
+      }
+      throw error;
     }
   }
 

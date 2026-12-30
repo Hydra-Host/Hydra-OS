@@ -14,6 +14,7 @@ describe('isSerializationConflict', () => {
 
   it('recognises a bare DriverAdapterError by SQLSTATE alone', () => {
     expect(isSerializationConflict(adapterError({ kind: 'postgres', originalCode: '40P01' }))).toBe(true);
+    expect(isSerializationConflict(adapterError({ kind: 'postgres', code: '40P01' }))).toBe(true);
   });
 
   it('ignores a bare DriverAdapterError for another failure', () => {

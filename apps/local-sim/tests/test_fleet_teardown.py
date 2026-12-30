@@ -22,7 +22,7 @@ _NODES = [
     {"name": "gpu-1", "ipmi_mac": "52:54:00:bc:00:01", "data_mac": "52:54:00:da:00:01"},
     {"name": "gpu-2", "ipmi_mac": "52:54:00:bc:00:02", "data_mac": "52:54:00:da:00:02"},
 ]
-_NET_A = {"name": "brokkr-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
+_NET_A = {"name": "hydraos-net", "cidr": "192.168.200.0/24", "domain": "sim.local", "bmc_cidr": "192.168.105.0/24"}
 _NET_B = {**_NET_A, "cidr": "10.10.0.0/24", "bmc_cidr": "10.20.0.0/24"}
 
 
@@ -51,7 +51,7 @@ def host(monkeypatch, tmp_path):
     live = {"192.168.105.0/24": ["192.168.105.10", "192.168.105.11"], "10.20.0.0/24": ["10.20.0.10"]}
     monkeypatch.setattr(fleet_mod, "bmc_lo_aliases", lambda cidr: live.get(cidr, []))
     state = SimpleNamespace(run_dir=tmp_path, overlay_root=tmp_path, nvram_root=tmp_path, sushy_conf_dir=tmp_path)
-    paths = SimpleNamespace(data_bridge="br-brokkr", libvirt_uri="qemu:///system", virsh_bin="virsh")
+    paths = SimpleNamespace(data_bridge="br-hydraos", libvirt_uri="qemu:///system", virsh_bin="virsh")
     monkeypatch.setattr(fleet_mod, "get_settings", lambda: SimpleNamespace(state=state, paths=paths))
     return calls
 
@@ -68,8 +68,28 @@ def test_nuke_sweeps_aliases_routes_and_nat_of_both_generations(monkeypatch, hos
     assert {c[1] for c in host if c[0] == "lo-del"} == {"192.168.105.10", "192.168.105.11", "10.20.0.10"}
     assert {c[1] for c in host if c[0] == "bmc-route-del"} == {"192.168.105.0/24", "10.20.0.0/24"}
     (bridge_del,) = [c for c in host if c[0] == "bridge-del"]
-    assert bridge_del[1] == "br-brokkr"
+    assert bridge_del[1] == "br-hydraos"
     assert set(bridge_del[2:]) == {"192.168.200.0/24", "10.10.0.0/24"}
+
+
+def test_nuke_deletes_the_pre_rebrand_bridge_too(monkeypatch, host):
+    (network_mod.SYS_NET / "br-brokkr" / "bridge").mkdir(parents=True)
+    host_ledger.record(LedgerEntry("bridge-nat", "10.10.0.0/24", "br-brokkr"))
+    _applied(monkeypatch, applied.manifest(_fleet(_NET_A)))
+
+    fleet_mod._vm_nuke_extras(_fleet(_NET_A))
+
+    deletes = {c[1]: set(c[2:]) for c in host if c[0] == "bridge-del"}
+    assert deletes == {"br-hydraos": {"192.168.200.0/24"}, "br-brokkr": {"192.168.200.0/24", "10.10.0.0/24"}}
+    assert host_ledger.read() == []
+
+
+def test_nuke_skips_a_pre_rebrand_bridge_the_host_does_not_have(monkeypatch, host):
+    _applied(monkeypatch, applied.manifest(_fleet(_NET_A)))
+
+    fleet_mod._vm_nuke_extras(_fleet(_NET_A))
+
+    assert [c[1] for c in host if c[0] == "bridge-del"] == ["br-hydraos"]
 
 
 def test_nuke_without_a_fleet_still_sweeps_the_applied_generation(monkeypatch, host):
@@ -78,7 +98,7 @@ def test_nuke_without_a_fleet_still_sweeps_the_applied_generation(monkeypatch, h
     fleet_mod._vm_nuke_extras(None)
 
     assert [c for c in host if c[0] == "bmc-route-del"] == [("bmc-route-del", "192.168.105.0/24")]
-    assert [c for c in host if c[0] == "bridge-del"] == [("bridge-del", "br-brokkr", "192.168.200.0/24")]
+    assert [c for c in host if c[0] == "bridge-del"] == [("bridge-del", "br-hydraos", "192.168.200.0/24")]
 
 
 def test_nuke_of_an_unchanged_network_touches_each_cidr_once(monkeypatch, host):
@@ -87,7 +107,7 @@ def test_nuke_of_an_unchanged_network_touches_each_cidr_once(monkeypatch, host):
     fleet_mod._vm_nuke_extras(_fleet(_NET_A))
 
     assert [c for c in host if c[0] == "bmc-route-del"] == [("bmc-route-del", "192.168.105.0/24")]
-    assert [c for c in host if c[0] == "bridge-del"] == [("bridge-del", "br-brokkr", "192.168.200.0/24")]
+    assert [c for c in host if c[0] == "bridge-del"] == [("bridge-del", "br-hydraos", "192.168.200.0/24")]
 
 
 def test_down_removes_the_applied_aliases_and_route_with_the_current_ones(monkeypatch, host):
@@ -119,7 +139,7 @@ def test_down_powers_off_only_the_running_domains_this_slot_owns(monkeypatch, ho
 
     monkeypatch.setattr(fleet_mod, "cmd_succeeds", lambda *a, **k: True)
     monkeypatch.setattr(fleet_mod, "virsh", virsh)
-    owners = {"gpu-1": "brokkr-local-s1", "gpu-2": "brokkr-local"}
+    owners = {"gpu-1": "hydraos-local-s1", "gpu-2": "hydraos-local"}
     monkeypatch.setattr(process_utils, "_domain_tag", lambda name: owners[name])
 
     fleet_mod._vm_down(_fleet(_NET_A))
@@ -163,12 +183,12 @@ def test_cidr_change_rebuild_removes_the_retired_cidrs_nat_and_forward_rules_rec
     monkeypatch, host
 ):
     _applied(monkeypatch, applied.manifest(_fleet(_NET_A)))
-    _ledger(LedgerEntry("bridge-nat", "172.30.0.0/24", "br-brokkr"))
+    _ledger(LedgerEntry("bridge-nat", "172.30.0.0/24", "br-hydraos"))
 
     fleet_mod._vm_nuke_extras(_fleet(_NET_B))
 
     verbs = [c[0] for c in host]
-    assert ("nat-del", "br-brokkr", "172.30.0.0/24") in host
+    assert ("nat-del", "br-hydraos", "172.30.0.0/24") in host
     assert verbs.index("nat-del") < verbs.index("bridge-del")
     assert host_ledger.read() == []
 
@@ -176,14 +196,14 @@ def test_cidr_change_rebuild_removes_the_retired_cidrs_nat_and_forward_rules_rec
 def test_down_removes_only_the_retired_nat_pairs_and_keeps_the_current_one(monkeypatch, host):
     _applied(monkeypatch, applied.manifest(_fleet(_NET_A)))
     _ledger(
-        LedgerEntry("bridge-nat", "172.30.0.0/24", "br-brokkr"),
-        LedgerEntry("bridge-nat", "10.10.0.0/24", "br-brokkr"),
+        LedgerEntry("bridge-nat", "172.30.0.0/24", "br-hydraos"),
+        LedgerEntry("bridge-nat", "10.10.0.0/24", "br-hydraos"),
     )
 
     fleet_mod._vm_down(_fleet(_NET_B))
 
-    assert [c for c in host if c[0] == "nat-del"] == [("nat-del", "br-brokkr", "172.30.0.0/24")]
-    assert host_ledger.read() == [LedgerEntry("bridge-nat", "10.10.0.0/24", "br-brokkr")]
+    assert [c for c in host if c[0] == "nat-del"] == [("nat-del", "br-hydraos", "172.30.0.0/24")]
+    assert host_ledger.read() == [LedgerEntry("bridge-nat", "10.10.0.0/24", "br-hydraos")]
 
 
 def test_a_failed_privileged_delete_is_logged_and_kept_in_the_ledger(monkeypatch, host):
@@ -210,7 +230,7 @@ def test_a_failed_privileged_delete_is_logged_and_kept_in_the_ledger(monkeypatch
 def test_a_failed_bridge_del_is_logged_and_keeps_the_pairs_it_was_passed(monkeypatch, host):
     warnings: list[str] = []
     _applied(monkeypatch, applied.manifest(_fleet(_NET_A)))
-    _ledger(LedgerEntry("bridge-nat", "192.168.200.0/24", "br-brokkr"))
+    _ledger(LedgerEntry("bridge-nat", "192.168.200.0/24", "br-hydraos"))
 
     def refuse(verb, *args, **_k):
         host.append((verb, *args))
@@ -224,8 +244,8 @@ def test_a_failed_bridge_del_is_logged_and_keeps_the_pairs_it_was_passed(monkeyp
 
     fleet_mod._vm_nuke_extras(None)
 
-    assert any(w.startswith("bridge-del br-brokkr") and "Cannot find device" in w for w in warnings)
-    assert host_ledger.read() == [LedgerEntry("bridge-nat", "192.168.200.0/24", "br-brokkr")]
+    assert any(w.startswith("bridge-del br-hydraos") and "Cannot find device" in w for w in warnings)
+    assert host_ledger.read() == [LedgerEntry("bridge-nat", "192.168.200.0/24", "br-hydraos")]
 
 
 class _FakeRedis:
@@ -347,7 +367,7 @@ def _sweep_host(monkeypatch, tmp_path, bindings, *, lo=(), routes=(), rules=()) 
 
 
 def _slot(slot: int, bmc: str, data: str, present: bool = True, ledger=()) -> verify.SlotBindings:
-    bridge = "br-brokkr" if slot == 0 else f"br-brokkr-s{slot}"
+    bridge = "br-hydraos" if slot == 0 else f"br-hydraos-s{slot}"
     return verify.SlotBindings(slot, bmc, data, bridge, present, tuple(ledger))
 
 
@@ -358,20 +378,20 @@ def test_sweep_host_lists_without_removing_unless_yes(monkeypatch, tmp_path):
         [_slot(2, "192.168.107.0/24", "192.168.202.0/24")],
         lo=["127.0.0.1", "192.168.107.10", "192.168.145.10"],
         rules=[
-            NatRule("forward-accept", "br-brokkr-s2", "192.168.202.0/24"),
-            NatRule("forward-accept", "br-brokkr-s2", "192.168.232.0/24"),
+            NatRule("forward-accept", "br-hydraos-s2", "192.168.202.0/24"),
+            NatRule("forward-accept", "br-hydraos-s2", "192.168.232.0/24"),
         ],
     )
 
     assert fleet_mod.cmd_sweep_host(SimpleNamespace(yes=False)) == 0
     assert calls == []
     assert any("192.168.145.10" in line for line in lines)
-    assert any("br-brokkr-s2 192.168.232.0/24" in line for line in lines)
+    assert any("br-hydraos-s2 192.168.232.0/24" in line for line in lines)
     assert not any("192.168.107.10" in line or "192.168.202.0/24" in line for line in lines)
 
     assert fleet_mod.cmd_sweep_host(SimpleNamespace(yes=True)) == 0
     assert ("lo-del", "192.168.145.10") in calls
-    assert ("nat-del", "br-brokkr-s2", "192.168.232.0/24") in calls
+    assert ("nat-del", "br-hydraos-s2", "192.168.232.0/24") in calls
     assert not [c for c in calls if c[0] == "bridge-del"]
 
 
@@ -403,15 +423,15 @@ def test_sweep_host_dry_run_lists_only_what_no_slots_ledger_records(monkeypatch,
                 ledger=[
                     LedgerEntry("lo-alias", "192.168.146.10"),
                     LedgerEntry("bmc-route", "192.168.147.0/24"),
-                    LedgerEntry("bridge-nat", "192.168.233.0/24", "br-brokkr-s3"),
+                    LedgerEntry("bridge-nat", "192.168.233.0/24", "br-hydraos-s3"),
                 ],
             ),
         ],
         lo=["192.168.145.10", "192.168.146.10", "10.20.0.10"],
         routes=["192.168.147.0/24", "10.20.0.0/24"],
         rules=[
-            NatRule("forward-accept", "br-brokkr-s3", "192.168.233.0/24"),
-            NatRule("forward-accept", "br-brokkr-s3", "192.168.234.0/24"),
+            NatRule("forward-accept", "br-hydraos-s3", "192.168.233.0/24"),
+            NatRule("forward-accept", "br-hydraos-s3", "192.168.234.0/24"),
         ],
     )
 
@@ -420,7 +440,7 @@ def test_sweep_host_dry_run_lists_only_what_no_slots_ledger_records(monkeypatch,
     assert [line for line in lines if line.startswith("unowned:")] == [
         "unowned: lo-del 10.20.0.10",
         "unowned: bmc-route-del 10.20.0.0/24",
-        "unowned: nat-del br-brokkr-s3 192.168.234.0/24",
+        "unowned: nat-del br-hydraos-s3 192.168.234.0/24",
     ]
 
 
@@ -431,18 +451,18 @@ def test_sweep_host_removes_a_related_rule_with_its_unbound_bridge(monkeypatch, 
         [_slot(0, "192.168.105.0/24", "192.168.200.0/24")],
         routes=["192.168.145.0/24"],
         rules=[
-            NatRule("forward-related", "br-brokkr-s9", None),
-            NatRule("forward-related", "br-brokkr", None),
-            NatRule("forward-accept", "br-brokkr-s9", "172.30.0.0/24"),
+            NatRule("forward-related", "br-hydraos-s9", None),
+            NatRule("forward-related", "br-hydraos", None),
+            NatRule("forward-accept", "br-hydraos-s9", "172.30.0.0/24"),
             NatRule("masquerade", None, "172.30.0.0/24"),
         ],
     )
 
     assert fleet_mod.cmd_sweep_host(SimpleNamespace(yes=True)) == 0
     assert ("bmc-route-del", "192.168.145.0/24") in calls
-    assert ("bridge-del", "br-brokkr-s9") in calls
-    assert not [c for c in calls if c[0] == "bridge-del" and c[1] == "br-brokkr"]
-    assert [c for c in calls if c[0] == "nat-del"] == [("nat-del", "br-brokkr-s9", "172.30.0.0/24")]
+    assert ("bridge-del", "br-hydraos-s9") in calls
+    assert not [c for c in calls if c[0] == "bridge-del" and c[1] == "br-hydraos"]
+    assert [c for c in calls if c[0] == "nat-del"] == [("nat-del", "br-hydraos-s9", "172.30.0.0/24")]
 
 
 def test_sweep_host_leaves_a_masquerade_no_sim_rule_pairs(monkeypatch, tmp_path):
@@ -488,9 +508,9 @@ def test_sweep_host_never_names_a_siblings_live_pairs(monkeypatch, tmp_path):
         [_slot(0, "192.168.160.0/24", "192.168.230.0/24"), _slot(2, "192.168.107.0/24", "192.168.202.0/24")],
         lo=["192.168.160.10", "192.168.107.10"],
         rules=[
-            NatRule("forward-accept", "br-brokkr", "192.168.230.0/24"),
+            NatRule("forward-accept", "br-hydraos", "192.168.230.0/24"),
             NatRule("masquerade", None, "192.168.230.0/24"),
-            NatRule("forward-related", "br-brokkr", None),
+            NatRule("forward-related", "br-hydraos", None),
         ],
     )
 

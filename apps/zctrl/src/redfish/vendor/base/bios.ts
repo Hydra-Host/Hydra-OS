@@ -1,8 +1,21 @@
+import { isDigitString, isRecord } from '@repo/utils';
+
+import {
+  type BiosStageOutcome,
+  type BiosWriteFailure,
+  type BiosWriteOutcome,
+  type BiosWriteTarget,
+  type BiosWriteValue,
+  legacyBiosResult,
+  refusedWrite,
+} from '../../bios/write-outcome.js';
+import { attributeRegistryEntrySchema } from '../../schemas/attribute-registry.js';
+import { bmcMessages } from '../../transport/message.js';
+import type { TransportFailureCause } from '../../transport/transport-error.js';
 import {
   asRecord,
   biosValuesEqual,
   headerValue,
-  isDigitString,
   isEmptyRecord,
   JsonRecord,
   logger,
@@ -11,11 +24,11 @@ import {
   sleep,
 } from './base.js';
 import { RedfishDiscoveryHandler } from './discovery.js';
-import { resolveVendorProfile } from './registry.js';
+import { vendorProfileFor } from './registry.js';
 
 const APP_CLASS = 'adapters-redfish';
 
-export type BiosParamValue = boolean | number | string | readonly string[];
+export type BiosParamValue = BiosWriteValue;
 
 const READ_ONLY_DEPENDENT_MESSAGE =
   'Unable to modify the attribute because the attribute is read-only and depends on other attributes.';
@@ -30,26 +43,32 @@ const RETRY_RESOLUTIONS: ReadonlySet<string> = new Set([
 const TRUE_STRINGS = ['t', 'true', '1', 'y', 'yes', 'on'];
 const FALSE_STRINGS = ['f', 'false', '0', 'n', 'no', 'off'];
 
-// registry bounds are optional and nullable, so an absent bound constrains nothing
-function registryBound(attr: JsonRecord, name: string): number | null {
-  const bound = attr[name];
-  return typeof bound === 'number' ? bound : null;
+interface BiosPatchFacts {
+  readonly status: number | null;
+  readonly transportFailure: TransportFailureCause | null;
+  readonly messageIds: readonly string[];
 }
 
 export class RedfishBiosHandler extends RedfishDiscoveryHandler {
   async setBiosParam(key: string, value: BiosParamValue, parentKey: string | null = null): Promise<boolean | null> {
+    return legacyBiosResult(await this.writeBiosParam(key, value, parentKey));
+  }
+
+  /** @internal Public so brand profiles (vendor/<brand>/) and the stage writer can read one key's outcome. */
+  async writeBiosParam(key: string, value: BiosParamValue, parentKey: string | null = null): Promise<BiosWriteOutcome> {
     let newValue: BiosParamValue | null = null;
+    let resolvedKey = key;
+    const target = (): BiosWriteTarget => ({ key, resolvedKey, parentKey });
 
     if (!this.device.biosPatchEndpoint) {
       logger.error("can't apply new parameters, failed to determine the BIOS endpoint", {
         jobId: this.jobId,
         appClassName: APP_CLASS,
       });
-      return null;
+      return refusedWrite(target(), 'notWritable', false);
     }
 
     let biosAttr: JsonRecord = {};
-    let resolvedKey = key;
     const hasRegistry = !isEmptyRecord(this.device.registry);
     if (hasRegistry) {
       const exact = this.device.registry[key];
@@ -70,15 +89,16 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
             jobId: this.jobId,
             appClassName: APP_CLASS,
           });
-          return null;
+          return { ...target(), status: similarKeys.length === 0 ? 'absent' : 'ambiguous', patchIssued: false };
         }
       }
 
       if (biosAttr['ReadOnly'] || ('Immutable' in biosAttr && biosAttr['Immutable'])) {
         logger.info(`bios parameter "${key}" is read-only`, { jobId: this.jobId, appClassName: APP_CLASS });
-        return true;
+        return refusedWrite(target(), 'readOnly', false);
       }
 
+      const bounds = attributeRegistryEntrySchema.parse(biosAttr);
       const attrType = biosAttr['Type'];
       if (attrType === 'Boolean') {
         if (typeof value === 'string') {
@@ -97,7 +117,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
             jobId: this.jobId,
             appClassName: APP_CLASS,
           });
-          return null;
+          return refusedWrite(target(), 'valueRejected', false);
         }
       } else if (attrType === 'Integer') {
         if (typeof value === 'number' || typeof value === 'boolean') {
@@ -107,37 +127,37 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         }
         if (newValue === null) {
           logger.error(`${value} is not a valid integer`, { jobId: this.jobId, appClassName: APP_CLASS });
-          return null;
+          return refusedWrite(target(), 'valueRejected', false);
         }
         if (typeof newValue === 'number' || typeof newValue === 'boolean') {
           const numericValue = typeof newValue === 'boolean' ? (newValue ? 1 : 0) : newValue;
           if (!Number.isInteger(numericValue)) {
             logger.error(`${value} is not a valid integer`, { jobId: this.jobId, appClassName: APP_CLASS });
-            return null;
+            return refusedWrite(target(), 'valueRejected', false);
           }
-          const lowerBound = registryBound(biosAttr, 'LowerBound');
+          const lowerBound = bounds.LowerBound;
           if (lowerBound !== null && numericValue < lowerBound) {
             logger.error(`${value} is less than the minimum value of ${lowerBound}`, {
               jobId: this.jobId,
               appClassName: APP_CLASS,
             });
-            return null;
+            return refusedWrite(target(), 'valueRejected', false);
           }
-          const upperBound = registryBound(biosAttr, 'UpperBound');
+          const upperBound = bounds.UpperBound;
           if (upperBound !== null && numericValue > upperBound) {
             logger.error(`${value} is greater than the maximum value of ${upperBound}`, {
               jobId: this.jobId,
               appClassName: APP_CLASS,
             });
-            return null;
+            return refusedWrite(target(), 'valueRejected', false);
           }
-          const scalarIncrement = registryBound(biosAttr, 'ScalarIncrement');
+          const scalarIncrement = bounds.ScalarIncrement;
           if (scalarIncrement !== null && scalarIncrement !== 0 && numericValue % scalarIncrement !== 0) {
             logger.error(`${value} is not a multiple of ${scalarIncrement}`, {
               jobId: this.jobId,
               appClassName: APP_CLASS,
             });
-            return null;
+            return refusedWrite(target(), 'valueRejected', false);
           }
         }
       } else if (attrType === 'Enumeration') {
@@ -145,8 +165,8 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         if (!Array.isArray(values)) {
           throw new RecordTypeError(`'${values === null ? 'null' : typeof values}' is not iterable`);
         }
-        const permittedValues = resolveVendorProfile(this.device.tag()).normalizeEnumValues(
-          values.map((item) => (item as Record<string, unknown>)?.['ValueName']),
+        const permittedValues = vendorProfileFor(this.device).normalizeEnumValues(
+          values.map((item) => (isRecord(item) ? item['ValueName'] : undefined)),
           values,
         );
         if (
@@ -164,7 +184,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
               appClassName: APP_CLASS,
             },
           );
-          return null;
+          return refusedWrite(target(), 'valueRejected', false);
         }
         newValue = value;
       } else if (attrType === 'String') {
@@ -178,26 +198,26 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
               jobId: this.jobId,
               appClassName: APP_CLASS,
             });
-            return null;
+            return refusedWrite(target(), 'valueRejected', false);
           }
         }
 
         const length = String(value).length;
-        const maxLength = registryBound(biosAttr, 'MaxLength');
+        const maxLength = bounds.MaxLength;
         if (maxLength !== null && length > maxLength) {
           logger.error(`${value} is too long for "${key}", maximum length is ${maxLength}`, {
             jobId: this.jobId,
             appClassName: APP_CLASS,
           });
-          return null;
+          return refusedWrite(target(), 'valueRejected', false);
         }
-        const minLength = registryBound(biosAttr, 'MinLength');
+        const minLength = bounds.MinLength;
         if (minLength !== null && length < minLength) {
           logger.error(`${value} is too short for "${key}", minimum length is ${minLength}`, {
             jobId: this.jobId,
             appClassName: APP_CLASS,
           });
-          return null;
+          return refusedWrite(target(), 'valueRejected', false);
         }
 
         newValue = value;
@@ -206,13 +226,14 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
           jobId: this.jobId,
           appClassName: APP_CLASS,
         });
-        return null;
+        return refusedWrite(target(), 'notWritable', false);
       }
     } else {
       newValue = value;
     }
 
     const keyPath = parentKey ? `${parentKey}&&&${resolvedKey}` : resolvedKey;
+    const currentValue = this.extractNestedValue(this.device.biosParams, keyPath, '&&&');
 
     // some BMCs echo the live attribute map as pending, so only an equal pending value counts as scheduled
     const pendingValue = this.extractNestedValue(this.device.biosPendingParams, keyPath, '&&&');
@@ -221,15 +242,20 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         jobId: this.jobId,
         appClassName: APP_CLASS,
       });
-      return true;
+      return {
+        ...target(),
+        status: 'alreadyPending',
+        patchIssued: false,
+        current: currentValue,
+        pending: pendingValue,
+      };
     }
-    const currentValue = this.extractNestedValue(this.device.biosParams, keyPath, '&&&');
     if (biosValuesEqual(currentValue, newValue)) {
       logger.info(`bios parameter "${key}" is already set to "${value}"`, {
         jobId: this.jobId,
         appClassName: APP_CLASS,
       });
-      return true;
+      return { ...target(), status: 'alreadySet', patchIssued: false, current: currentValue };
     }
 
     const payload: JsonRecord = parentKey
@@ -237,7 +263,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
       : { Attributes: { [resolvedKey]: newValue } };
 
     const patchHeaders: Record<string, string> = {};
-    if (resolveVendorProfile(this.device.tag()).requiresEtag) {
+    if (vendorProfileFor(this.device).requiresEtag) {
       await this.fetch('GET', this.device.biosGetEndpoint, {});
       const etag = headerValue(this.lastResponseHeaders(), 'ETag');
       if (etag) {
@@ -245,7 +271,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
       }
     }
 
-    await this.fetch('PATCH', this.device.biosPatchEndpoint, payload, patchHeaders);
+    let patch = await this.patchBios(payload, patchHeaders);
     let messages = this.lastResponseMessages();
     let resolutions = this.lastResponseResolutions();
 
@@ -254,7 +280,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         jobId: this.jobId,
         appClassName: APP_CLASS,
       });
-      return true;
+      return refusedWrite(target(), 'dependent', true, patch.messageIds);
     }
 
     let retryAttempt = 0;
@@ -270,15 +296,16 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         appClassName: APP_CLASS,
       });
       await sleep(pauseDuration * 1000);
-      await this.fetch('PATCH', this.device.biosPatchEndpoint, payload, patchHeaders);
+      patch = await this.patchBios(payload, patchHeaders);
       resolutions = this.lastResponseResolutions();
     }
 
     messages = this.lastResponseMessages();
 
     if (messages.length === 0) {
-      if (!(await this.confirmMessagelessPatch(key, keyPath, newValue))) {
-        return null;
+      const failure = await this.confirmMessagelessPatch(key, keyPath, newValue, patch);
+      if (failure !== null) {
+        return { ...target(), status: 'failed', patchIssued: true, failure, messageIds: patch.messageIds };
       }
     } else {
       const firstMessage = messages[0];
@@ -291,7 +318,13 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
           jobId: this.jobId,
           appClassName: APP_CLASS,
         });
-        return null;
+        return {
+          ...target(),
+          status: 'failed',
+          patchIssued: true,
+          failure: { kind: 'bmcMessage', message: firstMessage },
+          messageIds: patch.messageIds,
+        };
       }
     }
 
@@ -299,6 +332,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
       jobId: this.jobId,
       appClassName: APP_CLASS,
     });
+    let settle: 'pendingReset' | 'live' = 'pendingReset';
     if (hasRegistry) {
       if (biosAttr['ResetRequired']) {
         logger.info(`bios parameter ${key} is set to "${newValue}" but requires a reset to take effect`, {
@@ -316,6 +350,7 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
           this.device.biosPendingParams[resolvedKey] = newValue;
         }
       } else {
+        settle = 'live';
         if (parentKey) {
           if (!(parentKey in this.device.biosParams)) {
             this.device.biosParams[parentKey] = {};
@@ -333,7 +368,27 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
       this.device.rebootNeeded = true;
     }
 
-    return true;
+    return {
+      ...target(),
+      status: 'written',
+      patchIssued: true,
+      before: currentValue,
+      written: newValue,
+      settle,
+      messageIds: patch.messageIds,
+    };
+  }
+
+  // the entry fetch() pushes for this PATCH carries its status and transport cause, also under test stubs of fetch()
+  private async patchBios(payload: JsonRecord, headers: Record<string, string>): Promise<BiosPatchFacts> {
+    const entryIndex = this.device.callStack.length;
+    const record = await this.fetch('PATCH', this.device.biosPatchEndpoint, payload, headers);
+    const entry = this.device.callStack[entryIndex];
+    return {
+      status: entry?.status ?? null,
+      transportFailure: entry?.transportFailure ?? null,
+      messageIds: bmcMessages(record).map((message) => message.MessageId),
+    };
   }
 
   // some BMCs answer a successful PATCH with a bare 2xx, so the pending object is the only evidence of the write
@@ -341,14 +396,17 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
     key: string,
     keyPath: string,
     desired: BiosParamValue | null,
-  ): Promise<boolean> {
-    const patchStatus = this.device.callStack[this.device.callStack.length - 1]?.status ?? null;
+    patch: BiosPatchFacts,
+  ): Promise<BiosWriteFailure | null> {
+    const patchStatus = patch.status;
     if (patchStatus === null || patchStatus < 200 || patchStatus >= 300) {
       logger.error(`failed to set bios parameter ${key}: HTTP ${patchStatus ?? 'unknown'} with no message body`, {
         jobId: this.jobId,
         appClassName: APP_CLASS,
       });
-      return false;
+      return patchStatus === null
+        ? { kind: 'unreachable', cause: patch.transportFailure }
+        : { kind: 'httpStatus', status: patchStatus };
     }
 
     const readback = await this.fetch('GET', this.device.biosPatchEndpoint, {});
@@ -358,26 +416,32 @@ export class RedfishBiosHandler extends RedfishDiscoveryHandler {
         `failed to set bios parameter ${key} to "${desired}": pending object reads back ${JSON.stringify(readbackValue)}`,
         { jobId: this.jobId, appClassName: APP_CLASS },
       );
-      return false;
+      return { kind: 'readbackMismatch', readback: readbackValue };
     }
 
     logger.info(`bios parameter ${key} write confirmed by reading back the pending object`, {
       jobId: this.jobId,
       appClassName: APP_CLASS,
     });
-    return true;
+    return null;
+  }
+
+  /** @internal Public so brand TEE profiles (vendor/<brand>/) can read one outcome per key of a stage. */
+  async writeBiosStage(settings: Readonly<Record<string, number | string>>): Promise<BiosStageOutcome> {
+    const outcomes: BiosWriteOutcome[] = [];
+    for (const [key, value] of Object.entries(settings)) {
+      const outcome = await this.writeBiosParam(key, value);
+      outcomes.push(outcome);
+      if (legacyBiosResult(outcome) === null) {
+        logger.error(`failed to set ${key}`, { jobId: this.jobId, appClassName: APP_CLASS });
+        return { ok: false, outcomes };
+      }
+    }
+    return { ok: true, outcomes };
   }
 
   /** @internal Public so brand TEE profiles (vendor/<brand>/) can drive multi-attr apply. */
   async applySequentialBiosSettings(settings: Record<string, number | string>): Promise<boolean> {
-    for (const [key, value] of Object.entries(settings)) {
-      const settingResult = await this.setBiosParam(key, value);
-      if (settingResult === null) {
-        logger.error(`failed to set ${key}`, { jobId: this.jobId, appClassName: APP_CLASS });
-        return false;
-      }
-    }
-
-    return true;
+    return (await this.writeBiosStage(settings)).ok;
   }
 }

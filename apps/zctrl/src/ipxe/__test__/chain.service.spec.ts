@@ -181,7 +181,7 @@ describe('ChainService.renderForRecord', () => {
     const result = await chain.renderForRecord(ResolveOutcome.UNKNOWN, request('x86_64'), 'test-job-123');
     expect(result).toBe('retry script');
     expect(events.map((e) => e.method)).toEqual(['render_retry']);
-    expect((events[0]?.kwargs as Record<string, unknown>).retry_count).toBe(1);
+    expect((events[0]!.kwargs as Record<string, unknown>).retry_count).toBe(1);
     expect(events.find((e) => e.method === 'render_discovery')).toBeUndefined();
   });
 
@@ -223,14 +223,14 @@ describe('ChainService.renderForRecord', () => {
     const result = await chain.renderForRecord(ResolveOutcome.KNOWN_RECORD_MISSING, request('x86_64'), 'test-job-123');
     expect(result).toBe('retry script');
     expect(events.map((e) => e.method)).toEqual(['render_retry']);
-    expect((events[0]?.kwargs as Record<string, unknown>).retry_count).toBe(1);
+    expect((events[0]!.kwargs as Record<string, unknown>).retry_count).toBe(1);
   });
 
   it('KNOWN_RECORD_MISSING increments retry_count on each re-chain', async () => {
     const { chain, events } = makeService();
     const req: RenderRequest = { ...request('x86_64'), retry_count: 3 };
     await chain.renderForRecord(ResolveOutcome.KNOWN_RECORD_MISSING, req, 'test-job-123');
-    expect((events[0]?.kwargs as Record<string, unknown>).retry_count).toBe(4);
+    expect((events[0]!.kwargs as Record<string, unknown>).retry_count).toBe(4);
   });
 
   it('KNOWN_RECORD_MISSING falls back to discovery after the retry cap', async () => {
@@ -240,8 +240,8 @@ describe('ChainService.renderForRecord', () => {
     expect(result).toBe('discovery script');
     expect(events.map((e) => e.method)).toEqual(['render_discovery']);
     expect(events.find((e) => e.method === 'render_retry')).toBeUndefined();
-    expect((events[0]?.kwargs as Record<string, unknown>).is_placeholder_device).toBe(false);
-    expect((events[0]?.kwargs as Record<string, unknown>).device_id).toBe(NIL_DEVICE_ID);
+    expect((events[0]!.kwargs as Record<string, unknown>).is_placeholder_device).toBe(false);
+    expect((events[0]!.kwargs as Record<string, unknown>).device_id).toBe(NIL_DEVICE_ID);
   });
 
   it('rescue_os routes to discovery', async () => {
@@ -274,14 +274,14 @@ describe('ChainService.renderForRecord', () => {
     const rec = record({ installed_os: 'ubuntu-22.04' });
     await chain.renderForRecord(rec, request('aarch64', 'aa:bb:cc:dd:ee:ff', 'pcbios'), 'test-job-123');
     expect(events[0]?.method).toBe('render_disk');
-    expect((events[0]?.kwargs as Record<string, unknown>).grub_supported).toBe(false);
+    expect((events[0]!.kwargs as Record<string, unknown>).grub_supported).toBe(false);
   });
 
   it('arm64 buildarch passes arm64 arch to renderer', async () => {
     const { chain, events } = makeService();
     const rec = record({ installed_os: 'ubuntu-22.04' });
     await chain.renderForRecord(rec, request('aarch64', 'aa:bb:cc:dd:ee:ff', 'efi-aarch64'), 'test-job-123');
-    expect((events[0]?.kwargs as Record<string, unknown>).arch).toBe('arm64');
+    expect((events[0]!.kwargs as Record<string, unknown>).arch).toBe('arm64');
   });
 
   it('no installed_os triggers inventory and boots discovery', async () => {
@@ -309,7 +309,9 @@ describe('ChainService.renderForRecord', () => {
       undefined,
     );
     const rec = record({ installed_os: null });
-    expect(await chain.renderForRecord(rec, request('x86_64'), 'test-job-123')).toBe('discovery script');
+    expect(await chain.renderForRecord(rec, request('x86_64'), 'test-job-123', false, undefined, '', true)).toBe(
+      'discovery script',
+    );
     expect(triggerCalls).toBe(1);
   });
 
@@ -342,8 +344,36 @@ describe('ChainService.renderForRecord', () => {
       logger,
     );
     const rec = record({ installed_os: null });
-    expect(await chain.renderForRecord(rec, request('x86_64'), 'test-job-123')).toBe('discovery script');
+    expect(await chain.renderForRecord(rec, request('x86_64'), 'test-job-123', false, undefined, '', true)).toBe(
+      'discovery script',
+    );
     expect(warnCalls.some((m) => m.includes('inventory_collection'))).toBe(true);
+  });
+
+  it('starts no inventory run unless the caller was let through', async () => {
+    let triggerCalls = 0;
+    const spy: RendererSpy = {
+      render_discovery: async () => 'discovery script',
+      render_disk: async () => 'disk script',
+      render_unknown: async () => 'unknown script',
+      render_retry: async () => 'retry script',
+      render_custom: async () => 'custom script',
+    };
+    const chain = new ChainService(
+      { resolveDevice: async () => ResolveOutcome.UNKNOWN } as never,
+      spy,
+      undefined,
+      undefined,
+      async () => {
+        triggerCalls++;
+        return null;
+      },
+      undefined,
+    );
+    const rec = record({ installed_os: null });
+    await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
+    await chain.renderForRecord(rec, request('x86_64'), 'test-job-123', false, undefined, '', false);
+    expect(triggerCalls).toBe(0);
   });
 
   it('discovery-slug installed_os skips inventory', async () => {
@@ -394,7 +424,7 @@ describe('ChainService.renderForRecord', () => {
       ...(liveKernelParams ? { live_kernel_params: liveKernelParams } : {}),
     });
     await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
-    expect((events[0]?.kwargs as Record<string, unknown>).kernel_params).toEqual(expected);
+    expect((events[0]!.kwargs as Record<string, unknown>).kernel_params).toEqual(expected);
   });
 
   it('serves the only configured flavor to every device', async () => {
@@ -428,7 +458,7 @@ describe('ChainService.renderForRecord', () => {
     const rec = record({ id: PLACEHOLDER_UUID, is_placeholder: true, installed_os: 'ipxe-custom' });
     const result = await chain.renderForRecord(rec, request('x86_64'), 'test-job-123');
     expect(result).toBe('discovery script');
-    expect((events[0]?.kwargs as Record<string, unknown>).is_placeholder_device).toBe(true);
+    expect((events[0]!.kwargs as Record<string, unknown>).is_placeholder_device).toBe(true);
   });
 
   it('placeholder always boots discovery', async () => {
@@ -518,7 +548,7 @@ describe('ChainService.renderForRecord — custom iPXE', () => {
     expect(result).toBe('retry script');
     expect(events.map((e) => e.method)).toEqual(['render_custom', 'render_retry']);
     const retryCall = events.find((e) => e.method === 'render_retry');
-    expect((retryCall?.kwargs as Record<string, unknown>).retry_count).toBe(1);
+    expect((retryCall!.kwargs as Record<string, unknown>).retry_count).toBe(1);
   });
 
   it('null server_token surfaces the error after the retry cap', async () => {
@@ -816,5 +846,40 @@ describe('ChainService.renderForRecord token guard', () => {
       expect.objectContaining({ clientIp: '10.0.0.7', route: 'chain-custom', deviceId: DEVICE_UUID, mac: null }),
       'test-job-123',
     );
+  });
+});
+
+describe('ChainService.renderDiskBootOnly', () => {
+  it('renders the disk boot script of a device with an installed OS', async () => {
+    const { chain, events } = makeService();
+    const result = await chain.renderDiskBootOnly(record({ installed_os: 'ubuntu' }), request('x86_64'), 'test-job-123');
+    expect(result).toBe('disk script');
+    expect(events.map((e) => e.method)).toEqual(['render_disk']);
+  });
+
+  it('names no job id that the request did not carry', async () => {
+    const { chain, events } = makeService();
+    const rec = record({ installed_os: 'ubuntu', last_job_id: 'plan-of-the-device' });
+    await chain.renderDiskBootOnly(rec, request('x86_64'), '');
+    expect(events[0]?.kwargs).toMatchObject({ job_id: '' });
+  });
+
+  it.each([
+    ['no installed OS', record({ installed_os: null })],
+    ['a rescue OS', record({ installed_os: 'ubuntu', rescue_os: 'rescue' })],
+    ['the discovery OS installed', record({ installed_os: 'brokkr-discovery' })],
+    ['a placeholder record', record({ installed_os: 'ubuntu', is_placeholder: true })],
+    ['an unresolved device', ResolveOutcome.UNKNOWN],
+  ])('renders nothing for %s', async (_name, rec) => {
+    const { chain, events } = makeService();
+    expect(await chain.renderDiskBootOnly(rec, request('x86_64'), 'test-job-123')).toBeNull();
+    expect(events).toHaveLength(0);
+  });
+
+  it('renders nothing for an unsupported architecture', async () => {
+    const { chain } = makeService();
+    expect(
+      await chain.renderDiskBootOnly(record({ installed_os: 'ubuntu' }), request('ppc64le'), 'test-job-123'),
+    ).toBeNull();
   });
 });

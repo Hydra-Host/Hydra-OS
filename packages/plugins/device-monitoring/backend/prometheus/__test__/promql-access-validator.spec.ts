@@ -4,6 +4,7 @@ import {
   PromqlAccessError,
   type PromqlAccessPolicy,
   assertPromqlQueryAllowed,
+  canonicalizePromql,
   extractHostnamesFromQuery,
   findHostnameMatchers,
   maxQueryLookbackMs,
@@ -13,7 +14,10 @@ import {
   BYPASS_2_NO_HOSTNAME_FILTER,
   BYPASS_3_NEGATIVE_MATCHER,
   BYPASS_4_SERIES_MATCH_PARAM,
+  CONTROL_CHARACTER_SEPARATORS,
   type ThanosLiveResult,
+  SECOND_SELECTOR,
+  UNTERMINATED_STRING_QUERIES,
 } from './fixtures/thanos-bypass-cases';
 
 const SINGLE_OWNER_POLICY: PromqlAccessPolicy = {
@@ -470,5 +474,100 @@ describe('firstSyntaxErrorOffset via assertPromqlQueryAllowed', () => {
     expect(err.violation.kind).toBe('syntax_error');
     if (err.violation.kind !== 'syntax_error') throw new Error('unreachable');
     expect(err.violation.offset).toBeGreaterThan(0);
+  });
+});
+
+describe('canonicalizePromql', () => {
+  it('strips comments and trims', () => {
+    expect(canonicalizePromql('up{hostname="2397"} # note\n')).toBe('up{hostname="2397"}');
+    expect(canonicalizePromql('# lead\nup{hostname="2397"}')).toBe('up{hostname="2397"}');
+  });
+
+  it('keeps tokens apart where a comment stood', () => {
+    expect(canonicalizePromql('sum(up{hostname="2397"}) # c\n+ 1')).toBe('sum(up{hostname="2397"})  \n+ 1');
+  });
+
+  it('keeps a hash inside a string literal', () => {
+    const query = 'up{hostname="2397", job="a#b"}';
+    expect(canonicalizePromql(query)).toBe(query);
+  });
+
+  it('keeps tab and line feed', () => {
+    const query = 'sum(\n\tup{hostname="2397"}\n)';
+    expect(canonicalizePromql(query)).toBe(query);
+  });
+
+  it('accepts CRLF line endings and forwards them as LF', () => {
+    expect(canonicalizePromql('sum(\r\n  up{hostname="2397"}\r\n)')).toBe('sum(\n  up{hostname="2397"}\n)');
+    expect(canonicalizePromql('up{hostname="2397"} # note\r\n')).toBe('up{hostname="2397"}');
+    expect(canonicalizePromql('up{hostname="2397"} # note\r\n+ 1')).toBe('up{hostname="2397"}  \n+ 1');
+  });
+
+  it('reports offsets in the text the caller sent when CRLF precedes the error', () => {
+    const control = 'sum(\r\n\r\n\r\n  up{hostname="2397"}\u000b)';
+    const controlErr = expectViolation(() => canonicalizePromql(control), 'invalid_character');
+    expect(controlErr.violation).toMatchObject({ offset: control.indexOf('\u000b') });
+    expect(controlErr.message).toContain(`offset ${control.indexOf('\u000b')}.`);
+
+    const syntax = 'sum(\r\n\r\n\r\n  up{hostname="2397"} +)';
+    const syntaxErr = expectViolation(() => canonicalizePromql(syntax), 'syntax_error');
+    expect(syntaxErr.violation).toMatchObject({ offset: syntax.indexOf(')', syntax.indexOf('+')) });
+  });
+
+  it('refuses a carriage return that does not precede a line feed', () => {
+    expectViolation(() => canonicalizePromql('up{hostname="2397"} # a\r\r\nb'), 'invalid_character');
+    expectViolation(() => canonicalizePromql('up{hostname="2397"}\r'), 'invalid_character');
+  });
+
+  it('is idempotent', () => {
+    const once = canonicalizePromql('up{hostname="2397"} # a\n + # b\n up{hostname="2397"}');
+    expect(canonicalizePromql(once)).toBe(once);
+  });
+
+  it('refuses an empty query and a query holding only a comment', () => {
+    expectViolation(() => canonicalizePromql('   '), 'syntax_error');
+    expectViolation(() => canonicalizePromql('# nothing'), 'syntax_error');
+  });
+
+  it('refuses unterminated strings', () => {
+    for (const query of UNTERMINATED_STRING_QUERIES) {
+      expectViolation(() => canonicalizePromql(query), 'syntax_error');
+      expectViolation(() => assertPromqlQueryAllowed(query, SINGLE_OWNER_POLICY), 'syntax_error');
+    }
+  });
+
+  it('reports the offset of a refused control character', () => {
+    const err = expectViolation(() => canonicalizePromql('up # a\u000bb'), 'invalid_character');
+    expect(err.violation).toMatchObject({ offset: 6 });
+  });
+
+  describe.each(CONTROL_CHARACTER_SEPARATORS)('with $name', ({ separator }) => {
+    const long = `up{hostname="2397"}[7d] # c${separator}`;
+
+    it('refuses control characters', () => {
+      expectViolation(() => canonicalizePromql(`1 #${separator}${SECOND_SELECTOR}`), 'invalid_character');
+    });
+
+    it('refuses control characters in the access check', () => {
+      expectViolation(
+        () => assertPromqlQueryAllowed(`1 #${separator}${SECOND_SELECTOR}`, SINGLE_OWNER_POLICY),
+        'invalid_character',
+      );
+    });
+
+    it('refuses control characters in the lookback computation', () => {
+      expectViolation(() => maxQueryLookbackMs(`sum_over_time(${long}x\n)`), 'invalid_character');
+    });
+
+    it('refuses control characters inside a string literal', () => {
+      expectViolation(() => canonicalizePromql(`up{hostname="2397${separator}"}`), 'invalid_character');
+    });
+  });
+});
+
+describe('lookback of commented queries', () => {
+  it('counts a range that follows a comment', () => {
+    expect(maxQueryLookbackMs('sum_over_time(up{hostname="2397"}[7d]) # note\n')).toBe(7 * 86_400_000);
+    expect(maxQueryLookbackMs('# note\nsum_over_time(up{hostname="2397"}[7d])')).toBe(7 * 86_400_000);
   });
 });

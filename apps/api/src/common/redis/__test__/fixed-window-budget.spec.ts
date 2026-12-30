@@ -25,6 +25,12 @@ class FakeRedis {
     return entry;
   }
 
+  async ttl(key: string): Promise<number> {
+    const entry = this.live(key);
+    if (!entry) return -2;
+    return entry.expiresAt === null ? -1 : Math.ceil((entry.expiresAt - Date.now()) / 1000);
+  }
+
   async get(key: string): Promise<string | null> {
     const entry = this.live(key);
     return entry ? String(entry.value) : null;
@@ -116,6 +122,74 @@ describe('fixed-window budget', () => {
       await expect(consumeFixedWindowBudget(redis, logger as never, budget)).resolves.toBe(true);
     }
     await expect(consumeFixedWindowBudget(redis, logger as never, budget)).rejects.toBeInstanceOf(ThrottlerException);
+  });
+
+  it('names the limit, the window and the time left on the refusal', async () => {
+    const budget = { ...WINDOW, max: 3 };
+    for (let i = 0; i < 3; i += 1) await consumeFixedWindowBudget(redis, logger as never, budget);
+    vi.advanceTimersByTime(20_000);
+
+    const refusal = await consumeFixedWindowBudget(redis, logger as never, budget).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ThrottlerException);
+    expect(refusal instanceof ThrottlerException && refusal.details).toEqual({
+      limit: 3,
+      windowSeconds: 60,
+      retryAfterSeconds: 40,
+      firstRefusal: true,
+    });
+  });
+
+  it('marks only the first refused hit of a window as the first refusal', async () => {
+    const budget = { ...WINDOW, max: 2 };
+    for (let i = 0; i < 2; i += 1) await consumeFixedWindowBudget(redis, logger as never, budget);
+
+    const firstRefusals: unknown[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const refusal = await consumeFixedWindowBudget(redis, logger as never, budget).catch((error: unknown) => error);
+      firstRefusals.push(refusal instanceof ThrottlerException ? refusal.details?.firstRefusal : 'not refused');
+    }
+    expect(firstRefusals).toEqual([true, false, false]);
+
+    vi.advanceTimersByTime(60_000);
+    for (let i = 0; i < 2; i += 1) await consumeFixedWindowBudget(redis, logger as never, budget);
+    const next = await consumeFixedWindowBudget(redis, logger as never, budget).catch((error: unknown) => error);
+    expect(next instanceof ThrottlerException && next.details?.firstRefusal).toBe(true);
+  });
+
+  it.each([
+    ['the TTL read rejects', () => Promise.reject(new Error('ECONNREFUSED')), 'test throttle ttl read failed'],
+    ['the key has no TTL', () => Promise.resolve(-1), null],
+  ])('falls back to the whole window when %s', async (_label, ttl, warning) => {
+    const budget = { ...WINDOW, max: 1 };
+    const base = fake.asClient();
+    const guarded = new Proxy(base, {
+      get: (target, prop, receiver) => (prop === 'ttl' ? ttl : Reflect.get(target, prop, receiver)),
+    });
+    await consumeFixedWindowBudget(guarded, logger as never, budget);
+
+    const refusal = await consumeFixedWindowBudget(guarded, logger as never, budget).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ThrottlerException);
+    expect(refusal instanceof ThrottlerException && refusal.details?.retryAfterSeconds).toBe(60);
+    if (warning) expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining(warning));
+    else expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the key is gone', () => Promise.resolve(-2)],
+    ['the TTL is zero', () => Promise.resolve(0)],
+  ])('asks the caller to retry after one second when %s', async (_label, ttl) => {
+    const budget = { ...WINDOW, max: 1 };
+    const guarded = new Proxy(fake.asClient(), {
+      get: (target, prop, receiver) => (prop === 'ttl' ? ttl : Reflect.get(target, prop, receiver)),
+    });
+    await consumeFixedWindowBudget(guarded, logger as never, budget);
+
+    const refusal = await consumeFixedWindowBudget(guarded, logger as never, budget).catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ThrottlerException);
+    expect(refusal instanceof ThrottlerException && refusal.details?.retryAfterSeconds).toBe(1);
   });
 
   it.each([

@@ -4,6 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . devenv/lib/stack-registry.sh
+. devenv/lib/sim-host-names.sh
 
 : "${DEVENV_ROOT:?DEVENV_ROOT unset — run inside the devenv shell}"
 
@@ -39,6 +40,8 @@ if sudo -n "${LOCAL_SIM_PRIV_BIN:?LOCAL_SIM_PRIV_BIN unset}" noop 2>/dev/null; t
     [ -n "$entry" ] || continue
     slot=$(printf '%s' "$entry" | json_get slot)
     assert_slot "$slot" || continue
-    sudo "${LOCAL_SIM_PRIV_BIN:?LOCAL_SIM_PRIV_BIN unset}" bootptab-section-remove "brokkr-slot-$slot" || true
+    for marker in "$SIM_BOOTPTAB_MARKER" "$LEGACY_SIM_BOOTPTAB_MARKER"; do
+      sudo "${LOCAL_SIM_PRIV_BIN:?LOCAL_SIM_PRIV_BIN unset}" bootptab-section-remove "$marker-$slot" || true
+    done
   done < <(stack_registry_list)
 fi

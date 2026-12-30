@@ -1,6 +1,7 @@
 import { BOOT_CODE, trailFindings, type TrailPxeOutcome } from '@repo/utils';
 import type { z } from 'zod';
 
+import { getBullmqConfig } from '../bullmq/bullmq.config';
 import { getErrorMessage } from '../common/error-utils';
 import {
   dhcpClientLeaseMarkerSchema,
@@ -19,8 +20,11 @@ import {
   type LiveContactMarker,
   type LiveSessionMarker,
 } from '../common/redis/boot-markers.schema';
+import { dhcpClientLease } from '../common/redis/redis-keys';
+import type { RedisService } from '../common/redis/redis.service';
+import type { PxeDecisionMode } from '../dhcp/pxe-decision';
+import type { PlanReader } from '../saga-framework/plan-manager-holder';
 import {
-  dhcpClientLease,
   dhcpPxeDecision,
   discoveryFetch,
   discoveryIso,
@@ -29,10 +33,7 @@ import {
   ipxeGiveup,
   liveContact,
   liveSession,
-} from '../common/redis/redis-keys';
-import type { RedisService } from '../common/redis/redis.service';
-import type { PxeDecisionMode } from '../dhcp/pxe-decision';
-import type { PlanReader } from '../saga-framework/plan-manager-holder';
+} from '../wire';
 
 import type {
   HydraOsLiveDiagnosticCheck,
@@ -47,8 +48,14 @@ export interface LiveCauseTarget {
   planId: string;
 }
 
+// where the live OS was last seen without an agent; the wait hands it to the failure-time probes
+export interface LiveAgentSilence {
+  sinceMs: number;
+  liveIp: string | null;
+}
+
 export interface LiveCauseDiagnosticFactoryLike {
-  create(target: LiveCauseTarget): HydraOsLiveDiagnosticCheck;
+  create(target: LiveCauseTarget, onSilence?: (silence: LiveAgentSilence | null) => void): HydraOsLiveDiagnosticCheck;
 }
 
 export interface LiveEvidence {
@@ -219,6 +226,14 @@ export function decideLiveCause(evidence: LiveEvidence, clock: LiveCauseClock): 
   };
 }
 
+// when the live OS last showed itself without an agent following; only a PXE-118 at the agent stage has one
+export function agentSilentSinceMs(evidence: LiveEvidence, cause: LiveCause): number | null {
+  if (cause.code !== BOOT_CODE.liveOsNeverReachedBridge || cause.stage !== 'agent') return null;
+  if (evidence.session !== null) return evidence.session.atMs;
+  const seen = [evidence.contact?.atMs, evidence.iso?.atMs].filter((atMs): atMs is number => atMs !== undefined);
+  return seen.length === 0 ? null : Math.max(...seen);
+}
+
 export async function readJson<S extends z.ZodTypeAny>(
   store: BootMarkerStore,
   key: string,
@@ -320,33 +335,44 @@ export class LiveCauseDiagnosticFactory implements LiveCauseDiagnosticFactoryLik
     private readonly store: BootMarkerStore | null,
     private readonly plans: () => PlanReader | null,
     private readonly now: () => number = Date.now,
+    // 0 leaves every cause inconclusive until the wait runs out
+    private readonly agentSilenceSeconds: () => number = () => getBullmqConfig().hydraOsLiveAgentSilenceSeconds,
   ) {}
 
-  create(target: LiveCauseTarget): HydraOsLiveDiagnosticCheck {
+  // only a live OS that stayed without an agent past the silence window fails the wait early; every other
+  // cause decides once the wait has run out, because a slow boot looks the same until then
+  create(target: LiveCauseTarget, onSilence?: (silence: LiveAgentSilence | null) => void): HydraOsLiveDiagnosticCheck {
     const memo: LiveEvidenceMemo = { mac: null };
-    return async (): Promise<HydraOsLiveReadinessDiagnostic> => ({
-      // the evidence decides only once the wait has run out, so the periodic check never fails the wait early
-      ok: false,
-      inconclusive: true,
-      reason: await this.diagnose(target, memo),
-    });
+    return async (): Promise<HydraOsLiveReadinessDiagnostic> => {
+      const { cause, silentSinceMs, liveIp } = await this.diagnose(target, memo);
+      onSilence?.(silentSinceMs === null ? null : { sinceMs: silentSinceMs, liveIp });
+      const silenceMs = this.agentSilenceSeconds() * 1000;
+      const decisive = silenceMs > 0 && silentSinceMs !== null && this.now() - silentSinceMs >= silenceMs;
+      return decisive ? { ok: false, reason: cause } : { ok: false, inconclusive: true, reason: cause };
+    };
   }
 
-  private async diagnose(target: LiveCauseTarget, memo: LiveEvidenceMemo): Promise<LiveCause> {
-    if (this.store === null) return unevaluated('the zone controller has no marker store bound');
+  private async diagnose(
+    target: LiveCauseTarget,
+    memo: LiveEvidenceMemo,
+  ): Promise<{ cause: LiveCause; silentSinceMs: number | null; liveIp: string | null }> {
+    const undecided = (cause: LiveCause) => ({ cause, silentSinceMs: null, liveIp: null });
+    if (this.store === null) return undecided(unevaluated('the zone controller has no marker store bound'));
     let sinceMs: number;
     try {
       const plan = await this.plans()?.getPlan(target.planId);
-      if (!plan) return unevaluated(`plan ${target.planId} could not be read`);
+      if (!plan) return undecided(unevaluated(`plan ${target.planId} could not be read`));
       sinceMs = (plan.started_at ?? plan.created_at) * 1000;
     } catch (error) {
-      return unevaluated(`plan ${target.planId} could not be read (${getErrorMessage(error)})`);
+      return undecided(unevaluated(`plan ${target.planId} could not be read (${getErrorMessage(error)})`));
     }
     try {
       const evidence = await readLiveEvidence(this.store, target, sinceMs, memo);
-      return decideLiveCause(evidence, { sinceMs, nowMs: this.now() });
+      const cause = decideLiveCause(evidence, { sinceMs, nowMs: this.now() });
+      const liveIp = evidence.session?.peerIp ?? contactAddress(evidence.chain, evidence.client);
+      return { cause, silentSinceMs: agentSilentSinceMs(evidence, cause), liveIp };
     } catch (error) {
-      return unevaluated(`the boot markers could not be read (${getErrorMessage(error)})`);
+      return undecided(unevaluated(`the boot markers could not be read (${getErrorMessage(error)})`));
     }
   }
 }

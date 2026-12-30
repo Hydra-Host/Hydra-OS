@@ -5,7 +5,7 @@ import { ZoneNetworkType } from '@repo/database';
 import { HOST_CONTRACT_REGISTRY } from 'src/plugin-host/host-contract-registry';
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { ClusterNetworkService } from '../cluster-network.service';
+import { ClusterNetworkService, EAST_WEST_FAILED_CUSTOMER_ERROR } from '../cluster-network.service';
 
 const EAST_WEST = 'hydraos/east-west-fabric/v1';
 const NO_SDN_CUSTOMER_ERROR = 'VPC networking is not available for this server. Contact support.';
@@ -106,6 +106,11 @@ describe('ClusterNetworkService', () => {
     });
   }
 
+  function useUfm() {
+    eastWest = { INFINIBAND: ufm };
+    deviceIn(ZoneNetworkType.VPC, 'INFINIBAND');
+  }
+
   beforeEach(async () => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
@@ -115,7 +120,7 @@ describe('ClusterNetworkService', () => {
     sdn = [{ pluginId: 'netris', implementation: netris }];
     eastWest = {};
     unattached = undefined;
-    deviceIn(ZoneNetworkType.VPC, 'INFINIBAND');
+    deviceIn(ZoneNetworkType.VPC, null);
     prisma.deployment.findUnique.mockResolvedValue({ customerId: 'org-1' });
     prisma.clusterDeployment.findFirst.mockResolvedValue({ cluster: { provider: 'netris' } });
 
@@ -164,7 +169,7 @@ describe('ClusterNetworkService', () => {
   });
 
   it('attaches ufm first and then the only sdn candidate', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
 
     await service.attach('dep-1', 'device-1');
 
@@ -206,7 +211,7 @@ describe('ClusterNetworkService', () => {
   });
 
   it('releases the ufm attach when no sdn provider is enabled for a vpcCapable device in a VPC zone', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     sdn = [];
 
     await expect(service.attach('dep-1', 'device-1')).rejects.toThrow(new Error(NO_SDN_CUSTOMER_ERROR));
@@ -250,7 +255,7 @@ describe('ClusterNetworkService', () => {
   });
 
   it('releases the ufm attach when the sdn choice is ambiguous', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     sdn = [
       { pluginId: 'arista', implementation: arista },
       { pluginId: 'netris', implementation: netris },
@@ -286,7 +291,7 @@ describe('ClusterNetworkService', () => {
 
   it('warns once, skips the sdn detach and still releases the fabric when no sdn provider is enabled', async () => {
     prisma.clusterDeployment.findFirst.mockResolvedValueOnce(null);
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     sdn = [];
 
     await expect(service.detach('dep-1', 'device-1')).resolves.toBeUndefined();
@@ -301,7 +306,7 @@ describe('ClusterNetworkService', () => {
 
   it('warns and skips the sdn detach when several candidates remain and nothing is stored', async () => {
     prisma.clusterDeployment.findFirst.mockResolvedValueOnce(null);
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     sdn = [
       { pluginId: 'arista', implementation: arista },
       { pluginId: 'netris', implementation: netris },
@@ -317,7 +322,7 @@ describe('ClusterNetworkService', () => {
   });
 
   it('warns once and still releases the fabric when the stored sdn provider is not enabled', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     sdn = [];
 
     await expect(service.detach('dep-1', 'device-1')).resolves.toBeUndefined();
@@ -330,7 +335,7 @@ describe('ClusterNetworkService', () => {
   });
 
   it('runs both detaches when both are bound', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
 
     await service.detach('dep-1', 'device-1');
 
@@ -349,7 +354,7 @@ describe('ClusterNetworkService', () => {
 
   it('reports the fabric apply still pending after netris has attached', async () => {
     ufmPendingReason = 'waiting for the InfiniBand partition 0x1000 apply of host gpu-0001 to verify (plan p-1)';
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
 
     await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: ufmPendingReason });
 
@@ -375,7 +380,7 @@ describe('ClusterNetworkService', () => {
   it('reports the east-west reason when the fabric and the sdn provider are both pending', async () => {
     ufmPendingReason = 'fabric apply pending';
     netrisPendingReason = 'sdn pending';
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
 
     await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: 'fabric apply pending' });
   });
@@ -386,18 +391,21 @@ describe('ClusterNetworkService', () => {
     expect(calls).toEqual(['netris.attach']);
   });
 
-  it.each([null, 'ROCE', 'ETHERNET'])('never calls ufm in a zone whose east-west type is %s', async (type) => {
-    deviceIn(ZoneNetworkType.FLAT, type, false);
-    eastWest = { INFINIBAND: ufm };
+  it.each([null, 'ROCE', 'ETHERNET'])(
+    'attaches no ufm partition in a zone whose east-west type is %s and only offers it the release',
+    async (type) => {
+      deviceIn(ZoneNetworkType.FLAT, type, false);
+      eastWest = { INFINIBAND: ufm };
 
-    await service.attach('dep-1', 'device-1');
-    await service.detach('dep-1', 'device-1');
+      await service.attach('dep-1', 'device-1');
+      await service.detach('dep-1', 'device-1');
 
-    expect(calls).toEqual([]);
-  });
+      expect(calls).toEqual(['ufm.detach']);
+    },
+  );
 
   it.each([null, 'NETRIS'])(
-    'never calls ufm in an infiniband zone whose partitions are managed by %s',
+    'attaches no ufm partition in an infiniband zone whose partitions are managed by %s',
     async (manager) => {
       eastWest = { INFINIBAND: ufm };
       deviceIn(ZoneNetworkType.VPC, 'INFINIBAND', true, manager);
@@ -405,13 +413,43 @@ describe('ClusterNetworkService', () => {
       await service.attach('dep-1', 'device-1');
       await service.detach('dep-1', 'device-1');
 
-      expect(calls).toEqual(['netris.attach', 'netris.detach']);
+      expect(calls).toEqual(['netris.attach', 'netris.detach', 'ufm.detach']);
       expect(logger.log).toHaveBeenCalledWith(expect.stringContaining(`managed by ${manager ?? 'nobody'}`));
     },
   );
 
-  it('still releases the fabric when the sdn detach lookup throws', async () => {
+  it.each([
+    [
+      'a zone that is not infiniband',
+      {
+        zoneId: 'zone-2',
+        zone: { networkType: ZoneNetworkType.FLAT, eastWestNetworkType: null, infinibandPartitionManager: null },
+        server: { vpcCapable: false },
+      },
+    ],
+    ['no zone', { zoneId: null, zone: null, server: { vpcCapable: false } }],
+  ])('asks ufm to release the partition of a host that moved to %s mid-rental', async (_where, device) => {
     eastWest = { INFINIBAND: ufm };
+    prisma.device.findUnique.mockResolvedValue(device);
+
+    await service.detach('dep-1', 'device-1');
+
+    expect(ufm.detach).toHaveBeenCalledWith({ deploymentId: 'dep-1', deviceId: 'device-1', organizationId: 'org-1' });
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  it('offers ufm no release for a deployment that is gone', async () => {
+    eastWest = { INFINIBAND: ufm };
+    deviceIn(ZoneNetworkType.FLAT, null, false);
+    prisma.deployment.findUnique.mockResolvedValue(null);
+
+    await service.detach('dep-1', 'device-1');
+
+    expect(ufm.detach).not.toHaveBeenCalled();
+  });
+
+  it('still releases the fabric when the sdn detach lookup throws', async () => {
+    useUfm();
     prisma.device.findUnique.mockRejectedValueOnce(new Error('database gone'));
 
     await expect(service.detach('dep-1', 'device-1')).resolves.toBeUndefined();
@@ -420,28 +458,79 @@ describe('ClusterNetworkService', () => {
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('database gone'));
   });
 
-  it('makes no extra query when no east-west provider is bound', async () => {
-    deviceIn(ZoneNetworkType.FLAT, 'INFINIBAND', false);
+  it.each([
+    ['INFINIBAND', 'NETRIS'],
+    ['INFINIBAND', null],
+    ['ROCE', 'BROKKR'],
+  ])('leaves a %s zone managed by %s alone when no east-west provider is bound', async (type, manager) => {
+    deviceIn(ZoneNetworkType.FLAT, type, false, manager);
 
-    await service.attach('dep-1', 'device-1');
+    await expect(service.attach('dep-1', 'device-1')).resolves.toEqual({ pendingReason: null });
     await service.detach('dep-1', 'device-1');
 
-    expect(prisma.device.findUnique).toHaveBeenCalledTimes(2);
     expect(prisma.deployment.findUnique).not.toHaveBeenCalled();
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('fails the attach closed with a generic error when no provider can write a BROKKR infiniband zone', async () => {
+    deviceIn(ZoneNetworkType.VPC, 'INFINIBAND', true, 'BROKKR');
+
+    await expect(service.attach('dep-1', 'device-1')).rejects.toThrow(
+      new Error('InfiniBand networking is not available for this server. Contact support.'),
+    );
+
+    expect(calls).toEqual([]);
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Zone zone-1 is INFINIBAND'));
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('device-1 (deployment dep-1)'));
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('HYDRAOS_PLUGIN_UFM_ENABLED=true'));
+    expect(eventBus.emit).not.toHaveBeenCalled();
+  });
+
+  it('warns and still runs the sdn detach when no provider can release a BROKKR infiniband zone', async () => {
+    deviceIn(ZoneNetworkType.VPC, 'INFINIBAND', true, 'BROKKR');
+
+    await expect(service.detach('dep-1', 'device-1')).resolves.toBeUndefined();
+
+    expect(calls).toEqual(['netris.detach']);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('Skipping the partition release of device device-1'));
+    expect(logger.error).not.toHaveBeenCalled();
   });
 
   it('refuses the attach before netris runs when ufm refuses', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     ufm.attach.mockRejectedValueOnce(new Error('Host gpu-1 has no InfiniBand GUIDs recorded'));
 
-    await expect(service.attach('dep-1', 'device-1')).rejects.toThrow(/no InfiniBand GUIDs/);
+    await expect(service.attach('dep-1', 'device-1')).rejects.toThrow(new Error(EAST_WEST_FAILED_CUSTOMER_ERROR));
 
     expect(netris.attach).not.toHaveBeenCalled();
     expect(ufm.detach).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'Zone zone-1 has no P_Key range configured (UFM_PKEY_RANGES); refusing to allocate a partition',
+    "Host gpu-1 (device-1) still belongs to another rental's partition: a088c20300e10101 in partition 0x1001 " +
+      '(deployment 9b2f7c1e-5d44-4c1a-9f0e-3a6b8d2e7f10). That release must succeed before the host can join',
+    'ufm_unreachable: GET https://10.20.0.5:9443/ufmRest/app/ufm_version timed out',
+  ])('tells the customer nothing of the ufm refusal "%s" and logs all of it', async (refusal) => {
+    useUfm();
+    ufm.attach.mockRejectedValueOnce(new Error(refusal));
+
+    const failure = await service.attach('dep-1', 'device-1').catch((error: unknown) => error);
+
+    const text = failure instanceof Error ? failure.message : String(failure);
+    expect(text).toBe(EAST_WEST_FAILED_CUSTOMER_ERROR);
+    for (const internal of ['UFM_', 'https://', '0x1001', '9b2f7c1e-5d44-4c1a-9f0e-3a6b8d2e7f10', 'a088c203']) {
+      expect(text).not.toContain(internal);
+    }
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(`device device-1 (deployment dep-1)`));
+    expect(logger.error).toHaveBeenCalledWith(expect.stringContaining(refusal));
+  });
+
   it('releases the ufm attach when netris then fails', async () => {
-    eastWest = { INFINIBAND: ufm };
+    useUfm();
     netris.attach.mockRejectedValueOnce(new Error('netris down'));
 
     await expect(service.attach('dep-1', 'device-1')).rejects.toThrow('netris down');
@@ -469,6 +558,7 @@ describe('ClusterNetworkService', () => {
   });
 
   it('fails the attach when the bound fabric provider is not attached', async () => {
+    deviceIn(ZoneNetworkType.VPC, 'INFINIBAND');
     unattached = 'INFINIBAND';
 
     await expect(service.attach('dep-1', 'device-1')).rejects.toThrow(/its implementation is not attached/);

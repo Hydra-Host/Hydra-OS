@@ -282,7 +282,9 @@ describe('RbacService service-user role assignment', () => {
     expect(tx.member.update).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: 'svc-member' }, data: { assignedRoleId: 'reader-2' } }),
     );
-    expect(emit).toHaveBeenCalledWith(tx);
+    expect(emit).toHaveBeenCalledWith(tx, {
+      previousRoleIdByMemberId: new Map([['svc-member', 'reader']]),
+    });
   });
 
   it('still assigns an ordinary role to a human member through the shared helper', async () => {

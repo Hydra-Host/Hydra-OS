@@ -129,6 +129,39 @@ describe('OwnedDevicesResolverService.listOwned', () => {
     expect(device).toMatchObject({ device_id: 'pdu-1', kind: 'pdu', pdu_profile: 'vertiv-geist', bmc_ip: '10.4.0.2' });
   });
 
+  it('pushes only the ICMP addresses that are IP literals', async () => {
+    const resolver = makeResolver({
+      owned: new Set(['pdu-1']),
+      ids: ['pdu-1'],
+      data: {
+        'pdu-1': {
+          role: { slug: 'pdu' },
+          device_type: { slug: 'vertiv-geist-imd', manufacturer: { slug: 'vertiv' } },
+          bmc_ip: '10.4.0.2',
+          private_ip: 'private.example.com',
+          public_ip: '203.0.113.7',
+        },
+      },
+    });
+
+    const [device] = await resolver.listOwned(TIMING);
+
+    expect(device).toMatchObject({
+      address_families: ['ipmi', 'public'],
+      icmp_addresses: { ipmi: '10.4.0.2', public: '203.0.113.7' },
+    });
+  });
+
+  it('does not push a device whose management address is not an IP literal', async () => {
+    const resolver = makeResolver({
+      owned: new Set(['pdu-1']),
+      ids: ['pdu-1'],
+      data: { 'pdu-1': { role: { slug: 'pdu' }, bmc_ip: 'pdu.example.com' } },
+    });
+
+    expect(await resolver.listOwned(TIMING)).toEqual([]);
+  });
+
   it('gives a PDU whose model names no vendor the profile its probed vendor oid falls under, and keeps asking the ones still unidentified', async () => {
     const schedule = vi.fn();
     const vendorOids: Record<string, string> = {
@@ -314,6 +347,116 @@ describe('OwnedDevicesResolverService.listOwned', () => {
     });
   });
 
+  it('pushes a Device.internalName with dollar signs unchanged, for the manager to escape', async () => {
+    const resolver = makeResolver({
+      owned: new Set(['pdu-1']),
+      ids: ['pdu-1'],
+      data: { 'pdu-1': { role: { slug: 'pdu' }, bmc_ip: '10.4.0.2', internal_name: 'pdu-${A}' } },
+    });
+
+    const devices = await resolver.listOwned(TIMING);
+
+    expect(devices.map((d) => d.internal_name)).toEqual(['pdu-${A}']);
+  });
+
+  it.each(['a@{store:secret}'])(
+    'pushes no Device.internalName that telegraf would expand: %j',
+    async (internalName) => {
+      const resolver = makeResolver({
+        owned: new Set(['pdu-1']),
+        ids: ['pdu-1'],
+        data: { 'pdu-1': { role: { slug: 'pdu' }, bmc_ip: '10.4.0.2', internal_name: internalName } },
+      });
+
+      const devices = await resolver.listOwned(TIMING);
+
+      expect(devices.map((d) => d.internal_name)).toEqual([null]);
+    },
+  );
+
+  it.each([
+    ['community', { version: '2c' as const, community: 'a@{store:secret}' }],
+    [
+      'user',
+      {
+        version: '3' as const,
+        v3: { user: 'a@{store:secret}', authProtocol: 'SHA' as const, authPass: 'x' },
+      },
+    ],
+  ])('keeps a device whose SNMP %s telegraf would expand as a secret reference, without its SNMP part', async (_label, snmp) => {
+    const schedule = vi.fn();
+    const resolver = new OwnedDevicesResolverService(
+      partitioner(new Set(['pdu-1'])),
+      staticCreds({}),
+      activeDevices(['pdu-1'], { 'pdu-1': { role: { slug: 'pdu' }, bmc_ip: '10.4.0.2' } }),
+      INFRA_TARGETS,
+      PDU_CLASSIFIER,
+      SILENT_LOGGER,
+      '',
+      { snmpCreds: { get: async () => snmp }, snmpProbe: { schedule } },
+    );
+
+    const devices = await resolver.listOwned(TIMING);
+
+    expect(devices).toHaveLength(1);
+    expect(devices[0]).toMatchObject({
+      device_id: 'pdu-1',
+      bmc_ip: '10.4.0.2',
+      snmp_community: null,
+      snmp_v3: null,
+      snmp_refused: true,
+    });
+    expect(schedule).toHaveBeenCalledWith(
+      [expect.objectContaining({ deviceId: 'pdu-1', snmp: null, sharedCommunity: false })],
+      expect.any(Number),
+      TIMING.snmpProbeMs,
+    );
+  });
+
+  it('warns once per device and field about a value telegraf would expand, across re-resolves', async () => {
+    const warning = vi.fn(async (_message: string, _context?: unknown) => {});
+    const resolver = new OwnedDevicesResolverService(
+      partitioner(new Set(['pdu:1'])),
+      staticCreds({}),
+      activeDevices(['pdu:1'], {
+        'pdu:1': { role: { slug: 'pdu' }, bmc_ip: '10.4.0.2', internal_name: 'a@{store:secret}' },
+      }),
+      INFRA_TARGETS,
+      PDU_CLASSIFIER,
+      { info: async () => {}, warning },
+      '',
+      { snmpCreds: { get: async () => ({ version: '2c', community: 'a@{b}' }) } },
+    );
+    const retime = { ...TIMING, targetRefreshMs: 0, unresolvedRetryMs: 0 };
+
+    await resolver.listOwned(retime);
+    await resolver.listOwned(retime);
+    await resolver.listOwned(retime);
+
+    const messages = warning.mock.calls.map(([message]) => message);
+    expect(messages.filter((m) => m.includes('internal_name'))).toHaveLength(1);
+    expect(messages.filter((m) => m.includes('SNMP identity'))).toHaveLength(1);
+    expect(messages.find((m) => m.includes('internal_name'))).toMatch(/the device is not collected$/);
+    expect(messages.find((m) => m.includes('SNMP identity'))).toMatch(/not polling it over SNMP$/);
+  });
+
+  it('keeps a v2c community with a dollar sign', async () => {
+    const resolver = new OwnedDevicesResolverService(
+      partitioner(new Set(['pdu-1'])),
+      staticCreds({}),
+      activeDevices(['pdu-1'], { 'pdu-1': { role: { slug: 'pdu' }, bmc_ip: '10.4.0.2' } }),
+      INFRA_TARGETS,
+      PDU_CLASSIFIER,
+      SILENT_LOGGER,
+      '',
+      { snmpCreds: { get: async () => ({ version: '2c', community: 'pa$sword' }) } },
+    );
+
+    const devices = await resolver.listOwned(TIMING);
+
+    expect(devices[0]).toMatchObject({ snmp_community: 'pa$sword' });
+  });
+
   it('skips routers, which share the switch slug but have no SNMP profile', async () => {
     const resolver = makeResolver({
       owned: new Set(['rt-1']),
@@ -409,6 +552,7 @@ describe('listOwnedDevices sensor demotion', () => {
       jobId: '',
       appClassName: 'test',
       warnedNoScrapeTarget: new Set<string>(),
+      warnedUnsafeFields: new Map<string, Set<string>>(),
       timing: TIMING,
     });
     const byId = Object.fromEntries(devices.map((d) => [d.device_id, d.sensors_disabled]));

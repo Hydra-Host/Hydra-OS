@@ -12,6 +12,26 @@ export const PROVIDER_ID = 'org-acme';
 export const TOKEN_ENDPOINT = 'https://idp.example.test/token';
 export const USERINFO_ENDPOINT = 'https://idp.example.test/userinfo';
 
+export const memoryStorage = (store: Map<string, string>): SecondaryStorage => ({
+  get: async (key) => store.get(key) ?? null,
+  set: async (key, value) => {
+    store.set(key, value);
+  },
+  delete: async (key) => {
+    store.delete(key);
+  },
+  getAndDelete: async (key) => {
+    const value = store.get(key) ?? null;
+    store.delete(key);
+    return value;
+  },
+  increment: async (key) => {
+    const next = Number(store.get(key) ?? 0) + 1;
+    store.set(key, String(next));
+    return next;
+  },
+});
+
 const isPlainObject = (value: unknown): value is Where =>
   typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date);
 
@@ -21,10 +41,12 @@ const matchesField = (actual: unknown, expected: unknown): boolean => {
   const fold = (value: unknown) => (mode === 'insensitive' && typeof value === 'string' ? value.toLowerCase() : value);
   return Object.entries(ops).every(([op, value]) => {
     if (op === 'equals') return fold(actual) === fold(value);
-    if (op === 'not') return fold(actual) !== fold(value);
+    if (op === 'not') return isPlainObject(value) ? !matchesField(actual, value) : fold(actual) !== fold(value);
     if (op === 'in') return Array.isArray(value) && value.includes(actual);
     if (op === 'gt') return actual instanceof Date && value instanceof Date && actual > value;
     if (op === 'lt') return actual instanceof Date && value instanceof Date && actual < value;
+    if (op === 'gte') return actual instanceof Date && value instanceof Date && actual >= value;
+    if (op === 'lte') return actual instanceof Date && value instanceof Date && actual <= value;
     throw new Error(`fake prisma: unsupported operator ${op}`);
   });
 };
@@ -34,6 +56,7 @@ const matches = (row: Row, where: Where | undefined): boolean => {
   return Object.entries(where).every(([key, expected]) => {
     if (key === 'AND') return Array.isArray(expected) && expected.every((w) => matches(row, w));
     if (key === 'OR') return Array.isArray(expected) && expected.some((w) => matches(row, w));
+    if (key.includes('_') && !(key in row) && isPlainObject(expected)) return matches(row, expected);
     return matchesField(row[key], expected);
   });
 };
@@ -193,9 +216,6 @@ export interface SignInOptions {
   seed?: Partial<Tables>;
   body?: Row;
   providerId?: string;
-  /** Hits the shared, parameterless `/sso/callback` route (what `redirectURI: '/sso/callback'`
-   *  makes every real IdP redirect actually use) instead of the legacy `/sso/callback/:providerId` one. */
-  sharedCallback?: boolean;
   secondaryStorage?: SecondaryStorage;
   ssoProvisionUser?: SsoProvisionUser;
   authOptions?: Partial<CreateAuthClientOptions>;
@@ -207,7 +227,6 @@ export const attemptSsoSignIn = async (
     seed = {},
     body,
     providerId = PROVIDER_ID,
-    sharedCallback = false,
     secondaryStorage,
     ssoProvisionUser,
     authOptions,
@@ -243,9 +262,8 @@ export const attemptSsoSignIn = async (
   if (start.status !== 200) return { start, callback: null, tables, auth };
   const authorizeUrl = new URL((await start.json()).url);
 
-  const callbackPath = sharedCallback ? '/api/v1/auth/sso/callback' : `/api/v1/auth/sso/callback/${providerId}`;
   const callback = await auth.handler(
-    new Request(`${ORIGIN}${callbackPath}?code=auth-code&state=${authorizeUrl.searchParams.get('state')}`, {
+    new Request(`${ORIGIN}/api/v1/auth/sso/callback?code=auth-code&state=${authorizeUrl.searchParams.get('state')}`, {
       headers: { cookie: cookieHeader(start), origin: ORIGIN },
     }),
   );

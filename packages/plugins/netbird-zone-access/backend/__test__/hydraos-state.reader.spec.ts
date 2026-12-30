@@ -47,6 +47,7 @@ describe('HydraOsStateReader zone reads', () => {
     uuidSuffix: 'a1b2c3',
     networkType: 'FLAT',
     deletedAt: '2026-11-01T00:00:00.000Z',
+    approvalState: 'APPROVED',
   };
 
   it('lists every active zone and the soft-deleted zones the ledger holds, with the owning organization', async () => {
@@ -87,6 +88,50 @@ describe('HydraOsStateReader zone reads', () => {
     expect(db.$queryRawUnsafe.mock.calls[0]?.[0]).not.toContain('"deletedAt" IS NULL');
   });
 
+  it('reads the approval state with a zone that is soft-deleted or pending', async () => {
+    const pending = { ...DELETED, approvalState: 'PENDING' };
+    const { reader, db } = makeReader([pending]);
+
+    await expect(reader.getZoneByIdWithDeleted(ZONE_ID)).resolves.toEqual(
+      expect.objectContaining({ approvalState: 'PENDING' }),
+    );
+    await expect(reader.getZonesByIdWithDeleted([ZONE_ID])).resolves.toEqual([
+      expect.objectContaining({ approvalState: 'PENDING' }),
+    ]);
+
+    for (const [sql] of db.$queryRawUnsafe.mock.calls) {
+      expect(sql).toContain('"approvalState"');
+      expect(sql).not.toContain(`"approvalState" = 'APPROVED'`);
+    }
+  });
+
+  it('rejects a zone row with an approval state it does not know', async () => {
+    const { reader } = makeReader([{ ...DELETED, approvalState: 'REJECTED' }]);
+
+    await expect(reader.getZoneByIdWithDeleted(ZONE_ID)).rejects.toThrow();
+  });
+
+  it('reads only approved, live zones for the list of active zones', async () => {
+    const { reader, db } = makeReader([{ ...DELETED, deletedAt: null }]);
+
+    await expect(reader.getActiveZones()).resolves.toHaveLength(1);
+
+    const sql = String(db.$queryRawUnsafe.mock.calls[0]?.[0]);
+    expect(sql).toContain('"deletedAt" IS NULL');
+    expect(sql).toContain(`"approvalState" = 'APPROVED'`);
+  });
+
+  it('reads one zone by id only when it is approved and live, and answers null for any other', async () => {
+    const { reader, db } = makeReader([]);
+
+    await expect(reader.getZoneById(ZONE_ID)).resolves.toBeNull();
+
+    expect(db.$queryRawUnsafe).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('id = $1'), ZONE_ID);
+    const sql = String(db.$queryRawUnsafe.mock.calls[0]?.[0]);
+    expect(sql).toContain('"deletedAt" IS NULL');
+    expect(sql).toContain(`"approvalState" = 'APPROVED'`);
+  });
+
   it('reads nothing for an empty list of ids', async () => {
     const { reader, db } = makeReader([]);
 
@@ -100,11 +145,12 @@ describe('HydraOsStateReader zone controller', () => {
   const ZCTRL_ID = '55555555-5555-4555-8555-555555555555';
 
   it('reads a live zone controller device of the zone with the zone controller and zone ids as bound parameters', async () => {
-    const { reader, db } = makeReader([{ id: ZCTRL_ID, name: 'bridge-11111-55555' }]);
+    const { reader, db } = makeReader([{ id: ZCTRL_ID, name: 'bridge-11111-55555', inMaintenance: false }]);
 
     await expect(reader.getZoneZctrl(ZONE_ID, ZCTRL_ID)).resolves.toEqual({
       id: ZCTRL_ID,
       name: 'bridge-11111-55555',
+      inMaintenance: false,
     });
 
     expect(db.$queryRawUnsafe).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"Device"'), ZCTRL_ID, ZONE_ID);
@@ -125,8 +171,8 @@ describe('HydraOsStateReader zone controller', () => {
 describe('HydraOsStateReader zone controller identities', () => {
   it('reads the heartbeats of one zone from the last 24 hours with the zone id and the wt0 name as bound parameters', async () => {
     const rows = [
-      { instanceId: 'bridge-a', netbirdIp: '100.64.0.5' },
-      { instanceId: 'bridge-b', netbirdIp: null },
+      { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false },
+      { instanceId: 'bridge-b', netbirdIp: null, inMaintenance: false },
     ];
     const { reader, db } = makeReader(rows);
 
@@ -138,10 +184,11 @@ describe('HydraOsStateReader zone controller identities', () => {
       'wt0',
     );
     expect(db.$queryRawUnsafe.mock.calls[0]?.[0]).toContain("interval '24 hours'");
+    expect(db.$queryRawUnsafe.mock.calls[0]?.[0]).toContain('m."disabledAt" IS NULL');
   });
 
   it('rejects a heartbeat row with no instance id', async () => {
-    const { reader } = makeReader([{ netbirdIp: '100.64.0.5' }]);
+    const { reader } = makeReader([{ netbirdIp: '100.64.0.5', inMaintenance: false }]);
 
     await expect(reader.getZoneZctrlIdentities(ZONE_ID)).rejects.toThrow();
   });

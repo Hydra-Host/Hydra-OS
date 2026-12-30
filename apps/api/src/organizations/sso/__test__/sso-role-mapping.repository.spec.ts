@@ -9,7 +9,7 @@ const FORWARDING_CONFIG = JSON.stringify({ clientId: 'client-1', mapping: { extr
 function build(provider: Record<string, unknown> | null) {
   const prisma = {
     ssoProvider: { findUnique: vi.fn().mockResolvedValue(provider) },
-    ssoRoleMapping: { findMany: vi.fn().mockResolvedValue(MAPPINGS) },
+    ssoRoleMapping: { findMany: vi.fn().mockResolvedValue(MAPPINGS), findUnique: vi.fn().mockResolvedValue(null) },
   };
   const repository = new SsoRoleMappingsRepository(prisma as never);
   return { prisma, repository };
@@ -74,5 +74,55 @@ describe('SsoRoleMappingsRepository.findRoleSyncConfig', () => {
     const { repository } = build(null);
 
     await expect(repository.findRoleSyncConfig(PROVIDER_ID)).resolves.toBeNull();
+  });
+});
+
+describe('SsoRoleMappingsRepository transaction client', () => {
+  const buildMapping = () => {
+    const delegate = () => ({
+      findFirst: vi.fn().mockResolvedValue({ id: 'mapping-1' }),
+      delete: vi.fn().mockResolvedValue({ id: 'mapping-1' }),
+    });
+    const prisma = { ssoRoleMapping: delegate() };
+    const tx = { ssoRoleMapping: delegate() };
+    return { prisma, tx, repository: new SsoRoleMappingsRepository(prisma as never) };
+  };
+
+  it('reads and deletes through the given transaction client and leaves the pooled client alone', async () => {
+    const { prisma, tx, repository } = buildMapping();
+
+    await repository.findByIdForProvider('mapping-1', PROVIDER_ID, tx as never);
+    await repository.delete('mapping-1', tx as never);
+
+    expect(tx.ssoRoleMapping.findFirst).toHaveBeenCalledExactlyOnceWith({
+      where: { id: 'mapping-1', providerId: PROVIDER_ID },
+    });
+    expect(tx.ssoRoleMapping.delete).toHaveBeenCalledExactlyOnceWith({ where: { id: 'mapping-1' } });
+    expect(prisma.ssoRoleMapping.findFirst).not.toHaveBeenCalled();
+    expect(prisma.ssoRoleMapping.delete).not.toHaveBeenCalled();
+  });
+
+  it('uses the pooled client when no transaction client is given', async () => {
+    const { prisma, repository } = buildMapping();
+
+    await repository.findByIdForProvider('mapping-1', PROVIDER_ID);
+    await repository.delete('mapping-1');
+
+    expect(prisma.ssoRoleMapping.findFirst).toHaveBeenCalledTimes(1);
+    expect(prisma.ssoRoleMapping.delete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SsoRoleMappingsRepository.findByExternalValue', () => {
+  it('reads one mapping by the provider and external value key, through the transaction when given', async () => {
+    const { prisma, repository } = build(null);
+    const tx = { ssoRoleMapping: { findUnique: vi.fn().mockResolvedValue(MAPPINGS[0]) } };
+
+    await expect(repository.findByExternalValue(PROVIDER_ID, 'support', tx as never)).resolves.toEqual(MAPPINGS[0]);
+
+    expect(tx.ssoRoleMapping.findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: { providerId_externalValue: { providerId: PROVIDER_ID, externalValue: 'support' } },
+    });
+    expect(prisma.ssoRoleMapping.findUnique).not.toHaveBeenCalled();
   });
 });

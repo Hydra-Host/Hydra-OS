@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -297,6 +297,52 @@ describe('InitrdServingService.buildDeviceInitrdOnDemand — discovery initrd ca
     expect(cache.waitForLockRelease).toHaveBeenCalledOnce();
     expect(buildDiscovery).not.toHaveBeenCalled();
     expect((await stat(join(builds, buildName))).size).toBe('peer-bytes'.length);
+  });
+});
+
+describe('InitrdServingService.buildDeviceInitrdOnDemand — netplan change', () => {
+  const deviceUuid = 'abcdef00-1111-2222-3333-999955556666';
+  const buildName = `brokkr-discovery-${deviceUuid}.img`;
+
+  it.each([
+    ['a plain image', false, null],
+    ['a bootstrap image', true, null],
+    ['a rescue image', false, 'brokkr-live'],
+  ])('rebuilds %s after the netplan changes and reuses it while unchanged', async (_label, agentBootstrap, rescueOs) => {
+    const builds = await mkTmpBuildsDir('netplan-change');
+    const store = new Map<string, string>([[`device:${deviceUuid}:rescue:ssh_pub_keys`, 'ssh-ed25519 AAAADEPLOY r@h']]);
+    const cache = makeCache({
+      get: vi.fn(async (key: string) => store.get(key) ?? null),
+      set: vi.fn(async (key: string, value: string) => store.set(key, value)),
+    });
+    let netplan = 'nameservers: [1.1.1.1]';
+    const build = vi.fn(async () => {
+      await mkdir(builds, { recursive: true });
+      await writeFile(join(builds, buildName), netplan);
+    });
+    const svc = new InitrdServingService(
+      't',
+      makeDeps({
+        cache,
+        agentBootstrap,
+        getDeviceById: async () => ({ id: deviceUuid, netplan, rescue_os: rescueOs }),
+        buildHydraOsDiscoveryInitrd: build,
+      }),
+    );
+    const serve = async () => {
+      expect((await svc.buildDeviceInitrdOnDemand(buildName)).ready).toBe(true);
+      return readFile(join(builds, buildName), 'utf8');
+    };
+
+    expect(await serve()).toBe('nameservers: [1.1.1.1]');
+    expect(await serve()).toBe('nameservers: [1.1.1.1]');
+    expect(build).toHaveBeenCalledTimes(1);
+
+    netplan = 'nameservers: [9.9.9.9]';
+
+    expect(await serve()).toBe('nameservers: [9.9.9.9]');
+    expect(await serve()).toBe('nameservers: [9.9.9.9]');
+    expect(build).toHaveBeenCalledTimes(2);
   });
 });
 

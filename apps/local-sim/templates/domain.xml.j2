@@ -17,10 +17,10 @@
    Networking:
    - macOS: socket_vmnet daemon owns the data plane; qemu connects to its
      UNIX socket via `-netdev stream`. virtio-net-pci on pcie.0:0x2.
-   - Linux: a flat L2 kernel bridge ('br-brokkr') created by fleet.py's
+   - Linux: a flat L2 kernel bridge (LOCAL_DATA_BRIDGE) created by fleet.py's
      ensure_data_plane_bridge (no libvirt network, no dnsmasq, no DHCP —
      VMs use the static netplan baked into the initrd). domain XML attaches
-     via <interface type='bridge'><source bridge='br-brokkr'/>.
+     via <interface type='bridge'><source bridge='{{ data_bridge }}'/>.
 
    Disk presentation is identical on both: virtio-scsi, sparse raw .img,
    rotation_rate=1 + discard=unmap so the guest sees an SSD that honors
@@ -32,7 +32,7 @@
   <!-- Marks this domain as managed by this stack's slot tag so teardown can find its own
        sim VMs (incl. orphans from removed fleet nodes) without touching a sibling stack's. -->
   <metadata>
-    <brokkr:managed xmlns:brokkr='https://brokkr.local/sim/v1'>{{ managed_tag }}</brokkr:managed>
+    <hydraos:managed xmlns:hydraos='{{ domain_ns }}'>{{ managed_tag }}</hydraos:managed>
   </metadata>
   <memory unit='MiB'>{{ node.memory_mb }}</memory>
   <currentMemory unit='MiB'>{{ node.memory_mb }}</currentMemory>

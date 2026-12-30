@@ -9,8 +9,8 @@ const SALT_LENGTH = 16;
 function randomSalt(): string {
   const bytes = randomBytes(SALT_LENGTH);
   let salt = '';
-  for (let i = 0; i < SALT_LENGTH; i++) {
-    salt += SALT_ALPHABET[bytes[i] & 0x3f];
+  for (const byte of bytes) {
+    salt += SALT_ALPHABET[byte & 0x3f];
   }
   return salt;
 }

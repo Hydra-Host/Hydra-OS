@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import type { SagaContext } from '../../../saga-framework/saga.types';
 import { credsFromContext } from '../../steps/power-control-context';
+import { type IdentityWarningSource, NO_IDENTITY_WARNINGS, withIdentityWarnings } from '../identity-warning-ledger';
 
 interface RedfishOperationsLike {
   disableOsBootOptions(
@@ -15,9 +16,16 @@ interface RedfishOperationsLike {
 
 @Injectable()
 export class DisableOsBootStep {
-  constructor(private readonly redfish: RedfishOperationsLike) {}
+  constructor(
+    private readonly redfish: RedfishOperationsLike,
+    private readonly identityWarnings: IdentityWarningSource = NO_IDENTITY_WARNINGS,
+  ) {}
 
-  async execute(ctx: SagaContext): Promise<{ success: boolean }> {
+  execute(ctx: SagaContext): Promise<{ success: boolean }> {
+    return withIdentityWarnings(this.identityWarnings, ctx, (stepCtx) => this.run(stepCtx));
+  }
+
+  private async run(ctx: SagaContext): Promise<{ success: boolean }> {
     const { bmcIp, username, password } = credsFromContext(ctx);
     const success = await this.redfish.disableOsBootOptions(String(ctx.deviceId), bmcIp, username, password, ctx.jobId);
     if (!success) {

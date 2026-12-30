@@ -5,9 +5,8 @@ import { ConfigGenerationGate, loadConfigSafetyIntervalMs } from '../common/redi
 import { createIoredisDriverFactory } from '../common/redis/redis-client/ioredis-driver.js';
 import { RedisClient } from '../common/redis/redis-client/redis.client.js';
 import { loadRedisConfig } from '../common/redis/redis-client/redis.config.js';
-import { dhcpClientLease, dhcpPxeDecision, liveKernelIp } from '../common/redis/redis-keys.js';
+import { dhcpClientLease, liveKernelIp } from '../common/redis/redis-keys.js';
 import { RedisService } from '../common/redis/redis.service.js';
-import type { DhcpAtomValue } from '../dhcp/dhcp-atom-value.schema.js';
 import { DhcpConfigReaderService } from '../dhcp/dhcp-config-reader.service.js';
 import { DhcpServerService } from '../dhcp/dhcp-manager.service.js';
 import { defaultDhcpRuntimeConfig, type DhcpRuntimeConfig } from '../dhcp/dhcp.config.js';
@@ -17,10 +16,11 @@ import { PXE_DECISION_TTL_SECONDS } from '../dhcp/pxe-decision.js';
 import { getLeaderConfig } from '../leader-election/leader-election.config.js';
 import { getLeaderService } from '../leader-election/leader-election.service.js';
 import { ContextLogger, logInfo, logWarning } from '../logger/logger.service.js';
+import { dhcpPxeDecision, type DhcpAtomValue } from '../wire/index.js';
 import { getPeerClientFacingIpv4, getPeerServerIds } from '../zctrl-network/zctrl-registry-reader.js';
 import { resolveZonePrefix } from './resolve-zone-prefix.js';
 
-import { setAtomServedIps } from './atom-served-ips-holder.js';
+import { acceptDeviceNetworkSource, setAtomServedIps } from './atom-served-ips-holder.js';
 import { getDhcpLeaseCacheOrThrow, setDhcpLeaseCache } from './dhcp-lease-cache-holder.js';
 import { getDhcpRegistryRedisOrThrow, setDhcpRegistryRedis } from './dhcp-registry-redis-holder.js';
 import { setDhcpStandbyHealthGetter } from './dhcp-standby-health-holder.js';
@@ -113,6 +113,7 @@ export function buildDhcpServerDeps(env: NodeJS.ProcessEnv = process.env): DhcpS
       const configReader = new DhcpConfigReaderService(
         redisClient,
         new ContextLogger(),
+        resolveZonePrefix(env),
         new ConfigGenerationGate(redisClient, {
           consumer: 'dhcp-config',
           safetyIntervalMs: loadConfigSafetyIntervalMs(env),
@@ -133,6 +134,7 @@ export function buildDhcpServerDeps(env: NodeJS.ProcessEnv = process.env): DhcpS
         readAtoms,
         readZoneOps: (jobId) => configReader.readZoneOps(jobId),
         publishAtomServedIps: setAtomServedIps,
+        acceptSource: acceptDeviceNetworkSource,
         onStop: () => redisClient.close(),
         recordPxeDecision: async (mac, decision, mode, atMs) => {
           await redisClient.hset(

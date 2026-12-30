@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { attemptSsoSignIn, ORIGIN, PROVIDER_ID, providerRow, type Row } from './sso-fake-database';
+import { attemptSsoSignIn, memberRow, ORIGIN, PROVIDER_ID, providerRow, type Row } from './sso-fake-database';
 
 const VICTIM_EMAIL = 'victim@acme.test';
 
-const victimSeed = (overrides: { email?: string } = {}) => {
+const victimSeed = (overrides: { email?: string; member?: boolean } = {}) => {
   const email = overrides.email ?? VICTIM_EMAIL;
   return {
     user: [
@@ -19,6 +19,7 @@ const victimSeed = (overrides: { email?: string } = {}) => {
       },
     ],
     account: [{ id: 'cred-1', userId: 'victim-1', providerId: 'credential', accountId: 'victim-1' }],
+    member: overrides.member ? [memberRow('victim-1', 'org-1', [])] : [],
     invitation: [
       {
         id: 'inv-1',
@@ -83,9 +84,20 @@ describe('a provider that has proven its domain', () => {
     vi.unstubAllGlobals();
   });
 
-  it('links an invited existing user whose email is on the verified domain', async () => {
+  it('does not link an existing user who is only invited, and leaves the invitation pending', async () => {
     const result = await attemptSsoSignIn(assertedClaims(VICTIM_EMAIL), {
       seed: { ...victimSeed(), ssoProvider: [providerRow()] },
+    });
+
+    expect(ssoAccounts(result.tables)).toHaveLength(0);
+    expect(refused(result)).toBe(true);
+    expect(result.callback?.headers.getSetCookie().join(';') ?? '').not.toContain('session_token');
+    expect(result.tables['invitation']).toEqual([expect.objectContaining({ id: 'inv-1', status: 'pending' })]);
+  });
+
+  it('links an existing member whose email is on the verified domain', async () => {
+    const result = await attemptSsoSignIn(assertedClaims(VICTIM_EMAIL), {
+      seed: { ...victimSeed({ member: true }), ssoProvider: [providerRow()] },
     });
 
     expect(refused(result)).toBe(false);
@@ -95,7 +107,7 @@ describe('a provider that has proven its domain', () => {
   it('links a subdomain email of the verified domain', async () => {
     const email = 'victim@eu.acme.test';
     const result = await attemptSsoSignIn(assertedClaims(email), {
-      seed: { ...victimSeed({ email }), ssoProvider: [providerRow()] },
+      seed: { ...victimSeed({ email, member: true }), ssoProvider: [providerRow()] },
     });
 
     expect(refused(result)).toBe(false);
@@ -130,7 +142,7 @@ describe('a provider that has proven its domain', () => {
       domainVerifiedAt: null,
     });
     const result = await attemptSsoSignIn(assertedClaims(VICTIM_EMAIL), {
-      seed: { ...victimSeed(), ssoProvider: [squatter, providerRow()] },
+      seed: { ...victimSeed({ member: true }), ssoProvider: [squatter, providerRow()] },
       body: { email: VICTIM_EMAIL, callbackURL: `${ORIGIN}/` },
     });
 

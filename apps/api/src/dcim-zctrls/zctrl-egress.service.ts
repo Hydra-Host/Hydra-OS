@@ -71,7 +71,7 @@ export class ZctrlEgressService {
     private readonly prisma: PrismaClient,
   ) {}
 
-  /** The public egress networks of the zone controllers of every organization; operator-scope callers only. */
+  /** The public egress networks of the zone controllers of approved zones of every organization; operator-scope callers only. */
   async getEgressNetworks(): Promise<ZoneControllerEgressResponse> {
     this.contextService.requirePermission('zctrl-egress', 'read');
     return { networks: mergeEgressRows(await this.loadRows()) };
@@ -82,7 +82,7 @@ export class ZctrlEgressService {
       WITH zctrl AS (
         SELECT d.id, d.name, z.id AS "zoneId", z.name AS "zoneName", z."uuidSuffix" AS "zoneUuidSuffix"
         FROM "Device" d
-        JOIN "Zone" z ON z.id = d."zoneId" AND z."deletedAt" IS NULL
+        JOIN "Zone" z ON z.id = d."zoneId" AND z."deletedAt" IS NULL AND z."approvalState" = 'APPROVED'
         WHERE d.role = 'Bridge' AND d."deletedAt" IS NULL
       ),
       inside AS (
@@ -104,7 +104,7 @@ export class ZctrlEgressService {
       UNION ALL
       SELECT p.prefix::text, 'nat-prefix', z.id, z.name, z."uuidSuffix", NULL
       FROM "Prefix" p
-      JOIN "Zone" z ON z.id = p."zoneId" AND z."deletedAt" IS NULL
+      JOIN "Zone" z ON z.id = p."zoneId" AND z."deletedAt" IS NULL AND z."approvalState" = 'APPROVED'
       LEFT JOIN "IpamPrefixVlanRole" pr ON pr.id = p."prefixRoleId"
       WHERE p."deletedAt" IS NULL
         AND p.status = 'ACTIVE'

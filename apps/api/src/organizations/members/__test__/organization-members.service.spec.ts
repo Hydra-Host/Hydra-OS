@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import { OrganizationMembershipRole } from '@repo/database';
+import { AuthType } from 'src/auth/identity-context';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { SsoLockGateInfo } from '../../sso/organization-sso.repository';
@@ -265,6 +266,30 @@ describe('OrganizationMembershipsService', () => {
   });
 
   describe('setDefaultOrganization', () => {
+    it('refuses an API key identity with 403 and writes nothing', async () => {
+      const { service, repo, context, prisma } = build();
+      Object.assign(context, { identity: { authType: AuthType.ApiKey } });
+
+      await expect(service.setDefaultOrganization('actor', 'org-2')).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(repo.setDefaultOrganization).not.toHaveBeenCalled();
+    });
+
+    it('still switches the org for a session identity', async () => {
+      const { service, repo, context } = build();
+      Object.assign(context, { identity: { authType: AuthType.Session } });
+      repo.setDefaultOrganization.mockResolvedValue({
+        member: { id: 'member-2', userId: 'actor', organizationId: 'org-2', isDefaultOrg: true, assignedRole },
+        previousOrganizationId: 'org-1',
+      });
+
+      await expect(service.setDefaultOrganization('actor', 'org-2')).resolves.toMatchObject({
+        organizationId: 'org-2',
+      });
+    });
+
     it('switches the org, writes an audit event tagged with the from/to orgs, and returns the projection', async () => {
       const { service, repo, eventLog, tx } = build();
       repo.setDefaultOrganization.mockResolvedValue({
@@ -276,6 +301,7 @@ describe('OrganizationMembershipsService', () => {
           assignedRole,
         },
         previousOrganizationId: 'org-1',
+        changed: true,
       });
 
       const result = await service.setDefaultOrganization('actor', 'org-2');
@@ -307,6 +333,7 @@ describe('OrganizationMembershipsService', () => {
           assignedRole,
         },
         previousOrganizationId: 'org-9',
+        changed: true,
       });
 
       await service.setDefaultOrganization('actor', 'org-2');
@@ -330,6 +357,7 @@ describe('OrganizationMembershipsService', () => {
           assignedRole,
         },
         previousOrganizationId: null,
+        changed: true,
       });
 
       await service.setDefaultOrganization('actor', 'org-2');
@@ -340,6 +368,45 @@ describe('OrganizationMembershipsService', () => {
           metadata: { userId: 'actor', fromOrganizationId: null, toOrganizationId: 'org-2' },
         }),
       );
+    });
+
+    it('writes no event and returns the same projection when the organization already is the default', async () => {
+      const { service, repo, eventLog } = build();
+      repo.setDefaultOrganization.mockResolvedValue({
+        member: {
+          id: 'member-2',
+          userId: 'actor',
+          organizationId: 'org-2',
+          isDefaultOrg: true,
+          assignedRole,
+        },
+        previousOrganizationId: 'org-2',
+        changed: false,
+      });
+
+      const result = await service.setDefaultOrganization('actor', 'org-2');
+
+      expect(eventLog.recordInTransaction).not.toHaveBeenCalled();
+      expect(result).toEqual({ userId: 'actor', organizationId: 'org-2', role: assignedRole.name, isDefaultOrg: true });
+    });
+
+    it('writes an event when the repository reports a change although the previous holder is the target', async () => {
+      const { service, repo, eventLog } = build();
+      repo.setDefaultOrganization.mockResolvedValue({
+        member: {
+          id: 'member-2',
+          userId: 'actor',
+          organizationId: 'org-2',
+          isDefaultOrg: true,
+          assignedRole,
+        },
+        previousOrganizationId: 'org-2',
+        changed: true,
+      });
+
+      await service.setDefaultOrganization('actor', 'org-2');
+
+      expect(eventLog.recordInTransaction).toHaveBeenCalledTimes(1);
     });
 
     it('throws 404 and writes no event when the target membership does not exist', async () => {

@@ -1,4 +1,4 @@
-/** Structured Nomad HTTP 4xx/5xx error (prefer over raw fetch/undici failures). */
+/** Structured Nomad HTTP error: a 3xx (not followed), 4xx or 5xx answer, or status 0 for a network error. */
 export class NomadHttpError extends Error {
   readonly status: number;
   readonly body: unknown;
@@ -19,6 +19,11 @@ export class NomadHttpError extends Error {
     this.path = args.path;
     this.method = args.method;
   }
+}
+
+/** An ID that cannot be one path segment of a Nomad URL; no request was sent. */
+export class NomadInvalidIdError extends Error {
+  override readonly name = 'NomadInvalidIdError';
 }
 
 /** True when Nomad answered 404: the job or Variable asked for is not there. */

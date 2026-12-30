@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { nonEmptyLiteralConfigStringSchema } from './telegraf-substitution';
+
 // mirrors the hub's SnmpV3SecretSchema, which validates on write; this only guards the opened plaintext
 export const snmpV3CredentialsSchema = z
   .object({
@@ -33,7 +35,7 @@ export type DeviceSnmpCredentials =
 // what the zone controller pushes to telegraf-manager: everything but the passphrases, which telegraf
 // reads through the manager's secret store
 export const snmpV3ParamsSchema = z.object({
-  user: z.string().min(1),
+  user: nonEmptyLiteralConfigStringSchema,
   auth_protocol: snmpV3CredentialsSchema.shape.authProtocol,
   priv_protocol: snmpV3CredentialsSchema.shape.privProtocol.unwrap().nullable(),
 });

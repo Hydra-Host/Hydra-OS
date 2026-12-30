@@ -17,7 +17,7 @@ const ISSUER = 'https://mock-cognito.example.com/us-east-2_mockpool';
 const PROVIDER_ID = 'org-cognito';
 const CLIENT_ID = 'mock-cognito-client-id';
 const CLIENT_SECRET = 'mock-cognito-client-secret';
-const REDIRECT_URI = `${ORIGIN}/api/v1/auth/sso/callback/${PROVIDER_ID}`;
+const REDIRECT_URI = `${ORIGIN}/api/v1/auth/sso/callback`;
 
 const seedTables = (discovered: Awaited<ReturnType<ReturnType<typeof createSsoOidcDiscovery>>>): Tables => ({
   user: [],
@@ -184,7 +184,7 @@ describe('cognito oidc provider (offline_access rejection + profile-scope-omits-
 
     // Surfaces the same clear, actionable message deriveUserName throws -- not a generic 500 or a
     // silently-blank name -- and never creates the half-provisioned user.
-    expect(callback.headers.get('location')).toContain('error=A+name+is+required+to+create+a+user.');
+    expect(callback.headers.get('location')).toContain('error=USER_NAME_REQUIRED&error_description=A+name+is+required+to+create+a+user.');
     expect(tables.user).toHaveLength(0);
 
     restore();
@@ -228,7 +228,7 @@ describe('cognito oidc provider (offline_access rejection + profile-scope-omits-
       const authorizeResponse = await fetch(authorizeUrl, { redirect: 'manual' });
       const redirectLocation = new URL(authorizeResponse.headers.get('location') ?? '');
       return auth.handler(
-        new Request(`${ORIGIN}/api/v1/auth/sso/callback/${ROLE_PROVIDER_ID}${redirectLocation.search}`, {
+        new Request(`${ORIGIN}/api/v1/auth/sso/callback${redirectLocation.search}`, {
           headers: { cookie: cookieHeader(start), origin: ORIGIN },
         }),
       );
@@ -280,7 +280,7 @@ describe('cognito oidc provider (offline_access rejection + profile-scope-omits-
           jwksEndpoint: discovered.jwksEndpoint,
           // No userInfoEndpoint: buildOidcConfig omits it once rolesClaimName is set.
           tokenEndpointAuthentication: discovered.tokenEndpointAuthentication,
-          mapping: { id: 'sub', email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
+          mapping: { email: 'email', name: 'name', extraFields: { [ROLES_CLAIM_NAME]: ROLES_CLAIM_NAME } },
         }),
       });
 

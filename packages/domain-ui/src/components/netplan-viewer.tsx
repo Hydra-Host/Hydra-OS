@@ -90,23 +90,27 @@ export function NetplanViewer({ phase, yaml, isLoading, error, onPhaseChange, ac
     <Card>
       <CardHeader className="grid-cols-[1fr_auto]">
         <CardTitle>Netplan</CardTitle>
-        <CardDescription>Rendered network configuration for the selected boot phase.</CardDescription>
-        <CardAction className="flex items-end gap-2">
+        <CardDescription className="col-start-1">
+          Rendered network configuration for the selected boot phase.
+        </CardDescription>
+        <CardAction className="flex flex-wrap items-end gap-2 whitespace-nowrap max-sm:col-span-full max-sm:row-span-1 max-sm:row-start-3 max-sm:justify-self-start sm:justify-end">
           {action}
-          <SelectWrapper label="Phase" className="w-44">
-            <Select value={phase} onValueChange={handlePhaseChange} disabled={isLoading}>
-              <SelectTrigger aria-label="Netplan phase">
-                <SelectValue>{PHASE_OPTIONS.find((option) => option.value === phase)?.label}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {PHASE_OPTIONS.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </SelectWrapper>
+          <div className="w-50">
+            <SelectWrapper label="Phase">
+              <Select value={phase} onValueChange={handlePhaseChange} disabled={isLoading}>
+                <SelectTrigger aria-label="Netplan phase">
+                  <SelectValue>{PHASE_OPTIONS.find((option) => option.value === phase)?.label}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {PHASE_OPTIONS.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </SelectWrapper>
+          </div>
           <Button
             type="button"
             variant="outline"

@@ -6,7 +6,7 @@
     "composite": true,
     "jsx": "react-jsx",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
-    "tsBuildInfoFile": "./tsconfig.frontend.tsbuildinfo",
+    "tsBuildInfoFile": "./dist/esm/tsconfig.frontend.tsbuildinfo",
     // ESM + `bundler` resolution so `@repo/ui` subpath exports type-check and Vite consumes the emit natively.
     "module": "esnext",
     "moduleResolution": "bundler",

@@ -58,6 +58,7 @@ describe('roleVisibleToTenant', () => {
       'admin.servers:read',
       'admin.zones:maintenance',
       'admin.zones:read',
+      'bulk-upsert:write',
       'device-model:create',
       'device-model:delete',
       'device-model:update',

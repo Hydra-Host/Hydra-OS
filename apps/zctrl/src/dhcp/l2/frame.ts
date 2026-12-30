@@ -1,6 +1,7 @@
 import { getErrorMessage } from '../../common/error-utils.js';
+import { LIMITED_BROADCAST } from '../broadcast-socket.js';
 import { decodeIp, encodeIp } from '../dhcp-options.js';
-import { formatMac, macToBytes } from '../protocol.js';
+import { CHADDR_OFFSET, GIADDR_OFFSET, HLEN_OFFSET, formatMac, macToBytes } from '../protocol.js';
 
 const ETH_HEADER_LEN = 14;
 const IPV4_MIN_HEADER_LEN = 20;
@@ -12,6 +13,7 @@ const IPV4_DEFAULT_TTL = 64;
 const MAC_BYTES = 6;
 
 const BROADCAST_MAC = Buffer.from([0xff, 0xff, 0xff, 0xff, 0xff, 0xff]);
+const LIMITED_BROADCAST_IP = encodeIp(LIMITED_BROADCAST);
 
 export { BROADCAST_MAC, ETH_HEADER_LEN, ETHERTYPE_IPV4, IPV4_MIN_HEADER_LEN, MAC_BYTES, UDP_HEADER_LEN };
 
@@ -244,6 +246,16 @@ export function parseFrame(frame: Buffer): ParsedFrame {
   const isBroadcast = dstMac.equals(BROADCAST_MAC);
 
   return { srcMac, dstMac, srcIp, dstIp, srcPort, dstPort, payload, isBroadcast };
+}
+
+// A direct packet to 255.255.255.255 comes from the client itself, so its Ethernet source is its chaddr whatever the
+// destination MAC. Relayed packets, other destination IPs and short headers are not judged.
+export function isBroadcastFromOtherMac(frame: ParsedFrame): boolean {
+  const dhcp = frame.payload;
+  if (!frame.dstIp.equals(LIMITED_BROADCAST_IP) || dhcp.length < CHADDR_OFFSET + MAC_BYTES) return false;
+  if (dhcp.readUInt32BE(GIADDR_OFFSET) !== 0) return false;
+  if (dhcp.readUInt8(HLEN_OFFSET) !== MAC_BYTES) return true;
+  return !frame.srcMac.equals(dhcp.subarray(CHADDR_OFFSET, CHADDR_OFFSET + MAC_BYTES));
 }
 
 /** Decode a 4-byte IPv4 Buffer to dotted-quad string. Throws FrameParseError on invalid input. */

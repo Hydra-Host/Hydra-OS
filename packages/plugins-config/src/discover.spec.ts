@@ -506,7 +506,7 @@ describe('the SDK peer range', () => {
     const root = workspace(
       fixturePackage(
         '@example/plugin-caret',
-        { hydraos: { id: 'caret', backend: '.' }, peerDependencies: { '@hydrahost/plugin-sdk': '^1.0.0' } },
+        { hydraos: { id: 'caret', backend: '.' }, peerDependencies: { '@hydrahost/plugin-sdk': '^2.0.0' } },
         manifestEntry('caret'),
       ),
     );

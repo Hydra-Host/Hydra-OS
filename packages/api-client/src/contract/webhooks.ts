@@ -70,7 +70,7 @@ export const webhooksRoutes = c.router({
     },
     summary: 'Get webhook statistics for the active organization',
     description:
-      'Returns aggregate delivery statistics including success rate, failure count, and average response time across all webhook endpoints.',
+      'Returns webhook counts (total, active, and active webhooks with recorded failures) along with up to 20 recent delivery attempts across all endpoints.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

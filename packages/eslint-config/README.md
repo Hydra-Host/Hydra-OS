@@ -1,12 +1,19 @@
 # `@repo/eslint-config`
 
-`pnpm lint` runs each workspace's `lint` script through Turbo. Choose a preset in that script:
+The shared Oxlint presets. `pnpm lint` runs the `lint` script of each workspace through Turbo. A workspace names its preset in the `extends` of its `.oxlintrc.json`:
 
-- `oxlint -c ../eslint-config/oxlint-base.json .` for a regular package. This maps the ESLint and typescript-eslint recommended rules and loads `eslint-plugin-turbo`.
-- `oxlint --type-aware -c ../eslint-config/oxlint-nest.json .` for a NestJS package. The two additional rules use `tsrs`. It runs only the lint checks; `tsc` and `tsc6` still check and build the projects.
-- `oxlint --type-aware -c ../eslint-config/oxlint-types.json . && eslint .` for Nest packages with local selectors or rules that have different semantics in Oxlint. Use `nestSyntaxConfig` in the workspace ESLint config to avoid loading TypeScript twice.
-- `eslint .` for the React, accessibility and specialized ESLint configurations.
+- `oxlint-base.json` for a regular package, with `oxlint .` as the script.
+- `oxlint-react.json` for React code, with `oxlint .`. It adds the React, hooks and JSX rules, the browser globals and the import block of plugin frontends.
+- `oxlint-nest.json` for a NestJS package, with `oxlint --type-aware .`. The two typed rules use `tsrs`. It runs only the lint checks; `tsc` checks the types.
+- `oxlint-types.json` holds the two typed rules alone.
 
-Paths above are relative to `packages/<name>`. Keep custom exclusions in the workspace command. Oxlint resolves config ignore patterns relative to the config file, not the workspace. The staged-file hook uses the root ESLint config.
+Keep the exceptions of a workspace in its own `.oxlintrc.json`: Oxlint resolves `ignorePatterns` relative to the config file.
 
-`pnpm --filter @repo/eslint-config test` compares the effective ESLint rules for JS and TS with the Oxlint presets. Oxlint has no separate `no-dupe-args` or `no-octal` rule; strict mode rejects both constructs. Oxfmt sorts imports and Tailwind classes. Remove unused imports when lint reports them.
+- Oxlint does not inherit `env` or `settings` through `extends`. A preset sets `env` in an `overrides` entry for `**/*`, which it does inherit.
+- In a `no-restricted-imports` group, `@scope/*` matches one path segment. Write `@scope/**` to match subpaths too.
+- A later override replaces the options of a rule that an earlier one set. It does not merge them.
+- `oxlint-plugin.js` adds `hydraos/no-restricted-syntax`, which takes the selectors of the ESLint rule of the same name.
+
+`eslint` is a dependency of this package only because `eslint-plugin-turbo` and `eslint-plugin-react`, which Oxlint loads for one rule each, name it as a peer. Nothing runs it.
+
+`pnpm --filter @repo/eslint-config test` lints small fixtures with each preset. Oxfmt sorts imports and Tailwind classes. Remove unused imports when lint reports them.

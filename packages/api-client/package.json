@@ -63,12 +63,12 @@
   },
   "scripts": {
     "generate:version": "node scripts/generate-version.js",
-    "build": "node scripts/generate-version.js && tsup && tsc6 -p tsconfig.build.json --emitDeclarationOnly",
+    "build": "node scripts/generate-version.js && tsup && tsc -p tsconfig.build.json --emitDeclarationOnly --checkers 1 $TSC_BUILD_FLAGS",
     "dev": "node scripts/generate-version.js && tsup --watch",
     "typecheck": "tsc --noEmit --checkers 1",
     "test": "vitest run",
     "test:watch": "vitest",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json --ignore-pattern 'scripts/**' ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@repo/utils": "workspace:*",
@@ -84,9 +84,8 @@
     "@repo/database": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.0.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "tsup": "^8.3.5",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
+    "tsup": "^9.0.0",
     "vitest": "^4.0.17"
   }
 }

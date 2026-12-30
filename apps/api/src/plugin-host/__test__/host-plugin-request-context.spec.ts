@@ -77,7 +77,7 @@ function runWith(
   {
     staffPolicy = new StaffPolicyStub({ bound: false }),
     request = {},
-  }: { staffPolicy?: HubStaffPolicy; request?: { ipAddress?: string; userAgent?: string } } = {},
+  }: { staffPolicy?: HubStaffPolicy; request?: { method?: string; path?: string; ipAddress?: string; userAgent?: string } } = {},
 ): void {
   const contextService = new ContextService(new DesignationOperatorPolicy(), staffPolicy);
   const requestCtx = new HostPluginRequestContext(contextService, staffPolicy);
@@ -141,19 +141,23 @@ describe('HostPluginRequestContext', () => {
       sessionIdentity(),
       (ctx) => {
         expect(ctx.requestEvidence()).toEqual({
+          method: 'POST',
+          path: '/api/v1/operator-hub/users',
           ipAddress: '203.0.113.9',
           userAgent: 'vitest',
           apiKeyId: null,
           apiKeyLabel: null,
         });
       },
-      { request: { ipAddress: '203.0.113.9', userAgent: 'vitest' } },
+      { request: { method: 'POST', path: '/api/v1/operator-hub/users', ipAddress: '203.0.113.9', userAgent: 'vitest' } },
     );
   });
 
   it('returns null request evidence fields the request did not supply', () => {
     runWith(sessionIdentity(), (ctx) => {
       expect(ctx.requestEvidence()).toEqual({
+        method: null,
+        path: null,
         ipAddress: null,
         userAgent: null,
         apiKeyId: null,
@@ -168,6 +172,8 @@ describe('HostPluginRequestContext', () => {
       (ctx) => {
         expect(ctx.authType).toBe('api-key');
         expect(ctx.requestEvidence()).toEqual({
+          method: null,
+          path: null,
           ipAddress: '198.51.100.14',
           userAgent: 'brokkr-cli/1.2.3',
           apiKeyId: 'ak-1',
@@ -183,6 +189,8 @@ describe('HostPluginRequestContext', () => {
       apiKeyIdentity(),
       (ctx) => {
         expect(ctx.requestEvidence()).toEqual({
+          method: null,
+          path: null,
           ipAddress: '203.0.113.9',
           userAgent: 'vitest',
           apiKeyId: 'ak-1',

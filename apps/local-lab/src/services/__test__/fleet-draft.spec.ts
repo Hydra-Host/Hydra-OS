@@ -25,7 +25,7 @@ const TWO_ZONES = [
 ];
 
 const STORED_FLEET = {
-  network: { name: 'brokkr-net', cidr: '192.168.200.0/24', bmc_cidr: '192.168.105.0/24', domain: 'sim.local' },
+  network: { name: 'hydraos-net', cidr: '192.168.200.0/24', bmc_cidr: '192.168.105.0/24', domain: 'sim.local' },
   defaults: { memory_mb: 8192, disk_gb: 40 },
   nodes: {
     'cpu-1': { ipmi_mac: '52:54:00:bc:00:01', data_mac: '52:54:00:da:00:01', zone: 'core', index: 0, enable: true },

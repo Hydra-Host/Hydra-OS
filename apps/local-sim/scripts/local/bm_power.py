@@ -130,6 +130,8 @@ def _redfish_request(
 ) -> dict:
     """One Redfish request: raises :class:`RedfishAuthError` on 401/403, :class:`_RedfishUnusable`
     on transport failure or non-auth HTTP error."""
+    if not path.startswith("/redfish/"):
+        raise _RedfishUnusable(f"Redfish {method} refused: {path!r} is not a path under /redfish/")
     url = f"{base}{path}"
     data = json.dumps(body).encode() if body is not None else None
     headers = {"Authorization": auth, "Accept": "application/json"}
@@ -296,8 +298,7 @@ def bm_reset_redfish(base: str, auth: str, system_path: str, action: PowerAction
 
 
 def _ipmitool_base(node: BareMetalNode, creds: BmcCreds) -> list[str]:
-    # Match apps/zctrl command.ts buildBaseCommand: -H/-U/-P on argv, -I lanplus.
-    # The app itself passes -P on argv (no keyring/env mechanism), so we mirror it.
+    # Sim-only credentials go on argv with -P. The app passes the password in the environment (-E).
     return [
         "ipmitool",
         "-I",

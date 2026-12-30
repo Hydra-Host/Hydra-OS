@@ -7,7 +7,7 @@ interface ClientIpContextStore {
 const storage = new AsyncLocalStorage<ClientIpContextStore>();
 
 // The booting node's request source IP, ambient for its HTTP request — lets peer-IP resolution
-// pick the leg on the device's own subnet (parity with the Python implementation's live-request read).
+// pick the leg on the device's own subnet.
 export function getRequestClientIp(): string | null {
   const ip = storage.getStore()?.clientIp;
   return ip !== undefined && ip !== '' && ip !== 'unknown' ? ip : null;

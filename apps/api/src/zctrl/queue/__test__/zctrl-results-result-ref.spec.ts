@@ -83,7 +83,10 @@ describe('ZctrlResultsConsumer — offloaded result_ref payloads', () => {
         { provide: SealedEnvelopeService, useValue: sealedEnvelope },
         {
           provide: PrismaClient,
-          useValue: { job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }) } },
+          useValue: {
+            device: { findUnique: vi.fn().mockResolvedValue({ id: DEVICE_UUID, zoneId: '1-1-1' }) },
+            job: { findUnique: vi.fn().mockResolvedValue({ deviceId: DEVICE_UUID }) },
+          },
         },
         {
           provide: REDIS_CONFIG,

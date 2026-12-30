@@ -235,4 +235,62 @@ describe('RedfishDeviceVendorHints', () => {
       drivePaths: ['/redfish/v1/Chassis/1/Drives/NVME2', `${unit}/Drives/NVME0`],
     });
   });
+
+  // trimmed from an idrac10 xe9780 (b300 hgx): the idrac passes the hgx topology through, so the
+  // hgx layout owns the gpus and the empty Oem/Dell/DellGPUSensors collection is never consulted
+  it('detects an idrac10 hgx host as nvidia hgx on the dell vendor, gpus via chassis Links.Processors', async () => {
+    const baseboard = '/redfish/v1/Systems/HGX_Baseboard_0';
+    const host = '/redfish/v1/Systems/System.Embedded.1';
+    const bodies: Record<string, Record<string, unknown>> = {
+      '/redfish/v1/': { Vendor: 'Dell', RedfishVersion: '1.24.0' },
+      '/redfish/v1/Chassis': {
+        Members: [
+          { '@odata.id': '/redfish/v1/Chassis/HGX_GPU_0' },
+          { '@odata.id': '/redfish/v1/Chassis/HGX_GPU_1' },
+          { '@odata.id': '/redfish/v1/Chassis/HGX_GPU_SXM_1' },
+          { '@odata.id': '/redfish/v1/Chassis/HGX_GPU_SXM_2' },
+          { '@odata.id': '/redfish/v1/Chassis/HGX_NVSwitch_0' },
+          { '@odata.id': '/redfish/v1/Chassis/HGX_NVSwitch_1' },
+          { '@odata.id': '/redfish/v1/Chassis/System.Embedded.1' },
+          { '@odata.id': '/redfish/v1/Chassis/Enclosure.Internal.0-1' },
+        ],
+      },
+      '/redfish/v1/Chassis/HGX_GPU_0': { Links: { Processors: [{ '@odata.id': `${baseboard}/Processors/GPU_0` }] } },
+      '/redfish/v1/Chassis/HGX_GPU_1': { Links: { Processors: [{ '@odata.id': `${baseboard}/Processors/GPU_1` }] } },
+      '/redfish/v1/Chassis/HGX_GPU_SXM_1': {
+        Links: { Processors: [{ '@odata.id': `${baseboard}/Processors/GPU_0` }] },
+      },
+      '/redfish/v1/Chassis/HGX_GPU_SXM_2': {
+        Links: { Processors: [{ '@odata.id': `${baseboard}/Processors/GPU_1` }] },
+      },
+      '/redfish/v1/Systems': { Members: [{ '@odata.id': baseboard }, { '@odata.id': host }] },
+      [`${host}/Processors`]: {
+        Members: [
+          { '@odata.id': `${host}/Processors/CPU.Socket.1` },
+          { '@odata.id': `${host}/Processors/CPU.Socket.0` },
+        ],
+      },
+      [`${host}/EthernetInterfaces`]: { Members: [{ '@odata.id': `${host}/EthernetInterfaces/NIC.Embedded.1-1-1` }] },
+      [`${host}/Storage`]: { Members: [{ '@odata.id': `${host}/Storage/AHCI.SL.6-1` }] },
+      [`${host}/Storage/AHCI.SL.6-1`]: { Drives: [{ '@odata.id': `${host}/Storage/AHCI.SL.6-1/Drives/Disk.0` }] },
+    };
+    const probe: RedfishProbeClient = {
+      authRejected: false,
+      resetAuth: () => undefined,
+      get: async (_ip, path) => bodies[path] ?? null,
+    };
+
+    expect(await new RedfishDeviceVendorHints(probe).get('dev')).toMatchObject({
+      vendor: 'dell',
+      baselineChassisId: 'System.Embedded.1',
+      systemPath: host,
+      gpuLayout: GpuLayout.NVIDIA_HGX,
+      gpuChassisIds: ['HGX_GPU_0', 'HGX_GPU_1'],
+      nvswitchChassisIds: ['HGX_NVSwitch_0', 'HGX_NVSwitch_1'],
+      gpuProcessorPaths: [`${baseboard}/Processors/GPU_0`, `${baseboard}/Processors/GPU_1`],
+      cpuProcessorPaths: [`${host}/Processors/CPU.Socket.0`, `${host}/Processors/CPU.Socket.1`],
+      drivePaths: [`${host}/Storage/AHCI.SL.6-1/Drives/Disk.0`],
+      nicPaths: [`${host}/EthernetInterfaces/NIC.Embedded.1-1-1`],
+    });
+  });
 });

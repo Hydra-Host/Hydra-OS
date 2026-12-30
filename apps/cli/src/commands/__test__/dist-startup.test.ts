@@ -18,7 +18,7 @@ function runNode(args: string[]) {
       ...process.env,
       BROKKR_API_URL: 'http://127.0.0.1:9/api/v1',
       HYDRAOS_API_KEY: 'unused',
-      BROKKR_NO_ADMIN: '1',
+      HYDRAOS_NO_ADMIN: '1',
     },
     timeout: 120_000,
   });

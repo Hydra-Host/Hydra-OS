@@ -1,13 +1,17 @@
 import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { RbacService, rolePermissionKeys } from '@repo/auth/rbac';
-import { OrganizationMembershipRole, Prisma } from '@repo/database';
+import { OrganizationMembershipRole, Prisma, RequestSource } from '@repo/database';
 import { domainMatches, resolveMappedRoleEntries, resolveMappedRoleIds } from '@repo/sso';
+import { ContextService } from 'src/common/context/context.service';
 import { Logger } from 'src/common/decorators/logger.decorator';
 import { getErrorMessage } from 'src/common/error-utils';
+import { buildContextEventWrite } from 'src/event-log/context-event-write';
 import { EventLogService } from 'src/event-log/event-log.service';
 import { LoggerService } from 'src/logger/logger.service';
+import { InviterGrantPolicy } from 'src/organizations/invitations/inviter-grant-policy';
 import { OrganizationInvitationsRepository } from 'src/organizations/invitations/organization-invitations.repository';
+import { MEMBER_JOINED } from 'src/organizations/invitations/organization-invitations.service';
 import { recordMemberRoleChanged } from 'src/organizations/members/member-role-changed-event';
 import { OrganizationMembershipsRepository } from 'src/organizations/members/organization-members.repository';
 import { OrganizationSsoRepository, type SsoProvisioningRule } from 'src/organizations/sso/organization-sso.repository';
@@ -41,6 +45,8 @@ export class SsoProvisioningService {
     private readonly roleMappings: SsoRoleMappingsRepository,
     private readonly ssoProviders: OrganizationSsoRepository,
     private readonly eventLog: EventLogService,
+    private readonly inviterGrantPolicy: InviterGrantPolicy,
+    private readonly contextService: ContextService,
   ) {}
 
   async provision(data: SsoProvisionUserData): Promise<void> {
@@ -64,7 +70,7 @@ export class SsoProvisioningService {
     if (invitation) {
       // An admin's explicit invitation is a deliberate human decision; never silently override its
       // assigned role with whatever the IdP claim would otherwise resolve to.
-      await this.acceptInvitation(invitation, userId, organizationId, email);
+      await this.acceptInvitation(invitation, data, email);
       return;
     }
 
@@ -102,6 +108,7 @@ export class SsoProvisioningService {
         roleId,
         tx,
       );
+      await this.recordMemberJoined(tx, { data, targetId: member.id, roleId });
       if (grantedRoleId) {
         await this.emitRoleChanged(tx, member.id, data, grantedRoleId, {
           initialGrant: true,
@@ -118,13 +125,18 @@ export class SsoProvisioningService {
   }
 
   private async acceptInvitation(
-    invitation: { id: string; assignedRoleId: string },
-    userId: string,
-    organizationId: string,
+    invitation: { id: string; assignedRoleId: string; inviterId: string },
+    data: SsoProvisionUserData,
     email: string,
   ): Promise<void> {
+    const { userId, organizationId } = data;
     const outcome = await this.rbacService.withOwnerLock(organizationId, async (tx) => {
       const role = await this.rbacService.getRoleById(invitation.assignedRoleId, organizationId, tx);
+      if (
+        !(await this.inviterGrantPolicy.canStillGrant({ inviterId: invitation.inviterId, organizationId }, role, tx))
+      ) {
+        return 'refused';
+      }
       const claimed = await this.invitations.claimPendingAsAccepted(invitation.id, tx);
       if (!claimed) {
         return (await this.memberships.findByUserIdAndOrganizationId(userId, organizationId, tx))
@@ -132,9 +144,16 @@ export class SsoProvisioningService {
           : 'lost';
       }
       await this.memberships.create(organizationId, userId, OrganizationMembershipRole.Member, role.id, tx);
+      await this.recordMemberJoined(tx, { data, targetId: invitation.id, roleId: role.id });
       return 'created';
     });
 
+    if (outcome === 'refused') {
+      this.logger.warn(
+        `SSO invitation ${invitation.id} left pending because its inviter can no longer grant the role user=${userId} org=${organizationId}; sign-in continues without a membership`,
+      );
+      return;
+    }
     if (outcome === 'lost') {
       this.logger.warn(
         `SSO invitation ${invitation.id} claimed concurrently without a membership user=${userId} org=${organizationId}; sign-in continues`,
@@ -192,7 +211,7 @@ export class SsoProvisioningService {
       if (mappedRoleId) {
         if (mappedRoleId === fresh.assignedRoleId) return null;
         await this.memberships.updateAssignedRole(fresh.id, mappedRoleId, tx);
-        await this.emitRoleChanged(tx, fresh.id, data, mappedRoleId);
+        await this.emitRoleChanged(tx, fresh.id, data, mappedRoleId, { previousRoleId: fresh.assignedRoleId });
         return { roleId: mappedRoleId, demoted: false };
       }
       const lockedConfig = await this.roleMappings.findRoleSyncConfig(data.providerId, tx);
@@ -206,7 +225,10 @@ export class SsoProvisioningService {
       this.assertClaimForwarded(demotion, data);
       const demotionRoleId = await this.resolveDemotionRoleId(demotion, data, tx);
       await this.memberships.updateAssignedRole(fresh.id, demotionRoleId, tx);
-      await this.emitRoleChanged(tx, fresh.id, data, demotionRoleId, { demotedOnMissingClaim: true });
+      await this.emitRoleChanged(tx, fresh.id, data, demotionRoleId, {
+        previousRoleId: fresh.assignedRoleId,
+        demotedOnMissingClaim: true,
+      });
       return { roleId: demotionRoleId, demoted: true };
     });
 
@@ -281,26 +303,66 @@ export class SsoProvisioningService {
     }
   }
 
-  /** Delegates to the shared member-role-changed writer, pinned to a SYSTEM actor (no
-   *  request-scoped ContextService here) plus the SSO provider id that drove this re-sync. */
+  /** The sign-in callback has no request identity, so the actor is built from the joining user; the request
+   *  fields and id still come from the callback's request store. A claimed invitation targets the invitation, as the manual accept does; an auto-join targets the new membership. */
+  private async recordMemberJoined(
+    tx: Prisma.TransactionClient,
+    event: { data: SsoProvisionUserData; targetId: string; roleId: string },
+  ): Promise<void> {
+    const { data } = event;
+    const email = data.email.trim().toLowerCase();
+    await this.eventLog.recordInTransaction(tx, {
+      ...buildContextEventWrite(
+        {
+          organizationId: data.organizationId,
+          requestId: this.contextService.requestId,
+          actorFields: () => ({
+            actorType: RequestSource.UI,
+            actorId: data.userId,
+            actorLabel: email,
+            apiKeyId: null,
+            apiKeyLabel: null,
+          }),
+          requestFields: () => this.contextService.requestFields(),
+        },
+        {
+          ...MEMBER_JOINED,
+          targetId: event.targetId,
+          targetLabel: email,
+          metadata: { via: 'sso', providerId: data.providerId, assignedRoleId: event.roleId },
+        },
+      ),
+      durability: 'ATOMIC',
+      outcome: 'SUCCEEDED',
+    });
+  }
+
+  /** Delegates to the shared member-role-changed writer, pinned to a SYSTEM actor because the IdP claim, not the
+   *  signing-in user, decides the role, plus the SSO provider id that drove the change. */
   private async emitRoleChanged(
     tx: Prisma.TransactionClient,
     membershipId: string,
     data: SsoProvisionUserData,
     roleId: string,
-    flags: { initialGrant?: boolean; ssoDefaultRole?: boolean; demotedOnMissingClaim?: boolean } = {},
+    options: {
+      previousRoleId?: string;
+      initialGrant?: boolean;
+      ssoDefaultRole?: boolean;
+      demotedOnMissingClaim?: boolean;
+    } = {},
   ): Promise<void> {
     await recordMemberRoleChanged(this.eventLog, tx, {
       organizationId: data.organizationId,
       membershipId,
       roleId,
+      previousRoleId: options.previousRoleId,
       actor: { actorType: 'SYSTEM', actorId: null, actorLabel: null },
       requestId: null,
       metadata: {
         ssoProviderId: data.providerId,
-        ...(flags.initialGrant ? { initialGrant: true } : {}),
-        ...(flags.ssoDefaultRole ? { ssoDefaultRole: true } : {}),
-        ...(flags.demotedOnMissingClaim ? { demotedOnMissingClaim: true } : {}),
+        ...(options.initialGrant ? { initialGrant: true } : {}),
+        ...(options.ssoDefaultRole ? { ssoDefaultRole: true } : {}),
+        ...(options.demotedOnMissingClaim ? { demotedOnMissingClaim: true } : {}),
       },
     });
   }

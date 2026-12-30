@@ -96,7 +96,7 @@ export NOMAD_HTTP_TIMEOUT_MS="30000"        # settings.timeoutMs (default: 30000
 | Env var                        | Setting         | Required when enabled | Notes                                                                                         |
 | ------------------------------ | --------------- | --------------------- | --------------------------------------------------------------------------------------------- |
 | `HYDRAOS_PLUGIN_NOMAD_ENABLED` | (host flag)     | yes (`true`)          | Opt-in intent. Incomplete addr/token then fails boot (does not silently stay disabled).       |
-| `NOMAD_ADDR`                   | `address`       | yes                   | Nomad HTTP API base URL                                                                       |
+| `NOMAD_ADDR`                   | `address`       | yes                   | Nomad HTTP API base URL; the client follows no redirect, so set the address that answers      |
 | `NOMAD_TOKEN`                  | `token`         | yes                   | ACL token SecretID (`X-Nomad-Token`)                                                          |
 | `NOMAD_NAMESPACE`              | `namespace`     | no                    | Defaults to `default`                                                                         |
 | `NOMAD_REGION`                 | `region`        | no                    | Uses the Nomad agent default when unset                                                       |
@@ -209,6 +209,9 @@ caller owns polling. Stop body is `{ jobId, purge?, namespace? }` — `purge: fa
 removes Nomad GC history (useful for lab/smoke teardown). Schemas export from
 `@hydrahost/plugin-nomad/contract`.
 
+Plan puts the job ID in the Nomad path, so a job whose ID is `.`, `..` or empty
+answers 400.
+
 Observability + dispatch routes (so consumers never talk to Nomad directly):
 
 - `nodes` — `GET /v1/nodes` list stubs mapped to `{ id, name, status,
@@ -234,7 +237,8 @@ Observability + dispatch routes (so consumers never talk to Nomad directly):
   Nomad `Payload`). `namespace` override behaves like `stop`. Returns
   `{ dispatchedJobId, evalId }` mapped from `DispatchedJobID` / `EvalID`.
 
-Step failures return HTTP 200 with `status: "error"` in the body (not 502).
+Step failures return HTTP 200 with `status: "error"` in the body (not 502),
+except a plan whose job ID is `.`, `..` or empty, which answers 400.
 
 Routes use `visibility: internal` (same as other operator plugins), so they do
 **not** appear in the tenant-facing public ReDoc (`/api/redoc`). Contract shapes

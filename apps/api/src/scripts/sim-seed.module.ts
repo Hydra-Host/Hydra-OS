@@ -1,11 +1,10 @@
 import { PLUGIN_EVENT_BUS, type PluginEventBus } from '@hydrahost/plugin-sdk';
-import { Module, Provider } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 import { DesignationOperatorPolicy, OPERATOR_POLICY } from 'src/common/authz/operator-policy';
 import { ContextService } from 'src/common/context/context.service';
-import { prefixesForLoggers } from 'src/common/decorators/logger.decorator';
 import { DeviceSecretAuditService } from 'src/device-secret/device-secret-audit.service';
 import { DeviceSecretService } from 'src/device-secret/device-secret.service';
 import { LoggerService } from 'src/logger/logger.service';
@@ -15,42 +14,9 @@ import { ZoneCryptoRepository } from 'src/zone-crypto/zone-crypto.repository';
 import { ZoneRegistrationTokenService } from 'src/zone-crypto/zone-registration-token.service';
 import { ZoneRedisAclService } from 'src/zones/zone-redis-acl.service';
 
-// tsx/esbuild emits no design:paramtypes, so every provider must use explicit useFactory + inject (order matching the constructor) — a reflected param deadlocks bootstrap with a silent exit 0.
-const loggerToken = (name: string): string => `LoggerService${name}`;
+import { loggerToken, scriptLoggerProviders } from './script-logger.providers';
 
-class StderrLogger extends LoggerService {
-  private prefix = 'sim-seed';
-  override setContext(context: string): this {
-    this.prefix = context;
-    return this;
-  }
-  private emit(message: string, extra = ''): void {
-    process.stderr.write(`[${this.prefix}] ${message}${extra}\n`);
-  }
-  override log(message: string): void {
-    this.emit(message);
-  }
-  override warn(message: string): void {
-    this.emit(message);
-  }
-  override error(message: string, trace?: string): void {
-    this.emit(message, trace ? ` ${trace}` : '');
-  }
-  override debug(message: string): void {
-    this.emit(message);
-  }
-  override verbose(message: string): void {
-    this.emit(message);
-  }
-  // Base onModuleDestroy writes to stdout on app.close(), which would corrupt the mint token
-  override async onModuleDestroy(): Promise<void> {}
-}
-
-const loggerTokenProviders: Provider[] = prefixesForLoggers.map((prefix) => ({
-  provide: loggerToken(prefix),
-  useFactory: (ctx: ContextService) => new StderrLogger(ctx).setContext(prefix),
-  inject: [ContextService],
-}));
+const loggerTokenProviders = scriptLoggerProviders();
 
 @Module({
   imports: [ConfigModule.forRoot({ isGlobal: true })],

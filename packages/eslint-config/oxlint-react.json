@@ -1,0 +1,80 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["./oxlint-base.json"],
+  "plugins": ["typescript", "unicorn", "react"],
+  "jsPlugins": [
+    {
+      "name": "react-js",
+      "specifier": "eslint-plugin-react"
+    }
+  ],
+  "rules": {
+    "react/display-name": "error",
+    "react/jsx-key": "error",
+    "react/jsx-no-comment-textnodes": "error",
+    "react/jsx-no-duplicate-props": "error",
+    "react/jsx-no-target-blank": "error",
+    "react/jsx-no-undef": "error",
+    "react/no-children-prop": "error",
+    "react/no-danger-with-children": "error",
+    "react/no-direct-mutation-state": "error",
+    "react/no-find-dom-node": "error",
+    "react/no-is-mounted": "error",
+    "react/no-render-return-value": "error",
+    "react/no-string-refs": "error",
+    "react/no-unescaped-entities": "warn",
+    "react/no-unknown-property": "error",
+    "react/require-render-return": "error",
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "warn",
+    "react-js/no-deprecated": "error",
+    "typescript/no-explicit-any": "off"
+  },
+  "overrides": [
+    {
+      "files": ["**/*"],
+      "env": {
+        "browser": true
+      }
+    },
+    {
+      "files": ["**/frontend/**/*.{ts,tsx,js,jsx}", "**/plugin-frontend.ts"],
+      "excludeFiles": ["**/*.{spec,test}.{ts,tsx,js}", "**/__test__/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@hydrahost/plugin-sdk/testing",
+                "message": "plugin-sdk testing helpers are spec-only."
+              },
+              {
+                "name": "@repo/database",
+                "message": "The Prisma client is server-only. Import @repo/database/enums for enums."
+              },
+              {
+                "name": "@repo/active-record",
+                "message": "@repo/active-record is server-only. Call the backend of the plugin from browser code."
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^node:",
+                "message": "Plugin frontend code runs in the browser, where Node built-ins do not exist."
+              },
+              {
+                "group": ["@repo/database/**", "!@repo/database/enums"],
+                "message": "Only @repo/database/enums is safe in the browser. The other database subpaths are server-only."
+              },
+              {
+                "group": ["@/**", "~/**"],
+                "message": "Plugin code has no host alias. Import a package or use a relative path."
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

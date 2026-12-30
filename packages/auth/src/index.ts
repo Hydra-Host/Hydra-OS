@@ -9,12 +9,11 @@ import {
 import { PrismaClient } from '@repo/database';
 import {
   createSsoProvisionUserAdapter,
-  SSO_PROVISIONING_FAILED_CODE,
   withSsoClientSecretDecryption,
   type SsoClaimRefusedCheck,
   type SsoProvisionUser,
 } from '@repo/sso';
-import { betterAuth } from 'better-auth';
+import { betterAuth, type BetterAuthPlugin } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { APIError, createAuthMiddleware, isAPIError } from 'better-auth/api';
 import { emailOTP, organization, twoFactor } from 'better-auth/plugins';
@@ -33,13 +32,16 @@ import {
 } from './before-hooks.ts';
 import { createEmailGate, type EmailRejectedEvent } from './email-domain-gate.ts';
 import type { EmailDomainPolicy } from './email-domain-policy.ts';
+import { hostOnlyCookieOptions } from './host-only-cookies.ts';
 import { deriveUserName } from './name.ts';
 import { revokeOtherSessionsOnPasswordChange } from './password-change-session-revocation.ts';
 import { breachedPasswordCheck, MIN_PASSWORD_LENGTH } from './password-policy.ts';
+import { createPasswordResetEvents, type PasswordResetEvent } from './password-reset-events.ts';
 import { comparePassword, hashPassword } from './password.ts';
 import { emailOtpDisabledPaths, httpEndpointPaths, REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
 import { resolveSessionSsoProviderId } from './session-provenance.ts';
-import { signInEventLogging, type SignInEvent } from './sign-in-events.ts';
+import { endStoredSessionsOnRevoke } from './session-revocation.ts';
+import { isRefusedSsoProvisioning, signInEventLogging, type SignInEvent } from './sign-in-events.ts';
 import { MAX_PASSWORD_LENGTH } from './sign-up-schemas.ts';
 import { signUpVerification } from './sign-up-verification.ts';
 
@@ -49,6 +51,8 @@ export {
   mintApiKeyWithOrgScope,
   revokeApiKeyWithFallback,
 } from './api-key-mint.ts';
+export { hostOnlyCookieOptions } from './host-only-cookies.ts';
+export type { HostOnlyCookieInput, HostOnlyCookieOptions } from './host-only-cookies.ts';
 export {
   checkStaffApiKeyExpiresIn,
   STAFF_API_KEY_BACKFILL_DAYS,
@@ -95,7 +99,8 @@ export { normalizeDomain } from './email-domain.ts';
 export { isMainAppOwnerCapableRole } from './main-app-owner-role.ts';
 export { MIN_PASSWORD_LENGTH } from './password-policy.ts';
 export { BCRYPT_MAX_PASSWORD_BYTES, comparePassword, hashPassword } from './password.ts';
-export { REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
+export { SESSION_PAGE_SIZE } from './session-revocation.ts';
+export { httpEndpointPaths, REPLACED_SSO_MANAGEMENT_PATHS } from './replaced-built-in-routes.ts';
 export {
   EGRESS_READER_ROLE_SLUG,
   EGRESS_READER_USER_EMAIL,
@@ -104,11 +109,15 @@ export {
   SEEDED_SERVICE_USER_EMAILS,
 } from './seeded-service-users.ts';
 export { SERVICE_USER_ORG_DISABLED_REASON, SERVICE_USER_PLATFORM_DISABLED_REASON } from './service-user-ban-reasons.ts';
+export { createRedisStorage } from './redis-storage.ts';
+export type { PasswordResetEvent } from './password-reset-events.ts';
 export type { SignInEvent, SignInMechanism } from './sign-in-events.ts';
 export { API_KEY_PREFIX, API_KEY_RATE_LIMIT_MAX, API_KEY_RATE_LIMIT_WINDOW_MS, deriveUserName };
 
 export interface SecondaryStorage {
   get: (key: string) => Promise<unknown>;
+  getAndDelete: (key: string) => Promise<unknown>;
+  increment: (key: string, ttl: number) => Promise<number>;
   set: (key: string, value: string, ttl?: number) => Promise<void>;
   delete: (key: string) => Promise<void>;
 }
@@ -132,6 +141,8 @@ export interface StaffHostAuthOptions {
 
 export interface CreateAuthClientOptions {
   prismaClient: PrismaClient;
+  /** Signs sessions and encrypts tokens. Omitted, better-auth reads BETTER_AUTH_SECRET: the hub's behaviour. */
+  secret?: string;
   trustedOrigins?: string[];
   secondaryStorage?: SecondaryStorage;
   sendResetPassword?: (data: { user: { email: string; name: string }; url: string; token: string }) => Promise<void>;
@@ -161,6 +172,10 @@ export interface CreateAuthClientOptions {
   ssoSecretPepper?: string;
   /** Called once per genuine sign-in (never a failed attempt, never sign-up) so the host can write it to its durable audit trail. */
   onSignIn?: (event: SignInEvent) => Promise<void>;
+  /** Called when a reset link is requested for an existing account. It runs detached and its failure is swallowed, so the answer is the same for a known and an unknown address. */
+  onPasswordResetRequested?: (event: PasswordResetEvent) => Promise<void>;
+  /** Called after a reset token was redeemed and the password changed; its failure is swallowed, so the reset still completes. */
+  onPasswordResetCompleted?: (event: PasswordResetEvent) => Promise<void>;
   /** A second hostname with its own base URL. Each session is stamped with the hostname that created it. */
   staffHost?: StaffHostAuthOptions;
   /** Refuses new accounts and address changes on listed domains. Omitted, every domain is accepted. */
@@ -202,6 +217,8 @@ function wrapHostCallbacks(options: CreateAuthClientOptions): HostCallbacks {
     sendSignUpCode: wrapped(options.sendSignUpCode),
     ssoProvisionUser: wrapped(options.ssoProvisionUser),
     onSignIn: wrapped(options.onSignIn),
+    onPasswordResetRequested: wrapped(options.onPasswordResetRequested),
+    onPasswordResetCompleted: wrapped(options.onPasswordResetCompleted),
     onEmailRejected: wrapped(options.onEmailRejected),
     isEmailPolicyExemptSsoProvider: wrapped(options.isEmailPolicyExemptSsoProvider),
     isSsoClaimRefused: wrapped(options.isSsoClaimRefused),
@@ -211,14 +228,26 @@ function wrapHostCallbacks(options: CreateAuthClientOptions): HostCallbacks {
 // Server-stamped header carrying Express's resolved `req.ip`. Better Auth would otherwise trust the client-spoofable leftmost `x-forwarded-for`/`cf-connecting-ip`; keying the limiter solely on this header makes the host-resolved IP the source of truth (see apps/api/src/auth/auth.controller.ts).
 export const INTERNAL_CLIENT_IP_HEADER = 'x-brokkr-client-ip';
 
+const AUTH_BASE_PATH = `${API_PREFIX}/auth`;
+
+export function rethrowAuthError(error: unknown): void {
+  if (error) throw error;
+}
+
 export const IP_ADDRESS_HEADERS: string[] = [INTERNAL_CLIENT_IP_HEADER];
 
 // the token of the session that this request created, for the after hook that removes it when provisioning is refused
 const createdSessionTokens = new WeakMap<object, string>();
 
-export const createAuthClient = (options: CreateAuthClientOptions) => {
+function createOrganizationPlugin(): Omit<BetterAuthPlugin, 'endpoints'> & { endpoints: Record<never, never> };
+function createOrganizationPlugin(): object {
+  return organization({ allowUserToCreateOrganization: true, disableOrganizationDeletion: true });
+}
+
+const buildAuthClient = (options: CreateAuthClientOptions) => {
   const {
     prismaClient,
+    secret,
     trustedOrigins = [...LOCAL_DEV_TRUSTED_ORIGINS],
     secondaryStorage,
     relaxOrigins = false,
@@ -240,6 +269,8 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
     sendSignUpCode,
     ssoProvisionUser,
     onSignIn,
+    onPasswordResetRequested,
+    onPasswordResetCompleted,
     onEmailRejected,
     isEmailPolicyExemptSsoProvider,
     isSsoClaimRefused,
@@ -257,11 +288,13 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
     { provider: 'postgresql' },
   );
   const activeOrganizationSource = prismaActiveOrganizationSource(prismaClient);
-  const verificationOptional = relaxEmailVerification || allowUnverifiedSignUp;
-  const organizationPlugin = organization({
-    allowUserToCreateOrganization: true,
-    disableOrganizationDeletion: true,
+  const passwordResetEvents = createPasswordResetEvents({
+    source: activeOrganizationSource,
+    onRequested: onPasswordResetRequested,
+    onCompleted: onPasswordResetCompleted,
   });
+  const verificationOptional = relaxEmailVerification || allowUnverifiedSignUp;
+  const organizationPlugin = createOrganizationPlugin();
   const apiKeyPlugin = apiKey({
     defaultPrefix: API_KEY_PREFIX,
     enableMetadata: true,
@@ -295,17 +328,13 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
       await sendVerificationOtp?.({ email, otp, type, expiresIn: EMAIL_OTP_EXPIRES_IN_SECONDS });
     },
   });
+  const staffHostBaseURL = staffHost
+    ? { allowedHosts: [staffHost.host], fallback: staffHost.fallbackBaseUrl, protocol: staffHost.protocol }
+    : undefined;
   return betterAuth({
-    ...(staffHost
-      ? {
-          baseURL: {
-            allowedHosts: [staffHost.host],
-            fallback: staffHost.fallbackBaseUrl,
-            protocol: staffHost.protocol,
-          },
-        }
-      : {}),
-    basePath: `${API_PREFIX}/auth`,
+    ...(secret ? { secret } : {}),
+    ...(staffHostBaseURL ? { baseURL: staffHostBaseURL } : {}),
+    basePath: AUTH_BASE_PATH,
     // disabled over HTTP only: the hub serves these through its own API and still calls them through auth.api
     disabledPaths: [
       ...REPLACED_SSO_MANAGEMENT_PATHS,
@@ -314,11 +343,13 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
       ...httpEndpointPaths(apiKeyPlugin),
     ],
     advanced: {
+      ...hostOnlyCookieOptions({ baseURL: staffHostBaseURL, basePath: AUTH_BASE_PATH }),
       ipAddress: {
         ipAddressHeaders: IP_ADDRESS_HEADERS,
       },
-      // 1.6 trusts x-forwarded-host under a dynamic baseURL unless this is false, and the hub reads the Host header only
+      // the library can trust x-forwarded-host under a dynamic baseURL unless this is false, and the hub reads the Host header only
       trustedProxyHeaders: false,
+      database: { validateSchema: false },
       ...(relaxOrigins ? { disableCSRFCheck: true } : {}),
     },
     database,
@@ -327,7 +358,8 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
     // Encrypt OAuth access/refresh tokens at rest; a backstop for the upcoming customer SSO providers.
     account: { encryptOAuthTokens: true },
     // Hash reset-password tokens and OTP identifiers at rest so a leaked DB row can't be replayed.
-    verification: { storeIdentifier: 'hashed' },
+    // storeInDatabase: with secondary storage alone the library has no verification model, and the email OTP plugin throws.
+    verification: { storeIdentifier: 'hashed', storeInDatabase: true },
     // Deliberately the only brake on credential guessing: per-account lockout hands anyone who knows an
     // email address a denial-of-service primitive. Revisit with a CAPTCHA on /sign-in/email instead.
     rateLimit: {
@@ -394,11 +426,17 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
       },
       sendResetPassword: sendResetPassword
         ? async (data) => {
+            passwordResetEvents.requested?.({ id: data.user.id, email: data.user.email });
             await sendResetPassword({
               user: { email: data.user.email, name: data.user.name },
               url: data.url,
               token: data.token,
             });
+          }
+        : undefined,
+      onPasswordReset: passwordResetEvents.completed
+        ? async ({ user }, request) => {
+            passwordResetEvents.completed?.(request, { id: user.id, email: user.email });
           }
         : undefined,
       onExistingUserSignUp: sendExistingAccountNotice
@@ -408,7 +446,7 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
         : undefined,
     },
     databaseHooks: {
-      // encryptOAuthTokens never covers idToken (a signed identity JWT) in 1.6.23, and nothing reads it back, so
+      // encryptOAuthTokens never covers idToken (a signed identity JWT), and nothing reads it back, so
       // drop it on every account write; access/refresh tokens stay, encrypted, for future customer SSO.
       account: {
         create: {
@@ -473,13 +511,18 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
     hooks: {
       before: createAuthMiddleware(async (ctx) =>
         runBeforeHook(
-          { prismaClient, verificationOptional, emailGate, isSsoClaimRefused },
+          {
+            prismaClient,
+            verificationOptional,
+            emailGate,
+            isSsoClaimRefused,
+            onPasswordResetStarting: passwordResetEvents.completing,
+          },
           {
             path: ctx.path,
             request: ctx.request,
             body: ctx.body,
             query: ctx.query,
-            params: ctx.params,
             context: ctx.context,
           },
         ),
@@ -488,20 +531,19 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
       // dispatched response after the fact instead of patching the vendored endpoint.
       after: createAuthMiddleware(async (ctx) => {
         const returned = ctx.context.returned;
-        if (isAPIError(returned) && returned.body?.code === SSO_PROVISIONING_FAILED_CODE) {
+        if (isRefusedSsoProvisioning(returned)) {
           const token = createdSessionTokens.get(ctx.context);
           if (token) await ctx.context.internalAdapter.deleteSession(token);
           return;
         }
-        if (ctx.path !== '/sso/callback/:providerId' && ctx.path !== SSO_CALLBACK_PATH) return;
+        if (ctx.path !== SSO_CALLBACK_PATH) return;
         if (!isAPIError(returned) || !(returned.headers instanceof Headers)) return;
         const location = returned.headers.get('location');
         if (!location) return;
         const errorDescription = new URL(location, ctx.context.baseURL).searchParams.get('error_description');
         if (errorDescription !== 'missing_user_info') return;
-        // The shared `/sso/callback` route (below) is what real IdP redirects hit, so params.providerId
-        // is normally undefined; fall back to what the before hook resolved from OAuth `state`.
-        const providerId = ctx.params?.providerId ?? sharedCallbackProviderIds.get(ctx.context) ?? 'unknown';
+        // the before hook resolved the provider from OAuth `state`
+        const providerId = sharedCallbackProviderIds.get(ctx.context) ?? 'unknown';
         ctx.context.logger.warn(
           `SSO callback for provider ${providerId} is missing required user info from the IdP ` +
             '(no usable email or id claim). For Microsoft Entra ID, this usually means the tenant has not added ' +
@@ -543,12 +585,27 @@ export const createAuthClient = (options: CreateAuthClientOptions) => {
         redirectURI: SSO_CALLBACK_PATH,
       }),
       revokeOtherSessionsOnPasswordChange(),
+      endStoredSessionsOnRevoke(),
       ...(onSignIn ? [signInEventLogging(onSignIn)] : []),
     ],
   });
 };
 
-export type AuthClient = ReturnType<typeof createAuthClient>;
+type BuiltAuthClient = ReturnType<typeof buildAuthClient>;
+type ApiKeyEndpoints = ReturnType<typeof apiKey>['endpoints'];
+
+export type AuthClient = BuiltAuthClient & {
+  api: Pick<
+    ApiKeyEndpoints,
+    'createApiKey' | 'verifyApiKey' | 'getApiKey' | 'updateApiKey' | 'deleteApiKey' | 'listApiKeys'
+  >;
+};
+
+export function createAuthClient(options: CreateAuthClientOptions): AuthClient;
+export function createAuthClient(options: CreateAuthClientOptions): BuiltAuthClient {
+  return buildAuthClient(options);
+}
+
 export type Session = AuthClient['$Infer']['Session'];
 type VerifyApiKeyResult = Awaited<ReturnType<AuthClient['api']['verifyApiKey']>>;
 type BaseApiKey = NonNullable<VerifyApiKeyResult['key']>;

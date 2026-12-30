@@ -43,6 +43,32 @@ describe('SnmpV3SecretSchema', () => {
   });
 });
 
+describe('SNMP identities the monitoring config cannot carry', () => {
+  it.each(['a@{store:secret}', '@{x}'])('rejects %j as a v3 user', (user) => {
+    const result = SnmpV3SecretSchema.safeParse({ ...V3, user });
+    expect(result.error?.issues).toMatchObject([{ path: ['user'], message: 'must not contain @{' }]);
+  });
+
+  it.each(['a@{store:secret}', '@{x}'])('rejects %j as a v2c community', (community) => {
+    const result = SnmpV2cSecretSchema.safeParse({ community });
+    expect(result.error?.issues).toMatchObject([{ path: ['community'], message: 'must not contain @{' }]);
+  });
+
+  it.each(['${VAULT_TOKEN}', 'Pa$$w0rd', 'pa$sword'])('accepts %j, which the renderer escapes', (value) => {
+    expect(SnmpV3SecretSchema.safeParse({ ...V3, user: value }).success).toBe(true);
+    expect(SnmpV2cSecretSchema.safeParse({ community: value }).success).toBe(true);
+  });
+
+  it('rejects such a community in a zone-wide default', () => {
+    expect(
+      ZoneSnmpCredentialsRequestSchema.safeParse({
+        roles: ['PDU'],
+        credentials: { kind: 'SNMP_V2C', secret: { community: 'a@{b}' } },
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe('SnmpV2cSecretSchema', () => {
   it('caps the community at 255 characters and rejects unknown keys', () => {
     expect(SnmpV2cSecretSchema.safeParse({ community: 'x'.repeat(255) }).success).toBe(true);

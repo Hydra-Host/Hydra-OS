@@ -18,6 +18,7 @@ const CONFIG: NetbirdZoneAccessConfig = {
   sharedGroupSupport: 'Support Agents',
   mode: 'apply',
   adminOrganizationId: '',
+  routerMasquerade: true,
 };
 
 const ZONE = {
@@ -26,6 +27,7 @@ const ZONE = {
   uuidSuffix: 'a1b2c3',
   networkType: 'FLAT' as const,
   deletedAt: null,
+  approvalState: 'APPROVED' as const,
 };
 const VPC_ZONE = { ...ZONE, networkType: 'VPC' as const };
 const DELETED_ZONE = {
@@ -137,6 +139,9 @@ function makeState(
   return {
     getZoneZctrlIdentities: vi.fn().mockResolvedValue(overrides.zctrls ?? []),
     getActiveZones: vi.fn().mockResolvedValue(overrides.zones ?? [ZONE]),
+    getZoneById: vi.fn(
+      async (id: string) => (overrides.zones ?? [ZONE]).find((zone) => zone.id === id && zone.deletedAt === null) ?? null,
+    ),
     getZoneByIdWithDeleted: vi.fn(async (id: string) => rows.find((zone) => zone.id === id) ?? null),
     getZonesByIdWithDeleted: vi.fn(async (ids: string[]) => rows.filter((zone) => ids.includes(zone.id))),
     getZoneManagementPrefixes: vi
@@ -997,6 +1002,180 @@ describe('TopologyReconcilerService', () => {
       expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-1', 'g-zone');
       expect(result.updatedKinds).toEqual(['router']);
     });
+
+    it.each([
+      ['masquerade true', { masquerade: true }],
+      ['no masquerade field', {}],
+    ])('leaves a ledgered router with %s alone under the default setting', async (_name, flag) => {
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], ...flag }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      const result = await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).not.toHaveBeenCalled();
+      expect(result.updatedKinds).toEqual([]);
+    });
+
+    it('sets a ledgered router that masquerades to the configured false', async () => {
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: true }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources, {
+        ...CONFIG,
+        routerMasquerade: false,
+      });
+
+      const result = await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-1', 'g-zone');
+      expect(result.updatedKinds).toEqual(['router']);
+    });
+
+    it('treats a ledgered router with no masquerade field as masquerading when the setting is false', async () => {
+      convergedAccount();
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources, {
+        ...CONFIG,
+        routerMasquerade: false,
+      });
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-1', 'g-zone');
+    });
+
+    it('sets a ledgered router that was switched off by hand back to true under the default', async () => {
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: false }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      const result = await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-1', 'g-zone');
+      expect(result.updatedKinds).toEqual(['router']);
+    });
+
+    it('logs the masquerade change of a router in apply mode', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: false }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(log).toHaveBeenCalledWith(`Set masquerade of router router-1 of zone ${ZONE.id} to true`);
+    });
+
+    it('logs no masquerade change when the router already has the setting', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: true }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('logs the masquerade change of a ledgered router whose peer groups also differ', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-elsewhere'], masquerade: false }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-1', 'g-zone');
+      expect(log).toHaveBeenCalledWith(`Set masquerade of router router-1 of zone ${ZONE.id} to true`);
+    });
+
+    it('logs the masquerade change of a router adopted from the retired zone controller group', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const ledger = makeLedger({ zoneGroup: 'g-zone', network: 'net-1', bridgeGroup: 'g-legacy-bridge' });
+      netbird.listRouters.mockResolvedValue([
+        { id: 'router-legacy', peer_groups: ['g-legacy-bridge'], masquerade: false },
+      ]);
+      const service = build(netbird, makeState(), ledger);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-legacy', 'g-zone');
+      expect(log).toHaveBeenCalledWith(`Set masquerade of router router-legacy of zone ${ZONE.id} to true`);
+    });
+
+    it('logs no masquerade change when only the peer group of a ledgered router differs', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-elsewhere'] }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-1', 'g-zone');
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Set masquerade'));
+    });
+
+    it('logs no masquerade change when a router adopted from the retired zone controller group has the setting', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const ledger = makeLedger({ zoneGroup: 'g-zone', network: 'net-1', bridgeGroup: 'g-legacy-bridge' });
+      netbird.listRouters.mockResolvedValue([
+        { id: 'router-legacy', peer_groups: ['g-legacy-bridge'], masquerade: true },
+      ]);
+      const service = build(netbird, makeState(), ledger);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-1', 'router-legacy', 'g-zone');
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Set masquerade'));
+    });
+
+    it('logs no masquerade change when the write of the router fails', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: false }]);
+      netbird.updateRouter.mockRejectedValue(new Error('NetBird refused the write'));
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      await expect(service.reconcileZone(ZONE.id)).rejects.toThrow('NetBird refused the write');
+
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Set masquerade'));
+    });
+
+    it('logs no masquerade change when the plan route runs in apply mode', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: false }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources);
+
+      const result = await service.planZone(ZONE.id);
+
+      expect(result.plan).toContainEqual({ op: 'update', target: 'router', id: 'router-1' });
+      expect(netbird.updateRouter).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('makes no write when a ledgered router already has the configured false', async () => {
+      convergedAccount();
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: false }]);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const service = build(netbird, makeState(), makeLedger(CONVERGED), resources, {
+        ...CONFIG,
+        routerMasquerade: false,
+      });
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).not.toHaveBeenCalled();
+    });
   });
 
   describe('zone controller peers from heartbeats', () => {
@@ -1046,7 +1225,7 @@ describe('TopologyReconcilerService', () => {
     it('adds the peer a heartbeat names by overlay ip to the zone group and the shared group of zone controllers', async () => {
       peerAccount();
 
-      const result = await service([{ instanceId: 'bridge-x', netbirdIp: '100.64.0.5' }]).reconcileZone(ZONE.id);
+      const result = await service([{ instanceId: 'bridge-x', netbirdIp: '100.64.0.5', inMaintenance: false }]).reconcileZone(ZONE.id);
 
       expect(netbird.updateGroup.mock.calls).toEqual([
         [expect.objectContaining({ id: 'g-zone', resources: ZONE_RESOURCES }), ZONE_NAME, ['peer-a']],
@@ -1061,13 +1240,52 @@ describe('TopologyReconcilerService', () => {
       });
     });
 
+    it('takes a zone controller in maintenance out of the zone group and keeps it in the shared group', async () => {
+      peerAccount({ zone: ['peer-a', 'peer-b'], zctrls: ['peer-b'] });
+
+      const result = await service([
+        { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: true },
+        { instanceId: 'bridge-b', netbirdIp: '100.64.0.6', inMaintenance: false },
+      ]).reconcileZone(ZONE.id);
+
+      expect(netbird.updateGroup.mock.calls).toEqual([
+        [expect.objectContaining({ id: 'g-zone', resources: ZONE_RESOURCES }), ZONE_NAME, ['peer-b']],
+        [expect.objectContaining({ id: 'grp-bridges' }), 'Brokkr Bridges', ['peer-a', 'peer-b']],
+      ]);
+      expect(result.updatedKinds).toEqual(['zoneGroup', 'bridgeGroup']);
+    });
+
+    it('keeps a zone controller in maintenance in the zone group when it is the only routing peer of the zone', async () => {
+      peerAccount({ zone: ['peer-a'], zctrls: ['peer-a'] });
+
+      const result = await service([
+        { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: true },
+      ]).reconcileZone(ZONE.id);
+
+      expect(netbird.updateGroup).not.toHaveBeenCalled();
+      expect(result.updatedKinds).toEqual([]);
+    });
+
+    it('puts a zone controller back in the zone group once its maintenance window closes', async () => {
+      peerAccount({ zone: ['peer-b'], zctrls: ['peer-a', 'peer-b'] });
+
+      await service([
+        { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false },
+        { instanceId: 'bridge-b', netbirdIp: '100.64.0.6', inMaintenance: false },
+      ]).reconcileZone(ZONE.id);
+
+      expect(netbird.updateGroup.mock.calls).toEqual([
+        [expect.objectContaining({ id: 'g-zone' }), ZONE_NAME, ['peer-a', 'peer-b']],
+      ]);
+    });
+
     it('never matches a peer by hostname, even for a heartbeat that carries no ip', async () => {
       peerAccount();
       const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
       const result = await service([
-        { instanceId: 'bridge-b', netbirdIp: '100.64.0.99' },
-        { instanceId: 'bridge-a', netbirdIp: null },
+        { instanceId: 'bridge-b', netbirdIp: '100.64.0.99', inMaintenance: false },
+        { instanceId: 'bridge-a', netbirdIp: null, inMaintenance: false },
       ]).reconcileZone(ZONE.id);
 
       expect(netbird.updateGroup).not.toHaveBeenCalled();
@@ -1080,8 +1298,8 @@ describe('TopologyReconcilerService', () => {
       const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
       await service([
-        { instanceId: 'bridge-x', netbirdIp: '100.64.0.5' },
-        { instanceId: 'bridge-b', netbirdIp: '100.64.0.99' },
+        { instanceId: 'bridge-x', netbirdIp: '100.64.0.5', inMaintenance: false },
+        { instanceId: 'bridge-b', netbirdIp: '100.64.0.99', inMaintenance: false },
       ]).reconcileZone(ZONE.id);
 
       expect(warn).toHaveBeenCalledWith(
@@ -1100,8 +1318,8 @@ describe('TopologyReconcilerService', () => {
       const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
 
       const result = await service([
-        { instanceId: 'bridge-c', netbirdIp: null },
-        { instanceId: 'bridge-d', netbirdIp: '100.64.0.7' },
+        { instanceId: 'bridge-c', netbirdIp: null, inMaintenance: false },
+        { instanceId: 'bridge-d', netbirdIp: '100.64.0.7', inMaintenance: false },
       ]).reconcileZone(ZONE.id);
 
       expect(netbird.updateGroup).not.toHaveBeenCalled();
@@ -1121,7 +1339,7 @@ describe('TopologyReconcilerService', () => {
         [zoneB.id, '100.64.0.12'],
       ]);
       state.getZoneZctrlIdentities.mockImplementation(async (zoneId: string) => [
-        { instanceId: 'bridge-1', netbirdIp: addresses.get(zoneId) ?? null },
+        { instanceId: 'bridge-1', netbirdIp: addresses.get(zoneId) ?? null, inMaintenance: false },
       ]);
 
       await build(netbird, state, makeZoneLedger()).reconcileAll();
@@ -1143,7 +1361,7 @@ describe('TopologyReconcilerService', () => {
         fresh: { 'g-zone': ['peer-old', 'peer-mid'], 'grp-bridges': ['peer-old', 'peer-mid'] },
       });
 
-      await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }]).reconcileZone(ZONE.id);
+      await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }]).reconcileZone(ZONE.id);
 
       expect(netbird.getGroup.mock.calls).toEqual([['g-zone'], ['grp-bridges']]);
       expect(netbird.updateGroup.mock.calls.map((call) => call[2])).toEqual([
@@ -1155,7 +1373,7 @@ describe('TopologyReconcilerService', () => {
     it('never removes a peer from the zone group or the shared group of zone controllers', async () => {
       peerAccount({ zone: ['peer-laptop', 'peer-z'], zctrls: ['peer-b', 'peer-x'] });
 
-      await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }]).reconcileZone(ZONE.id);
+      await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }]).reconcileZone(ZONE.id);
 
       expect(netbird.updateGroup.mock.calls.map((call) => call[2])).toEqual([
         ['peer-a', 'peer-laptop', 'peer-z'],
@@ -1167,7 +1385,7 @@ describe('TopologyReconcilerService', () => {
     it('writes nothing when every matched peer is already a member', async () => {
       peerAccount({ zone: ['peer-a'], zctrls: ['peer-a'] });
 
-      const result = await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }]).reconcileZone(ZONE.id);
+      const result = await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }]).reconcileZone(ZONE.id);
 
       expect(netbird.getGroup).not.toHaveBeenCalled();
       for (const write of writes(netbird)) expect(write).not.toHaveBeenCalled();
@@ -1177,7 +1395,7 @@ describe('TopologyReconcilerService', () => {
     it('sends no PUT when the fresh read already holds the matched peer', async () => {
       peerAccount({ fresh: { 'g-zone': ['peer-a'], 'grp-bridges': ['peer-a'] } });
 
-      const result = await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }]).reconcileZone(ZONE.id);
+      const result = await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }]).reconcileZone(ZONE.id);
 
       expect(netbird.getGroup).toHaveBeenCalledTimes(2);
       expect(netbird.updateGroup).not.toHaveBeenCalled();
@@ -1201,7 +1419,7 @@ describe('TopologyReconcilerService', () => {
       return build(netbird, state, ledger, resources);
     }
 
-    const ZCTRL_A = [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }];
+    const ZCTRL_A = [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }];
 
     it('never adds a peer the ledgered group of another active zone holds, whatever its name, and logs it', async () => {
       peerAccount({ others: [{ id: 'g-zone-f', name: 'renamed by hand', peers: ['peer-a'] }] });
@@ -1215,6 +1433,25 @@ describe('TopologyReconcilerService', () => {
       expect(netbird.updateGroup).not.toHaveBeenCalled();
       expect(result.updatedKinds).toEqual([]);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('peer-a (100.64.0.5) in renamed by hand [g-zone-f]'));
+    });
+
+    it('keeps a zone controller in maintenance in the zone group when the group of another active zone holds the one in service', async () => {
+      peerAccount({
+        zone: ['peer-a'],
+        zctrls: ['peer-a'],
+        others: [{ id: 'g-zone-f', name: 'renamed by hand', peers: ['peer-b'] }],
+      });
+      vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const ledger = zoneLedger({ [ZONE.id]: CONVERGED, [ZONE_F.id]: { zoneGroup: 'g-zone-f' } });
+      const zctrls = [
+        { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: true },
+        { instanceId: 'bridge-b', netbirdIp: '100.64.0.6', inMaintenance: false },
+      ];
+
+      const result = await zoneService(makeState({ zones: [ZONE, ZONE_F], zctrls }), ledger).reconcileZone(ZONE.id);
+
+      expect(netbird.updateGroup).not.toHaveBeenCalled();
+      expect(result.updatedKinds).toEqual([]);
     });
 
     it('never adds a peer the group named for an active zone with no zone group row holds', async () => {
@@ -1286,7 +1523,7 @@ describe('TopologyReconcilerService', () => {
       netbird.listPeers.mockResolvedValue(PEERS);
       const reconciler = build(
         netbird,
-        makeState({ zctrls: [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }] }),
+        makeState({ zctrls: [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }] }),
         makeLedger(),
       );
 
@@ -1307,7 +1544,7 @@ describe('TopologyReconcilerService', () => {
       const zoneB = { ...ZONE, id: '22222222-2222-2222-2222-222222222222', uuidSuffix: 'b2b2b2', name: 'zone-b' };
       const reconciler = build(
         netbird,
-        makeState({ zones: [ZONE, zoneB], zctrls: [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }] }),
+        makeState({ zones: [ZONE, zoneB], zctrls: [{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }] }),
         makeZoneLedger(),
       );
 
@@ -1323,7 +1560,7 @@ describe('TopologyReconcilerService', () => {
     it('plans the member writes and sends none', async () => {
       peerAccount();
 
-      const result = await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }]).planZone(ZONE.id);
+      const result = await service([{ instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }]).planZone(ZONE.id);
 
       expect(result.plan).toEqual([
         { op: 'update', target: 'group', name: ZONE_NAME, id: 'g-zone' },
@@ -1334,6 +1571,37 @@ describe('TopologyReconcilerService', () => {
   });
 
   describe('adoption with no ledger row', () => {
+    it('adopts a router on the zone group without a write when its flag matches the setting', async () => {
+      netbird.listGroups.mockResolvedValue([...SHARED_GROUPS, { id: 'g-zone-live', name: ZONE_NAME, peers: null }]);
+      netbird.listNetworks.mockResolvedValue([{ id: 'net-live', name: ZONE_NAME }]);
+      netbird.listRouters.mockResolvedValue([{ id: 'router-live', peer_groups: ['g-zone-live'], masquerade: true }]);
+      const ledger = makeLedger();
+      const service = build(netbird, makeState(), ledger);
+
+      await service.reconcileZone(ZONE.id);
+
+      expect(netbird.updateRouter).not.toHaveBeenCalled();
+      expect(ledger.store.get('router')).toBe('router-live');
+    });
+
+    it('records an adopted router on the zone group and sets its flag when it differs from the setting', async () => {
+      netbird.listGroups.mockResolvedValue([...SHARED_GROUPS, { id: 'g-zone-live', name: ZONE_NAME, peers: null }]);
+      netbird.listNetworks.mockResolvedValue([{ id: 'net-live', name: ZONE_NAME }]);
+      netbird.listRouters.mockResolvedValue([{ id: 'router-live', peer_groups: ['g-zone-live'], masquerade: true }]);
+      const ledger = makeLedger();
+      const service = build(netbird, makeState(), ledger, makeNetworkResources(), {
+        ...CONFIG,
+        routerMasquerade: false,
+      });
+
+      const result = await service.reconcileZone(ZONE.id);
+
+      expect(netbird.createRouter).not.toHaveBeenCalled();
+      expect(netbird.updateRouter).toHaveBeenCalledExactlyOnceWith('net-live', 'router-live', 'g-zone-live');
+      expect(ledger.store.get('router')).toBe('router-live');
+      expect(result.updatedKinds.filter((kind) => kind === 'router')).toEqual(['router']);
+    });
+
     it('adopts a zone group, network, router and support policy that exist under the expected names', async () => {
       netbird.listGroups.mockResolvedValue([...SHARED_GROUPS, { id: 'g-zone-live', name: ZONE_NAME, peers: null }]);
       netbird.listNetworks.mockResolvedValue([{ id: 'net-live', name: ZONE_NAME }]);
@@ -2001,7 +2269,103 @@ describe('TopologyReconcilerService', () => {
     });
   });
 
-  describe('the sweep of soft-deleted zones', () => {
+  describe('a zone that is pending approval', () => {
+    const PENDING_ZONE = { ...ZONE, approvalState: 'PENDING' as const };
+
+    it('creates no group, network, router, resource or policy on reconcile', async () => {
+      const ledger = makeLedger();
+      const resources = makeNetworkResources();
+      const state = makeState({ zones: [], deletedZones: [PENDING_ZONE] });
+      const service = build(netbird, state, ledger, resources);
+
+      const result = await service.reconcileZone(PENDING_ZONE.id);
+
+      expect(result.createdKinds).toEqual([]);
+      for (const write of writes(netbird)) expect(write).not.toHaveBeenCalled();
+      expect(ledger.store.size).toBe(0);
+      expect(resources.store.size).toBe(0);
+    });
+
+    it('tears down the objects it already holds and revokes its grants', async () => {
+      const populated = makeLedger(CONVERGED);
+      const grants = makeGrants();
+      const state = makeState({ zones: [], deletedZones: [PENDING_ZONE] });
+      const service = build(netbird, state, populated, makeNetworkResources(), CONFIG, grants);
+
+      const result = await service.reconcileZone(PENDING_ZONE.id);
+
+      expect(result.tornDown).toBe(true);
+      expect(populated.store.size).toBe(0);
+      expect(netbird.deleteGroup).toHaveBeenCalledWith('g-zone');
+      expect(grants.revokeActiveForZone).toHaveBeenCalledExactlyOnceWith(PENDING_ZONE.id);
+    });
+
+    it('plans only the teardown, sends none of it and revokes no grant', async () => {
+      const populated = makeLedger(CONVERGED);
+      const grants = makeGrants();
+      const state = makeState({ zones: [], deletedZones: [PENDING_ZONE] });
+      const service = build(netbird, state, populated, makeNetworkResources(), CONFIG, grants);
+
+      const result = await service.planZone(PENDING_ZONE.id);
+
+      expect(result.plan.length).toBeGreaterThan(0);
+      expect(result.plan.every((entry) => entry.op === 'delete')).toBe(true);
+      for (const write of writes(netbird)) expect(write).not.toHaveBeenCalled();
+      expect(grants.revokeActiveForZone).not.toHaveBeenCalled();
+      expect(Object.fromEntries(populated.store)).toEqual(CONVERGED);
+    });
+
+    it('plans no create on a zone with an empty ledger', async () => {
+      const state = makeState({ zones: [], deletedZones: [PENDING_ZONE] });
+      const service = build(netbird, state, makeLedger(), makeNetworkResources());
+
+      const result = await service.planZone(PENDING_ZONE.id);
+
+      expect(result.plan).toEqual([]);
+      expect(result.createdKinds).toEqual([]);
+    });
+
+    it('is swept by the pass of every zone like a soft-deleted zone, and an approved zone still converges', async () => {
+      const ledger = makeZoneLedger();
+      const approved = { ...ZONE, id: '77777777-7777-4777-8777-777777777777', uuidSuffix: 'e5e5e5', name: 'zone-e' };
+      const pending = { ...PENDING_ZONE, id: '88888888-8888-4888-8888-888888888888', uuidSuffix: 'f6f6f6' };
+      ledger.store.set(`${pending.id}/zoneGroup`, 'g-pending');
+      ledger.store.set(`${pending.id}/network`, 'net-pending');
+      const grants = makeGrants();
+      const state = makeState({ zones: [approved], deletedZones: [pending], management: [] });
+      const service = build(netbird, state, ledger, makeNetworkResources(), CONFIG, grants);
+
+      const result = await service.reconcileAll();
+
+      expect(result.results.map(({ zoneId, tornDown }) => [zoneId, tornDown])).toEqual([
+        [approved.id, false],
+        [pending.id, true],
+      ]);
+      expect(netbird.deleteNetwork.mock.calls).toEqual([['net-pending']]);
+      expect(netbird.deleteGroup.mock.calls).toEqual([['g-pending']]);
+      expect(grants.revokeActiveForZone).toHaveBeenCalledExactlyOnceWith(pending.id);
+      expect([...ledger.store.keys()].filter((key) => key.startsWith(`${pending.id}/`))).toEqual([]);
+    });
+
+    it('is not swept when it is approved between the sweep read and its turn', async () => {
+      const ledger = makeZoneLedger();
+      ledger.store.set(`${PENDING_ZONE.id}/zoneGroup`, 'g-pending');
+      const grants = makeGrants();
+      const state = makeState({ zones: [], deletedZones: [PENDING_ZONE], management: [] });
+      state.getZoneById.mockResolvedValue({ ...PENDING_ZONE, approvalState: 'APPROVED' as const });
+      const service = build(netbird, state, ledger, makeNetworkResources(), CONFIG, grants);
+
+      const result = await service.reconcileAll();
+
+      expect(result.results).toEqual([]);
+      expect(result.stuckZoneIds).toEqual([]);
+      expect(netbird.deleteGroup).not.toHaveBeenCalled();
+      expect(grants.revokeActiveForZone).not.toHaveBeenCalled();
+      expect(ledger.store.get(`${PENDING_ZONE.id}/zoneGroup`)).toBe('g-pending');
+    });
+  });
+
+  describe('the sweep of zones that are not active', () => {
     const ORPHAN = '55555555-5555-4555-8555-555555555555';
     const DELETED_ROWS = { zoneGroup: 'g-del', network: 'net-del', router: 'router-del', policySupport: 'pol-del' };
 
@@ -2126,6 +2490,25 @@ describe('TopologyReconcilerService', () => {
       expect(grants.revokeActiveForZone.mock.calls).toEqual(torn.map((id) => [id]));
       for (const id of deferred) expect(zoneRows(ledger, id)).toHaveLength(1);
       expect(warn).toHaveBeenCalledWith(expect.stringContaining(deferred.join(', ')));
+    });
+
+    it('gives a zone that became active before its turn no slot of the cap', async () => {
+      const zones = Array.from({ length: MAX_TEARDOWNS_PER_RUN + 1 }, (_, day) => deletedZone(day + 1));
+      const [flipped, ...rest] = zones;
+      const ledger = makeZoneLedger();
+      for (const zone of zones) seed(ledger, zone.id, { zoneGroup: `g-${zone.id}` });
+      const state = makeState({ zones: [], deletedZones: zones });
+      state.getZoneById.mockImplementation(async (id: string) =>
+        id === flipped!.id ? { ...flipped!, deletedAt: null } : null,
+      );
+      const service = build(netbird, state, ledger, makeNetworkResources(), CONFIG, makeGrants());
+
+      const result = await service.reconcileAll();
+
+      expect(result.results.map((entry) => entry.zoneId)).toEqual(rest.map((zone) => zone.id));
+      expect(result.deferredZoneIds).toEqual([]);
+      expect(result.stuckZoneIds).toEqual([]);
+      expect(zoneRows(ledger, flipped!.id)).toHaveLength(1);
     });
 
     it('gives a teardown that removes no row no slot of the cap and reports its zone as stuck', async () => {
@@ -2279,6 +2662,25 @@ describe('TopologyReconcilerService', () => {
       expectNoWrite(ledger, resources, grants);
     });
 
+    it('plans the update of a ledgered router whose flag differs from the setting and sends no write or log', async () => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      netbird.listGroups.mockResolvedValue([...SHARED_GROUPS, { id: 'g-zone', name: ZONE_NAME, peers: null }]);
+      netbird.listNetworks.mockResolvedValue([{ id: 'net-1', name: ZONE_NAME }]);
+      netbird.listRouters.mockResolvedValue([{ id: 'router-1', peer_groups: ['g-zone'], masquerade: true }]);
+      netbird.listPolicies.mockResolvedValue([supportPolicy('pol-2', ['g-zone'])]);
+      netbird.listNetworkResources.mockResolvedValue([liveResource('res-1', '10.0.0.0/24', 'a1b2c3-mgmt-10.0.0.0/24')]);
+      const ledger = makeLedger(CONVERGED);
+      const resources = makeNetworkResources([{ address: '10.0.0.0/24', externalId: 'res-1' }]);
+      const grants = makeGrants();
+      const service = build(netbird, makeState(), ledger, resources, { ...PLANNING, routerMasquerade: false }, grants);
+
+      const result = await service.reconcileZone(ZONE.id);
+
+      expect(result.plan).toEqual([{ op: 'update', target: 'router', id: 'router-1' }]);
+      expect(log).not.toHaveBeenCalledWith(expect.stringContaining('Set masquerade'));
+      expectNoWrite(ledger, resources, grants);
+    });
+
     it('plans the teardown of a soft-deleted zone and keeps its grants', async () => {
       const ledger = makeLedger(CONVERGED);
       const resources = makeNetworkResources();
@@ -2377,8 +2779,8 @@ describe('TopologyReconcilerService', () => {
       const state = makeState({ zones: [ZONE, ZONE_B] });
       state.getZoneZctrlIdentities.mockImplementation(async (zoneId: string) => [
         zoneId === ZONE.id
-          ? { instanceId: 'bridge-a', netbirdIp: '100.64.0.5' }
-          : { instanceId: 'bridge-b', netbirdIp: '100.64.0.6' },
+          ? { instanceId: 'bridge-a', netbirdIp: '100.64.0.5', inMaintenance: false }
+          : { instanceId: 'bridge-b', netbirdIp: '100.64.0.6', inMaintenance: false },
       ]);
       const service = build(netbird, state, makeZoneLedger());
 

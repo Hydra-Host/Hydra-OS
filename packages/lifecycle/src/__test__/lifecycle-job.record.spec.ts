@@ -324,3 +324,76 @@ describe('LifecycleJobRecord.claimTransition', () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('LifecycleJobRecord.saveFromPhase', () => {
+  const persisted = (phase: LifecycleJobPhase): LifecycleJobRecord =>
+    LifecycleJobRecord.fromRow({
+      id: 'job-1',
+      jobType: JobType.Provision,
+      phase,
+      payload: {},
+      deviceId: null,
+      deploymentId: null,
+      organizationId: 'org-1',
+      source: RequestSource.API,
+      performedBy: null,
+      scheduledAt: null,
+      dispatchedAt: null,
+      phoneHomeDeadline: null,
+      linkedJobId: null,
+      deferredBy: null,
+      error: null,
+      createdAt: new Date('2026-06-04T00:00:00Z'),
+      updatedAt: new Date('2026-06-04T00:00:00Z'),
+    });
+
+  function configure(lockedPhase: LifecycleJobPhase) {
+    const update = vi.fn((args: { data: { phase: LifecycleJobPhase } }) => ({
+      ...persisted(args.data.phase).data,
+    }));
+    const tx = { $queryRaw: vi.fn().mockResolvedValue([{ phase: lockedPhase }]), lifecycleJob: { update } };
+    const client = { $transaction: vi.fn(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx)) };
+    ActiveRecordRegistry.configureForTest(client, null);
+    return { tx, update };
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    ActiveRecordRegistry.configureForTest(null, null);
+  });
+
+  it('saves inside the row lock while the row is still in the phase that was read', async () => {
+    const { tx, update } = configure(LifecycleJobPhase.DISPATCHED);
+    const job = persisted(LifecycleJobPhase.DISPATCHED).beginRunning();
+
+    await expect(job.saveFromPhase(LifecycleJobPhase.DISPATCHED)).resolves.toBe(true);
+
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const [strings, ...values] = tx.$queryRaw.mock.calls[0];
+    expect(strings.join('?')).toMatch(/FROM "LifecycleJob" WHERE id = \? FOR UPDATE/);
+    expect(values).toEqual(['job-1']);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { phase: LifecycleJobPhase.RUNNING } }),
+    );
+    expect(job.isDirty).toBe(false);
+    expect(job.data.phase).toBe(LifecycleJobPhase.RUNNING);
+  });
+
+  it('writes nothing and keeps the pending change when the row left that phase', async () => {
+    const { update } = configure(LifecycleJobPhase.AWAITING_PHONE_HOME);
+    const job = persisted(LifecycleJobPhase.DISPATCHED).beginRunning();
+
+    await expect(job.saveFromPhase(LifecycleJobPhase.DISPATCHED)).resolves.toBe(false);
+
+    expect(update).not.toHaveBeenCalled();
+    expect(job.isDirty).toBe(true);
+  });
+
+  it('writes nothing when the row no longer exists', async () => {
+    const { tx, update } = configure(LifecycleJobPhase.RUNNING);
+    tx.$queryRaw.mockResolvedValue([]);
+
+    await expect(persisted(LifecycleJobPhase.DISPATCHED).beginRunning().saveFromPhase(LifecycleJobPhase.DISPATCHED)).resolves.toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+});

@@ -83,6 +83,11 @@ declare module '@hydrahost/plugin-sdk' {
       bridgeVersion: string | null;
     };
 
+    // The set of zone controllers in maintenance changed for the zone, as published to the zone controllers.
+    'zctrl.maintenance.changed': {
+      zoneId: string;
+    };
+
     /** Fired only for Server-role devices; commissioning/qualify hosts (role=null until Acknowledge) and other roles are excluded.
      * `deployment` is the active deployment or null — filter on it for customer-impacting failures only. */
     'device.failed': {

@@ -31,7 +31,7 @@ function setup(
     }
     return result;
   });
-  const set = new PacketSocketSet(createPacketSocket, liveIfindex, logger, onPayload);
+  const set = new PacketSocketSet(createPacketSocket, liveIfindex, logger, onPayload, () => true);
   return { set, logger, created, onPayload, createPacketSocket };
 }
 
@@ -117,7 +117,7 @@ describe('PacketSocketSet', () => {
     const frame = buildFrame({
       srcMac: macToBytes('00:0b:82:01:fc:42'),
       dstMac: Buffer.alloc(6, 0xff),
-      srcIp: ipToBuffer('0.0.0.0'),
+      srcIp: ipToBuffer('10.0.0.77'),
       dstIp: ipToBuffer('255.255.255.255'),
       srcPort: 68,
       dstPort: 67,
@@ -127,7 +127,7 @@ describe('PacketSocketSet', () => {
     socket?.inject({ ifindex: 5, srcMac: Buffer.alloc(6), frame });
     socket?.inject({ ifindex: 5, srcMac: Buffer.alloc(6), frame: Buffer.alloc(4) });
 
-    expect(onPayload).toHaveBeenCalledWith(5, 'eth0', payload, JOB);
+    expect(onPayload).toHaveBeenCalledWith(5, 'eth0', payload, JOB, '10.0.0.77');
     expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/^DHCP AF_PACKET malformed frame on eth0: /), {
       jobId: JOB,
     });

@@ -54,6 +54,9 @@ export type OperationOutput<N extends OperationName> = z.infer<(typeof operation
 // Server-side dispatchers name rotation kinds; re-exported so they need not reach into setup.js.
 export { NON_KEYPAIR_SECRET_KINDS, SetupSecretKind } from './setup.js';
 
+// Docker capability contract between the hub's services jobs and the host nomad.hcl render.
+export { DOCKER_CAP_CHOWN_META_KEY, NOMAD_DOCKER_ALLOWED_CAPS } from './setup.js';
+
 // Bootstrap payload building blocks shared by the hub dispatcher and the agent handler.
 export { BootstrapCaCertificate, BootstrapElasticAgent, SSH_PUBLIC_KEY_LINE, ZCTRL_HOSTNAME_PATTERN } from './setup.js';
 

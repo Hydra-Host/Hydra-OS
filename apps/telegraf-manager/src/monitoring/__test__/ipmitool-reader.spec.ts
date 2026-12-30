@@ -39,7 +39,7 @@ describe('IpmitoolReader', () => {
     expect(out).toBe('System Power : on');
     const [argv, password, timeout] = run.mock.calls[0] ?? [];
     expect(argv.slice(1)).toEqual(
-      ['-H', '10.0.0.5', '-U', 'admin', '-P', 's3cret', '-p', '623', '-I', 'lanplus', '-C17', 'chassis', 'status'],
+      ['-H', '10.0.0.5', '-U', 'admin', '-E', '-p', '623', '-I', 'lanplus', '-C17', 'chassis', 'status'],
     );
     expect(password).toBe('s3cret');
     expect(timeout).toBe(30);

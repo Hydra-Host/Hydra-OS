@@ -30,6 +30,11 @@ describe('SummaryRow', () => {
     expect(screen.getByText('Serial').parentElement).toHaveClass('odd:bg-foreground/4');
   });
 
+  it('lets a long value shrink and wrap inside the row', () => {
+    render(<SummaryRow label="Serial">S1</SummaryRow>);
+    expect(screen.getByRole('definition')).toHaveClass('min-w-0', 'break-words');
+  });
+
   it('renders a link chip in its value as plain linked text', async () => {
     const rootRoute = createRootRoute({
       component: () => (

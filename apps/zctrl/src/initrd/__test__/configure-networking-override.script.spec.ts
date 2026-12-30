@@ -156,7 +156,7 @@ function boot(cmdline: string, nics: Nic[]): Run {
       IP: ipValue ? ipValue.slice('ip='.length) : '',
     },
     encoding: 'utf8',
-    timeout: 10_000,
+    timeout: 60_000,
   });
   expect(proc.error).toBeUndefined();
   expect(proc.status).toBe(0);

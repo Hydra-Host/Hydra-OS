@@ -292,4 +292,11 @@ export const MAIN_APP_PERMISSIONS: PermissionDefinition[] = [
     audit: 'read-only',
     scope: 'operator',
   },
+  {
+    resource: 'bulk-upsert',
+    action: 'write',
+    description: 'Upsert device, port, cable and IPAM rows of any organization from CSV without service validation',
+    audit: 'mutating',
+    scope: 'operator',
+  },
 ];

@@ -285,6 +285,7 @@ export class DiscoveryOrchestratorService {
       const applyResult = await applyMutations(this.prisma, device.id, buffered, this.logger, {
         resolveInterfaceName,
         networkRows,
+        jobId,
       });
       this.deviceTelemetrySync.markDirty([device.id]);
       for (const clash of applyResult.interfaceMacClashes) {

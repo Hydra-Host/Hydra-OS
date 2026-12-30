@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { SecondaryStorage } from '@repo/auth';
+import { createRedisStorage, type SecondaryStorage } from '@repo/auth';
 import Redis from 'ioredis';
 import { createRedisConnectionConfig } from 'src/common/redis/redis.config';
 
@@ -31,27 +31,8 @@ export function createRedisSecondaryStorage(): RedisSecondaryStorageHandle | und
 
   redis.on('error', (err) => logger.error('Redis session-cache connection error', err));
 
-  const storage: SecondaryStorage = {
-    get: async (key: string) => {
-      const raw = await redis.get(key);
-      if (raw === null) return null;
-      try {
-        return JSON.parse(raw);
-      } catch {
-        return raw;
-      }
-    },
-    set: async (key: string, value: string, ttl?: number) => {
-      if (ttl !== undefined) await redis.set(key, value, 'EX', ttl);
-      else await redis.set(key, value);
-    },
-    delete: async (key: string) => {
-      await redis.del(key);
-    },
-  };
-
   return {
-    storage,
+    storage: createRedisStorage(redis),
     close: async () => {
       await redis.quit();
     },

@@ -46,6 +46,21 @@ function makeSubnetConfig(overrides: Partial<SubnetConfig> = {}): SubnetConfig {
   };
 }
 
+function commitSelecting(engine: DhcpEngine, mac: string, addr: string): void {
+  engine.handle(
+    request(DHCPREQUEST, {
+      chaddr: mac,
+      options: new Map([
+        [OPT_SERVER_ID, encodeIp(SERVER_ID)],
+        [OPT_REQUESTED_IP, encodeIp(addr)],
+      ]),
+    }),
+    SERVER_ID,
+    false,
+    ETH0_INGRESS,
+  );
+}
+
 function reparseReply(reply: Buffer): DhcpMessage {
   const copy = Buffer.from(reply);
   copy[0] = 1;
@@ -77,15 +92,12 @@ const ETH0_INGRESS: IngressInfo = { ifindex: 2, ifname: 'eth0' };
 const ETH1_INGRESS: IngressInfo = { ifindex: 3, ifname: 'eth1' };
 
 describe('Multi-subnet selectSubnet', () => {
-  it('selects a subnet without a relay selector by giaddr CIDR', () => {
+  it('selects no subnet for a giaddr inside a served subnet that has no configured relay', () => {
     const engine = DhcpEngine.fromSubnets({
       mode: 'AUTHORITATIVE',
       networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_A, SUBNET_B] }],
     });
-    const subnet = engine.selectSubnet(request(DHCPDISCOVER, { giaddr: '10.0.1.50' }), ETH0_INGRESS);
-    expect(subnet).not.toBeNull();
-    expect(subnet!.containsIp('10.0.1.10')).toBe(true);
-    expect(subnet!.containsIp('10.0.0.10')).toBe(false);
+    expect(engine.selectSubnet(request(DHCPDISCOVER, { giaddr: '10.0.1.50' }), ETH0_INGRESS, '10.0.1.50')).toBeNull();
   });
 
   it('selects a subnet by its configured relay agent IP outside the subnet CIDR', () => {
@@ -95,7 +107,7 @@ describe('Multi-subnet selectSubnet', () => {
       relayed: [makeSubnetConfig({ ...SUBNET_B, relayAgentIp: '172.16.0.1' })],
     });
 
-    const subnet = engine.selectSubnet(request(DHCPDISCOVER, { giaddr: '172.16.0.1' }), ETH0_INGRESS);
+    const subnet = engine.selectSubnet(request(DHCPDISCOVER, { giaddr: '172.16.0.1' }), ETH0_INGRESS, '172.16.0.1');
     expect(subnet).not.toBeNull();
     expect(subnet!.containsIp('10.0.1.10')).toBe(true);
   });
@@ -107,7 +119,7 @@ describe('Multi-subnet selectSubnet', () => {
       relayed: [makeSubnetConfig({ ...SUBNET_B, relayAgentIp: '172.16.0.1' })],
     });
 
-    const subnet = engine.selectSubnet(request(DHCPDISCOVER, { giaddr: '10.0.1.50' }), ETH0_INGRESS);
+    const subnet = engine.selectSubnet(request(DHCPDISCOVER, { giaddr: '10.0.1.50' }), ETH0_INGRESS, '10.0.1.50');
     expect(subnet).toBeNull();
   });
 
@@ -116,7 +128,7 @@ describe('Multi-subnet selectSubnet', () => {
       mode: 'AUTHORITATIVE',
       networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_A, SUBNET_B] }],
     });
-    const subnet = engine.selectSubnet(request(DHCPREQUEST, { ciaddr: '10.0.0.11' }), ETH0_INGRESS);
+    const subnet = engine.selectSubnet(request(DHCPREQUEST, { ciaddr: '10.0.0.11' }), ETH0_INGRESS, null);
     expect(subnet).not.toBeNull();
     expect(subnet!.containsIp('10.0.0.10')).toBe(true);
   });
@@ -130,7 +142,7 @@ describe('Multi-subnet selectSubnet', () => {
       request(DHCPREQUEST, {
         options: new Map([[OPT_REQUESTED_IP, encodeIp('10.0.1.11')]]),
       }),
-      ETH0_INGRESS,
+      ETH0_INGRESS, null,
     );
     expect(subnet).not.toBeNull();
     expect(subnet!.containsIp('10.0.1.10')).toBe(true);
@@ -141,7 +153,7 @@ describe('Multi-subnet selectSubnet', () => {
       mode: 'AUTHORITATIVE',
       networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_A] }],
     });
-    const subnet = engine.selectSubnet(request(DHCPREQUEST, { ciaddr: '192.168.99.1' }), ETH0_INGRESS);
+    const subnet = engine.selectSubnet(request(DHCPREQUEST, { ciaddr: '192.168.99.1' }), ETH0_INGRESS, null);
     expect(subnet).toBeNull();
   });
 
@@ -153,11 +165,11 @@ describe('Multi-subnet selectSubnet', () => {
         { interfaceKey: 'eth1', subnets: [SUBNET_B] },
       ],
     });
-    const subA = engine.selectSubnet(request(DHCPDISCOVER), ETH0_INGRESS);
+    const subA = engine.selectSubnet(request(DHCPDISCOVER), ETH0_INGRESS, null);
     expect(subA).not.toBeNull();
     expect(subA!.containsIp('10.0.0.10')).toBe(true);
 
-    const subB = engine.selectSubnet(request(DHCPDISCOVER), ETH1_INGRESS);
+    const subB = engine.selectSubnet(request(DHCPDISCOVER), ETH1_INGRESS, null);
     expect(subB).not.toBeNull();
     expect(subB!.containsIp('10.0.1.10')).toBe(true);
   });
@@ -172,7 +184,7 @@ describe('Multi-subnet selectSubnet', () => {
     });
     const subnet = engine.selectSubnet(
       request(DHCPDISCOVER, { options: new Map([[OPT_REQUESTED_IP, encodeIp('192.168.99.99')]]) }),
-      ETH1_INGRESS,
+      ETH1_INGRESS, null,
     );
     expect(subnet).not.toBeNull();
     expect(subnet!.containsIp('10.0.1.10')).toBe(true);
@@ -415,6 +427,7 @@ describe('Multi-subnet per-subnet lease isolation', () => {
       false,
       ETH0_INGRESS,
     );
+    commitSelecting(engine, macB, '10.0.1.10');
 
     const subnets = engine.getSubnets();
     const subA = subnets.find((s) => s.containsIp('10.0.0.10'));
@@ -563,6 +576,8 @@ describe('Single-subnet backward compatibility', () => {
       false,
       ETH0_INGRESS,
     );
+    commitSelecting(engine, 'aa:aa:aa:aa:aa:01', '10.0.0.10');
+    commitSelecting(engine, 'bb:bb:bb:bb:bb:01', '10.0.1.10');
 
     expect(engine.leases()).toHaveLength(2);
     engine.resetLeaseState();
@@ -576,6 +591,24 @@ describe('Multi-subnet RENEW via ciaddr', () => {
       mode: 'AUTHORITATIVE',
       networks: [{ interfaceKey: 'eth0', subnets: [SUBNET_A, SUBNET_B] }],
     });
+
+    engine.handle(
+      request(DHCPDISCOVER, { options: new Map([[OPT_REQUESTED_IP, encodeIp('10.0.1.11')]]) }),
+      SERVER_ID,
+      false,
+      ETH0_INGRESS,
+    );
+    engine.handle(
+      request(DHCPREQUEST, {
+        options: new Map([
+          [OPT_SERVER_ID, encodeIp(SERVER_ID)],
+          [OPT_REQUESTED_IP, encodeIp('10.0.1.11')],
+        ]),
+      }),
+      SERVER_ID,
+      false,
+      ETH0_INGRESS,
+    );
 
     const ack = engine.handle(request(DHCPREQUEST, { ciaddr: '10.0.1.11' }), SERVER_ID, false, ETH0_INGRESS);
     expect(ack).not.toBeNull();

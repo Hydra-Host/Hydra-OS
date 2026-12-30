@@ -5,6 +5,7 @@ const UNUSED_OPTIONAL_PEERS = {
   '@better-auth/drizzle-adapter': ['drizzle-orm'],
   '@nestjs/serve-static': ['fastify'],
   '@prisma/client': ['typescript'],
+  nunjucks: ['chokidar'],
   prisma: ['typescript', 'better-sqlite3'],
   valibot: ['typescript'],
 };

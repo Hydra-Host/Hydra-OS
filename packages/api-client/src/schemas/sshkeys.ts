@@ -1,5 +1,6 @@
 import { SSH_KEY_TYPES } from '@repo/utils';
 import { z } from 'zod';
+import { PLAIN_TEXT_RULES, plainTextInputSchema } from './plain-text';
 
 export const SshKeyTypeSchema = z.enum(SSH_KEY_TYPES).describe('SSH key algorithm type (OpenSSH public-key prefix)');
 
@@ -32,12 +33,12 @@ export type SshKeyWithUser = z.infer<typeof SshKeyWithUserSchema>;
 export const SSH_KEY_MAX_LENGTH = 16384;
 
 export const CreateSshKeyRequestSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Name is required')
-    .max(100, 'Name must be at most 100 characters')
-    .describe('Display name for the new SSH key, trimmed and 1–100 characters'),
+  name: plainTextInputSchema('SSH key name', null, {
+    min: 1,
+    max: 100,
+    minMessage: 'Name is required',
+    maxMessage: 'Name must be at most 100 characters',
+  }).describe(`Display name for the new SSH key, trimmed and 1–100 characters. ${PLAIN_TEXT_RULES}`),
   key: z
     .string()
     .max(SSH_KEY_MAX_LENGTH, `SSH key must be at most ${SSH_KEY_MAX_LENGTH} characters`)

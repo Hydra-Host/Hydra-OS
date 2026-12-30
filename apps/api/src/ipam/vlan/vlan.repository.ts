@@ -63,6 +63,9 @@ export class VlanRepository extends BaseIpamRepository {
       return await this.transaction(async (tx) => {
         await this.lockIpamScope(tx, 'vlan', entity.state.organizationId, entity.state.vrfId);
         await this.ensureNoConflict(entity, entity.state.id, tx);
+        if (entity.changes.vrfId && (before.vrfId ?? null) !== (entity.state.vrfId ?? null)) {
+          await this.ensureNoCrossVrfPrefixes(entity, tx);
+        }
         return this.save(entity, before, tx);
       });
     } catch (error) {
@@ -278,6 +281,23 @@ export class VlanRepository extends BaseIpamRepository {
     `;
     if (conflict.length > 0) {
       throw new ConflictException('VLAN with this VID or name already exists in this scope');
+    }
+  }
+
+  async ensureNoCrossVrfPrefixes(entity: VlanEntity, executor: IpamQueryExecutor = this): Promise<void> {
+    const conflicting = await executor.queryRaw<Array<{ id: string }>>`
+      SELECT p.id
+      FROM "Prefix" p
+      WHERE p."organizationId" = ${entity.state.organizationId}
+        AND p."deletedAt" IS NULL
+        AND p."vlanId" = ${entity.state.id}
+        AND p."vrfId" IS DISTINCT FROM ${entity.state.vrfId}
+      LIMIT 1
+    `;
+    if (conflicting.length > 0) {
+      throw new ConflictException(
+        'Cannot move VLAN to a different VRF while active prefixes in another VRF reference it',
+      );
     }
   }
 }

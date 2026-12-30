@@ -6,6 +6,8 @@ from __future__ import annotations
 import ipaddress
 import uuid
 
+from local.host_names import MANAGED_TAG, slot_name
+
 LOCAL_NS = uuid.UUID("5d4e0c4a-1f7c-4f4e-9c4e-1d8d2a3b4c5d")
 """Stable namespace UUID for local — generated once, never changes."""
 
@@ -18,9 +20,8 @@ gpu-1 → .10. Single source; 46-prefixes imports it so the DHCP pool stays clea
 
 
 def managed_tag_for_slot(slot: int) -> str:
-    """Per-slot libvirt domain managed-tag. Slot 0 keeps the legacy ``brokkr-local`` so domains
-    defined before slotting still match; each other slot sweeps only its own."""
-    return "brokkr-local" if slot == 0 else f"brokkr-local-s{slot}"
+    """Per-slot libvirt domain managed-tag, so each slot sweeps only its own domains."""
+    return slot_name(MANAGED_TAG, slot)
 
 
 def _ip_at_offset(cidr: str, offset: int) -> str:

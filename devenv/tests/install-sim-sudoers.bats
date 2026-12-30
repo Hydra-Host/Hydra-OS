@@ -1,10 +1,11 @@
 
-HELPER=/nix/store/aaaaaaaaaaaa1111-brokkr-sim-priv/bin/brokkr-sim-priv
-NAME=brokkr-sim-aaaaaaaaaaaa
+HELPER=/nix/store/aaaaaaaaaaaa1111-hydraos-sim-priv/bin/hydraos-sim-priv
+NAME=hydraos-sim-aaaaaaaaaaaa
 
 setup() {
   cd "$BATS_TEST_DIRNAME/../.."
   . devenv/lib/bats-helpers.bash
+  . devenv/lib/sim-host-names.sh
   isolated_state
   export MOCKLOG="$BATS_TEST_TMPDIR/mocklog"
   export BROKKR_SUDOERS_D="$BATS_TEST_TMPDIR/sudoers.d"
@@ -21,6 +22,7 @@ case "$*" in
 -v) exit 0 ;;
 esac
 echo "sudo $*" >>"$MOCKLOG"
+[ "$1" = install ] || exec "$@"
 args=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -43,7 +45,7 @@ new_checkout() {
 
 render_with() {
   printf '# generated\n# __USER__ note\n__USER__ ALL=(root) NOPASSWD: %s, %s, /usr/bin/true\n' \
-    "$HELPER" "$1" >"$DEVENV_ROOT/.sudoers/brokkr-sim"
+    "$HELPER" "$1" >"$DEVENV_ROOT/.sudoers/hydraos-sim"
 }
 
 run_install() {
@@ -51,7 +53,7 @@ run_install() {
 }
 
 global_marker() {
-  printf '%s\n' "${XDG_STATE_HOME}/brokkr-local/sudoers/$NAME.rev"
+  printf '%s\n' "${XDG_STATE_HOME}/hydraos-local/sudoers/$NAME.rev"
 }
 
 same() {
@@ -89,7 +91,7 @@ same() {
 
 @test "a pre-relocation local marker is migrated, not trusted" {
   install -m 0644 /dev/null "$BROKKR_SUDOERS_D/$NAME"
-  sed "s/__USER__/$(id -un)/g" "$DEVENV_ROOT/.sudoers/brokkr-sim" >"$BATS_TEST_TMPDIR/r"
+  sed "s/__USER__/$(id -un)/g" "$DEVENV_ROOT/.sudoers/hydraos-sim" >"$BATS_TEST_TMPDIR/r"
   mkdir -p "$DEVENV_STATE/sudoers"
   cp "$BATS_TEST_TMPDIR/r" "$DEVENV_STATE/sudoers/$NAME.rev"
 
@@ -117,13 +119,13 @@ same() {
   unset XDG_STATE_HOME
   run_install
   [ "$status" -eq 0 ]
-  [ -e "$HOME/.local/state/brokkr-local/sudoers/$NAME.rev" ]
+  [ -e "$HOME/.local/state/hydraos-local/sudoers/$NAME.rev" ]
 }
 
 @test "a legacy unhashed drop-in overrides a matching marker" {
   run_install
   [ "$status" -eq 0 ]
-  touch "$BROKKR_SUDOERS_D/brokkr-sim"
+  touch "$BROKKR_SUDOERS_D/$LEGACY_SIM_SUDOERS_PREFIX"
   : >"$MOCKLOG"
   run_install
   [ "$status" -eq 0 ]
@@ -147,15 +149,15 @@ same() {
 }
 
 @test "a helper outside the nix store is refused" {
-  export LOCAL_SIM_PRIV_BIN=/usr/local/bin/brokkr-sim-priv
+  export LOCAL_SIM_PRIV_BIN=/usr/local/bin/hydraos-sim-priv
   run_install
   [ "$status" -eq 1 ]
   [[ "$output" == *"not a /nix/store path"* ]]
 }
 
 @test "a render pinning another helper is refused and writes no marker" {
-  printf '__USER__ ALL=(root) NOPASSWD: /nix/store/cccccccccccc3333-brokkr-sim-priv/bin/brokkr-sim-priv\n' \
-    >"$DEVENV_ROOT/.sudoers/brokkr-sim"
+  printf '__USER__ ALL=(root) NOPASSWD: /nix/store/cccccccccccc3333-hydraos-sim-priv/bin/hydraos-sim-priv\n' \
+    >"$DEVENV_ROOT/.sudoers/hydraos-sim"
   run_install
   [ "$status" -eq 1 ]
   [[ "$output" == *"pins a different helper"* ]]
@@ -172,25 +174,47 @@ same() {
 }
 
 @test "a sibling drop-in whose helper left the store is collected" {
-  printf '%s ALL=(root) NOPASSWD: /nix/store/dddddddddddd4444-brokkr-sim-priv/bin/brokkr-sim-priv\n' \
-    "$(id -un)" >"$BROKKR_SUDOERS_D/brokkr-sim-dddddddddddd"
+  printf '%s ALL=(root) NOPASSWD: /nix/store/dddddddddddd4444-hydraos-sim-priv/bin/hydraos-sim-priv\n' \
+    "$(id -un)" >"$BROKKR_SUDOERS_D/hydraos-sim-dddddddddddd"
   run_install
   [ "$status" -eq 0 ]
-  [ ! -e "$BROKKR_SUDOERS_D/brokkr-sim-dddddddddddd" ]
+  [ ! -e "$BROKKR_SUDOERS_D/hydraos-sim-dddddddddddd" ]
 }
 
 @test "a sibling drop-in on the legacy alias format is collected" {
-  printf 'Cmnd_Alias BROKKR_PRIV = /bin/true\n' >"$BROKKR_SUDOERS_D/brokkr-sim-eeeeeeeeeeee"
+  printf 'Cmnd_Alias BROKKR_PRIV = /bin/true\n' >"$BROKKR_SUDOERS_D/hydraos-sim-eeeeeeeeeeee"
   run_install
   [ "$status" -eq 0 ]
-  [ ! -e "$BROKKR_SUDOERS_D/brokkr-sim-eeeeeeeeeeee" ]
+  [ ! -e "$BROKKR_SUDOERS_D/hydraos-sim-eeeeeeeeeeee" ]
 }
 
 @test "an unparseable sibling drop-in survives the sweep" {
-  printf 'nothing we recognise\n' >"$BROKKR_SUDOERS_D/brokkr-sim-ffffffffffff"
+  printf 'nothing we recognise\n' >"$BROKKR_SUDOERS_D/hydraos-sim-ffffffffffff"
   run_install
   [ "$status" -eq 0 ]
-  [ -e "$BROKKR_SUDOERS_D/brokkr-sim-ffffffffffff" ]
+  [ -e "$BROKKR_SUDOERS_D/hydraos-sim-ffffffffffff" ]
+}
+
+@test "the unhashed and the dead pre-rebrand drop-ins go in the run that installs the renamed one" {
+  printf '%s ALL=(root) NOPASSWD: /nix/store/dddddddddddd4444-%s/bin/%s\n' "$(id -un)" "$LEGACY_SIM_SUDOERS_PREFIX-priv" \
+    "$LEGACY_SIM_SUDOERS_PREFIX-priv" \
+    >"$BROKKR_SUDOERS_D/$LEGACY_SIM_SUDOERS_PREFIX-dddddddddddd"
+  printf 'Cmnd_Alias BROKKR_PRIV = /bin/true\n' >"$BROKKR_SUDOERS_D/$LEGACY_SIM_SUDOERS_PREFIX-eeeeeeeeeeee"
+  : >"$BROKKR_SUDOERS_D/$LEGACY_SIM_SUDOERS_PREFIX"
+  run_install
+  [ "$status" -eq 0 ]
+  [ -e "$BROKKR_SUDOERS_D/$NAME" ]
+  run find "$BROKKR_SUDOERS_D" -name "$LEGACY_SIM_SUDOERS_PREFIX*"
+  [ -z "$output" ]
+  run grep -c 'install -m' "$MOCKLOG"
+  [ "$output" -eq 1 ]
+}
+
+@test "a hashed pre-rebrand drop-in not proven dead survives the sweep" {
+  printf 'nothing we recognise\n' >"$BROKKR_SUDOERS_D/$LEGACY_SIM_SUDOERS_PREFIX-ffffffffffff"
+  run_install
+  [ "$status" -eq 0 ]
+  [ -e "$BROKKR_SUDOERS_D/$LEGACY_SIM_SUDOERS_PREFIX-ffffffffffff" ]
 }
 
 @test "the helper answering current takes the fast path with no readable drop-in" {
@@ -239,6 +263,6 @@ same() {
 @test "the render lands under the marker directory so the helper can resolve it" {
   run_install
   [ "$status" -eq 0 ]
-  run grep -c "${XDG_STATE_HOME}/brokkr-local/sudoers/.render" "$MOCKLOG"
+  run grep -c "${XDG_STATE_HOME}/hydraos-local/sudoers/.render" "$MOCKLOG"
   [ "$output" -ge 1 ]
 }

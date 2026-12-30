@@ -80,7 +80,7 @@ async function renderPage(initialSearch = '') {
 }
 
 const lastQuery = () =>
-  (listCircuitTerminations.mock.calls.at(-1)?.[0] as { queryData: { query: Record<string, unknown> } }).queryData.query;
+  (listCircuitTerminations.mock.calls.at(-1)![0] as { queryData: { query: Record<string, unknown> } }).queryData.query;
 
 describe('CircuitTerminationsPage', () => {
   beforeEach(() => {

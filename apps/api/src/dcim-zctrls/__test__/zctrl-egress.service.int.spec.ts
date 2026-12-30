@@ -12,6 +12,7 @@ describe('ZctrlEgressService (real migrated Postgres)', () => {
   let database: FreshDatabase | undefined;
   let prisma: ImportedPrismaClient;
   let service: ZctrlEgressService;
+  let pendingZoneId: string;
 
   const insertPrefix = (
     organizationId: string,
@@ -93,6 +94,11 @@ describe('ZctrlEgressService (real migrated Postgres)', () => {
       data: { name: 'Deleted zone', uuidSuffix: 'd0003', organizationId: tenant.id, deletedAt: new Date() },
     });
 
+    const pendingZone = await prisma.zone.create({
+      data: { name: 'Pending zone', uuidSuffix: 'e0004', organizationId: tenant.id, approvalState: 'PENDING' },
+    });
+    pendingZoneId = pendingZone.id;
+
     const operatorBridge = await addDevice(operator.id, operatorZone.id, 'bridge-operator');
     const operatorWan = await addInterface(operatorBridge.id, 'wan0');
     const operatorInside = await addIp(operator.id, '10.0.0.2/24', { interfaceId: operatorWan.id });
@@ -123,6 +129,14 @@ describe('ZctrlEgressService (real migrated Postgres)', () => {
     await addIp(tenant.id, '71.0.0.1/32', { interfaceId: (await addInterface(server.id)).id });
     const bridgeInDeletedZone = await addDevice(tenant.id, deletedZone.id, 'bridge-deleted-zone');
     await addIp(tenant.id, '74.0.0.1/32', { interfaceId: (await addInterface(bridgeInDeletedZone.id)).id });
+
+    const pendingBridge = await addDevice(tenant.id, pendingZone.id, 'bridge-pending');
+    const pendingInside = await addIp(tenant.id, '10.9.0.2/24', {
+      interfaceId: (await addInterface(pendingBridge.id)).id,
+    });
+    await addIp(tenant.id, '80.0.0.1/32', { natInsideId: pendingInside.id });
+    await addIp(tenant.id, '81.0.0.1/32', { interfaceId: (await addInterface(pendingBridge.id, 'eth1')).id });
+    await insertPrefix(tenant.id, pendingZone.id, '82.0.0.0/24', { role: 'NAT' });
 
     const natSlugRole = await prisma.ipamPrefixVlanRole.create({ data: { name: 'NAT prefix', slug: 'nat-prefix' } });
     const [taggedPrefix] = await insertPrefix(operator.id, operatorZone.id, '66.0.0.0/29');
@@ -203,6 +217,36 @@ describe('ZctrlEgressService (real migrated Postgres)', () => {
     ]);
   });
 
+  it('lists no network of a zone that is pending approval', async () => {
+    const { networks } = await service.getEgressNetworks();
+
+    const cidrs = networks.map((network) => network.cidr);
+    expect(cidrs).not.toContain('80.0.0.1/32');
+    expect(cidrs).not.toContain('81.0.0.1/32');
+    expect(cidrs).not.toContain('82.0.0.0/24');
+    expect(networks.some((network) => network.zone.uuidSuffix === 'e0004')).toBe(false);
+  });
+
+  it('lists the same networks once the zone is approved', async () => {
+    await prisma.zone.update({ where: { id: pendingZoneId }, data: { approvalState: 'APPROVED' } });
+    try {
+      const { networks } = await service.getEgressNetworks();
+
+      expect(networks.filter((network) => network.zone.uuidSuffix === 'e0004')).toEqual([
+        { cidr: '80.0.0.1/32', kind: 'wan', zone: { uuidSuffix: 'e0004', name: 'Pending zone' }, devices: ['bridge-pending'] },
+        {
+          cidr: '81.0.0.1/32',
+          kind: 'public-interface',
+          zone: { uuidSuffix: 'e0004', name: 'Pending zone' },
+          devices: ['bridge-pending'],
+        },
+        { cidr: '82.0.0.0/24', kind: 'nat-prefix', zone: { uuidSuffix: 'e0004', name: 'Pending zone' }, devices: [] },
+      ]);
+    } finally {
+      await prisma.zone.update({ where: { id: pendingZoneId }, data: { approvalState: 'PENDING' } });
+    }
+  });
+
   it('classifies a NAT prefix by role, prefix role slug or tag, and the negation keeps every other prefix', async () => {
     const select = (where: Prisma.Sql) => prisma.$queryRaw<{ cidr: string }[]>`
       SELECT p.prefix::text AS cidr
@@ -225,6 +269,7 @@ describe('ZctrlEgressService (real migrated Postgres)', () => {
         '68.0.0.0/24',
         '75.0.0.0/24',
         '76.0.0.0/24',
+        '82.0.0.0/24',
       ].sort(),
     );
     expect(other).toEqual(['69.0.0.0/24', '77.0.0.0/24', '78.0.0.0/24']);

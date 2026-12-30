@@ -472,7 +472,7 @@ describe('local-lab contract', () => {
   });
 
   const fleetNetwork = (over: Record<string, unknown> = {}) => ({
-    name: 'brokkr-net',
+    name: 'hydraos-net',
     cidr: '192.168.200.0/24',
     bmcCidr: '192.168.105.0/24',
     domain: 'sim.local',
@@ -495,7 +495,7 @@ describe('local-lab contract', () => {
   });
 
   it('FleetNetworkSchema requires every plane field, so a partial network cannot round-trip', () => {
-    expect(FleetNetworkSchema.parse(fleetNetwork())).toMatchObject({ name: 'brokkr-net', dhcp: false });
+    expect(FleetNetworkSchema.parse(fleetNetwork())).toMatchObject({ name: 'hydraos-net', dhcp: false });
     expect(() => FleetNetworkSchema.parse({ cidr: '192.168.200.0/24', bmcCidr: '192.168.105.0/24' })).toThrow();
   });
 

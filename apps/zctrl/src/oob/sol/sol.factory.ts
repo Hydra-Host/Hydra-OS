@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 
 import { Injectable } from '@nestjs/common';
 
-import { buildBaseCommand } from '@repo/ipmi';
+import { buildBaseCommand, ipmitoolEnv } from '@repo/ipmi';
 import { RedisService } from '../../common/redis/redis.service.js';
 import { ContextLogger } from '../../logger/logger.service.js';
 import { getCipherForDevice } from '../ipmi/cipher.js';
@@ -29,7 +29,7 @@ async function* defaultStreamFactory(device: SolIPMIDevice): SolStream {
     return;
   }
 
-  const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'], env: ipmitoolEnv(device.password) });
 
   const chunks: Buffer[] = [];
   let ended = false;

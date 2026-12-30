@@ -3,6 +3,8 @@ import { isIPv4 } from 'node:net';
 import { DhcpRelayAgentIpSchema, IpxeBuildTargetSchema } from '@repo/api-client';
 import { z } from 'zod';
 
+import { DeviceSecretAtomSchema } from 'src/device-secret/device-secret-atom.schema';
+
 import { cidrSchema } from '../shared/ip-schemas';
 
 const ipv4 = z.string().refine(isIPv4, 'must be a valid IPv4 address');
@@ -14,6 +16,23 @@ const cidr = cidrSchema;
 const mac = z
   .string()
   .regex(/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/, 'must be a colon-separated MAC address, e.g. "aa:bb:cc:dd:ee:ff"');
+
+export const DhcpAtomSealSchema = DeviceSecretAtomSchema.pick({
+  zoneKeyId: true,
+  keyGen: true,
+  ephPub: true,
+  ciphertext: true,
+  tag: true,
+}).extend({
+  keyGen: DeviceSecretAtomSchema.shape.keyGen.describe(
+    'ZoneEnrollment.generation at seal time; a zone re-key supersedes it and the hub reseals the record.',
+  ),
+  ciphertext: DeviceSecretAtomSchema.shape.ciphertext.describe(
+    'AEAD ciphertext (base64) of the JSON of the plain fields of this record.',
+  ),
+});
+
+export type DhcpAtomSeal = z.infer<typeof DhcpAtomSealSchema>;
 
 // Keep in sync with apps/zctrl/src/dhcp/dhcp-atom-value.schema.ts (separate app/deploy).
 export const DhcpAtomSchema = z
@@ -109,10 +128,21 @@ export const DhcpAtomSchema = z
       .strict()
       .nullable()
       .describe('DHCP relay configuration. Null when this prefix does not use relay.'),
+    seal: DhcpAtomSealSchema.optional().describe(
+      'Sealed copy of the other fields, readable only by the zone controller of the zone. Absent when the zone has no enrollment; the plain fields stay for zone controllers that do not read the seal.',
+    ),
   })
   .strict();
 
 export type DhcpAtom = z.infer<typeof DhcpAtomSchema>;
+
+export type DhcpAtomPlain = Omit<DhcpAtom, 'seal'>;
+
+export function withoutSeal(atom: DhcpAtom): DhcpAtomPlain {
+  const plain: DhcpAtom = { ...atom };
+  delete plain.seal;
+  return plain;
+}
 
 // Zone-global runtime tuning for the zone controller DHCP engine, published at `{zoneUuid}:config:dhcp`.
 // Keep in sync with apps/zctrl/src/dhcp/dhcp-atom-value.schema.ts (separate app/deploy).

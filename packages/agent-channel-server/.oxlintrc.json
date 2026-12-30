@@ -1,0 +1,16 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../eslint-config/oxlint-base.json"],
+  "overrides": [
+    {
+      "files": [
+        "src/gateway/__test__/agent.servicer.spec.ts",
+        "src/gateway/__test__/auth.interceptor.spec.ts",
+        "src/gateway/__test__/interceptor-coverage.spec.ts"
+      ],
+      "rules": {
+        "typescript/no-explicit-any": "off"
+      }
+    }
+  ]
+}

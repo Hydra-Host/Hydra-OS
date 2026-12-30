@@ -6,10 +6,11 @@ import { loadCorpus } from '../../../__test__/load-corpus.js';
 import { buildBullmqConfig } from '../../../bullmq/bullmq.config';
 import { DNS_RECORDS_KEY } from '../../../dns/dns-records-reader';
 import { buildLeaderConfig } from '../../../leader-election/leader-election.config';
+import { solLogKey } from '../../../oob/sol/sol-log';
 import { PlanManagerService } from '../../../saga-framework/plan-manager.service';
 import { RedisClient } from '../redis-client/redis.client';
 import type { RedisConfig } from '../redis-client/redis.config';
-import * as keys from '../redis-keys';
+import * as keys from '../hub-wire-keys';
 
 import { FakeCasRedis } from '../redis-client/__test__/fake-cas-redis';
 
@@ -43,8 +44,8 @@ interface HubWireKeysCorpus {
 
 const corpus = loadCorpus<HubWireKeysCorpus>({
   name: 'hub-wire-keys-v1',
-  sha256: '5e9ffcbab11d35593702b4ceb06162bf96270b7fdac0e4ca5bbacc51d441112d',
-  minVectors: { builders: 34, normalizers: 4, outside_keys: 6 },
+  sha256: 'f67db74681bd8ff76377c0903f69fddcf3b5a11dd60715cf2d26e19f85370613',
+  minVectors: { builders: 35, normalizers: 4, outside_keys: 8 },
 });
 
 const ZONE = corpus.zone_id;
@@ -83,6 +84,7 @@ const BUILDERS: Readonly<Record<string, (...args: string[]) => string>> = {
   dnsZoneConfigKey: () => keys.dnsZoneConfigKey(),
   dhcpZoneConfigKey: () => keys.dhcpZoneConfigKey(),
   jobLogs: (jobId) => keys.jobLogs(jobId),
+  resultsWorkData: (refId) => keys.resultsWorkData(refId),
 };
 
 const NORMALIZERS: Readonly<Record<NormalizerVector['name'], (value: string) => string>> = {
@@ -134,6 +136,10 @@ function outsideKey(vector: OutsideKeyVector): string {
       return bullmq.collectionQueueName;
     case 'resultsQueue':
       return bullmq.resultsQueueName;
+    case 'resultsQueueShared':
+      return buildBullmqConfig({}).resultsQueueName;
+    case 'solLogs':
+      return solLogKey(vector.args?.[0] ?? '');
     default:
       throw new Error(`no zone controller source for outside key ${vector.name}`);
   }
@@ -187,6 +193,12 @@ describe('hub-wire-keys-v1 golden corpus', () => {
     expect(`${bullmq.resultsQueuePrefix}:${bullmq.resultsQueueName}`).toBe(wire.get('resultsQueue'));
   });
 
+  it('places the results queue under the shared prefix when no zone id is set', () => {
+    const shared = buildBullmqConfig({});
+    const wire = corpus.outside_keys.find((v) => v.name === 'resultsQueueShared')?.wire;
+    expect(`${shared.resultsQueuePrefix}:${shared.resultsQueueName}`).toBe(wire);
+  });
+
   it('reads a saga plan from the golden plan key', async () => {
     const vector = corpus.outside_keys.find((v) => v.name === 'sagaPlan');
     const planId = vector?.args?.[0] ?? '';
@@ -197,6 +209,7 @@ describe('hub-wire-keys-v1 golden corpus', () => {
         return null;
       },
       set: async () => 'OK',
+      setIfUnchanged: async () => true,
       scan: async () => [],
     };
     const bullmq = buildBullmqConfig({ BROKKR_ZONE_ID: ZONE });

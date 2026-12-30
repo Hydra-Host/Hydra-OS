@@ -29,6 +29,11 @@ function memoryRedis(): RedisLike & { readonly store: Map<string, string> } {
       store.set(key, value);
       return 'OK';
     },
+    async setIfUnchanged(key: string, expected: string | null, value: string) {
+      if ((store.get(key) ?? null) !== expected) return false;
+      store.set(key, value);
+      return true;
+    },
     async scan(pattern: string) {
       const prefix = pattern.endsWith('*') ? pattern.slice(0, -1) : pattern;
       return [...store.keys()].filter((key) => key.startsWith(prefix));

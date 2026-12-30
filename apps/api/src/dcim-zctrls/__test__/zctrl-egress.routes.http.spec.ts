@@ -179,7 +179,7 @@ describe('GET /zctrls/egress (HTTP)', () => {
     app.use((_req: unknown, _res: unknown, next: () => void) => {
       contextService.run({ requestId: randomUUID() }, next);
     });
-    await app.init();
+    await app.listen(0, '127.0.0.1');
     server = app.getHttpServer() as Server;
     detailSpy = vi.spyOn(moduleRef.get(ZctrlsService), 'getZctrlById');
   });

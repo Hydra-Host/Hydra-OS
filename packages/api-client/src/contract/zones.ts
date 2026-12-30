@@ -221,7 +221,8 @@ export const zonesRoutes = c.router({
       404: ErrorResponseSchema,
     },
     summary: 'Update a contact',
-    description: 'Replaces all fields of an existing zone contact. The full contact input must be provided.',
+    description:
+      'Replaces all fields of an existing zone contact. The full contact input must be provided, and its name and title must meet the character rules even when unchanged.',
     metadata: { visibility: 'public' } satisfies RouteMetadata,
   },
 

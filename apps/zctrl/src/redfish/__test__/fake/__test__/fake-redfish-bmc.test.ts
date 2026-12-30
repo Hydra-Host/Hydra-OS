@@ -154,11 +154,34 @@ describe('FakeRedfishBmc', () => {
       '/err/license': errorOf('Base.v1_4_0.OemLicenseNotPassed'),
       '/err/code': { error: { code: 'Base.v1_10_3.GeneralError' } },
       '/err/none': { error: {} },
+      '/err/action': errorOf('Base.1.8.ActionNotSupported'),
+      '/err/bare-license': errorOf('Acme.1.0.LicenseNotPassed'),
+      '/err/foreign-oem': errorOf('Acme.1.0.SYS402'),
+      '/err/privilege': errorOf('Base.1.8.InsufficientPrivilege'),
+      '/err/busy': errorOf('Base.1.8.ServiceTemporarilyUnavailable'),
+      '/err/index': errorOf('Base.1.8.InvalidIndex'),
+      '/err/second': {
+        error: {
+          '@Message.ExtendedInfo': [{ MessageId: 'Base.1.18.ResetRequired' }, { MessageId: 'Base.1.8.ResourceNotFound' }],
+        },
+      },
     });
+    const paths = [
+      '/err/missing',
+      '/err/method',
+      '/err/license',
+      '/err/code',
+      '/err/none',
+      '/err/action',
+      '/err/bare-license',
+      '/err/foreign-oem',
+      '/err/privilege',
+      '/err/busy',
+      '/err/index',
+      '/err/second',
+    ];
 
-    expect(['/err/missing', '/err/method', '/err/license', '/err/code', '/err/none'].map((path) => get(fake, path).status)).toEqual([
-      404, 405, 403, 500, 500,
-    ]);
+    expect(paths.map((path) => get(fake, path).status)).toEqual([404, 405, 403, 500, 500, 405, 403, 500, 403, 503, 400, 404]);
   });
 
   capabilityIt('nonJsonPageAsError', async () => {
@@ -399,8 +422,6 @@ describe('FakeRedfishBmc', () => {
 
   it('lists every capability that is not built yet', () => {
     expect(FAKE_CAPABILITIES.filter((capability) => !capability.built).map((capability) => capability.id)).toEqual([
-      'errorDialect',
-      'identityProbe',
       'settingsDeferral',
       'unhideAfterFence',
       'managerReset',

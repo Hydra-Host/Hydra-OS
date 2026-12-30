@@ -113,12 +113,16 @@ export class OrganizationSsoRepository {
     return flagged?.id ?? null;
   }
 
-  async isProviderOfOrganization(providerId: string, organizationId: string): Promise<boolean> {
+  async findOrganizationIdOfProvider(providerId: string): Promise<string | null> {
     const provider = await this.prisma.ssoProvider.findUnique({
       where: { providerId },
       select: { organizationId: true },
     });
-    return provider?.organizationId === organizationId;
+    return provider?.organizationId ?? null;
+  }
+
+  async isProviderOfOrganization(providerId: string, organizationId: string): Promise<boolean> {
+    return (await this.findOrganizationIdOfProvider(providerId)) === organizationId;
   }
 
   /** Verified or not: the organization sets its own domains. */

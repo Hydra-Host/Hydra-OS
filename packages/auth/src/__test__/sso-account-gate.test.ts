@@ -93,6 +93,9 @@ const buildPrisma = (mocks: Mocks = {}) => {
   return prismaClient;
 };
 
+const LINK_MESSAGE =
+  'This account could not be linked automatically. Sign in with your password, then link SSO from your account settings.';
+
 const accountRow = (providerId = 'org-1') => ({ userId: 'user-1', providerId });
 
 describe('assertSsoAccountCreationAllowed', () => {
@@ -126,12 +129,64 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
   });
 
-  it('links an existing non-member with a pending invitation matched by trimmed lowercased email', async () => {
+  it('refuses to link an existing user whose only claim is a pending invitation and writes nothing', async () => {
+    const userDelete = vi.fn();
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 86_400_000))),
+      accountCount: vi.fn().mockResolvedValue(2),
+      invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture({ email: ' User@Example.COM ' })),
+      userDelete,
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+      body: { code: 'SSO_LINK_REFUSED', message: LINK_MESSAGE },
+    });
+    expect(userDelete).not.toHaveBeenCalled();
+  });
+
+  it('refuses the sso account of an existing user with a pending invitation through the account create hook', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 86_400_000))),
+      accountCount: vi.fn().mockResolvedValue(1),
+      invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture()),
+    });
+    const before = createAuthClient({ prismaClient }).options.databaseHooks?.account?.create?.before;
+    await expect(
+      before?.(
+        {
+          id: 'account-1',
+          userId: 'user-1',
+          providerId: 'org-1',
+          accountId: 'idp-user-1',
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        null,
+      ),
+    ).rejects.toMatchObject({ status: 'UNAUTHORIZED', body: { code: 'SSO_LINK_REFUSED', message: LINK_MESSAGE } });
+  });
+
+  it('registers a brand-new user who holds a pending invitation', async () => {
+    const userDelete = vi.fn();
     const prismaClient = buildPrisma({
       ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
       userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com')),
-      accountCount: vi.fn().mockResolvedValue(2),
-      invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture({ email: ' User@Example.COM ' })),
+      accountCount: vi.fn().mockResolvedValue(0),
+      invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture()),
+      userDelete,
+    });
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).resolves.toBeUndefined();
+    expect(userDelete).not.toHaveBeenCalled();
+  });
+
+  it('links a live member who also holds a pending invitation', async () => {
+    const prismaClient = buildPrisma({
+      ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture()),
+      accountCount: vi.fn().mockResolvedValue(1),
+      memberFindUnique: vi.fn().mockResolvedValue(memberFixture()),
+      invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture()),
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).resolves.toBeUndefined();
   });
@@ -274,7 +329,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
   });
@@ -298,7 +353,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
   });
@@ -326,7 +381,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).not.toHaveBeenCalled();
   });
@@ -342,7 +397,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).not.toHaveBeenCalled();
   });
@@ -358,7 +413,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).not.toHaveBeenCalled();
   });
@@ -373,7 +428,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).not.toHaveBeenCalled();
   });
@@ -388,7 +443,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
-      message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.',
+      body: { code: 'SSO_SIGN_UP_REFUSED', message: 'Your account is not eligible for SSO sign-up. Ask an administrator for an invitation.' },
     });
     expect(userDelete).not.toHaveBeenCalled();
   });
@@ -417,14 +472,20 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
   });
 
-  it('links a zero-account user from before this sign-up who holds a pending invitation', async () => {
+  it('refuses a zero-account user from before this sign-up who holds a pending invitation with the link message', async () => {
+    const userDelete = vi.fn();
     const prismaClient = buildPrisma({
       ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ domain: 'example.com' })),
       userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 86_400_000))),
       accountCount: vi.fn().mockResolvedValue(0),
       invitationFindFirst: vi.fn().mockResolvedValue(invitationFixture()),
+      userDelete,
     });
-    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).resolves.toBeUndefined();
+    await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
+      status: 'UNAUTHORIZED',
+      body: { code: 'SSO_LINK_REFUSED', message: LINK_MESSAGE },
+    });
+    expect(userDelete).not.toHaveBeenCalled();
   });
 
   it('rejects a member of the organization when the host refuses the claim of the provider', async () => {
@@ -436,7 +497,7 @@ describe('assertSsoAccountCreationAllowed', () => {
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow(), isClaimRefused)).rejects.toMatchObject({
       status: 'FORBIDDEN',
-      body: { message: 'SSO sign-in is not available for this provider' },
+      body: { code: 'SSO_CLAIM_REFUSED', message: 'SSO sign-in is not available for this provider' },
     });
     expect(isClaimRefused).toHaveBeenCalledWith({
       providerId: 'org-1',
@@ -488,7 +549,7 @@ describe('assertSsoAccountCreationAllowed', () => {
       assertSsoAccountCreationAllowed(prismaClient, accountRow(), vi.fn().mockResolvedValue(true)),
     ).rejects.toMatchObject({
       status: 'FORBIDDEN',
-      body: { message: 'SSO sign-in is not available for this provider' },
+      body: { code: 'SSO_CLAIM_REFUSED', message: 'SSO sign-in is not available for this provider' },
     });
     expect(userDelete).not.toHaveBeenCalled();
   });
@@ -508,12 +569,13 @@ describe('assertSsoAccountCreationAllowed', () => {
     const invitationFindFirst = vi.fn().mockResolvedValue(null);
     const prismaClient = buildPrisma({
       ssoProviderFindUnique: vi.fn().mockResolvedValue(providerFixture({ domain: 'example.com' })),
-      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com')),
-      accountCount: vi.fn().mockResolvedValue(1),
+      userFindUnique: vi.fn().mockResolvedValue(userFixture('user@example.com', new Date(Date.now() - 86_400_000))),
+      accountCount: vi.fn().mockResolvedValue(0),
       invitationFindFirst,
     });
     await expect(assertSsoAccountCreationAllowed(prismaClient, accountRow())).rejects.toMatchObject({
       status: 'UNAUTHORIZED',
+      message: expect.stringContaining('not eligible for SSO sign-up'),
     });
     expect(invitationFindFirst).toHaveBeenCalledWith({
       where: {

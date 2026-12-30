@@ -32,6 +32,18 @@ export function countDroppedStandby(): void {
   dhcpMessages.add(1, { type: 'dropped_standby' });
 }
 
+export type SourceDrop =
+  | 'relay-not-configured'
+  | 'relay-source-mismatch'
+  | 'source-outside-served'
+  | 'unexpected-ciaddr';
+
+export type SourceDropReason = SourceDrop | 'ethernet-source';
+
+export function countSourceDrop(reason: SourceDropReason): void {
+  dhcpMessages.add(1, { type: 'dropped_source', reason });
+}
+
 // DHCP message-type wire values -> low-cardinality metric label names.
 export const MESSAGE_TYPE_NAMES: ReadonlyMap<number, string> = new Map([
   [DHCPDISCOVER, 'discover'],

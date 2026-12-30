@@ -9,16 +9,7 @@ export const JOB_NAME = {
 
 export type JobName = (typeof JOB_NAME)[keyof typeof JOB_NAME];
 
-export const RESULT_JOB_NAME = {
-  JOB_RESULT: 'job.result',
-  JOB_COMPLETED: 'job.completed',
-  DISCOVERY_COMPLETE: 'discovery.complete',
-  DEVICE_PHONE_HOME: 'device.phone_home',
-  RENDER_REQUEST: 'render.request',
-  SECRET_REVEALED: 'secret.revealed',
-} as const;
-
-export type ResultJobName = (typeof RESULT_JOB_NAME)[keyof typeof RESULT_JOB_NAME];
+export { RESULT_JOB_NAME, type ResultJobName } from '@repo/hub-zctrl-protocol';
 
 export const LOCKLESS_SAGAS: ReadonlySet<string> = new Set([
   'agent_revoke',
@@ -137,6 +128,19 @@ export class AgentWaitExceeded extends UnrecoverableError {
   ) {
     super(`no agent session for device ${deviceId} after ${elapsed.toFixed(0)}s (${attempts} handoff attempts)`);
     this.name = 'AgentWaitExceeded';
+  }
+}
+
+export class AgentLost extends UnrecoverableError {
+  constructor(
+    readonly deviceId: string,
+    readonly lostAtMs: number,
+    readonly graceSeconds: number,
+  ) {
+    super(
+      `the agent session for device ${deviceId} closed at ${new Date(lostAtMs).toISOString()} and did not reopen within ${graceSeconds}s`,
+    );
+    this.name = 'AgentLost';
   }
 }
 

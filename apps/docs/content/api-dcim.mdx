@@ -21,7 +21,7 @@ All paths below are relative to `/api/v1`. Authenticate with an `x-api-key` head
 
 ## Servers
 
-The `/servers` surface manages your bare-metal fleet through its full lifecycle. Reads require authentication. Mutations are also role-gated and return `403` without the required role.
+The `/servers` surface manages your bare-metal fleet through its full lifecycle. Reads require the `device:read` permission and return `403` without it. Mutations are also role-gated and return `403` without the required role.
 
 | Method  | Path                                   | What it does                                                               |
 | ------- | -------------------------------------- | -------------------------------------------------------------------------- |

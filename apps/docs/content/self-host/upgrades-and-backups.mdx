@@ -26,7 +26,24 @@ docker compose logs hydraos-hub | head   # migration output precedes app boot
 
 `--remove-orphans` stops a container left from the old `brokkr-hub` service name, which would otherwise hold port 3000. The volumes stay.
 
-Upgrade a zone controller the same way in each zone: set `HYDRAOS_ZCTRL_IMAGE` in its `.env`, then run `docker compose pull && docker compose up -d`. Zone controllers have no migration step. They receive their configuration from Hydra OS over Redis.
+Upgrade a zone controller the same way in each zone: set `HYDRAOS_ZCTRL_IMAGE` in its `.env`, then run `docker compose pull && docker compose up -d`. Zone controllers have no migration step. They receive their configuration from Hydra OS over Redis. Upgrade the hub first and wait a minute for it to republish the DHCP configuration of each zone, then upgrade the zone controllers: a zone controller that runs this release serves no DHCP for an enrolled zone until the hub runs it too. Before you upgrade a zone controller, check in the hub Redis that each `<zone id>:prefix:*:config:dhcp` key of that zone holds a value with a `seal` member. A prefix whose record has no `seal`, and every prefix of a zone while the hub key is blank, gets no DHCP from the upgraded zone controller until the hub derives and seals its record. The hub logs a `carries no seal of the current enrollment` warning for a kept record of a prefix whose derivation fails. Once a zone controller runs this release, move the hub forward only, because a hub of an earlier release publishes records that this release does not use.
+
+### Upgrading a zone controller from 1.13.0 or earlier
+
+The zone controller and telegraf-manager images no longer contain `curl`. The compose files of 1.13.0 and earlier use `curl` in the health check of these containers, so after the upgrade Docker reports them as `unhealthy` and `docker compose up -d --wait` fails, although the services run. Before you upgrade, open the `compose.yaml` of each zone and replace every `healthcheck` test that calls `curl`. For the zone controller:
+
+```yaml
+healthcheck:
+  test:
+    [
+      'CMD',
+      'node',
+      '-e',
+      "fetch('http://127.0.0.1:${BRIDGE_PORT:-8000}/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+    ]
+```
+
+If your file has a telegraf-manager service, keep the URL of its current check and use the same `node` command with it. Then run `docker compose up -d` and check that `docker compose ps` shows the containers as `healthy`.
 
 ## How the migration path is verified
 

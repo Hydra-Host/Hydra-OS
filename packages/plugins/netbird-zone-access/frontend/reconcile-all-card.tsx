@@ -52,8 +52,8 @@ export function ReconcileAllCard({ onReconciled }: { onReconciled: () => void })
         <div className="space-y-1">
           <CardTitle>Reconcile every zone</CardTitle>
           <CardDescription>
-            Converges the NetBird objects of every active zone, then tears down the soft-deleted zones the ledger still
-            holds, a few per pass.
+            Converges the NetBird objects of every approved zone, then tears down the soft-deleted and pending-approval
+            zones the ledger still holds, a few per pass.
           </CardDescription>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={run} disabled={running}>

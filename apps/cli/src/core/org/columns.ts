@@ -123,7 +123,7 @@ export function webhookStatsFields(s: WebhookStatsData): { label: string; value:
   return [
     { label: 'Total Webhooks', value: String(s.total) },
     { label: 'Active', value: String(s.active) },
-    { label: 'Failed Deliveries', value: String(s.failed) },
+    { label: 'Active with Failures', value: String(s.failed) },
     { label: 'Recent Deliveries', value: String(s.recentDeliveries.length) },
   ];
 }

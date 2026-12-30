@@ -1,6 +1,6 @@
 import { isIP } from 'node:net';
 
-import { isRecord } from '@repo/utils';
+import { hasTelegrafSubstitution, isRecord } from '@repo/utils';
 import { parse, stringify } from 'smol-toml';
 
 export const TELEGRAF_ADDENDUM_MAX_BYTES = 16_384;
@@ -65,7 +65,7 @@ export function validateTelegrafAddendum(text: string, opts: TelegrafAddendumOpt
     return { ok: false, errors: [`addendum exceeds ${TELEGRAF_ADDENDUM_MAX_BYTES} bytes`] };
   }
   // telegraf expands ${VAR} and @{store:secret} before parsing, which would leak the task's env and secrets
-  if (text.includes('$') || text.includes('@{')) {
+  if (hasTelegrafSubstitution(text)) {
     return { ok: false, errors: ['environment variables ($) and secret references (@{) are not allowed'] };
   }
 
@@ -139,15 +139,14 @@ function checkInput(
 function walk(value: unknown, path: string, opts: TelegrafAddendumOptions, errors: string[]): void {
   if (typeof value === 'string') {
     // toml escapes (\u0024) decode to these after the raw-text check, and the re-serialised value is what telegraf reads
-    if (value.includes('$') || value.includes('@{'))
+    if (hasTelegrafSubstitution(value))
       errors.push(`${path}: environment variables and secret references are not allowed`);
     if (value.includes('://')) checkHost(path, value, opts, errors);
   } else if (Array.isArray(value)) {
     value.forEach((item, index) => walk(item, `${path}[${index}]`, opts, errors));
   } else if (isRecord(value)) {
     for (const [key, child] of Object.entries(value)) {
-      if (key.includes('$') || key.includes('@{'))
-        errors.push(`${path}: keys may not hold environment or secret references`);
+      if (hasTelegrafSubstitution(key)) errors.push(`${path}: keys may not hold environment or secret references`);
       if (FORBIDDEN_KEYS.has(key) || key.endsWith('_file')) {
         errors.push(`${path}.${key} is not allowed`);
         continue;

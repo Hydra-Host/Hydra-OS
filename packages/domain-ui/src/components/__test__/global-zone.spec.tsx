@@ -14,6 +14,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createContext, useContext } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+Element.prototype.scrollIntoView = vi.fn();
+HTMLElement.prototype.scrollTo = vi.fn();
+
 import { useServerTable } from '../../hooks/use-server-table';
 import { GlobalZonePicker, GlobalZoneProvider, useGlobalZone, type ZoneOption } from '../global-zone';
 
@@ -243,6 +246,70 @@ describe('GlobalZonePicker', () => {
     localStorage.setItem(KEY, 'z-b');
     renderList();
 
-    expect(await screen.findByRole('combobox', { name: 'Zone' })).toHaveTextContent('ZONE-B');
+    expect(await screen.findByRole('combobox', { name: 'Zone' })).toHaveTextContent('[z-b] ZONE-B');
+  });
+
+  const VERIZON: ZoneOption[] = [
+    { id: 'dcdcdcdc-0000-4000-8000-000000078b0c', name: 'Verizon DC Roswell' },
+    { id: 'dcdcdcdc-0000-4000-8000-0000000a1b2c', name: 'Verizon DC Richmond' },
+    { id: 'dcdcdcdc-0000-4000-8000-0000000fffff', name: 'Milan' },
+  ];
+
+  async function openPicker() {
+    fireEvent.click(await screen.findByRole('combobox', { name: 'Zone' }));
+    return screen.findByPlaceholderText('Search name or suffix');
+  }
+
+  const optionTexts = () => screen.queryAllByRole('option').map((option) => option.textContent);
+
+  it('lists each zone by name with its suffix', async () => {
+    renderList({ zones: VERIZON });
+    await openPicker();
+
+    expect(optionTexts()).toEqual([
+      'All zones',
+      '[fffff] Milan',
+      '[a1b2c] Verizon DC Richmond',
+      '[78b0c] Verizon DC Roswell',
+    ]);
+  });
+
+  it('prefers a stored uuidSuffix over the id tail', async () => {
+    renderList({
+      zones: [{ id: 'dcdcdcdc-0000-4000-8000-000000078b0c', name: 'Verizon DC Roswell', uuidSuffix: 'ab12c' }],
+    });
+    await openPicker();
+
+    expect(optionTexts()).toEqual(['All zones', '[ab12c] Verizon DC Roswell']);
+  });
+
+  it.each([
+    ['suffix', '78B0C', ['[78b0c] Verizon DC Roswell']],
+    ['words of the name', 'verizon ros', ['[78b0c] Verizon DC Roswell']],
+    ['part of the name, not the zone id', 'dc', ['[a1b2c] Verizon DC Richmond', '[78b0c] Verizon DC Roswell']],
+    ['no zone', 'zzz', []],
+  ])('filters by %s', async (_case, search, expected) => {
+    renderList({ zones: VERIZON });
+    fireEvent.change(await openPicker(), { target: { value: search } });
+
+    await waitFor(() => expect(optionTexts()).toEqual(expected));
+  });
+
+  it('sets the picked zone, keeps it when picked again, and clears it with all zones', async () => {
+    const { filtersParam } = renderList();
+
+    await openPicker();
+    fireEvent.click(screen.getByRole('option', { name: /ZONE-B/ }));
+    await waitFor(() => expect(filtersParam()).toBe('zone:eq:ZONE-B'));
+    expect(localStorage.getItem(KEY)).toBe('z-b');
+
+    await openPicker();
+    fireEvent.click(screen.getByRole('option', { name: /ZONE-B/ }));
+    expect(localStorage.getItem(KEY)).toBe('z-b');
+
+    await openPicker();
+    fireEvent.click(screen.getByRole('option', { name: 'All zones' }));
+    await waitFor(() => expect(filtersParam()).toBeNull());
+    expect(localStorage.getItem(KEY)).toBeNull();
   });
 });

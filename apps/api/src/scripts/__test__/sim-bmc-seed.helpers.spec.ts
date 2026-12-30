@@ -117,7 +117,7 @@ describe('sim-bmc-seed helpers', () => {
   describe('parseFleetYaml', () => {
     const FLEET = `
 network:
-  name: brokkr-net
+  name: hydraos-net
   cidr: 192.168.200.0/24
   bmc_cidr: 192.168.105.0/24
 defaults:

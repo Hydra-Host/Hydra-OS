@@ -357,7 +357,7 @@ tasks:
       - gitleaks detect --no-git --source . --config .gitleaks.toml --redact --no-banner
 
   secrets:scan:history:
-    desc: 'Full git-history secret scan across all refs (pre-publish gate). NOTE: reports known un-baselined historical findings until they are baselined in .gitleaks.toml — see the CI Secret Detection (full history) job.'
+    desc: 'Full git-history secret scan across all refs (pre-publish gate). NOTE: reports the known historical findings; the CI Secret Detection (full history) job skips the ones that were reviewed.'
     cmds:
       - gitleaks detect --source . --config .gitleaks.toml --redact --no-banner --log-opts=--all
 

@@ -284,6 +284,44 @@ describe('verify-first sign-up', () => {
     expect(tables.user).toHaveLength(1);
   });
 
+  it('refuses a refused character in a name without burning the code', async () => {
+    const { tables, requestCode, complete, lastCode } = setup();
+    await requestCode('ada@example.com');
+    const code = lastCode();
+
+    const refused = await complete('ada@example.com', code, { firstName: 'Ada\u202E' });
+    const retry = await complete('ada@example.com', code);
+
+    expect(refused.status).toBe(400);
+    expect(jsonBody.parse(JSON.parse(refused.text))).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: '[body.firstName] First name contains characters that are not allowed: U+202E',
+    });
+    expect(retry.status).toBe(200);
+    expect(tables.user).toHaveLength(1);
+  });
+
+  it.each([
+    ['firstName', 'First name'],
+    ['lastName', 'Last name'],
+    ['name', 'Name'],
+  ])('refuses a blank %s without burning the code', async (field, label) => {
+    const { tables, requestCode, complete, lastCode } = setup();
+    await requestCode('ada@example.com');
+    const code = lastCode();
+
+    const blank = await complete('ada@example.com', code, { [field]: '   ' });
+    const retry = await complete('ada@example.com', code);
+
+    expect(blank.status).toBe(400);
+    expect(jsonBody.parse(JSON.parse(blank.text))).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      message: `[body.${field}] ${label} is required`,
+    });
+    expect(retry.status).toBe(200);
+    expect(tables.user).toHaveLength(1);
+  });
+
   it('requires both names', async () => {
     const { tables, requestCode, lastCode, post } = setup();
     await requestCode('ada@example.com');

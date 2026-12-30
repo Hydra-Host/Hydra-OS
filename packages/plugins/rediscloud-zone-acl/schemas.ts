@@ -60,9 +60,9 @@ export const RedisCloudZoneAclConfigSchema = z
 export type RedisCloudZoneAclConfig = z.infer<typeof RedisCloudZoneAclConfigSchema>;
 
 export const ZoneAclDriftKindSchema = z
-  .enum(['active_without_user', 'user_without_ledger', 'torn_down_with_user'])
+  .enum(['active_without_user', 'user_without_ledger', 'torn_down_with_user', 'rule_outdated'])
   .describe(
-    'active_without_user: the ledger holds the zone as active but RedisCloud has no user for it. user_without_ledger: RedisCloud has a user for the zone and the ledger has no row. torn_down_with_user: the ledger holds the zone as torn down but RedisCloud still has its user.',
+    'active_without_user: the ledger holds the zone as active but RedisCloud has no user for it. user_without_ledger: RedisCloud has a user for the zone and the ledger has no row. torn_down_with_user: the ledger holds the zone as torn down but RedisCloud still has its user. rule_outdated: the RedisCloud ACL rule of a zone this pass handles does not hold the tokens the zone rule has today; an apply pass rewrites it.',
   );
 
 export type ZoneAclDriftKind = z.infer<typeof ZoneAclDriftKindSchema>;
@@ -80,6 +80,12 @@ export const ReconcileResultSchema = z
     deactivatedZoneIds: z
       .array(z.string())
       .describe('Zone IDs whose ACL artifacts were torn down during this pass because the zone is no longer active.'),
+    ruleUpdatedZoneIds: z
+      .array(z.string())
+      .default([])
+      .describe(
+        'Zone IDs whose outdated RedisCloud ACL rule was rewritten to the current zone rule during this pass; a zone whose later provisioning step failed is still listed.',
+      ),
     mode: RedisCloudModeSchema.default('apply').describe(
       'The mode the pass ran in. In plan mode it sent no write to RedisCloud, the ledger or the zone secrets, and the zone ID lists name the writes it would have made.',
     ),
@@ -100,7 +106,7 @@ export const ReconcileResultSchema = z
       )
       .default([])
       .describe(
-        'Differences between the ledger and the RedisCloud ACL users found at the start of the pass; empty when both sides agree or RedisCloud could not be listed.',
+        'Differences between the ledger and the RedisCloud ACL users, and outdated ACL rules, found at the start of the pass; empty when both sides agree or RedisCloud could not be listed. A rule the pass rewrote is still listed, and ruleUpdatedZoneIds names it.',
       ),
   })
   .describe('Outcome of a RedisCloud reconcile pass.');

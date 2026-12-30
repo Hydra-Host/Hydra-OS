@@ -285,10 +285,6 @@ export class WebhookDeliveryService {
     await this.repo.update(deliveryId, updateData);
   }
 
-  private async releaseLock(deliveryId: string): Promise<void> {
-    await this.repo.releaseLock(deliveryId);
-  }
-
   private generateSignature(payload: any, secret: string): string {
     const body = JSON.stringify(payload);
     const hmac = crypto.createHmac(WebhookConfig.SIGNATURE_ALGORITHM, secret);

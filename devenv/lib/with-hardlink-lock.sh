@@ -21,13 +21,19 @@ acquire_hardlink_lock() {
   # string here, so $release itself is not referenced at EXIT and is safe to keep function-local).
   # shellcheck disable=SC2064
   trap "$release${2:+; $2}" EXIT
+  hardlink_lock_spin "$lock" "$lockmine"
+}
+
+# Waits until <mine> is hard-linked as <lock>, stealing the lock from a dead holder. It sets no trap
+# and reads no $BASHPID, so a macOS /bin/bash 3.2 caller can use it with its own holder id and release.
+hardlink_lock_spin() { # <lock> <mine>
   local holder
-  while ! ln "$lockmine" "$lock" 2>/dev/null; do
-    holder=$(cat "$lock" 2>/dev/null || true)
+  while ! ln "$2" "$1" 2>/dev/null; do
+    holder=$(cat "$1" 2>/dev/null || true)
     if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
       sleep 1
     else
-      rm -f "$lock" 2>/dev/null || true
+      rm -f "$1" 2>/dev/null || true
     fi
   done
 }

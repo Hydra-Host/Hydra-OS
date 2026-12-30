@@ -1,4 +1,4 @@
-import { envDefault, operatorOrgIdDefault, secretSetting } from '@hydrahost/plugin-sdk';
+import { envDefault, envParsed, operatorOrgIdDefault, secretSetting } from '@hydrahost/plugin-sdk';
 import { z } from 'zod';
 import { LEDGER_KINDS } from './ledger-kinds';
 
@@ -9,6 +9,14 @@ export const NetbirdModeSchema = z
   .describe('Whether the plugin writes to NetBird: plan computes every write and sends none, apply sends them.');
 
 export type NetbirdMode = z.infer<typeof NetbirdModeSchema>;
+
+export function parseNetbirdRouterMasquerade(raw: string): boolean | undefined {
+  const value = raw.trim().toLowerCase();
+  if (value === '') return undefined;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new Error('NETBIRD_ROUTER_MASQUERADE must be true or false');
+}
 
 export const NetbirdZoneAccessConfigSchema = z
   .object({
@@ -45,6 +53,12 @@ export const NetbirdZoneAccessConfigSchema = z
       .default(operatorOrgIdDefault())
       .describe(
         'Organization UUID allowed to call every NetBird route besides the instance operator (HYDRAOS_OPERATOR_ORG_ID), the organization whose API key the managed hub reconciles and mints with, where no organization is an instance operator. Empty string disables the org-id grant, leaving only the instance-operator designation.',
+      ),
+    routerMasquerade: z
+      .boolean()
+      .default(envParsed('NETBIRD_ROUTER_MASQUERADE', parseNetbirdRouterMasquerade, true))
+      .describe(
+        'Whether the zone routers rewrite the source address of mesh traffic to their own address (NETBIRD_ROUTER_MASQUERADE, true or false). The reconcile sets the flag on every router it manages. False keeps the address of the mesh peer, and every zone network needs a return route for the mesh address range through the zone controller first.',
       ),
   })
   .describe('netbird-zone-access plugin settings.');
@@ -123,7 +137,7 @@ export const ReconcileResultSchema = z
     tornDown: z
       .boolean()
       .describe(
-        'Whether this result is the teardown of a soft-deleted zone. A delete that failed keeps its ledger row for the next run.',
+        'Whether this result is the teardown of a soft-deleted or pending-approval zone. A delete that failed keeps its ledger row for the next run.',
       ),
     plan: z
       .array(PlanEntrySchema)
@@ -158,18 +172,19 @@ export const ReconcileAllResultSchema = z
     errors: z.array(ReconcileZoneErrorSchema).describe('Zones the pass failed on.'),
     deferredZoneIds: z
       .array(z.string().uuid())
-      .describe('Soft-deleted zones over the per-pass teardown cap, left for the next pass.'),
+
+      .describe('Soft-deleted or pending-approval zones over the per-pass teardown cap, left for the next pass.'),
     stuckZoneIds: z
       .array(z.string().uuid())
       .describe(
-        'Soft-deleted zones whose teardown removed no ledger row in this pass. They take no slot of the cap, and the next pass tries them again.',
+        'Soft-deleted or pending-approval zones whose teardown removed no ledger row in this pass. They take no slot of the cap, and the next pass tries them again.',
       ),
     unknownZoneIds: z
       .array(z.string().uuid())
       .describe('Zones the ledger holds rows for and the Zone table does not have. The pass never tears them down.'),
   })
   .describe(
-    'Outcome of one reconcile of every active zone, followed by the teardown of the soft-deleted zones the ledger still holds.',
+    'Outcome of one reconcile of every approved zone, followed by the teardown of the soft-deleted or pending-approval zones the ledger still holds.',
   );
 
 export type ReconcileAllResult = z.infer<typeof ReconcileAllResultSchema>;
@@ -357,6 +372,12 @@ export const NetbirdRouterSchema = z
       .array(z.string())
       .nullish()
       .describe('Group IDs whose peers act as routers. Self-hosted NetBird returns null when empty.'),
+    masquerade: z
+      .boolean()
+      .optional()
+      .describe(
+        'Whether the router rewrites the source address of routed traffic to its own address. A self-hosted NetBird may omit it.',
+      ),
   })
   .describe('NetBird network router as returned by the management API.');
 

@@ -2596,7 +2596,7 @@ describe('StackService.zoneSeed — the order is the whole point', () => {
     await waitForFinalization(runner);
 
     const call = runner.spawn.mock.calls.find((c) => c[1] === 'devenv');
-    expect((call?.[4] as { cwd?: string }).cwd).toBeTruthy();
+    expect((call![4] as { cwd?: string }).cwd).toBeTruthy();
   });
 
   it('stops at the first failure rather than running a task against a zone that is not there', async () => {

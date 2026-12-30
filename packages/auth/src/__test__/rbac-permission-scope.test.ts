@@ -1,5 +1,5 @@
 import { createPrismaClient } from '@repo/database';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   isOwnerCapable,
@@ -73,6 +73,19 @@ describe('RbacResolverService permission audience', () => {
     await expect(resolver.resolveEffectivePermissions('role-1', { operatorAudience: true })).resolves.toEqual(
       new Set(EVERY_KEY),
     );
+  });
+});
+
+describe('RbacResolverService transaction client', () => {
+  it('reads the role rows through the given transaction client and not the pool', async () => {
+    const resolver = new RbacResolverService(prismaWithRoleKeys([]), CONFIG);
+    const findMany = vi.fn().mockResolvedValue([{ permission: { resource: 'member', action: 'read' } }]);
+    const tx = { rolePermission: { findMany } };
+
+    await expect(resolver.resolveEffectivePermissions('role-1', undefined, tx as never)).resolves.toEqual(
+      new Set(['member:read']),
+    );
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 });
 

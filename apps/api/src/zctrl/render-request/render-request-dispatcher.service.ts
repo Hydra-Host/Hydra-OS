@@ -248,6 +248,9 @@ export class RenderRequestDispatcher {
 
     let yaml: string;
     try {
+      if ((await this.deviceContext.getDeviceZoneId(deviceId)) !== req.zone_id) {
+        throw new Error(`device ${deviceId} is not in zone ${req.zone_id}`);
+      }
       yaml = await this.netplanPublisher.renderLiveNetplan({
         deviceId,
         jobId: req.request_id,

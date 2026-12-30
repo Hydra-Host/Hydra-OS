@@ -27,8 +27,14 @@ export class NetbirdZoneAccessEventSubscribers implements OnModuleInit, OnModule
   onModuleInit(): void {
     const opts = { pluginId: PLUGIN_ID };
     this.unsubscribers.push(
-      this.eventBus.on('zone.created', (e) => this.handleZoneCreated(e), opts),
-      this.eventBus.on('zone.deactivated', (e) => this.handleZoneDeactivated(e), opts),
+      this.eventBus.on('zone.created', (e) => this.reconcileBestEffort(e.id, 'reconcile zone'), opts),
+      this.eventBus.on('zone.deactivated', (e) => this.reconcileBestEffort(e.id, 'tear down zone'), opts),
+      this.eventBus.on(
+        'zone.registration-approved',
+        (e) => this.reconcileBestEffort(e.id, 'reconcile approved zone'),
+        opts,
+      ),
+      this.eventBus.on('zctrl.maintenance.changed', (e) => this.handleZctrlMaintenanceChanged(e), opts),
     );
     this.logger.log('Subscribed to zone lifecycle events');
   }
@@ -38,19 +44,21 @@ export class NetbirdZoneAccessEventSubscribers implements OnModuleInit, OnModule
     this.unsubscribers.length = 0;
   }
 
-  private async handleZoneCreated(event: HydraOsEventMap['zone.created']): Promise<void> {
+  private async reconcileBestEffort(zoneId: string, action: string): Promise<void> {
     try {
-      await this.reconciler.reconcileZone(event.id);
+      await this.reconciler.reconcileZone(zoneId);
     } catch (error) {
-      this.logger.error(`Failed to reconcile zone ${event.id}: ${getErrorMessage(error)}`);
+      this.logger.error(`Failed to ${action} ${zoneId}: ${getErrorMessage(error)}`);
     }
   }
 
-  private async handleZoneDeactivated(event: HydraOsEventMap['zone.deactivated']): Promise<void> {
+  private async handleZctrlMaintenanceChanged(event: HydraOsEventMap['zctrl.maintenance.changed']): Promise<void> {
     try {
-      await this.reconciler.reconcileZone(event.id);
+      await this.reconciler.reconcileZone(event.zoneId);
     } catch (error) {
-      this.logger.error(`Failed to tear down zone ${event.id}: ${getErrorMessage(error)}`);
+      this.logger.error(
+        `Failed to reconcile zone ${event.zoneId} after a maintenance change: ${getErrorMessage(error)}`,
+      );
     }
   }
 }

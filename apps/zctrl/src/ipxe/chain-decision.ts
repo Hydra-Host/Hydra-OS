@@ -9,10 +9,10 @@ import {
 } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils';
-import { normalizeDiscoveryMac } from '../common/redis/redis-keys';
 import type { DeviceRecord } from '../device-record/device-record.schema';
 import { isPlaceholder } from '../device-record/device-record.schema';
 import { logInfo, logWarning } from '../logger/logger.service';
+import { normalizeDiscoveryMac } from '../wire';
 
 import { sanitizeChainJobId } from './chain.helpers';
 import { NIL_DEVICE_ID, NO_KERNEL_NETWORK, type RendererCall, type RenderForRecordContext } from './chain.types';
@@ -116,6 +116,37 @@ export async function renderForRecord(ctx: RenderForRecordContext): Promise<stri
   if (customScript !== null) return customScript;
 
   return generateScriptByStatus(record, request, arch, ctx);
+}
+
+const bootsInstalledOs = (record: DeviceRecord, discoverySlugs: ReadonlySet<string>): boolean =>
+  !isPlaceholder(record) &&
+  record.rescue_os == null &&
+  record.installed_os != null &&
+  !discoverySlugs.has(record.installed_os);
+
+function discoverySlugsOf(ctx: RenderForRecordContext): ReadonlySet<string> {
+  return new Set<string>([ctx.discoveryPlatformSlug ?? 'brokkr-discovery']);
+}
+
+function diskBootKwargs(request: RenderRequest, arch: string, jobId: string) {
+  return {
+    platform: request.platform,
+    arch,
+    job_id: jobId,
+    grub_supported: grubChainSupported(arch, request.platform),
+  };
+}
+
+// The script of a device that boots its installed OS: it carries no credential, no device id and no kernel network,
+// and only the job id the request itself named.
+export async function renderDiskBootOnly(ctx: RenderForRecordContext): Promise<string | null> {
+  const { record, request, renderer, events } = ctx;
+  const arch = archSlug(request.buildarch);
+  if (arch === null || typeof record === 'string' || !bootsInstalledOs(record, discoverySlugsOf(ctx))) return null;
+
+  const requestJobId = sanitizeChainJobId(ctx.jobId);
+  const kwargs = diskBootKwargs(request, arch, requestJobId);
+  return recordCall(events, () => renderer.render_disk(kwargs), 'render_disk', kwargs, record.id, requestJobId);
 }
 
 async function liveOsOverrideFor(ctx: RenderForRecordContext): Promise<string | null> {
@@ -252,7 +283,6 @@ async function generateScriptByStatus(
   ctx: RenderForRecordContext,
 ): Promise<string> {
   const { jobId, renderer, events } = ctx;
-  const discoveryPlatformSlug = ctx.discoveryPlatformSlug ?? 'brokkr-discovery';
   const installedOs = record.installed_os ?? null;
   const rescueOs = record.rescue_os ?? null;
   const deviceId = record.id;
@@ -260,7 +290,7 @@ async function generateScriptByStatus(
   const serialBaud = record.serial_baud_recommended ?? null;
   const placeholder = isPlaceholder(record);
   const effectiveJobId = sanitizeChainJobId(jobId || (record.last_job_id ?? ''));
-  const discoverySlugs = new Set<string>([discoveryPlatformSlug]);
+  const discoverySlugs = discoverySlugsOf(ctx);
   const decision = decideFlavor(
     record.live_os,
     record.live_os_source,
@@ -307,23 +337,14 @@ async function generateScriptByStatus(
     return script;
   };
 
-  if (rescueOs != null || placeholder) {
-    return dispatchDiscovery();
-  }
-  if (installedOs == null) {
-    inventoryPlanId = await triggerInventory(ctx, deviceId, effectiveJobId);
-    return dispatchDiscovery();
-  }
-  if (discoverySlugs.has(installedOs)) {
+  if (!bootsInstalledOs(record, discoverySlugs)) {
+    if (installedOs == null && rescueOs == null && !placeholder && ctx.inventoryAllowed === true) {
+      inventoryPlanId = await triggerInventory(ctx, deviceId, effectiveJobId);
+    }
     return dispatchDiscovery();
   }
 
-  const kwargs = {
-    platform: request.platform,
-    arch,
-    job_id: effectiveJobId,
-    grub_supported: grubChainSupported(arch, request.platform),
-  };
+  const kwargs = diskBootKwargs(request, arch, effectiveJobId);
   return recordCall(events, () => renderer.render_disk(kwargs), 'render_disk', kwargs, deviceId, effectiveJobId);
 }
 

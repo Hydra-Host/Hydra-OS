@@ -26,6 +26,8 @@ class ManifestUnreachableError(RuntimeError):
 
 
 def _http_get_json(url: str) -> dict[str, Any]:
+    if not url.lower().startswith(("https://", "http://")):
+        raise ManifestUnreachableError(f"refused to fetch {url}: only http and https addresses are allowed")
     req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:

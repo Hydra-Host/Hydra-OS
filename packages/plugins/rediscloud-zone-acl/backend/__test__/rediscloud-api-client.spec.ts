@@ -354,6 +354,60 @@ describe('RedisCloudApiClient.updateAclUser', () => {
   });
 });
 
+describe('RedisCloudApiClient.updateAclRule', () => {
+  it('waits until the database is active, then puts the name and rule to /acl/redisRules/:id and polls the task', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(databaseStatus('active-change-pending'))
+      .mockResolvedValueOnce(databaseStatus('active'))
+      .mockResolvedValueOnce(taskResponse('received'))
+      .mockResolvedValueOnce(taskResponse('processing-completed'));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const client = makeClient();
+    await expect(client.updateAclRule(10, 'zone-a', '+@all ~zone-a:*', database)).resolves.toBeUndefined();
+
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls.slice(0, 2).map(([url, init]) => [url, init.method])).toEqual([
+      ['https://api.redislabs.com/v1/subscriptions/7/databases/20', 'GET'],
+      ['https://api.redislabs.com/v1/subscriptions/7/databases/20', 'GET'],
+    ]);
+    const [putUrl, putInit] = fetchMock.mock.calls[2] ?? [];
+    expect(putUrl).toBe('https://api.redislabs.com/v1/acl/redisRules/10');
+    expect(putInit.method).toBe('PUT');
+    expect(JSON.parse(putInit.body)).toEqual({ name: 'zone-a', redisRule: '+@all ~zone-a:*' });
+    const [pollUrl, pollInit] = fetchMock.mock.calls[3] ?? [];
+    expect(pollUrl).toBe('https://api.redislabs.com/v1/tasks/task-1');
+    expect(pollInit.method).toBe('GET');
+  });
+
+  it('throws BadGatewayException when the update task ends in processing-error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(databaseStatus('active'))
+        .mockResolvedValue(taskResponse('processing-error', { response: { error: 'ACL_REDIS_RULE_INVALID' } })),
+    );
+
+    const client = makeClient();
+    await expect(client.updateAclRule(10, 'zone-a', 'bogus', database)).rejects.toBeInstanceOf(BadGatewayException);
+  });
+
+  it('never calls fetch when the signal is already aborted', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const controller = new AbortController();
+    controller.abort(new Error('cancelled'));
+
+    const client = makeClient();
+    await expect(client.updateAclRule(10, 'zone-a', '+@all', database, controller.signal)).rejects.toThrow(
+      'cancelled',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
 describe('RedisCloudApiClient.deleteAclUser', () => {
   it('resolves normally when the resource is already gone (404)', async () => {
     vi.stubGlobal(

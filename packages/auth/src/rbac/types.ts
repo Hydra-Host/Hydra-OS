@@ -3,6 +3,14 @@ import type { OrganizationMembershipRole, Prisma, PrismaClient } from '@repo/dat
 /** Runs inside a mutation's own transaction, so an audit write and the mutation commit or roll back together. */
 export type TransactionEmit = (tx: Prisma.TransactionClient) => Promise<void>;
 
+/** Each updated member's assigned role id as read inside the transaction, before the update. */
+export interface RoleAssignmentContext {
+  previousRoleIdByMemberId: ReadonlyMap<string, string>;
+}
+
+/** A TransactionEmit that also receives the roles the assignment replaced; taken by the assignment, owner grant, owner revoke and transfer methods. */
+export type RoleAssignmentEmit = (tx: Prisma.TransactionClient, context: RoleAssignmentContext) => Promise<void>;
+
 export interface RoleSnapshot {
   name: string;
   description: string | null;

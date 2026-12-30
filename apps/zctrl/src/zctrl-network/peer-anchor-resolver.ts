@@ -3,6 +3,7 @@ import { isIPv4 } from 'node:net';
 import { ipInCidr, isRoutableUnicastIpv4 } from '@repo/utils';
 
 import { getErrorMessage } from '../common/error-utils';
+import { stripV4MappedPrefix } from '../common/ipv4-mapped';
 import { getLogger } from '../logger/logger.service';
 import {
   discoverIpv4Interfaces,
@@ -13,8 +14,6 @@ import {
 
 export const PEER_ANCHOR_TTL_MS = 5 * 60 * 1000;
 
-const V4_MAPPED_PREFIX = '::ffff:';
-
 export interface PeerAnchorPort {
   resolve(peerIp: string): Promise<string | null>;
 }
@@ -23,12 +22,6 @@ export interface PeerAnchorResolverDeps {
   interfaceDiscovery?: () => NetworkInterface[];
   egressSourceIpFn?: (targetIp: string) => Promise<string | null>;
   now?: () => number;
-}
-
-export function stripV4MappedPrefix(ip: string): string {
-  if (!ip.toLowerCase().startsWith(V4_MAPPED_PREFIX)) return ip;
-  const inner = ip.slice(V4_MAPPED_PREFIX.length);
-  return isIPv4(inner) ? inner : ip;
 }
 
 // Anchors come only from this process's live interfaces: the Redis interface cache is shared by

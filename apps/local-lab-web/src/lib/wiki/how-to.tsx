@@ -222,7 +222,7 @@ export const HOW_TO_ENTRIES: WikiEntry[] = [
         </P>
         <CommandCheck
           command={'curl -fsSL https://raw.githubusercontent.com/Hydra-Host/Hydra-OS/master/install.sh | sh'}
-          hint="Set BROKKR_DIR to clone elsewhere, BROKKR_REPO_URL for a fork, or BROKKR_NO_UP=1 to stop once the environment is ready."
+          hint="Set HYDRAOS_DIR to clone elsewhere, HYDRAOS_REPO_URL for a fork, or HYDRAOS_NO_UP=1 to stop once the environment is ready. The old BROKKR_ names still work."
         />
         <P>The three steps below are what that command runs. Do them by hand if you would rather.</P>
 

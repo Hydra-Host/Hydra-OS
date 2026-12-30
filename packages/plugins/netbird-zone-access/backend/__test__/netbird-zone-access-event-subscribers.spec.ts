@@ -49,6 +49,11 @@ describe('NetbirdZoneAccessEventSubscribers', () => {
     expect(reconciler.reconcileZone).toHaveBeenCalledWith('zone-1');
   });
 
+  it('reconciles the zone as soon as its zone controllers in maintenance change, not at the nightly pass', async () => {
+    await bus.emit('zctrl.maintenance.changed', { zoneId: 'zone-4' });
+    expect(reconciler.reconcileZone).toHaveBeenCalledWith('zone-4');
+  });
+
   it('hands zone.deactivated to the reconciler, which revokes the grants and tears a soft-deleted zone down', async () => {
     await bus.emit('zone.deactivated', { id: 'zone-2' });
     expect(reconciler.reconcileZone).toHaveBeenCalledWith('zone-2');
@@ -61,6 +66,21 @@ describe('NetbirdZoneAccessEventSubscribers', () => {
     await expect(bus.emit('zone.deactivated', { id: 'zone-5' })).resolves.toBeUndefined();
 
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to tear down zone zone-5'));
+    errorSpy.mockRestore();
+  });
+
+  it('reconciles the zone on zone.registration-approved', async () => {
+    await bus.emit('zone.registration-approved', { id: 'zone-6' });
+    expect(reconciler.reconcileZone).toHaveBeenCalledExactlyOnceWith('zone-6');
+  });
+
+  it('logs a failed reconcile on zone.registration-approved without rethrowing', async () => {
+    const errorSpy = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    vi.mocked(reconciler.reconcileZone).mockRejectedValueOnce(new Error('netbird down'));
+
+    await expect(bus.emit('zone.registration-approved', { id: 'zone-7' })).resolves.toBeUndefined();
+
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('Failed to reconcile approved zone zone-7'));
     errorSpy.mockRestore();
   });
 
@@ -97,6 +117,7 @@ describe('NetbirdZoneAccessEventSubscribers', () => {
     subscriber.onModuleDestroy();
     await bus.emit('zone.created', { id: 'zone-4', name: 'Zone Four', networkType: 'PUBLIC' });
     await bus.emit('zone.deactivated', { id: 'zone-4' });
+    await bus.emit('zone.registration-approved', { id: 'zone-4' });
     expect(reconciler.reconcileZone).not.toHaveBeenCalled();
   });
 });

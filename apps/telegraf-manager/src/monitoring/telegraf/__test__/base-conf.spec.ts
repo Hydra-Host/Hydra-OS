@@ -204,6 +204,12 @@ describe('renderBaseConf', () => {
     expect(warnings).toHaveLength(3);
   });
 
+  it.each(['constructor', 'toString', 'hasOwnProperty'])('skips the inherited object key %s as an unknown ext key', (key) => {
+    const { content, warnings } = renderBaseConf(IDENTITY, { ...ZONE, ext: { [key]: '5s' } });
+    expect(content.slice(0, content.indexOf('[[inputs.internal]]'))).not.toContain(key);
+    expect(warnings).toEqual([`ignoring unknown ext key ${JSON.stringify(key)}`]);
+  });
+
   it('escapes the identity values it writes into tag strings', () => {
     const { content } = renderBaseConf({ ...IDENTITY, bridgeNodeName: 'a"b' }, null);
     expect(content).toContain('bridge  = "a\\"b"');

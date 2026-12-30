@@ -1,0 +1,27 @@
+{
+  "$schema": "../../node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../packages/eslint-config/oxlint-nest.json"],
+  "jsPlugins": ["./tools/oxlint-core.cjs"],
+  "overrides": [
+    {
+      "files": ["src/**/*.ts"],
+      "excludeFiles": ["src/common/error-utils.ts"],
+      "rules": {
+        "zctrl-core/no-process-env": "error",
+        "hydraos/no-restricted-syntax": [
+          "error",
+          {
+            "selector": "FunctionDeclaration[id.name=/^(getErrorMessage|errorMessage|getMessage)$/], VariableDeclarator[id.name=/^(getErrorMessage|errorMessage|getMessage)$/]:matches([init.type=\"ArrowFunctionExpression\"], [init.type=\"FunctionExpression\"])",
+            "message": "Do not re-declare an error-message helper. Import { getErrorMessage } from src/common/error-utils instead."
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/common/error-utils.ts"],
+      "rules": {
+        "zctrl-core/no-process-env": "error"
+      }
+    }
+  ]
+}

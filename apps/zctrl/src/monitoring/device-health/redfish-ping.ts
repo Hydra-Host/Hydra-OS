@@ -16,6 +16,15 @@ function warnRedfishTlsVerificationFailureOnce(host: string): void {
   void logWarning(redfishTlsVerificationFailureHint(host));
 }
 
+let warnedRedirectOffOrigin = false;
+function warnRedfishRedirectOffOriginOnce(bmcIp: string, asked: string, target: string): void {
+  if (warnedRedirectOffOrigin) return;
+  warnedRedirectOffOrigin = true;
+  void logWarning(
+    `Redfish probe of BMC ${bmcIp} stopped at a redirect from ${asked} to ${target}; the BMC is reported unreachable`,
+  );
+}
+
 export async function probeRedfishServiceRoot(bmcIp: string): Promise<boolean> {
   const MAX_REDIRECTS = 10;
   const TOTAL_TIMEOUT_MS = 3000;
@@ -77,7 +86,12 @@ export async function probeRedfishServiceRoot(bmcIp: string): Promise<boolean> {
         location !== null &&
         hop < MAX_REDIRECTS
       ) {
-        url = new URL(location, url);
+        const next = new URL(location, url);
+        if (next.origin !== url.origin) {
+          warnRedfishRedirectOffOriginOnce(bmcIp, url.origin, next.origin);
+          return false;
+        }
+        url = next;
         continue;
       }
       return status === 200 || status === 401;

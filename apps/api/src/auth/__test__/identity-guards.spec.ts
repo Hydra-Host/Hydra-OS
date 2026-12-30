@@ -6,6 +6,7 @@ import {
   assertOrganizationNotSuspended,
   assertStrictSsoSession,
   assertUserNotBanned,
+  isUserBanned,
   SSO_SESSION_REQUIRED_MESSAGE,
 } from '../identity-guards';
 
@@ -47,6 +48,23 @@ describe('assertUserNotBanned', () => {
   it('denies a banned user whose ban expires in the future', () => {
     expect(() => assertUserNotBanned({ banned: true, banExpires: future() })).toThrow(HttpException);
   });
+});
+
+describe('isUserBanned', () => {
+  const now = new Date('2026-11-16T15:00:00.000Z');
+
+  it.each([
+    ['not banned', { banned: false, banExpires: null }, false],
+    ['banned with no expiry', { banned: true, banExpires: null }, true],
+    ['banned until later', { banned: true, banExpires: new Date(now.getTime() + 1) }, true],
+    ['banned until this instant', { banned: true, banExpires: now }, false],
+    ['banned until earlier', { banned: true, banExpires: new Date(now.getTime() - 1) }, false],
+  ] satisfies [string, { banned: boolean; banExpires: Date | null }, boolean][])(
+    'reads a user who is %s against the given time',
+    (_name, user, banned) => {
+      expect(isUserBanned(user, now)).toBe(banned);
+    },
+  );
 });
 
 describe('assertOrganizationNotSuspended', () => {

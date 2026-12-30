@@ -153,7 +153,7 @@ export function ApiKeyDetailsSheet() {
                     control={form.control}
                     name="restrict"
                     label="Limit to specific permissions"
-                    description="Off inherits the owner’s live grantable permissions. On requires at least one permission; the selection restricts access and tracks owner access reductions."
+                    description="Off carries the owner’s full live role, including permissions that an explicit selection can never hold. On requires at least one permission; the selection restricts access and tracks owner access reductions."
                   />
                   {restrict && (
                     <FormPermissionSelector
@@ -204,11 +204,7 @@ function Field({ label, value }: { label: string; value: string }) {
 
 function ReadOnlyPermissions({ permissions }: { permissions: string[] | null }) {
   if (permissions === null) {
-    return (
-      <p className="text-muted-foreground text-sm">
-        Legacy unscoped key — inherits the owner’s current delegable permissions.
-      </p>
-    );
+    return <p className="text-muted-foreground text-sm">Legacy unscoped key — carries the owner’s full live role.</p>;
   }
   if (permissions.length === 0) {
     return <p className="text-muted-foreground text-sm">No permissions granted.</p>;

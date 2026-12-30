@@ -113,7 +113,7 @@ Secrets are scanned at three points:
 - **Commit-time** — `gitleaks protect --staged` runs in the pre-commit hook (fast, local).
 - **Full working tree** — `task secrets:scan` runs `gitleaks detect` over the whole tree.
 - **Full history** — `task secrets:scan:history` scans the entire commit graph across all
-  refs. CI runs the same full-history scan on a schedule.
+  refs. CI runs the full-history scan, with the reviewed historical findings baselined, when the scan rules change, and on request.
 
 Run `task secrets:scan` before publishing or when in doubt.
 

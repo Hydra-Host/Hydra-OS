@@ -1,6 +1,7 @@
 import { JobStatus, JobType } from '@repo/database';
 
-export const OPEN_COMMISSION_JOB_STATUSES: JobStatus[] = [JobStatus.Pending, JobStatus.InProgress];
+export const OPEN_JOB_STATUSES: JobStatus[] = [JobStatus.Pending, JobStatus.InProgress];
+export const OPEN_COMMISSION_JOB_STATUSES: JobStatus[] = OPEN_JOB_STATUSES;
 
 /** Prisma client or interactive transaction client with job.updateMany. */
 export type SettleCommissionJobClient = {

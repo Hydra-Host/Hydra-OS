@@ -7,7 +7,7 @@ from local import fleet as fleetmod
 def _write_fleet(tmp_path):
     p = tmp_path / "fleet.yml"
     p.write_text(
-        "network: {name: brokkr-net, cidr: 192.168.200.0/24, domain: sim.local, "
+        "network: {name: hydraos-net, cidr: 192.168.200.0/24, domain: sim.local, "
         "bmc_cidr: 192.168.105.0/24}\n"
         "defaults: {cpus: 2, memory_mb: 4096, disk_gb: 40, arch: x86_64}\n"
         "nodes:\n"

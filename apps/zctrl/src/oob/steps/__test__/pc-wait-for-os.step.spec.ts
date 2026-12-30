@@ -69,7 +69,7 @@ describe('PcWaitForOsStep.execute', () => {
     const result = await step.execute(makeCtx({ publishDeadline }));
 
     expect(result).toEqual({ os_ready: true });
-    expect(causes.create).toHaveBeenCalledWith({ deviceId: 'device-1', planId: 'plan-1' });
+    expect(causes.create).toHaveBeenCalledWith({ deviceId: 'device-1', planId: 'plan-1' }, expect.any(Function));
     expect(waitForHydraOsLive).toHaveBeenCalledWith('device-1', {
       diagnosticCheck: check,
       publishDeadline,

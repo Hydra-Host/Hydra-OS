@@ -86,13 +86,19 @@ export function isServerNotAvailableToList(d: ServerPriceFormServer): boolean {
   return d.availableBaseLayers.length === 0 || (!d.networking.ipv4 && !d.networking.ipv6 && !d.networking.vpcCapable);
 }
 
-export function ServerPriceForm<T extends ServerPriceFormServer>({
+export function ServerPriceForm<T extends ServerPriceFormServer>(props: ServerPriceFormProps<T>) {
+  const [device] = props.devices;
+  if (!device) return null;
+  return <ServerPriceFormBody {...props} device={device} />;
+}
+
+function ServerPriceFormBody<T extends ServerPriceFormServer>({
+  device,
   devices,
   onSubmit,
   isPending,
   onCancel,
-}: ServerPriceFormProps<T>) {
-  const device = devices[0];
+}: ServerPriceFormProps<T> & { device: T }) {
   const isBulkUpdate = devices.length > 1;
 
   const bulkDerived = useMemo(() => {

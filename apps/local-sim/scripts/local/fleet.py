@@ -48,6 +48,7 @@ from local.device_atoms import (
     withdraw_device_atoms,
 )
 from local.grub_build import build_grub_binaries
+from local.host_names import legacy_data_bridge
 from local.host_os import accel_forced, detect_accel, host_os
 from local.live_initrd import build_bridge_agent_initrd, build_live_initrd
 from local.logger import log
@@ -57,6 +58,8 @@ from local.network import (
     add_lo0_alias,
     add_lo_alias,
     bmc_lo_aliases,
+    data_plane_bridge_exists,
+    delete_bridge,
     ensure_data_plane_bridge,
     iface_addrs,
     lo_aliases,
@@ -80,7 +83,7 @@ from local.prefetch import (
 from local.process_utils import (
     VirshUnusable,
     _domain_metadata,
-    _own_tag,
+    _own_tags,
     _require_slot_owned,
     _slot_owns_domain,
     cmd_succeeds,
@@ -897,19 +900,19 @@ def _make_console_logs_readable(fleet: Fleet) -> None:
 # ===== cmd_down =====
 
 
-def hydraos_tagged_domains(tag: str | None = None) -> list[str]:
-    """Names of all defined libvirt domains carrying this slot's managed tag.
+def hydraos_tagged_domains() -> list[str]:
+    """Names of all defined libvirt domains carrying one of this slot's managed tags.
 
     ``virsh metadata --uri`` exits 0 with empty output when absent, so presence is
     decided by the marker in stdout — never by exit code (else every domain matches).
-    The ``>{tag}<`` framing keeps slot 0's legacy ``brokkr-local`` from substring-matching
-    a sibling's ``brokkr-local-s<N>``.
+    The ``>{tag}<`` framing keeps slot 0's unsuffixed tag from substring-matching
+    a sibling's ``<tag>-s<N>``.
     """
-    if tag is None:
-        tag = _own_tag()
+    tags = _own_tags()
     out = []
     for name in virsh("list", "--all", "--name", capture=True, check=False).stdout.split():
-        if name.strip() and f">{tag}<" in _domain_metadata(name):
+        metadata = _domain_metadata(name)
+        if any(f">{tag}<" in metadata for tag in tags):
             out.append(name)
     return out
 
@@ -987,7 +990,7 @@ def _vm_down(fleet: Fleet | None) -> None:
         # teardown, so always restore /dev/bpf* ownership. revoke_bpf() is check=False / idempotent.
         revoke_bpf()
         stop_socket_vmnet()
-    # Linux: intentionally leave the br-brokkr L2 bridge up; fleet:up re-creates it idempotently
+    # Linux: intentionally leave the L2 data-plane bridge up; fleet:up re-creates it idempotently
     # anyway, and other checkouts may share it. fleet:nuke deletes it explicitly.
     log.info("fleet down (powered off; domains + overlays preserved)")
 
@@ -1053,17 +1056,12 @@ def _vm_nuke_extras(fleet: Fleet | None) -> None:
         pairs = _ledgered_nat_pairs(ledger)
         for bridge, cidr in pairs:
             remove_bridge_nat(bridge, cidr)
-        log.info(f"delete L2 data-plane bridge {s.paths.data_bridge}")
-        # pass every generation's CIDR so each NAT MASQUERADE rule is removed too.
-        cidrs = list(
-            dict.fromkeys(_generation_cidrs(fleet, prev, "cidr") + [c for b, c in pairs if b == s.paths.data_bridge])
-        )
-        res = sudo_priv("bridge-del", s.paths.data_bridge, *cidrs, check=False, capture=True)
-        if res.returncode == 0:
-            for cidr in cidrs:
-                host_ledger.forget(host_ledger.LedgerEntry("bridge-nat", cidr, s.paths.data_bridge))
-        else:
-            log_priv_failure("bridge-del", (s.paths.data_bridge, *cidrs), res)
+        legacy = legacy_data_bridge(s.paths.data_bridge)
+        for bridge in [s.paths.data_bridge, *([legacy] if legacy and data_plane_bridge_exists(legacy) else [])]:
+            log.info(f"delete L2 data-plane bridge {bridge}")
+            # pass every generation's CIDR so each NAT MASQUERADE rule is removed too.
+            cidrs = list(dict.fromkeys(_generation_cidrs(fleet, prev, "cidr") + [c for b, c in pairs if b == bridge]))
+            delete_bridge(bridge, cidrs)
 
 
 def _seed_hub() -> None:
@@ -1265,7 +1263,7 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
 
 def cmd_ensure_bridge(args: argparse.Namespace) -> int:  # noqa: ARG001
-    """Create the flat L2 data-plane bridge ``br-brokkr`` (Linux only)"""
+    """Create the flat L2 data-plane bridge (Linux only)"""
     if host_os() == "macos":
         log.skip("macOS uses socket_vmnet — no L2 data-plane bridge")
         return 0
@@ -1273,7 +1271,7 @@ def cmd_ensure_bridge(args: argparse.Namespace) -> int:  # noqa: ARG001
     if fleet is None:
         raise SystemExit("no fleet.yml found — run `task up` (or fleet:init) first")
     if not fleet.has_vm:
-        log.skip("no VM nodes — the bare-metal plane uses a real host NIC, br-brokkr not needed")
+        log.skip("no VM nodes — the bare-metal plane uses a real host NIC, no data-plane bridge needed")
         return 0
     ensure_data_plane_bridge(fleet)
     return 0
@@ -1416,7 +1414,7 @@ def main() -> int:
 
     p_bridge = sub.add_parser(
         "ensure-bridge",
-        help="create the flat L2 data-plane bridge br-brokkr (Linux; macOS no-op). Idempotent.",
+        help="create the flat L2 data-plane bridge (Linux; macOS no-op). Idempotent.",
     )
     p_bridge.set_defaults(func=cmd_ensure_bridge)
 

@@ -15,6 +15,11 @@
       "types": "./src/schemas/ufm.ts",
       "require": "./dist/schemas/ufm.js",
       "import": "./src/schemas/ufm.ts"
+    },
+    "./local-state": {
+      "types": "./src/local-state.ts",
+      "require": "./dist/local-state.js",
+      "import": "./src/local-state.ts"
     }
   },
   "files": [
@@ -22,12 +27,12 @@
     "src/"
   ],
   "scripts": {
-    "build": "tsc6 -p tsconfig.build.json",
-    "dev": "tsc6 --watch -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json $TSC_BUILD_FLAGS",
+    "dev": "tsc --watch -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "clean": "rm -rf dist *.tsbuildinfo",
-    "lint": "oxlint -c ../eslint-config/oxlint-base.json ."
+    "lint": "oxlint ."
   },
   "dependencies": {
     "@marcbachmann/cel-js": "8.0.0",
@@ -40,8 +45,7 @@
     "@repo/database": "workspace:*",
     "@repo/typescript-config": "workspace:*",
     "@types/node": "^22.19.3",
-    "@typescript/native": "npm:typescript@^7.0.2",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@typescript/native": "npm:typescript@^7.1.2",
     "vitest": "^4.0.17"
   }
 }

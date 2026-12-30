@@ -158,6 +158,7 @@ export class BaremetalService {
   }
 
   async getServerFilterOptions(organizationId: string, role?: string): Promise<ServerFilterOptions> {
+    this.contextService.requirePermission('device', 'read');
     const organization = await this.organizationsService.getOrganization({ id: organizationId });
     if (!organization) {
       throw new NotFoundException('Organization not found');

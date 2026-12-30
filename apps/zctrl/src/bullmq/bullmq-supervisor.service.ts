@@ -16,6 +16,7 @@ export type WorkerFactory = () => SupervisedWorker;
 
 const RESTART_DELAY_MS = 5_000;
 const CLOSE_TIMEOUT_MS = 10_000;
+const PAUSE_POLL_MS = 5_000;
 const DELAYED_JOB_SWEEP_BATCH_SIZE = 20;
 
 function isPromotionRace(error: unknown): boolean {
@@ -32,6 +33,7 @@ export class BullmqSupervisorService implements OnModuleDestroy {
   private sweepQueueCloseTask: Promise<void> | null = null;
   private sweepQueues: Queue[] = [];
   private readonly activeWorkers = new Set<SupervisedWorker>();
+  private paused: () => boolean = () => false;
   private readonly logger: ContextLogger;
 
   constructor(@Optional() logger?: ContextLogger) {
@@ -57,10 +59,12 @@ export class BullmqSupervisorService implements OnModuleDestroy {
     collectionQueue: Queue,
     delayedPromoteIntervalSeconds: number,
     ready?: Promise<void>,
+    paused?: () => boolean,
   ): void {
     if (this.lifecycleTask !== null || this.collectionTask !== null) {
       return;
     }
+    if (paused !== undefined) this.paused = paused;
     setShutdownSignal(this.shutdownController.signal);
     this.sweepQueues = [lifecycleQueue, collectionQueue];
     if (ready !== undefined) {
@@ -172,17 +176,32 @@ export class BullmqSupervisorService implements OnModuleDestroy {
       if (this.shutdownController.signal.aborted) return;
       void this.logger.info(`${name} worker starting: zone crypto loaded`);
     }
+    let pauseLogged = false;
     while (!this.shutdownController.signal.aborted) {
+      if (this.paused()) {
+        if (!pauseLogged) void this.logger.warning(`${name} worker paused: this zone controller is in maintenance`);
+        pauseLogged = true;
+        await sleep(PAUSE_POLL_MS, this.shutdownController.signal);
+        continue;
+      }
+      pauseLogged = false;
       let worker: SupervisedWorker | null = null;
+      let pauseWatch: ReturnType<typeof setInterval> | null = null;
       try {
         worker = factory();
         this.activeWorkers.add(worker);
         void this.logger.info(`${name} worker run() starting`);
+        const running = worker;
+        // a graceful close takes no new job and lets the running ones finish, which ends run()
+        pauseWatch = setInterval(() => {
+          if (this.paused()) void running.close().catch(() => undefined);
+        }, PAUSE_POLL_MS);
         await worker.run();
         void this.logger.info(`${name} worker run() exited${this.restartSuffix()}`);
       } catch (exc) {
         void this.logger.error(`${name} worker CRASHED: ${getErrorMessage(exc)}${this.restartSuffix()}`);
       } finally {
+        if (pauseWatch !== null) clearInterval(pauseWatch);
         if (worker !== null) {
           this.activeWorkers.delete(worker);
           try {

@@ -142,6 +142,9 @@ let
         collection_interval: 15s
         external_labels:
           source: tempo
+      processor:
+        service_graphs:
+          database_name_attributes: [db.namespace, db.name, db.system, db.system.name]
       storage:
         path: ${config.env.DEVENV_STATE}/tempo/generator/wal
         remote_write:

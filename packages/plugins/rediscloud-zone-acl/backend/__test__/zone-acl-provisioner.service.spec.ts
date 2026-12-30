@@ -40,6 +40,7 @@ const config = {
 
 const target = { subscriptionId: 1, databaseId: 2, planType: 'fixed' as const, publicEndpoint: undefined, tls: false };
 const boundToTarget = [{ subscriptionId: 1, databaseId: 2 }];
+const CURRENT_RULE = '+@all -@admin -@dangerous +info resetchannels ~z1:* &z1:*';
 
 function callOrder(fn: { mock: { invocationCallOrder: number[] } }): number {
   const order = fn.mock.invocationCallOrder[0];
@@ -55,6 +56,7 @@ function makeClient() {
     listAclRoles: vi.fn().mockResolvedValue([]),
     listAclRules: vi.fn().mockResolvedValue([]),
     createAclRule: vi.fn().mockResolvedValue(10),
+    updateAclRule: vi.fn().mockResolvedValue(undefined),
     createAclRole: vi.fn().mockResolvedValue(20),
     createAclUser: vi.fn().mockResolvedValue(30),
     updateAclUser: vi.fn().mockResolvedValue(undefined),
@@ -342,7 +344,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const ledger = makeLedger();
     const service = await makeService(client, ledger);
 
-    await expect(service.provisionZone('z1', { ruleId: 11 })).resolves.toBe('created');
+    await expect(service.provisionZone('z1', { ruleId: 11, ruleAcl: CURRENT_RULE })).resolves.toBe('created');
 
     expect(client.createAclRule).not.toHaveBeenCalled();
     expect(client.createAclRole).toHaveBeenCalledTimes(1);
@@ -355,7 +357,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const ledger = makeLedger();
     const service = await makeService(client, ledger);
 
-    await expect(service.provisionZone('z1', { ruleId: 11, roleId: 21, roleDatabases: boundToTarget })).resolves.toBe(
+    await expect(service.provisionZone('z1', { ruleId: 11, ruleAcl: CURRENT_RULE, roleId: 21, roleDatabases: boundToTarget })).resolves.toBe(
       'created',
     );
 
@@ -371,7 +373,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const service = await makeService(client, ledger);
 
     await expect(
-      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).resolves.toBe('adopted');
 
     expect(ledger.upsertProvisioned).toHaveBeenCalledWith({
@@ -396,7 +398,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
       service.provisionZone('z1', {
         userId: 30,
         roleId: 20,
-        ruleId: 10,
+        ruleId: 10, ruleAcl: CURRENT_RULE,
         roleDatabases: [{ subscriptionId: 3, databaseId: 4 }],
       }),
     ).rejects.toThrow('RedisCloud ACL role brokkr-spoke-z1 is bound to 3/4, not 1/2');
@@ -411,7 +413,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const service = await makeService(client, ledger);
 
     await expect(
-      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, roleDatabases: [] }),
+      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: [] }),
     ).rejects.toThrow('RedisCloud ACL role brokkr-spoke-z1 is bound to no database, not 1/2');
   });
 
@@ -420,7 +422,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const ledger = makeLedger();
     const service = await makeService(client, ledger);
 
-    await expect(service.provisionZone('z1', { userId: 30, ruleId: 10 })).rejects.toThrow(
+    await expect(service.provisionZone('z1', { userId: 30, ruleId: 10, ruleAcl: CURRENT_RULE })).rejects.toThrow(
       'RedisCloud has user 30 for zone z1 without its role (-) or rule (10)',
     );
 
@@ -494,7 +496,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     expect(stored?.state).toBe('pending');
 
     await expect(
-      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).resolves.toBe('created');
 
     expect(client.createAclUser).toHaveBeenCalledTimes(1);
@@ -529,7 +531,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const service = await makeService(client, ledger);
 
     await expect(
-      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).resolves.toBe('created');
 
     expect(client.updateAclUser).toHaveBeenCalledExactlyOnceWith(
@@ -561,7 +563,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     ledger.findByZoneId.mockResolvedValue(row);
     const service = await makeService(client, ledger);
 
-    await expect(service.provisionZone('z1', { roleId: 20, ruleId: 10, roleDatabases: boundToTarget })).resolves.toBe(
+    await expect(service.provisionZone('z1', { roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget })).resolves.toBe(
       'created',
     );
 
@@ -610,7 +612,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const service = await makeService(client, ledger);
 
     await expect(
-      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).rejects.toThrow('pending ledger row for zone z1 has no stored credential');
 
     expect(client.updateAclUser).not.toHaveBeenCalled();
@@ -626,7 +628,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const service = await makeService(client, ledger);
 
     await expect(
-      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).resolves.toBe('created');
 
     expect(client.updateAclUser).toHaveBeenCalledExactlyOnceWith(
@@ -675,7 +677,7 @@ describe('ZoneAclProvisionerService.provisionZone', () => {
     const service = await makeService(client, ledger);
     const spy = vi.spyOn(service['logger'], 'log');
 
-    await service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget });
+    await service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget });
 
     expect(spy).toHaveBeenCalledTimes(1);
     const logged = spy.mock.calls[0];
@@ -733,6 +735,7 @@ describe('ZoneAclProvisionerService.listExistingZoneAcls', () => {
         userId: 30,
         roleId: 20,
         ruleId: 10,
+        ruleAcl: '+@all -@admin -@dangerous +keys +info ~z1:* ~results:*',
         roleDatabases: [{ subscriptionId: 7, databaseId: 8 }],
       },
       z2: { userId: 31 },
@@ -757,7 +760,7 @@ describe('ZoneAclProvisionerService.listExistingZoneAcls', () => {
 
     const existing = await service.listExistingZoneAcls();
 
-    expect(Object.fromEntries(existing)).toEqual({ z3: { ruleId: 11 } });
+    expect(Object.fromEntries(existing)).toEqual({ z3: { ruleId: 11, ruleAcl: '+@all ~z3:*' } });
   });
 });
 
@@ -1147,7 +1150,7 @@ describe('ZoneAclProvisionerService in plan mode', () => {
     const service = await makeService(client, ledger, makeCtx(), secrets, planConfig);
 
     await expect(
-      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 30, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).resolves.toBe('adopted');
 
     expectNoWrites(client, ledger, secrets);
@@ -1384,7 +1387,7 @@ describe('ZoneAclProvisionerService with the host zone Redis credential record',
     const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, record);
 
     await expect(
-      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget }),
+      service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget }),
     ).resolves.toBe('created');
 
     expect(client.updateAclUser).toHaveBeenCalledExactlyOnceWith(
@@ -1406,7 +1409,7 @@ describe('ZoneAclProvisionerService with the host zone Redis credential record',
     ledger.findByZoneId.mockResolvedValue({ ...pendingRow(), wrappedPassword: null, wrappedEncKey: null });
     const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, makeRecord(recorded));
 
-    await service.provisionZone('z1', { roleId: 20, ruleId: 10, roleDatabases: boundToTarget });
+    await service.provisionZone('z1', { roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget });
 
     expect(client.createAclUser).toHaveBeenCalledWith(
       'brokkr-spoke-z1',
@@ -1423,7 +1426,7 @@ describe('ZoneAclProvisionerService with the host zone Redis credential record',
     ledger.findByZoneId.mockResolvedValue(pendingRow());
     const service = await makeService(client, ledger, makeCtx(), makeSecrets(), config, makeRecord());
 
-    await service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, roleDatabases: boundToTarget });
+    await service.provisionZone('z1', { userId: 31, roleId: 20, ruleId: 10, ruleAcl: CURRENT_RULE, roleDatabases: boundToTarget });
 
     expect(client.updateAclUser).toHaveBeenCalledWith(
       31,

@@ -16,7 +16,7 @@ function newTmpDir(): string {
 }
 
 function registryDir(root: string): string {
-  const dir = join(root, 'brokkr-local', 'stacks');
+  const dir = join(root, 'hydraos-local', 'stacks');
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -33,7 +33,7 @@ afterEach(() => {
 
 describe('StackRegistryClient', () => {
   it('tolerates a missing registry dir', async () => {
-    const client = new StackRegistryClient(join(newTmpDir(), 'brokkr-local', 'stacks'));
+    const client = new StackRegistryClient(join(newTmpDir(), 'hydraos-local', 'stacks'));
     expect(client.list()).toEqual([]);
     expect(await client.ownerOfSlot(1)).toBeNull();
   });
@@ -44,6 +44,15 @@ describe('StackRegistryClient', () => {
     const dir = registryDir(root);
     writeEntry(dir, 4, { checkout: '/some/checkout' });
     expect(new StackRegistryClient().list().map((e) => e.slot)).toEqual([4]);
+  });
+
+  it('reads the pre-rebrand folder while it is the only one', () => {
+    const root = newTmpDir();
+    process.env.XDG_STATE_HOME = root;
+    const dir = join(root, 'brokkr-local', 'stacks');
+    mkdirSync(dir, { recursive: true });
+    writeEntry(dir, 6, { checkout: '/some/checkout' });
+    expect(new StackRegistryClient().list().map((e) => e.slot)).toEqual([6]);
   });
 
   it('names the owner of a live entry', async () => {

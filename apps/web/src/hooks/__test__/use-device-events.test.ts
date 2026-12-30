@@ -2,9 +2,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useDcimDeviceEvents, useDeploymentEvents, useDeploymentListEvents } from '../use-device-events';
+import {
+  useDcimDeviceEvents,
+  useDcimDeviceListEvents,
+  useDeploymentEvents,
+  useDeploymentListEvents,
+} from '../use-device-events';
 
 const routerInvalidate = vi.fn();
+const canReadDeviceEvents = vi.hoisted(() => vi.fn(() => true));
+
+vi.mock('~/hooks/use-can-read-device-events', () => ({
+  useCanReadDeviceEvents: canReadDeviceEvents,
+}));
 
 vi.mock('@tanstack/react-router', () => ({
   useRouter: () => ({ invalidate: routerInvalidate }),
@@ -56,6 +66,7 @@ const metadataFrame = {
 beforeEach(() => {
   vi.useFakeTimers();
   FakeEventSource.instances = [];
+  canReadDeviceEvents.mockReturnValue(true);
   vi.stubGlobal('EventSource', FakeEventSource);
 });
 
@@ -186,5 +197,23 @@ describe('useDeploymentListEvents', () => {
 
     expect(invalidatedKeys(invalidateQueries)).toEqual([['deployment-projects']]);
     expect(routerInvalidate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('without device event access', () => {
+  it.each([
+    ['useDcimDeviceEvents', () => useDcimDeviceEvents('dev-1')],
+    ['useDcimDeviceListEvents', () => useDcimDeviceListEvents()],
+    ['useDeploymentEvents', () => useDeploymentEvents('dep-1')],
+    ['useDeploymentListEvents', () => useDeploymentListEvents()],
+  ])('%s opens no stream', (_name, hook) => {
+    canReadDeviceEvents.mockReturnValue(false);
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children);
+
+    renderHook(hook, { wrapper });
+
+    expect(FakeEventSource.instances).toHaveLength(0);
   });
 });

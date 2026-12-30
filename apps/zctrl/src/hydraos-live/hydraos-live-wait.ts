@@ -9,10 +9,11 @@ import { PlanCancelled } from '../saga-framework/saga-runner.service';
 import type { SagaContext } from '../saga-framework/saga.types';
 import { TERMINAL_STATUSES } from '../saga-framework/state.types';
 
-import { hydraOsLiveNotReady } from './hydraos-live-readiness.service';
-import type { LiveCauseDiagnosticFactoryLike } from './live-cause.diagnostic';
+import { HydraOsLiveNotReadyError, hydraOsLiveNotReady } from './hydraos-live-readiness.service';
+import { getLiveAgentSignalCollector, type LiveAgentSignalCollectorLike } from './live-agent-signals';
+import type { LiveAgentSilence, LiveCauseDiagnosticFactoryLike } from './live-cause.diagnostic';
 
-type LiveWaitContext = Pick<SagaContext, 'jobId' | 'deviceId' | 'planId' | 'stepName' | 'publishDeadline'>;
+type LiveWaitContext = Pick<SagaContext, 'jobId' | 'deviceId' | 'planId' | 'stepName' | 'publishDeadline' | 'payload'>;
 
 // one diagnostic serves the wait and the failure, so the thrown cause is the evidence the wait ran out on;
 // the plan is re-read before every poll so a hub cancel ends the wait within one interval with PlanCancelled
@@ -22,16 +23,48 @@ export async function waitForHydraOsLiveOrThrow(
   plans: () => PlanReader | null,
   logger: Pick<StepLoggerLike, 'warning'>,
   ctx: LiveWaitContext,
+  signals: () => LiveAgentSignalCollectorLike | null = getLiveAgentSignalCollector,
 ): Promise<void> {
   const deviceId = String(ctx.deviceId);
-  const diagnose = causes.create({ deviceId, planId: ctx.planId });
-  const service = await factory.create(ctx.jobId);
-  const ready = await service.waitForHydraOsLive(deviceId, {
-    diagnosticCheck: diagnose,
-    publishDeadline: ctx.publishDeadline,
-    beforePoll: () => throwIfPlanEnded(ctx, plans, logger),
+  let silence: LiveAgentSilence | null = null;
+  const diagnose = causes.create({ deviceId, planId: ctx.planId }, (seen) => {
+    silence = seen;
   });
-  if (!ready) throw hydraOsLiveNotReady((await diagnose())?.reason ?? null);
+  const service = await factory.create(ctx.jobId);
+  let ready: boolean;
+  try {
+    ready = await service.waitForHydraOsLive(deviceId, {
+      diagnosticCheck: diagnose,
+      publishDeadline: ctx.publishDeadline,
+      beforePoll: () => throwIfPlanEnded(ctx, plans, logger),
+    });
+  } catch (error) {
+    if (error instanceof HydraOsLiveNotReadyError) throw await withAgentSignals(error, silence, signals(), ctx);
+    throw error;
+  }
+  if (!ready) {
+    const failure = hydraOsLiveNotReady((await diagnose())?.reason ?? null);
+    throw await withAgentSignals(failure, silence, signals(), ctx);
+  }
+}
+
+// only a live OS that reached the zone controller and stayed without an agent has signals to read
+async function withAgentSignals(
+  failure: HydraOsLiveNotReadyError,
+  silence: LiveAgentSilence | null,
+  collector: LiveAgentSignalCollectorLike | null,
+  ctx: LiveWaitContext,
+): Promise<HydraOsLiveNotReadyError> {
+  if (silence === null || collector === null) return failure;
+  const signals = await collector.collect({
+    jobId: ctx.jobId,
+    deviceId: String(ctx.deviceId),
+    trigger: 'never_connected',
+    sinceMs: silence.sinceMs,
+    liveIp: silence.liveIp,
+    payload: ctx.payload,
+  });
+  return failure.withAgentSignals(signals);
 }
 
 export async function throwIfPlanEnded(

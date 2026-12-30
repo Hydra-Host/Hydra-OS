@@ -120,3 +120,62 @@ describe('collection.ghw block fact', () => {
     expect(block.total_size_bytes).toBe(1_500);
   });
 });
+
+// ghwc cpu output from a QCT S74G GH200 (72-core Grace), cores trimmed
+const ARM_GHWC_CPU = {
+  cpu: {
+    total_cores: 72,
+    total_threads: 72,
+    processors: [{ id: 36, total_cores: 72, total_threads: 72, vendor: 'ARM', model: '', capabilities: ['fp', 'asimd'] }],
+  },
+};
+
+const ARM_LSCPU = [
+  'Architecture:                aarch64',
+  'CPU(s):                      72',
+  'Vendor ID:                   ARM',
+  '  Model name:                Neoverse-V2',
+  '    Model:                   0',
+  '    Thread(s) per core:      1',
+].join('\n');
+
+function scriptCpu(ghwcCpu: unknown, lscpu: () => Promise<{ stdout: string; exit_code: number }>): void {
+  runMock.mockImplementation(async (cmd, args) => {
+    if (cmd === 'lscpu') return { stderr: '', duration_ms: 0, ...(await lscpu()) };
+    const payload = args?.[0] === 'cpu' ? ghwcCpu : {};
+    return { stdout: JSON.stringify(payload), stderr: '', exit_code: 0, duration_ms: 0 };
+  });
+}
+
+async function collectProcessorModels(): Promise<string[]> {
+  const handler = getHandler('collection.ghw')!.handler;
+  const result = (await handler({}, ctx)) as { ghw_cpu: { cpu: { processors: { model: string }[] } } };
+  return result.ghw_cpu.cpu.processors.map((p) => p.model);
+}
+
+// the hub stores no cpu row for a processor without a model, so an empty one loses the whole cpu inventory
+describe('collection.ghw cpu fact', () => {
+  it('names an arm64 processor from lscpu when ghwc leaves the model empty', async () => {
+    scriptCpu(ARM_GHWC_CPU, async () => ({ stdout: ARM_LSCPU, exit_code: 0 }));
+
+    expect(await collectProcessorModels()).toEqual(['Neoverse-V2']);
+  });
+
+  it('keeps the model ghwc reported and does not run lscpu', async () => {
+    const x86 = { cpu: { processors: [{ id: 0, vendor: 'AuthenticAMD', model: 'AMD EPYC 9354 32-Core Processor' }] } };
+    scriptCpu(x86, async () => ({ stdout: ARM_LSCPU, exit_code: 0 }));
+
+    expect(await collectProcessorModels()).toEqual(['AMD EPYC 9354 32-Core Processor']);
+    expect(runMock.mock.calls.some(([cmd]) => cmd === 'lscpu')).toBe(false);
+  });
+
+  it.each([
+    ['exits non-zero', async () => ({ stdout: '', exit_code: 1 })],
+    ['has no model name', async () => ({ stdout: 'Architecture: aarch64', exit_code: 0 })],
+    ['throws', async () => Promise.reject(new Error('spawn lscpu ENOENT'))],
+  ])('still reports the cpu fact when lscpu %s', async (_case, lscpu) => {
+    scriptCpu(ARM_GHWC_CPU, lscpu);
+
+    expect(await collectProcessorModels()).toEqual(['']);
+  });
+});

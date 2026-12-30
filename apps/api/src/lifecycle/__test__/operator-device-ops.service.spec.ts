@@ -1,12 +1,12 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { RequestSource } from '@repo/database';
 import { LayerRecord } from '@repo/layers';
 import { createLoggerMock, createLoggerProvidersForTest } from 'src/common/logger-test-utils';
 import { ConfigAtomWriter } from 'src/common/redis/config-atom-writer.service';
 import { DeploymentRecord } from 'src/deployments/deployment.record';
 import { RescueModeService } from 'src/deployments/rescue-mode.service';
 import { DeviceSecretService } from 'src/device-secret/device-secret.service';
-import { BaremetalRecord } from 'src/devices/baremetal.record';
 import {
   mockDeployment,
   mockDevice,
@@ -19,28 +19,16 @@ import {
 import { PrismaClient } from 'src/prisma/prisma.client';
 import { GpuValidationService } from 'src/zctrl/benchmarks/gpu-validation.service';
 import { DeviceContextService } from 'src/zctrl/device-context.service';
-import { DeviceRecordPublisher } from 'src/zctrl/device-record/device-record-publisher.service';
 import { LiveOsReader } from 'src/zctrl/device-record/live-os.reader';
 import { ZctrlInventoryCollectionService } from 'src/zctrl/lifecycle/inventory-collection.service';
-import { ZctrlPowerControlService } from 'src/zctrl/lifecycle/power-control.service';
-import { ServerTokenService } from 'src/zctrl/server-token/server-token.service';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { LifecycleService } from '../lifecycle.service';
 import { MaintenanceGateService } from '../maintenance-gate.service';
 import { OperatorDeviceOpsService } from '../operator-device-ops.service';
 
-function createMockRecord() {
-  return {
-    data: { id: mockDeployment.id, isLocked: false },
-    save: vi.fn().mockResolvedValue(undefined),
-    setRescueLayer: vi.fn().mockReturnThis(),
-  };
-}
-
 describe('OperatorDeviceOpsService', () => {
   let service: OperatorDeviceOpsService;
-  let mockRebootDevice: Mock;
-  let mockServerTokenWrite: Mock;
-  let mockDeviceRecordWrite: Mock;
+  let mockRequestReboot: Mock;
   let mockResolveZoneContext: Mock;
   let mockResolveBmcZoneContext: Mock;
   let mockConfigAtomSetString: Mock;
@@ -55,6 +43,7 @@ describe('OperatorDeviceOpsService', () => {
   };
 
   const deviceId = mockDevice.id;
+  const actor = { userId: 'operator-1', source: RequestSource.UI, triggeredByEmail: 'op@example.com' };
 
   function buildAggregate(overrides: Record<string, unknown> = {}) {
     return {
@@ -89,10 +78,10 @@ describe('OperatorDeviceOpsService', () => {
   }
 
   beforeEach(async () => {
-    vi.spyOn(BaremetalRecord, 'createJob').mockResolvedValue({ id: 'job-1' } as never);
-    mockRebootDevice = vi.fn().mockResolvedValue(undefined);
-    mockServerTokenWrite = vi.fn().mockResolvedValue({ cipher: 'c', signature: 's' });
-    mockDeviceRecordWrite = vi.fn().mockResolvedValue({ written: true });
+    mockRequestReboot = vi.fn().mockImplementation(async (input: { prepare?: () => Promise<void> }) => {
+      await input.prepare?.();
+      return { data: { id: 'job-1' } };
+    });
     mockResolveZoneContext = vi.fn().mockResolvedValue({ zoneId: 'zone-1' });
     mockResolveBmcZoneContext = vi.fn().mockResolvedValue({ zoneId: 'zone-1' });
     mockConfigAtomSetString = vi.fn().mockResolvedValue(undefined);
@@ -114,9 +103,7 @@ describe('OperatorDeviceOpsService', () => {
           provide: DeviceContextService,
           useValue: { resolveZoneContext: mockResolveZoneContext, resolveBmcZoneContext: mockResolveBmcZoneContext },
         },
-        { provide: ZctrlPowerControlService, useValue: { rebootDevice: mockRebootDevice } },
-        { provide: ServerTokenService, useValue: { writeForDeviceBestEffort: mockServerTokenWrite } },
-        { provide: DeviceRecordPublisher, useValue: { writeForDevice: mockDeviceRecordWrite } },
+        { provide: LifecycleService, useValue: { requestReboot: mockRequestReboot } },
         {
           provide: LiveOsReader,
           useValue: { forDevice: vi.fn().mockResolvedValue({ slug: 'brokkr-live', source: 'default' }) },
@@ -209,143 +196,134 @@ describe('OperatorDeviceOpsService', () => {
   describe('activateRescueMode', () => {
     it('404s when there is no active deployment', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(null);
-      await expect(service.activateRescueMode(deviceId)).rejects.toThrow(NotFoundException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.activateRescueMode(deviceId, actor)).rejects.toThrow(NotFoundException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
     it('rejects locked deployments', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate({ isLocked: true }));
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
-      await expect(service.activateRescueMode(deviceId)).rejects.toThrow(BadRequestException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.activateRescueMode(deviceId, actor)).rejects.toThrow(BadRequestException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
     it('rejects mid-lifecycle deployments', async () => {
       const aggregate = buildAggregate();
       aggregate.server.lifecycleStatus = 'PROVISIONING';
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(aggregate);
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
-      await expect(service.activateRescueMode(deviceId)).rejects.toThrow(BadRequestException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.activateRescueMode(deviceId, actor)).rejects.toThrow(BadRequestException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
     it('404s when the live OS layer row is missing', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate());
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(null);
-      await expect(service.activateRescueMode(deviceId, 'brokkr-live-light')).rejects.toThrow(NotFoundException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.activateRescueMode(deviceId, actor, 'brokkr-live-light')).rejects.toThrow(NotFoundException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
     it('rejects when already in the requested rescue layer', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
         buildAggregate({ rescueLayer: mockRescueLiveOs }),
       );
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as never);
-      await expect(service.activateRescueMode(deviceId)).rejects.toThrow(BadRequestException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.activateRescueMode(deviceId, actor)).rejects.toThrow(BadRequestException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
-    it('starts an operator rescue that clears the renter keys, sets the rescue layer, and reboots', async () => {
-      const record = createMockRecord();
+    it('starts an operator rescue that clears the renter keys and requests the reboot job for the deployment customer', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate());
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(record as never);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as never);
       const activate = vi.spyOn(rescueModeService, 'activate');
 
-      await service.activateRescueMode(deviceId);
+      await service.activateRescueMode(deviceId, actor);
 
       expect(activate).toHaveBeenCalledWith(expect.objectContaining({ access: 'operator' }));
       expect(mockConfigAtomDelKey).toHaveBeenCalledWith('zone-1', `device:${deviceId}:rescue:ssh_pub_keys`);
       expect(mockConfigAtomSetString).not.toHaveBeenCalled();
-      expect(record.setRescueLayer).toHaveBeenCalledWith(mockRescueLiveOs.id);
-      expect(record.save).toHaveBeenCalled();
-      expect(mockServerTokenWrite).toHaveBeenCalledWith(deviceId, {
-        requestId: 'job-1',
-        opLabel: 'admin rescue activate',
-      });
-      expect(BaremetalRecord.createJob).toHaveBeenCalledWith(expect.objectContaining({ deviceId }));
-      expect(mockRebootDevice).toHaveBeenCalledWith(deviceId, 'job-1', { bootDevice: 'pxe' });
+      expect(mockRequestReboot).toHaveBeenCalledWith(
+        {
+          ...actor,
+          organizationId: mockDeployment.customerId,
+          deviceId,
+          deploymentId: mockDeployment.id,
+          rescue: { deploymentId: mockDeployment.id, layerId: mockRescueLiveOs.id, priorLayerId: null },
+          prepare: expect.any(Function),
+        },
+        { bypassMaintenanceGate: true },
+      );
     });
 
     it('accepts the light live OS slug', async () => {
       const lightLayer = { ...mockRescueLiveOs, id: 'light-id', slug: 'brokkr-live-light' };
-      const record = createMockRecord();
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate());
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(record as never);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(lightLayer as never);
 
-      await service.activateRescueMode(deviceId, 'brokkr-live-light');
+      await service.activateRescueMode(deviceId, actor, 'brokkr-live-light');
 
       expect(LayerRecord.findBySlug).toHaveBeenCalledWith('brokkr-live-light');
-      expect(record.setRescueLayer).toHaveBeenCalledWith('light-id');
+      expect(mockRequestReboot.mock.calls[0][0].rescue.layerId).toBe('light-id');
     });
 
     it('refuses a slug that is not a live OS', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate());
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
       const findBySlug = vi.spyOn(LayerRecord, 'findBySlug');
 
-      await expect(service.activateRescueMode(deviceId, 'custom-rescue')).rejects.toThrow(BadRequestException);
+      await expect(service.activateRescueMode(deviceId, actor, 'custom-rescue')).rejects.toThrow(BadRequestException);
       expect(findBySlug).not.toHaveBeenCalled();
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
   });
 
   describe('deactivateRescueMode', () => {
-    it('clears any rescue layer and reboots', async () => {
-      const record = createMockRecord();
+    it('requests a reboot job that clears the rescue layer, then deletes the rescue keys', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
         buildAggregate({ rescueLayer: mockRescueLiveOs }),
       );
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(record as never);
 
-      await service.deactivateRescueMode(deviceId);
+      await service.deactivateRescueMode(deviceId, actor);
 
-      expect(record.setRescueLayer).toHaveBeenCalledWith(null);
+      expect(mockRequestReboot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rescue: { deploymentId: mockDeployment.id, layerId: null, priorLayerId: mockRescueLiveOs.id },
+        }),
+        { bypassMaintenanceGate: true },
+      );
       expect(mockConfigAtomDelKey).toHaveBeenCalledWith('zone-1', `device:${deviceId}:rescue:ssh_pub_keys`);
-      expect(mockRebootDevice).toHaveBeenCalledWith(deviceId, expect.any(String), { bootDevice: 'pxe' });
     });
 
     it('exits a rescue on the light live OS', async () => {
       const lightLayer = { ...mockRescueLiveOs, id: 'light-id', slug: 'brokkr-live-light', name: 'Light' };
-      const record = createMockRecord();
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
         buildAggregate({ rescueLayer: lightLayer }),
       );
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(record as never);
 
-      await expect(service.deactivateRescueMode(deviceId)).resolves.toBeUndefined();
-      expect(record.setRescueLayer).toHaveBeenCalledWith(null);
+      await expect(service.deactivateRescueMode(deviceId, actor)).resolves.toBeUndefined();
+      expect(mockRequestReboot.mock.calls[0][0].rescue).toMatchObject({ layerId: null, priorLayerId: 'light-id' });
     });
 
     it('rejects when not in rescue mode', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate({ rescueLayer: null }));
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
-      await expect(service.deactivateRescueMode(deviceId)).rejects.toThrow(BadRequestException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.deactivateRescueMode(deviceId, actor)).rejects.toThrow(BadRequestException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
     it('rejects locked deployments', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
         buildAggregate({ isLocked: true, rescueLayer: mockRescueLiveOs }),
       );
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
-      await expect(service.deactivateRescueMode(deviceId)).rejects.toThrow(BadRequestException);
-      expect(mockRebootDevice).not.toHaveBeenCalled();
+      await expect(service.deactivateRescueMode(deviceId, actor)).rejects.toThrow(BadRequestException);
+      expect(mockRequestReboot).not.toHaveBeenCalled();
     });
 
-    it('still reboots when redis key delete fails', async () => {
+    it('still resolves when the redis key delete fails after the reboot job is requested', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
         buildAggregate({ rescueLayer: mockRescueLiveOs }),
       );
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
       mockConfigAtomDelKey.mockRejectedValueOnce(new Error('redis down'));
 
-      await expect(service.deactivateRescueMode(deviceId)).resolves.toBeUndefined();
+      await expect(service.deactivateRescueMode(deviceId, actor)).resolves.toBeUndefined();
       expect(mockLoggerWarn).toHaveBeenCalled();
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockRequestReboot).toHaveBeenCalledOnce();
     });
   });
 
@@ -362,31 +340,29 @@ describe('OperatorDeviceOpsService', () => {
 
     it('activate reaches the rescue service and resolves', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(buildAggregate());
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
       vi.spyOn(LayerRecord, 'findBySlug').mockResolvedValue(mockRescueLiveOs as never);
       const activate = vi.spyOn(rescueModeService, 'activate');
 
-      await expect(service.activateRescueMode(deviceId)).resolves.toBeUndefined();
+      await expect(service.activateRescueMode(deviceId, actor)).resolves.toBeUndefined();
 
       expect(activate).toHaveBeenCalledOnce();
       expect(maintenanceGate.assertDeviceNotUnderMaintenance).not.toHaveBeenCalled();
       expect(maintenanceGate.activeWindowMessage).not.toHaveBeenCalled();
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockRequestReboot).toHaveBeenCalledOnce();
     });
 
     it('deactivate reaches the rescue service and resolves', async () => {
       vi.spyOn(DeploymentRecord, 'findAggregateUnscoped').mockResolvedValue(
         buildAggregate({ rescueLayer: mockRescueLiveOs }),
       );
-      vi.spyOn(DeploymentRecord, 'findOneUnscoped').mockResolvedValue(createMockRecord() as never);
       const deactivate = vi.spyOn(rescueModeService, 'deactivate');
 
-      await expect(service.deactivateRescueMode(deviceId)).resolves.toBeUndefined();
+      await expect(service.deactivateRescueMode(deviceId, actor)).resolves.toBeUndefined();
 
       expect(deactivate).toHaveBeenCalledOnce();
       expect(maintenanceGate.assertDeviceNotUnderMaintenance).not.toHaveBeenCalled();
       expect(maintenanceGate.activeWindowMessage).not.toHaveBeenCalled();
-      expect(mockRebootDevice).toHaveBeenCalledOnce();
+      expect(mockRequestReboot).toHaveBeenCalledOnce();
     });
   });
 });

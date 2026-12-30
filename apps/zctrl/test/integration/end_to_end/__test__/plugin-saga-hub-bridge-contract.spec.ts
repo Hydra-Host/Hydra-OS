@@ -185,6 +185,11 @@ function inMemoryPlanRedis(): RedisLike {
       store.set(key, value);
       return 'OK';
     },
+    async setIfUnchanged(key, expected, value) {
+      if ((store.get(key) ?? null) !== expected) return false;
+      store.set(key, value);
+      return true;
+    },
     async scan(pattern) {
       const prefix = pattern.slice(0, -1);
       return [...store.keys()].filter((key) => key.startsWith(prefix));

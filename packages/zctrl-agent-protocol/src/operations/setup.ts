@@ -130,6 +130,19 @@ export const deliverZctrlTls = {
   }),
 } as const;
 
+// Nomad client meta key the host render sets to "true" when its docker allow_caps lists chown; the hub reads it.
+export const DOCKER_CAP_CHOWN_META_KEY = 'docker_cap_chown';
+
+// Capabilities the host render lists in the docker plugin allow_caps; every cap_add of a services task is a member.
+export const NOMAD_DOCKER_ALLOWED_CAPS = [
+  'net_raw',
+  'net_admin',
+  'net_bind_service',
+  'setuid',
+  'setgid',
+  'chown',
+] as const;
+
 // One rendered hosts line: an IPv4/IPv6 address, then hostname tokens. Anchors + char
 // classes keep comments, markers, and control bytes out of the managed /etc/hosts block.
 export const HOSTS_ENTRY_PATTERN = /^[0-9A-Fa-f:.]+( [A-Za-z0-9._-]+)+$/;

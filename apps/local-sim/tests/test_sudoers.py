@@ -16,14 +16,14 @@ def _dropin() -> Path | None:
     root = os.environ.get("DEVENV_ROOT")
     if not root:
         return None
-    path = Path(root) / ".sudoers" / "brokkr-sim"
+    path = Path(root) / ".sudoers" / "hydraos-sim"
     return path if path.exists() else None
 
 
 def _rendered() -> str:
     path = _dropin()
     if path is None:
-        pytest.skip("$DEVENV_ROOT/.sudoers/brokkr-sim not materialized — enter the devenv shell first")
+        pytest.skip("$DEVENV_ROOT/.sudoers/hydraos-sim not materialized — enter the devenv shell first")
     return path.read_text().replace("__USER__", "hydraostest")
 
 
@@ -62,7 +62,7 @@ def test_helper_is_the_privileged_entry_point():
     assert grants, "no NOPASSWD grant line"
     for grant in grants:
         cmds = [cmd.strip() for cmd in grant.split(",")]
-        assert any(re.fullmatch(r"\S+/bin/brokkr-sim-priv", cmd) for cmd in cmds), cmds
+        assert any(re.fullmatch(r"\S+/bin/hydraos-sim-priv", cmd) for cmd in cmds), cmds
 
 
 def test_no_user_scoped_defaults():

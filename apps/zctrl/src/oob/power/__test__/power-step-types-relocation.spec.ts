@@ -11,6 +11,7 @@ describe('power step types relocation', () => {
   it('exports the same runtime symbols from both paths', () => {
     expect(Object.keys(stepsContext).sort()).toEqual([
       'credsFromContext',
+      'credsFromPayload',
       'requestedBootDevice',
       'skipIfHydraOsLiveReady',
     ]);
@@ -19,6 +20,7 @@ describe('power step types relocation', () => {
 
   it('re-exports the identical runtime functions', () => {
     expect(stepsContext.credsFromContext).toBe(powerContext.credsFromContext);
+    expect(stepsContext.credsFromPayload).toBe(powerContext.credsFromPayload);
     expect(stepsContext.requestedBootDevice).toBe(powerContext.requestedBootDevice);
     expect(stepsContext.skipIfHydraOsLiveReady).toBe(powerContext.skipIfHydraOsLiveReady);
   });

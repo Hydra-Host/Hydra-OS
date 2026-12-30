@@ -1,9 +1,21 @@
 import { createHash } from 'node:crypto';
 
-import { KIND_SWITCH, type DeviceSnmpCredentials, type SwitchNos } from '@repo/monitoring-common';
+import {
+  KIND_SWITCH,
+  hasTelegrafSecretReference,
+  isIpLiteral,
+  type DeviceSnmpCredentials,
+  type SwitchNos,
+} from '@repo/monitoring-common';
 import { runWithConcurrency } from '@repo/utils';
 
-import { ADDRESS_FAMILIES, ADDRESS_FAMILY_IPMI, extractAddress, extractBmcIp } from '../common/active-devices.service';
+import {
+  ADDRESS_FAMILIES,
+  ADDRESS_FAMILY_IPMI,
+  extractAddress,
+  extractBmcIp,
+  type AddressFamily,
+} from '../common/active-devices.service';
 import { getMonitoringTierTracker, moreSevereTier } from '../common/monitoring-tier';
 
 import { getErrorMessage } from '../../common/error-utils';
@@ -33,11 +45,13 @@ export interface ResolvedTarget {
   readonly kind: string;
   readonly bmcIp: string;
   readonly pduProfile: string | null;
-  readonly icmpFamilies: readonly string[];
+  readonly icmpFamilies: readonly AddressFamily[];
   // family -> IP, resolved the same way the zone controller /ping endpoint does, for native telegraf ping.
-  readonly icmpAddresses: Record<string, string>;
+  readonly icmpAddresses: Partial<Record<AddressFamily, string>>;
   readonly sensorsDisabled: boolean;
   readonly snmp: DeviceSnmpCredentials | null;
+  // the device's own SNMP identity was refused, so no credential, not even the shared one, may poll it
+  readonly snmpRefused: boolean;
   readonly switchNos: SwitchNos | null;
   readonly internalName: string | null;
   // fingerprint of a server's BMC credentials, so a re-read can tell they changed without keeping them here
@@ -58,6 +72,8 @@ export interface ResolveTargetDeps {
   // Warn-once memory for devices with no scrape target; shared with the caller so a device isn't
   // re-warned every tick. The caller owns pruning of departed devices.
   readonly warnedNoScrapeTarget: Set<string>;
+  // device id -> fields already warned about; pruned by device id, which may itself contain ':'
+  readonly warnedUnsafeFields: Map<string, Set<string>>;
 }
 
 export interface CachedTarget {
@@ -91,17 +107,18 @@ export async function resolveOwnedTarget(deviceId: string, deps: ResolveTargetDe
   const icmpFamilies = ADDRESS_FAMILIES.filter(
     (family) => family === ADDRESS_FAMILY_IPMI || (data !== null && extractAddress(data, family) !== null),
   );
-  const icmpAddressesFor = (bmcIp: string): Record<string, string> => {
-    const out: Record<string, string> = {};
+  const icmpAddressesFor = (bmcIp: string): Partial<Record<AddressFamily, string>> => {
+    const out: Partial<Record<AddressFamily, string>> = {};
     for (const family of icmpFamilies) {
       const ip = family === ADDRESS_FAMILY_IPMI ? bmcIp : extractAddress(data, family);
-      if (ip !== null) out[family] = ip;
+      if (ip !== null && isIpLiteral(ip)) out[family] = ip;
     }
     return out;
   };
   const sensorsDisabled = deps.sensorDemotion ? await deps.sensorDemotion.isDemoted(deviceId) : false;
-  const internalName =
+  const rawInternalName =
     typeof data?.internal_name === 'string' && data.internal_name.trim() !== '' ? data.internal_name.trim() : null;
+  const internalName = await withoutSecretReference(deps, deviceId, 'internal_name', rawInternalName);
 
   if (kind === KIND_SERVER) {
     const creds = await deps.credsLookup.get(deviceId);
@@ -114,6 +131,7 @@ export async function resolveOwnedTarget(deviceId: string, deps: ResolveTargetDe
       icmpAddresses: icmpAddressesFor(creds.bmcIp),
       sensorsDisabled,
       snmp: null,
+      snmpRefused: false,
       switchNos: null,
       internalName,
       credsDigest: createHash('sha256').update(`${creds.username}\0${creds.password}`).digest('hex'),
@@ -134,9 +152,14 @@ export async function resolveOwnedTarget(deviceId: string, deps: ResolveTargetDe
   deps.warnedNoScrapeTarget.delete(deviceId);
 
   let snmp: DeviceSnmpCredentials | null = null;
+  let snmpRefused = false;
   if ((kind === KIND_SWITCH || kind === KIND_PDU) && deps.snmpCreds) {
     // a failed or unanswered lookup throws to the caller, which keeps the last resolved target and retries
     snmp = await deps.snmpCreds.get(deviceId, data);
+    if (snmp !== null && !(await snmpHasNoSecretReference(deps, deviceId, snmp))) {
+      snmp = null;
+      snmpRefused = true;
+    }
   }
 
   if (kind === KIND_SWITCH) {
@@ -148,6 +171,7 @@ export async function resolveOwnedTarget(deviceId: string, deps: ResolveTargetDe
       icmpAddresses: icmpAddressesFor(bmcIp),
       sensorsDisabled,
       snmp,
+      snmpRefused,
       switchNos: classifySwitchNos(data),
       internalName,
       credsDigest: null,
@@ -163,6 +187,7 @@ export async function resolveOwnedTarget(deviceId: string, deps: ResolveTargetDe
       icmpAddresses: icmpAddressesFor(bmcIp),
       sensorsDisabled,
       snmp: null,
+      snmpRefused: false,
       switchNos: null,
       internalName,
       credsDigest: null,
@@ -183,10 +208,53 @@ export async function resolveOwnedTarget(deviceId: string, deps: ResolveTargetDe
     icmpAddresses: icmpAddressesFor(bmcIp),
     sensorsDisabled,
     snmp,
+    snmpRefused,
     switchNos: null,
     internalName,
     credsDigest: null,
   };
+}
+
+// telegraf expands @{store:secret} in the rendered file and has no escape for it, so a device-supplied string that
+// carries one never leaves the zone controller; the manager rejects the same values. `$` the manager escapes.
+async function withoutSecretReference(
+  deps: ResolveTargetDeps,
+  deviceId: string,
+  field: string,
+  value: string | null,
+): Promise<string | null> {
+  if (value === null || !hasTelegrafSecretReference(value)) return value;
+  await warnOnce(
+    deps,
+    deviceId,
+    field,
+    `device ${deviceId}: ${field} holds a secret-store reference; ignoring it, the device is not collected`,
+  );
+  return null;
+}
+
+async function snmpHasNoSecretReference(
+  deps: ResolveTargetDeps,
+  deviceId: string,
+  snmp: DeviceSnmpCredentials,
+): Promise<boolean> {
+  const value = snmp.version === '3' ? snmp.v3.user : snmp.community;
+  if (!hasTelegrafSecretReference(value)) return true;
+  await warnOnce(
+    deps,
+    deviceId,
+    'snmp',
+    `device ${deviceId}: SNMP identity holds a secret-store reference; not polling it over SNMP`,
+  );
+  return false;
+}
+
+async function warnOnce(deps: ResolveTargetDeps, deviceId: string, field: string, message: string): Promise<void> {
+  const fields = deps.warnedUnsafeFields.get(deviceId) ?? new Set<string>();
+  if (fields.has(field)) return;
+  fields.add(field);
+  deps.warnedUnsafeFields.set(deviceId, fields);
+  await deps.logger.warning(message, { appClassName: deps.appClassName, jobId: deps.jobId });
 }
 
 export async function listOwnedDevices(deps: ListOwnedDevicesDeps): Promise<OwnedDevice[]> {
@@ -194,14 +262,16 @@ export async function listOwnedDevices(deps: ListOwnedDevicesDeps): Promise<Owne
   for await (const deviceId of deps.activeDevices.iterActiveDeviceIds(deps.jobId, deps.timing.activeDeviceRescanMs)) {
     currentIds.add(deviceId);
   }
-  for (const gone of [...deps.warnedNoScrapeTarget]) {
-    if (!currentIds.has(gone)) deps.warnedNoScrapeTarget.delete(gone);
-  }
-  for (const gone of [...(deps.targetCache?.keys() ?? [])]) {
-    if (!currentIds.has(gone)) deps.targetCache?.delete(gone);
-  }
-  for (const gone of [...(deps.secretsRev?.keys() ?? [])]) {
-    if (!currentIds.has(gone)) deps.secretsRev?.delete(gone);
+  const perDeviceStores = [
+    deps.warnedNoScrapeTarget,
+    deps.warnedUnsafeFields,
+    ...(deps.targetCache ? [deps.targetCache] : []),
+    ...(deps.secretsRev ? [deps.secretsRev] : []),
+  ];
+  for (const store of perDeviceStores) {
+    for (const id of [...store.keys()]) {
+      if (!currentIds.has(id)) store.delete(id);
+    }
   }
 
   const now = Date.now();
@@ -277,7 +347,7 @@ export async function listOwnedDevices(deps: ListOwnedDevicesDeps): Promise<Owne
         deviceId,
         ip: target.bmcIp,
         snmp: target.snmp,
-        sharedCommunity: target.kind === KIND_PDU,
+        sharedCommunity: target.kind === KIND_PDU && !target.snmpRefused,
         ...(target.kind === KIND_PDU && target.pduProfile === null && probedProfile === undefined
           ? { unidentified: true }
           : {}),
@@ -296,7 +366,7 @@ export async function listOwnedDevices(deps: ListOwnedDevicesDeps): Promise<Owne
       device_id: deviceId,
       kind: target.kind,
       pdu_profile: target.pduProfile ?? probedProfile ?? null,
-      bmc_ip: target.bmcIp,
+      bmc_ip: isIpLiteral(target.bmcIp) ? target.bmcIp : null,
       address_families: [...target.icmpFamilies],
       icmp_addresses: target.icmpAddresses,
       monitoring_tier: tier,
@@ -313,6 +383,7 @@ export async function listOwnedDevices(deps: ListOwnedDevicesDeps): Promise<Owne
                   }
                 : null,
             snmp_community: target.snmp?.version === '2c' ? target.snmp.community : null,
+            ...(target.snmpRefused ? { snmp_refused: true } : {}),
           }
         : {}),
       ...(target.kind === KIND_SWITCH ? { switch_nos: target.switchNos } : {}),

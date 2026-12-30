@@ -222,7 +222,7 @@ type BmcCredFile = Record<string, BmcCred>;
 
 /** Deliberately not the bridge's NON_CLIENT_FACING_PREFIXES: that filters a spoke in a rack
  *  (cni, flannel, ipmi), this filters a dev host (virbr, tap, tailscale, utun, wg). */
-const NON_UPLINK_NIC_RE = /^(lo|br-brokkr|virbr|docker|veth|tun|tap|tailscale|utun|wt|wg)/;
+const NON_UPLINK_NIC_RE = /^(lo|br-hydraos|br-brokkr|virbr|docker|veth|tun|tap|tailscale|utun|wt|wg)/;
 
 /** Mirrors apps/local-sim schema.py Defaults — what the engine applies when neither the node nor the
  *  fleet declares a value. */

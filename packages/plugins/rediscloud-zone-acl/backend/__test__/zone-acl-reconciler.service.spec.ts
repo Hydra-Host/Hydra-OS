@@ -41,6 +41,7 @@ async function makeReconciler(opts: {
     resolveTarget: vi.fn(opts.resolveTarget ?? (async () => target)),
     listExistingZoneAcls: vi.fn(opts.listExistingZoneAcls ?? (async () => new Map())),
     provisionZone: vi.fn(opts.provisionZone ?? (async () => 'created')),
+    updateOutdatedRule: vi.fn(async () => undefined),
     deactivateZone: vi.fn(opts.deactivateZone ?? (async () => undefined)),
     ensureZoneSecret: vi.fn(opts.ensureZoneSecret ?? (async () => 'written')),
   };
@@ -75,8 +76,8 @@ describe('ZoneAclReconciler.reconcile', () => {
 
     const result = await reconciler.reconcile();
 
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-1', undefined, undefined);
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-2', undefined, undefined);
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-1', undefined, undefined, expect.any(Function));
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-2', undefined, undefined, expect.any(Function));
     expect(result.createdZoneIds).toEqual(['zone-1', 'zone-2']);
     expect(result.adoptedZoneIds).toEqual([]);
     expect(result.deactivatedZoneIds).toEqual([]);
@@ -94,8 +95,8 @@ describe('ZoneAclReconciler.reconcile', () => {
     const result = await reconciler.reconcile();
 
     expect(provisioner.listExistingZoneAcls).toHaveBeenCalledOnce();
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-1', existingAcls.get('zone-1'), undefined);
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-2', undefined, undefined);
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-1', existingAcls.get('zone-1'), undefined, expect.any(Function));
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-2', undefined, undefined, expect.any(Function));
     expect(result.adoptedZoneIds).toEqual(['zone-1']);
     expect(result.createdZoneIds).toEqual(['zone-2']);
   });
@@ -189,7 +190,7 @@ describe('ZoneAclReconciler.reconcile', () => {
 
     const result = await reconciler.reconcile();
 
-    expect(provisioner.provisionZone).toHaveBeenCalledExactlyOnceWith('zone-1', existingAcls.get('zone-1'), undefined);
+    expect(provisioner.provisionZone).toHaveBeenCalledExactlyOnceWith('zone-1', existingAcls.get('zone-1'), undefined, expect.any(Function));
     expect(provisioner.deactivateZone).not.toHaveBeenCalled();
     expect(result.createdZoneIds).toEqual(['zone-1']);
   });
@@ -232,8 +233,8 @@ describe('ZoneAclReconciler.reconcile', () => {
 
     expect(provisioner.resolveTarget).toHaveBeenCalledTimes(1);
     expect(provisioner.provisionZone).toHaveBeenCalledTimes(2);
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-2', undefined, undefined);
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-3', undefined, undefined);
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-2', undefined, undefined, expect.any(Function));
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-3', undefined, undefined, expect.any(Function));
     expect(result.createdZoneIds).toEqual(['zone-2', 'zone-3']);
     expect(provisioner.deactivateZone).not.toHaveBeenCalled();
   });
@@ -253,6 +254,7 @@ describe('ZoneAclReconciler.reconcile', () => {
       createdZoneIds: [],
       adoptedZoneIds: [],
       deactivatedZoneIds: [],
+      ruleUpdatedZoneIds: [],
       mode: 'apply',
       errors: [],
       drift: [],
@@ -358,7 +360,7 @@ describe('ZoneAclReconciler.reconcile', () => {
 
     await reconciler.reconcile({ signal: controller.signal });
 
-    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-1', undefined, controller.signal);
+    expect(provisioner.provisionZone).toHaveBeenCalledWith('zone-1', undefined, controller.signal, expect.any(Function));
     expect(provisioner.deactivateZone).toHaveBeenCalledWith('zone-gone', controller.signal);
   });
 
@@ -403,7 +405,13 @@ describe('ZoneAclReconciler.reconcile', () => {
 
     await expect(reconciler.reconcile({ signal: controller.signal })).rejects.toMatchObject({
       message: 'run cancelled',
-      partial: { createdZoneIds: ['zone-1'], adoptedZoneIds: [], deactivatedZoneIds: [], errors: [] },
+      partial: {
+        createdZoneIds: ['zone-1'],
+        adoptedZoneIds: [],
+        deactivatedZoneIds: [],
+        ruleUpdatedZoneIds: [],
+        errors: [],
+      },
     });
     expect(provisioner.provisionZone).toHaveBeenCalledTimes(1);
   });
@@ -547,7 +555,7 @@ describe('ZoneAclReconciler.reconcile registration and drift', () => {
 
     const result = await reconciler.reconcile();
 
-    expect(provisioner.provisionZone).toHaveBeenCalledExactlyOnceWith('zone-2', undefined, undefined);
+    expect(provisioner.provisionZone).toHaveBeenCalledExactlyOnceWith('zone-2', undefined, undefined, expect.any(Function));
     expect(result.createdZoneIds).toEqual(['zone-2']);
   });
 

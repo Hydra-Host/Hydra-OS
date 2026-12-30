@@ -404,6 +404,229 @@ describe('SOLService.monitorSession', () => {
     expect(result['detected']).toBe(false);
     expect(result['log_count']).toBe(1);
   });
+
+  describe('long console lines', () => {
+    const LIMIT = 8192;
+
+    async function runStream(chunks: readonly string[]): Promise<{
+      persisted: string[];
+      logged: string[];
+      infos: string[];
+      detected: unknown;
+    }> {
+      const rpush = vi.fn().mockResolvedValue(1);
+      const logger = noopLogger();
+      const service = new SOLService(
+        'job-1',
+        makeDeps({
+          cache: { rpush, expire: vi.fn().mockResolvedValue(true) },
+          streamFactory: () => streamOf(chunks),
+          logger,
+        }),
+      );
+      const result = await service.monitorSession({ ...SESSION_ARGS, timeout: 0 });
+      const persisted = rpush.mock.calls.flatMap((call) => (call[1] as string[]).map((raw) => parseEntry(raw).message));
+      const sol = vi.mocked(logger.info).mock.calls.filter((call) => call[1]?.appClassName === 'sol-logs');
+      const infos = vi
+        .mocked(logger.info)
+        .mock.calls.filter((call) => call[1]?.appClassName !== 'sol-logs')
+        .map((call) => call[0]);
+      return { persisted, logged: sol.map((call) => call[0]), infos, detected: result['detected'] };
+    }
+
+    it('splits an unbroken line that ends with a newline into pieces within the limit', async () => {
+      const { persisted, logged } = await runStream([`${'token'.repeat(52_000)}\n`, 'after\n']);
+
+      const pieces = persisted.filter((m) => m !== 'BEGIN LOG COLLECTION' && m !== 'END LOG COLLECTION');
+      expect(pieces.every((m) => m.length <= LIMIT)).toBe(true);
+      expect(logged.every((m) => m.length <= LIMIT)).toBe(true);
+      expect(pieces).toHaveLength(Math.ceil(260_000 / LIMIT) + 1);
+      expect(pieces.slice(0, -1).join('')).toContain('tokentoken');
+      expect(pieces[pieces.length - 1]).toBe('after');
+    });
+
+    it('splits a long line that arrives in chunks and never ends with a newline', async () => {
+      const chunk = 'token'.repeat(8000);
+      const { persisted, logged } = await runStream([chunk, chunk, chunk, chunk, chunk, chunk]);
+
+      const pieces = persisted.filter((m) => m !== 'BEGIN LOG COLLECTION' && m !== 'END LOG COLLECTION');
+      expect(pieces.length).toBeGreaterThan(1);
+      expect(pieces.every((m) => m.length <= LIMIT)).toBe(true);
+      expect(logged.every((m) => m.length <= LIMIT)).toBe(true);
+      expect(pieces.join('')).toHaveLength(6 * chunk.length);
+    });
+
+    it('splits the remainder of a long line in the final flush', async () => {
+      const { persisted } = await runStream([`${'x'.repeat(30_000)}`]);
+
+      const pieces = persisted.filter((m) => m !== 'BEGIN LOG COLLECTION' && m !== 'END LOG COLLECTION');
+      expect(pieces.map((m) => m.length)).toEqual([LIMIT, LIMIT, LIMIT, 30_000 - 3 * LIMIT]);
+    });
+
+    it('cuts at whitespace so a key and its value stay in one piece and the value is masked', async () => {
+      const line = `${'a'.repeat(LIMIT - 12)} password=hunter2-marker ${'b'.repeat(100)}\n`;
+      const { persisted, logged } = await runStream([line]);
+
+      expect([...persisted, ...logged].some((m) => m.includes('hunter2-marker'))).toBe(false);
+      expect(persisted.some((m) => m.startsWith('password=***'))).toBe(true);
+    });
+
+    const SPLIT_FORMS: readonly [string, string][] = [
+      ['a colon-separated assignment', 'password: S3cr3tMarker1'],
+      ['a bearer credential', 'Bearer S3cr3tMarker2abcdef'],
+      ['a kickstart root password', 'rootpw --plaintext S3cr3tMarker3'],
+      ['an assignment with an escape sequence before the value', 'password=\u001b[0m S3cr3tMarker6'],
+      ['a label with a bold escape before the value', 'Password:\u001b[1m S3cr3tMarker7'],
+      ['an assignment with backspaces before the value', 'password=X \b\bS3cr3tMarker8'],
+      ['a quoted JSON value with interior spaces', '"password": "S3cr3tMarker10 horse S3cr3tMarker11 staple"'],
+      ['a double-quoted assignment with interior spaces', 'password="S3cr3tMarker12 horse S3cr3tMarker13 staple"'],
+      ['a single-quoted assignment with interior spaces', "pwd='S3cr3tMarker14 horse S3cr3tMarker15 staple'"],
+      ['a one-line private key', `"-----BEGIN ${'PRIVATE'} KEY-----\\nS3cr3tMarker5\\n-----END PRIVATE KEY-----"`],
+    ];
+
+    it.each(SPLIT_FORMS)('keeps %s whole across the cut so its value is masked', async (_name, form) => {
+      for (let lead = LIMIT - 60; lead < LIMIT; lead += 1) {
+        const { persisted, logged } = await runStream([`${'a'.repeat(lead)} ${form} ${'b'.repeat(100)}\n`]);
+
+        expect([...persisted, ...logged].some((m) => m.includes('S3cr3tMarker'))).toBe(false);
+      }
+    });
+
+    it('keeps a short value in compact JSON with no whitespace whole across the cut', async () => {
+      for (let lead = LIMIT - 60; lead < LIMIT + 10; lead += 1) {
+        const line = `{"blob":"${'x'.repeat(lead - 9)}","password":"S3cr3tMarker9","z":"${'y'.repeat(300)}"}\n`;
+        const { persisted, logged } = await runStream([line]);
+
+        expect([...persisted, ...logged].some((m) => m.includes('S3cr3tMarker'))).toBe(false);
+      }
+    });
+
+    it('detects a pass string inside a piece that is cut off a long line', async () => {
+      const { infos, detected } = await runStream(['a'.repeat(8000), ` host login: ${'b'.repeat(300)}`]);
+
+      expect(detected).toBe(true);
+      expect(infos).toContain('Pass condition detected');
+    });
+
+    it('detects a fail string inside a piece that is cut off a long carriage-return run', async () => {
+      const { infos, detected } = await runStream(['x\r'.repeat(4050), `dhcp timeout\r${'y\r'.repeat(200)}`]);
+
+      expect(detected).toBe(false);
+      expect(infos).toContain('Fail condition detected');
+    });
+
+    it('detects a pass string that straddles the cut between two pieces', async () => {
+      const { infos, detected } = await runStream([`${'a'.repeat(LIMIT - 3)} login:${'b'.repeat(300)}`]);
+
+      expect(detected).toBe(true);
+      expect(infos).toContain('Pass condition detected');
+    });
+
+    it('does not cut between the two halves of a surrogate pair', async () => {
+      const line = `${'a'.repeat(LIMIT - 1)}\u{1F600}${'b'.repeat(50)}\n`;
+      const { persisted } = await runStream([line]);
+
+      const pieces = persisted.filter((m) => m !== 'BEGIN LOG COLLECTION' && m !== 'END LOG COLLECTION');
+      expect(pieces).toHaveLength(2);
+      expect(pieces[0]).toBe('a'.repeat(LIMIT - 1));
+      expect(pieces[1]).toBe(`\u{1F600}${'b'.repeat(50)}`);
+    });
+
+    const LONG_VALUE_FORMS: readonly [string, string][] = [
+      ['an assignment', 'password='],
+      ['a bearer credential', 'Authorization: Bearer '],
+      ['a user data assignment', 'user_data='],
+    ];
+
+    it.each(LONG_VALUE_FORMS)(
+      'masks the rest of the line when %s has a value longer than the cut window',
+      async (_name, key) => {
+        const line = `${'a'.repeat(LIMIT - 1000)} ${key}${'Q'.repeat(3000)}S3cr3tMarker tail\n`;
+        const { persisted, logged } = await runStream([line, 'after\n']);
+
+        const stored = [...persisted, ...logged];
+        expect(stored.some((m) => m.includes('QQQQ') || m.includes('S3cr3tMarker'))).toBe(false);
+        expect(persisted.some((m) => m.endsWith('***'))).toBe(true);
+        expect(persisted).toContain('after');
+      },
+    );
+
+    it.each([
+      ['a double-quoted assignment', 'password="'],
+      ['a quoted JSON value', '"password": "'],
+      ['a single-quoted assignment', "pwd='"],
+    ])('masks the rest of the line when %s with interior spaces is longer than the cut window', async (_name, key) => {
+      const words = Array.from({ length: 150 }, (_, i) => `word${i}`).join(' ');
+      const line = `${'a'.repeat(LIMIT - 1000)} ${key}${words} S3cr3tMarker" tail\n`;
+      const { persisted, logged } = await runStream([line, 'after\n']);
+
+      expect([...persisted, ...logged].some((m) => /word\d|S3cr3tMarker/.test(m))).toBe(false);
+      expect(persisted).toContain('after');
+    });
+
+    it('masks a value of 20000 characters that arrives in chunks without a newline', async () => {
+      const value = `${'Q'.repeat(19_990)}S3cr3tMarker`;
+      const { persisted, logged } = await runStream(['password=', value.slice(0, 7000), value.slice(7000)]);
+
+      expect([...persisted, ...logged].some((m) => m.includes('QQQQ') || m.includes('S3cr3tMarker'))).toBe(false);
+    });
+
+    it('masks the rest of the line when the last-resort cut lands inside a value', async () => {
+      const line = `${'a'.repeat(LIMIT - 257)} password=${'Q'.repeat(1000)}S3cr3tMarker tail\n`;
+      const { persisted, logged } = await runStream([line]);
+
+      expect([...persisted, ...logged].some((m) => m.includes('QQQQ') || m.includes('S3cr3tMarker'))).toBe(false);
+    });
+
+    const LOOKAHEAD_FORMS: readonly [string, string][] = [
+      ['a piped password', `echo root:${'q'.repeat(400)}S3cr3tMarker | chpasswd`],
+      ['a quoted piped password', 'echo "root:S3cr3tMarker two words S3cr3tMarker" | chpasswd'],
+      ['a tool flag far from its command', `mysql ${'--opt=1 '.repeat(24)}-p S3cr3tMarker`],
+      ['a debconf answer', 'd-i passwd/root-password password S3cr3tMarker one S3cr3tMarker'],
+      ['a signed token', `eyJ${'h'.repeat(33)}.eyJ${'p'.repeat(900)}S3cr3tMarker.${'s'.repeat(80)}`],
+    ];
+
+    it.each(LOOKAHEAD_FORMS)('masks %s wherever the cut falls, whole or in small chunks', async (_name, form) => {
+      const step = Math.ceil(form.length / 25);
+      for (let lead = LIMIT - form.length - 10; lead < LIMIT; lead += step) {
+        const line = `${'a'.repeat(lead)} ${form} ${'b'.repeat(100)}\n`;
+        const head = line.slice(0, LIMIT - 200);
+        const chunks = line.slice(LIMIT - 200).match(/[\s\S]{1,16}/g) ?? [];
+        const whole = await runStream([line]);
+        const streamed = await runStream([head, ...chunks]);
+
+        const stored = [...whole.persisted, ...whole.logged, ...streamed.persisted, ...streamed.logged];
+        expect(stored.some((m) => /S3cr3tMarker|qqqq|pppp/.test(m))).toBe(false);
+      }
+    }, 30_000);
+
+    it.each([
+      ['a password prompt', 'Enter new password for root:', 'S3cr3tMarker'],
+      ['a first-boot banner', "set the following 'root' passwords", 'root:S3cr3tMarker'],
+    ])('masks the answer on the next line when the cut falls near %s', async (_name, prompt, answer) => {
+      for (let lead = LIMIT - prompt.length - 2; lead < LIMIT + 2; lead += 1) {
+        const { persisted, logged } = await runStream([`${'a'.repeat(lead)} ${prompt}\n`, `${answer}\n`]);
+
+        expect([...persisted, ...logged].some((m) => m.includes('S3cr3tMarker'))).toBe(false);
+      }
+    });
+
+    it.each([
+      ['a prompt', 'Enter new password for root:', `${'q '.repeat(4200)}S3cr3tMarker`],
+      ['a first-boot banner', "set the following 'root' passwords", `root:${'q'.repeat(8300)}S3cr3tMarker`],
+    ])('masks every piece of a long answer line after %s', async (_name, prompt, answer) => {
+      const { persisted, logged } = await runStream([`${prompt}\n`, `${answer}\n`, 'after\n']);
+
+      expect([...persisted, ...logged].some((m) => /S3cr3tMarker|qqqq|q q/.test(m))).toBe(false);
+      expect(persisted).toContain('after');
+    });
+
+    it('keeps a line of exactly the limit whole', async () => {
+      const { persisted } = await runStream([`${'y'.repeat(LIMIT)}\n`]);
+
+      expect(persisted).toContain('y'.repeat(LIMIT));
+    });
+  });
 });
 
 describe('SOLService input validation', () => {

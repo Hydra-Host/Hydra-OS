@@ -37,9 +37,9 @@ export const dcimZctrlsRoutes = c.router({
       ...authedRoleGatedErrorResponses,
       200: ZoneControllerEgressResponseSchema,
     },
-    summary: 'Get the public egress networks of every zone controller',
+    summary: 'Get the public egress networks of the zone controllers of approved zones',
     description:
-      'Returns the public IPv4 networks that the zone controllers of every organization egress from: the NAT prefixes of their zones, the WAN addresses they report, and the public addresses on their interfaces. Requires the operator-scope zctrl-egress:read permission, which only the operator audience or an API key of the staff organization with the operator-scope grant holds.',
+      'Returns the public IPv4 networks that the zone controllers of approved zones of every organization egress from: the NAT prefixes of their zones, the WAN addresses they report, and the public addresses on their interfaces. Requires the operator-scope zctrl-egress:read permission, which only the operator audience or an API key of the staff organization with the operator-scope grant holds.',
     metadata: { visibility: 'internal' } satisfies RouteMetadata,
   },
 

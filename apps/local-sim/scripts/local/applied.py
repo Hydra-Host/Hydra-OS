@@ -17,6 +17,7 @@ from pydantic.alias_generators import to_camel
 
 from local.config import StateSettings, get_settings
 from local.derived import effective_bmc_ip, effective_node_ip
+from local.host_names import canonical_network_name
 from local.host_os import HostOS
 from local.logger import log
 from local.schema import BareMetalNodeResolved, Fleet, Node, is_seeded_in_hub
@@ -192,11 +193,16 @@ _UNRECORDED_NETWORK_KEYS = ("name", "domain")
 
 
 def _network_drift(desired: Fleet, applied: AppliedManifest) -> list[str]:
-    have = applied.network
+    """The network keys that changed. The name compares under its current spelling, so a fleet applied
+    as the pre-rebrand network does not rebuild every VM for a rename."""
+    have = {**applied.network}
+    if "name" in have:
+        have["name"] = canonical_network_name(have["name"])
+    want = {**_network_payload(desired), "name": canonical_network_name(desired.network.name)}
     return [
         k
-        for k, want in _network_payload(desired).items()
-        if not (k in _UNRECORDED_NETWORK_KEYS and k not in have) and want != have.get(k, _PRE_KEY_DEFAULTS.get(k))
+        for k, v in want.items()
+        if not (k in _UNRECORDED_NETWORK_KEYS and k not in have) and v != have.get(k, _PRE_KEY_DEFAULTS.get(k))
     ]
 
 

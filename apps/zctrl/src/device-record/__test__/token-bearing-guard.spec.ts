@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { dhcpLease } from '../../common/redis/redis-keys.js';
+import { dhcpLease } from '../../common/redis/hub-wire-keys.js';
 import { logWarning } from '../../logger/logger.service.js';
 import type { DeviceRecord } from '../device-record.schema.js';
 import {
@@ -160,7 +160,7 @@ describe('decideTokenBearing', () => {
     expect(resolveBootIntentMode({ HYDRAOS_BOOT_INTENT_MODE: 'observe' })).toBe('observe');
     expect(resolveBootIntentMode({ HYDRAOS_BOOT_INTENT_MODE: 'off' })).toBe('enforce');
     expect(describeBootIntentMode('enforce')).toBeNull();
-    expect(describeBootIntentMode('observe')).toMatch(/HYDRAOS_BOOT_INTENT_MODE/);
+    expect(describeBootIntentMode('observe')).toMatch(/then set HYDRAOS_BOOT_INTENT_MODE to 'enforce'\.$/);
   });
 
   it.each(['other-device', null])('ignores the MAC of the caller when the request names a device (%s)', async (resolved) => {

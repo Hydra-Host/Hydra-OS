@@ -5,14 +5,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from '@tanstack/react-router';
 import { useCallback } from 'react';
 
+import { useCanReadDeviceEvents } from '~/hooks/use-can-read-device-events';
 import { DEPLOYMENT_KEY_PREFIX, DEPLOYMENT_PROJECTS_KEY, deploymentQueryKey } from '~/lib/query-keys';
 
 export function useDeploymentEvents(deploymentId: string) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const enabled = useCanReadDeviceEvents();
 
   useDeviceEventInvalidation({
     deploymentId,
+    enabled,
     onMetadata: useCallback(() => {
       queryClient.invalidateQueries({ queryKey: deploymentQueryKey(deploymentId) });
       queryClient.invalidateQueries({ queryKey: DEPLOYMENT_PROJECTS_KEY });
@@ -24,6 +27,7 @@ export function useDeploymentEvents(deploymentId: string) {
 export function useDeploymentListEvents() {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const enabled = useCanReadDeviceEvents();
 
   useDeviceEventStream(
     useCallback(
@@ -36,15 +40,18 @@ export function useDeploymentListEvents() {
       },
       [queryClient, router],
     ),
+    { enabled },
   );
 }
 
 export function useDcimDeviceEvents(deviceId: string) {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const enabled = useCanReadDeviceEvents();
 
   useDeviceEventInvalidation({
     deviceId,
+    enabled,
     onMetadata: useCallback(() => {
       queryClient.invalidateQueries({ queryKey: ['server', deviceId] });
       router.invalidate();
@@ -54,11 +61,13 @@ export function useDcimDeviceEvents(deviceId: string) {
 
 export function useDcimDeviceListEvents() {
   const queryClient = useQueryClient();
+  const enabled = useCanReadDeviceEvents();
 
   useDeviceEventStream(
     useCallback(() => {
       queryClient.invalidateQueries({ queryKey: ['servers-active'] });
       queryClient.invalidateQueries({ queryKey: ['servers-decommissioned'] });
     }, [queryClient]),
+    { enabled },
   );
 }
